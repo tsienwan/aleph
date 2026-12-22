@@ -10,19 +10,19 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.3.5** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.4.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 ## Fonctionnalités
 
 | Domaine | Ce que vous pouvez faire |
 | --- | --- |
-| Vidéos | Lecture de votre bibliothèque : navigation, épisodes à la suite, progression, sous-titres externes et intégrés. Les formats que le navigateur ne lit pas sont convertis avec ffmpeg. |
-| BD, romans, PDF | Défilement continu, page simple ou double, de gauche à droite ou de droite à gauche. Romans en txt, md et epub avec chapitres, signets, taille du texte et fond réglables. |
+| Vidéos | Lecture de votre bibliothèque : navigation, épisodes à la suite, progression, sous-titres externes et intégrés. Vitesse de lecture, image dans l'image, saut des génériques, minuterie. Les formats que le navigateur ne lit pas sont convertis avec ffmpeg. |
+| BD, romans, PDF | Défilement continu, page simple ou double, de gauche à droite ou de droite à gauche. Romans en txt, md et epub avec chapitres, signets, recherche dans le livre, lecture à voix haute, taille du texte et fond réglables. |
 | Fichiers | Parcourir, prévisualiser, envoyer, renommer et supprimer les fichiers de Lumibox. |
 | Recherche et téléchargements | Cherchez dans vos fichiers ou dans votre propre indexeur Prowlarr, Jackett ou Torznab ; Lumibox se charge du téléchargement. Sur Android, vous pouvez partager un lien vers Aleph. Aucun site de téléchargement n'est fourni. |
 | Fiches des œuvres | Affiches, résumés, distribution et notes depuis TMDB, Bangumi ou Open Library ; l'affiche peut être enregistrée à côté du fichier d'origine. |
 | Hors ligne | Enregistrez une œuvre sur l'appareil et ouvrez-la sans connexion. |
-| Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés et approuvez vous-même les étapes risquées. Vous relisez les brouillons avant qu'un agent ne les publie. |
+| Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés, répondez à leurs questions et approuvez vous-même les étapes risquées. Vous relisez les brouillons avant qu'un agent ne les publie. |
 | Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, et tâches envoyées par Hostower. L'approbation se fait toujours dans Hostower. |
 | Sunny | Elle parle de la scène ou de la page en cours, se souvient de ce que vous lui dites et connaît la météo. Vous choisissez son modèle (compatible OpenAI), ses dépenses quotidiennes sont plafonnées et elle n'a aucun outil : elle ne peut rien toucher. |
 | Alertes | Une cloche et des notifications push pour ce qui vous attend, les nouveaux épisodes et les téléchargements terminés. |

@@ -10,19 +10,19 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.3.5** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.4.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 ## Funktionen
 
 | Bereich | Was du bekommst |
 | --- | --- |
-| Videos | Spielt deine Bibliothek mit Spulen, Folgen am Stück, Fortschritt sowie externen und eingebetteten Untertiteln. Formate, die der Browser nicht abspielt, werden mit ffmpeg umgewandelt. |
-| Comics, Romane, PDFs | Fortlaufend, Einzel- oder Doppelseite, von links nach rechts oder umgekehrt. Romane als txt, md und epub mit Kapiteln, Lesezeichen, Schriftgröße und Hintergrund. |
+| Videos | Spielt deine Bibliothek mit Spulen, Folgen am Stück, Fortschritt sowie externen und eingebetteten Untertiteln. Mit Wiedergabetempo, Bild im Bild, Überspringen von Vor- und Abspann und Sleeptimer. Formate, die der Browser nicht abspielt, werden mit ffmpeg umgewandelt. |
+| Comics, Romane, PDFs | Fortlaufend, Einzel- oder Doppelseite, von links nach rechts oder umgekehrt. Romane als txt, md und epub mit Kapiteln, Lesezeichen, Suche im Buch, Vorlesen, Schriftgröße und Hintergrund. |
 | Dateien | Dateien in Lumibox durchsuchen, ansehen, hochladen, umbenennen und löschen. |
 | Suche und Downloads | Durchsuche deine Dateien oder deinen eigenen Prowlarr-, Jackett- oder Torznab-Indexer; das Herunterladen übernimmt Lumibox. Unter Android kannst du Links an Aleph teilen. Download-Seiten sind nicht enthalten. |
 | Werkdetails | Cover, Inhalt, Besetzung und Bewertungen von TMDB, Bangumi oder Open Library; das Cover lässt sich neben der Originaldatei speichern. |
 | Offline | Werke auf dem Gerät speichern und ohne Verbindung öffnen. |
-| Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge und gibst riskante Schritte selbst frei. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. |
+| Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. |
 | Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server sowie Aufgaben über Hostower. Freigaben erfolgen immer in Hostower. |
 | Sunny | Spricht über die aktuelle Szene oder Seite, merkt sich, was du ihr erzählst, und kennt das Wetter. Du wählst ein beliebiges OpenAI-kompatibles Modell, die täglichen Kosten sind begrenzt, und sie hat keine Werkzeuge, kann also nichts anrühren. |
 | Hinweise | Glocke und Push-Mitteilungen für alles, was dich braucht, neue Folgen und fertige Downloads. |

@@ -2,6 +2,19 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.4.0 (2026-12-23)
+
+- Videos now have playback speed (remembered) and picture-in-picture, and holding a finger on the picture plays at 2×. On a computer, press `?` for all shortcuts. Lock screen and headset buttons can change episodes and seek.
+- Set the intro and credits once per show: every episode then skips the intro, and the next one starts when the credits do.
+- Videos can stop after a set time or at the end of the episode.
+- Subtitles can be made larger or smaller, and shifted earlier or later when they don't match the sound. The shift is remembered for the whole show.
+- Continue watching moves on to the next episode when you finish one. The "…" on each card marks a title as finished or removes it from the row; you can also mark it as finished on its page.
+- Novels can be read aloud with the voices on your device. The current sentence is highlighted, and you can change the speed and voice or set a timer.
+- You can search inside a novel and jump to a match.
+- Covers are shrunk and kept in Aleph after the first load, so the library opens faster and uses less of your cloud drive's traffic.
+- When Hermes stops to ask you something, you can now pick an answer or write your own in the chat, instead of the question waiting until it times out.
+- The installed app shows how many things need you on its icon. Long-press the icon to start a chat, search, continue watching or open Hosts.
+
 ## v0.3.5 (2026-12-22)
 
 - The sign-in and first-time setup pages have a new design. They show one way to sign in at a time, with the others below, and you can change the language and appearance before signing in.
