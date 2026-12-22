@@ -10,14 +10,21 @@ import { TopSearch } from "./TopSearch";
 import { BrandMark } from "./BrandMark";
 import { MiniPlayer, usePlayer } from "../player";
 import { haptic } from "../haptics";
+import { useHosts } from "../hosts";
 
-export const tabs = [
+const tabs = [
   { to: "/", label: k("首页"), icon: House, end: true },
   { to: "/media", label: k("媒体"), icon: Library, end: false },
   { to: "/files", label: k("文件"), icon: Folder, end: false },
   { to: "/agent", label: "Agent", icon: Bot, end: false },
   { to: "/hosts", label: k("主机"), icon: Server, end: false },
 ];
+
+// useTabs 是现在要显示的页签：主机收起来时没有它。
+const useTabs = () => {
+  const hosts = useHosts();
+  return tabs.filter((x) => hosts || x.to !== "/hosts");
+};
 
 const mediaKinds = [
   { key: "video", label: k("视频"), icon: Clapperboard },
@@ -171,6 +178,7 @@ function InboxRow({ it, onGo, onSeen }: { it: InboxItem; onGo: () => void; onSee
 }
 
 function BellButton() {
+  const hosts = useHosts();
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
   const [rev, setRev] = useState(0);
@@ -214,7 +222,9 @@ function BellButton() {
         <div className="popover" role="dialog" aria-label={t("消息")}>
           {(n > 0 || news.length === 0) && <div className="popover-head">{t("等你处理")}</div>}
           {n === 0 && news.length === 0 ? (
-            <p className="popover-empty">{t("没有等你处理的事。Hostower 上待批准的命令、Agent 等你确认的操作、失败的下载和主机告警会出现在这里，追的作品有更新、下载完成、有新设备登录也会告诉你。")}</p>
+            <p className="popover-empty">{hosts
+                ? t("没有等你处理的事。Hostower 上待批准的命令、Agent 等你确认的操作、失败的下载和主机告警会出现在这里，追的作品有更新、下载完成、有新设备登录也会告诉你。")
+                : t("没有等你处理的事。Agent 等你确认的操作和失败的下载会出现在这里，追的作品有更新、下载完成、有新设备登录也会告诉你。")}</p>
           ) : (
             todo.map((it) => <InboxRow key={it.id} it={it} onGo={() => setOpen(false)} onSeen={canDismiss(it) ? () => read({ what: "one", id: it.id }) : undefined} />)
           )}
@@ -247,9 +257,10 @@ function Guide() {
   const { pathname, search } = useLocation();
   const kind = new URLSearchParams(search).get("kind") ?? "video";
   const inMedia = pathname === "/media";
+  const shown = useTabs();
   return (
     <nav className="guide" aria-label={t("主导航")}>
-      {tabs.map(({ to, label, icon: Icon, end }) => (
+      {shown.map(({ to, label, icon: Icon, end }) => (
         // 底色只给最具体的那一项：选中“视频”时，“媒体”只加粗
         <div key={to} className={to === "/media" && inMedia ? "gi-box gi-open" : "gi-box"}>
           <NavLink to={to} end={end} className="gi" title={t(label)}>
@@ -317,6 +328,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const back = backKind(pathname);
   const { now } = usePlayer();
+  const shown = useTabs();
   const [mini, setMini] = useState(() => localStorage.getItem("aleph.guide") === "mini");
   const toggle = () =>
     setMini((v) => {
@@ -352,7 +364,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <MiniPlayer />
       <NetBar />
       <nav className="tabbar" aria-label={t("主导航")}>
-        {tabs.map(({ to, label, icon: Icon, end }) => (
+        {shown.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className="tab" onClick={() => haptic("tap")}>
             <Icon size={24} strokeWidth={1.7} aria-hidden />
             {/* 手机上只显示图标（参考 YouTube iOS 的浮动页签栏），文字留给读屏 */}

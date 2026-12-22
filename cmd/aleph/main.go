@@ -86,6 +86,7 @@ func main() {
 	public := flag.String("public-url", "", "对外访问 Aleph 的地址，例如 https://aleph.example.com（反向代理上的地址）。不给时只能用本机回环地址访问")
 	alt := flag.String("alt-urls", "", "备用地址：也能打开 Aleph 的其他公开地址，空格或逗号分隔，必须是 -public-url 的子域名，例如 https://cn.aleph.example.com")
 	remuxGB := flag.Int("remux-cache-gb", 20, "浏览器放不了的视频由 ffmpeg 转成 mp4，转好的文件最多占多少 GB（0 表示不转换）")
+	noHosts := flag.Bool("no-hosts", false, "禁用主机：不能连接 Hostower，界面上也不出现主机的开关、页签和设置（给不管服务器的人单独装一个时用）")
 	reset := flag.Bool("reset-login", false, "清掉密码、动态码、Passkey 和所有会话，然后重新做首次设置（忘了密码或丢了验证器时用）")
 	flag.Parse()
 
@@ -118,6 +119,14 @@ func main() {
 	st, err := store.Open(*data, os.Getenv("ALEPH_KEY"))
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *noHosts {
+		st.DisableHosts()
+	}
+	if *demo && st.Get().Auth.Password == "" { // 检查界面用的，新的数据目录也要看得到主机页
+		if err := st.Update(func(s *store.State) { s.Hosts = true }); err != nil {
+			log.Fatal(err)
+		}
 	}
 	chats, err := store.OpenChats(*data)
 	if err != nil {

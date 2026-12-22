@@ -4,6 +4,7 @@ import { get, send, useGet } from "../../api";
 import type { HostowerSettings } from "../../api";
 import { BrandMark } from "../../components/BrandMark";
 import { ask, toast } from "../../components/Sheet";
+import { useHosts } from "../../hosts";
 import { ago, t, tError } from "../../i18n";
 import { ErrorLine, Label, Switch } from "./parts";
 
@@ -31,6 +32,7 @@ const say = (n: Note) => tError(n.code, n.message);
 
 // UpdatePane 看有没有新版本，选自动还是手动升级。由 Hostower 装的只看，不在这里升级。
 export function UpdatePane({ onSaved }: { onSaved: () => void }) {
+  const hosts = useHosts();
   const loaded = useGet<UpdateState>("/update");
   const ho = useGet<HostowerSettings>("/settings/hostower");
   const [fresh, setFresh] = useState<UpdateState | null>(null);
@@ -83,7 +85,9 @@ export function UpdatePane({ onSaved }: { onSaved: () => void }) {
   const crashed = !!st.failed && st.failed === st.latest;
   const problem = st.error && !working ? say(st.error) : null;
   const when = st.checked_at ? t("{when}检查过", { when: ago(st.checked_at / 1000) }) : t("还没有检查过");
-  const host = st.managed ? ho.data?.hostower : undefined;
+  const host = st.managed && hosts ? ho.data?.hostower : undefined;
+  // 主机收起来时不提 Hostower
+  const reason = st.reason && (st.reason.code === "update_hostower" && !hosts ? t("这个 Aleph 由安装它的工具更新，这里只看有没有新版本。") : say(st.reason));
 
   return (
     <>
@@ -153,7 +157,7 @@ export function UpdatePane({ onSaved }: { onSaved: () => void }) {
           <p className="set-foot">{t("新版本要通过发布签名校验才会用；换过去没能启动，就自动退回原来的版本。")}</p>
         </>
       ) : (
-        st.reason && <p className="set-foot">{say(st.reason)}</p>
+        reason && <p className="set-foot">{reason}</p>
       )}
     </>
   );

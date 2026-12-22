@@ -3,11 +3,13 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -286,10 +288,13 @@ func TestManifest(t *testing.T) {
 	req := httptest.NewRequest("GET", "/manifest.webmanifest", nil)
 	req.Header.Set("Accept-Language", "fr")
 	rec := httptest.NewRecorder()
-	if !manifest(rec, req, root, "manifest.webmanifest") || !strings.Contains(rec.Body.String(), `"name":"Aleph"`) || !strings.Contains(rec.Body.String(), "Rechercher") {
+	if !manifest(rec, req, root, "manifest.webmanifest", true) || !strings.Contains(rec.Body.String(), `"name":"Aleph"`) || !strings.Contains(rec.Body.String(), "Rechercher") {
 		t.Fatalf("清单不对：%s", rec.Body)
 	}
-	if manifest(httptest.NewRecorder(), req, root, "坏的") || manifest(httptest.NewRecorder(), req, root, "没有") {
+	if rec = httptest.NewRecorder(); !strings.Contains(manifestText(rec, req, root, true), `"/hosts"`) || strings.Contains(manifestText(httptest.NewRecorder(), req, root, false), `"/hosts"`) {
+		t.Fatal("主机收起来时快捷入口里不该有它")
+	}
+	if manifest(httptest.NewRecorder(), req, root, "坏的", true) || manifest(httptest.NewRecorder(), req, root, "没有", true) {
 		t.Fatal("读不出来时应该原样发送")
 	}
 }
@@ -367,7 +372,7 @@ func TestJumpNotBlockedByHostower(t *testing.T) {
 	}))
 	t.Cleanup(slow.Close)
 	t.Cleanup(func() { close(free) })
-	h.st.Update(func(st *store.State) { st.Hostower = store.Hostower{URL: slow.URL, MetricsToken: "x"} })
+	h.st.Update(func(st *store.State) { st.Hosts, st.Hostower = true, store.Hostower{URL: slow.URL, MetricsToken: "x"} })
 	go h.do("GET", "/api/v1/hosts", "")
 	<-asked
 	done := make(chan int, 1)
@@ -380,4 +385,119 @@ func TestJumpNotBlockedByHostower(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("快速打开在等 Hostower")
 	}
+}
+
+// 主机收起来：连接还留着，但启动信息、快捷入口、快速打开里都没有它，后台也不再去问 Hostower；放出来又和原来一样。
+func TestHostsHidden(t *testing.T) {
+	h := newHarness(t)
+	shown := func() bool {
+		return strings.Contains(h.do("GET", "/api/v1/boot", "").Body.String(), `"hosts":true`)
+	}
+	if shown() {
+		t.Fatal("新装的、没连 Hostower 的默认不显示主机")
+	}
+	var calls atomic.Int32
+	pending := `{"requests":[{"id":"r1","state":"pending","intent":"重启","createdAt":"2026-12-23T00:00:00Z","targets":[{"host":"web-1"}]}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path == "/metrics" {
+			io.WriteString(w, "hostower_host_up{host=\"web-1\"} 1\n")
+			return
+		}
+		var in struct{ ID any }
+		json.NewDecoder(r.Body).Decode(&in)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": in.ID, "result": map[string]any{"content": []any{map[string]any{"type": "text", "text": pending}}}})
+	}))
+	t.Cleanup(srv.Close)
+	verifyNow(h)
+	if rec := h.do("PUT", "/api/v1/settings/hostower", `{"url":"`+srv.URL+`","metrics_token":"m","mcp_token":"p"}`); rec.Code != http.StatusOK {
+		t.Fatalf("连接 Hostower：%d %s", rec.Code, rec.Body)
+	}
+	if !shown() {
+		t.Fatal("连上以后要显示主机")
+	}
+	h.do("GET", "/api/v1/hosts", "")
+	names := func() string { return h.do("GET", "/api/v1/jump?q=web", "").Body.String() }
+	inbox := func() string { return h.do("GET", "/api/v1/inbox", "").Body.String() }
+	if !strings.Contains(names(), "web-1") || !strings.Contains(inbox(), `"approval"`) {
+		t.Fatalf("显示的时候都该有：%s %s", names(), inbox())
+	}
+
+	if rec := h.do("PUT", "/api/v1/settings/hosts", `{"on":false}`); rec.Code != http.StatusOK || shown() {
+		t.Fatalf("收不起来：%d %s", rec.Code, rec.Body)
+	}
+	before := calls.Load()
+	if strings.Contains(names(), "web-1") || strings.Contains(inbox(), `"approval"`) || h.st.Watched().URL != "" {
+		t.Fatalf("收起来以后不该再提：%s %s", names(), inbox())
+	}
+	h.do("GET", "/api/v1/diagnostics", "")
+	if calls.Load() != before {
+		t.Fatal("收起来以后还在问 Hostower")
+	}
+	if h.st.Hostower().MCPToken != "p" {
+		t.Fatal("连接要留着")
+	}
+	h.do("PUT", "/api/v1/settings/hosts", `{"on":true}`)
+	if !strings.Contains(names(), "web-1") || !strings.Contains(inbox(), `"approval"`) {
+		t.Fatal("放出来以后要和原来一样")
+	}
+}
+
+// 部署时用 -no-hosts 禁用：开关打不开、填对的令牌也连不上、恢复带着令牌的备份也带不进来，一次都不去问 Hostower。
+func TestHostsDisabled(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		io.WriteString(w, "hostower_host_up{host=\"web-1\"} 1\n")
+	}))
+	t.Cleanup(srv.Close)
+	conn := `{"url":"` + srv.URL + `","metrics_token":"m"}`
+
+	// 另一个连着 Hostower 的 Aleph 导出的备份
+	full := newHarness(t)
+	verifyNow(full)
+	if rec := full.do("PUT", "/api/v1/settings/hostower", conn); rec.Code != http.StatusOK {
+		t.Fatalf("连接 Hostower：%d %s", rec.Code, rec.Body)
+	}
+	file := full.do("POST", "/api/v1/backup/export", `{"password":"`+backupPw+`"}`).Body.Bytes()
+
+	h := newHarness(t)
+	verifyNow(h)
+	h.st.Update(func(st *store.State) { // 禁用之前就连着的也一样不能用
+		st.Hosts, st.Hostower = true, store.Hostower{URL: srv.URL, MetricsToken: "mine", MCPToken: "p"}
+	})
+	h.st.DisableHosts()
+	before := calls.Load()
+	for _, x := range [][2]string{{"/api/v1/settings/hosts", `{"on":true}`}, {"/api/v1/settings/hostower", conn}} {
+		if rec := h.do("PUT", x[0], x[1]); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "hosts_disabled") {
+			t.Fatalf("%s 应该被拒绝：%d %s", x[0], rec.Code, rec.Body)
+		}
+	}
+	var in struct{ ID string }
+	json.Unmarshal(h.postForm("/api/v1/backup/inspect", map[string]string{"password": backupPw}, file).Body.Bytes(), &in)
+	if rec := h.do("POST", "/api/v1/backup/restore", `{"id":"`+in.ID+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("恢复：%d %s", rec.Code, rec.Body)
+	}
+	boot := h.do("GET", "/api/v1/boot", "").Body.String()
+	if !strings.Contains(boot, `"hosts":false`) || !strings.Contains(boot, `"no_hosts":true`) || !strings.Contains(boot, `"hostower":false`) {
+		t.Fatalf("启动信息不对：%s", boot)
+	}
+	for _, p := range []string{"/api/v1/hosts", "/api/v1/hosts/tasks", "/api/v1/inbox", "/api/v1/diagnostics", "/api/v1/settings/hostower", "/api/v1/jump?q=web"} {
+		if got := h.do("GET", p, "").Body.String(); strings.Contains(got, "web-1") || strings.Contains(got, srv.URL) {
+			t.Errorf("%s 里不该有主机的东西：%s", p, got)
+		}
+	}
+	if calls.Load() != before {
+		t.Fatalf("禁用以后还去问了 Hostower %d 次", calls.Load()-before)
+	}
+	again, err := store.Open(h.dir, "") // 去掉参数再启动：原来的连接还在，备份里的没有带进来
+	if err != nil || again.Hostower().MetricsToken != "mine" || !again.Get().Hosts {
+		t.Fatalf("原来的连接应该留着：%v", err)
+	}
+}
+
+func manifestText(rec *httptest.ResponseRecorder, req *http.Request, root fstest.MapFS, hosts bool) string {
+	manifest(rec, req, root, "manifest.webmanifest", hosts)
+	return rec.Body.String()
 }

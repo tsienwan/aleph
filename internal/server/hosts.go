@@ -52,7 +52,9 @@ func (h *ho) reset() {
 	h.mu.Unlock()
 }
 
-func (h *ho) demo() bool { return h.o.Demo && h.o.Store.Hostower().URL == "" }
+func (h *ho) demo() bool {
+	return h.o.Demo && h.o.Store.Hostower().URL == "" && !h.o.Store.HostsDisabled()
+}
 
 // hoFail 把 Hostower 的错误变成接口错误。消息是 Hostower 给的原话或我们自己写的说明，按纯文本显示。
 func hoFail(w http.ResponseWriter, err error) {
@@ -84,6 +86,15 @@ func (h *ho) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, hostowerView(h.o.Store.Hostower()))
 }
 
+// locked 在部署时禁用了主机（-no-hosts）时拒绝，返回 true。
+func (h *ho) locked(w http.ResponseWriter) bool {
+	if !h.o.Store.HostsDisabled() {
+		return false
+	}
+	writeErr(w, http.StatusForbidden, "hosts_disabled", "这个 Aleph 在部署时禁用了主机，不能连接 Hostower。")
+	return true
+}
+
 // connect 保存地址和令牌。两个令牌至少填一个；保存前分别试一次，不对就不保存。
 // 留空表示沿用已保存的那个，但地址变了就必须重填，免得改个地址就把令牌发到别处去。
 func (h *ho) connect(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +104,7 @@ func (h *ho) connect(w http.ResponseWriter, r *http.Request) {
 		MCPToken     string `json:"mcp_token"`
 		Clear        string `json:"clear"` // "metrics" 或 "mcp"：去掉其中一个令牌
 	}
-	if !readJSON(w, r, &in) {
+	if h.locked(w) || !readJSON(w, r, &in) {
 		return
 	}
 	base, err := lumibox.CleanURL(in.URL)
@@ -135,12 +146,27 @@ func (h *ho) connect(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.o.Store.SetHostower(next); err != nil {
+	if err := h.o.Store.Update(func(s *store.State) { s.Hostower, s.Hosts = next, true }); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
 	h.reset()
 	writeJSON(w, http.StatusOK, hostowerView(next))
+}
+
+// show 设显不显示主机。收起来时连接还留着，只是不再去读状态、不告警、不提醒审批；再打开就和原来一样。
+func (h *ho) show(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if h.locked(w) || !readJSON(w, r, &in) {
+		return
+	}
+	if err := h.o.Store.Update(func(s *store.State) { s.Hosts = in.On }); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"on": in.On})
 }
 
 func (h *ho) disconnect(w http.ResponseWriter, r *http.Request) {

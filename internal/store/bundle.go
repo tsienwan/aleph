@@ -273,10 +273,14 @@ func (d Data) Check(p *Packed) error {
 // Restore 把现在的数据换成备份里的。登录方式、会话、登录记录和让 Agent 查记忆的密钥保持现在的：
 // 备份之后关掉的密钥、退出的设备，不能因为恢复又生效。
 func (d Data) Restore(p *Packed) error {
+	locked := d.Store.HostsDisabled()
 	if err := d.Store.Update(func(st *State) {
-		auth, recall := st.Auth, st.Recall
+		was := *st
 		*st = clone(p.config)
-		st.Auth, st.Recall = auth, recall
+		st.Auth, st.Recall = was.Auth, was.Recall
+		if locked { // 部署时禁用了主机：备份里的 Hostower 令牌不带进来
+			st.Hosts, st.Hostower = was.Hosts, was.Hostower
+		}
 	}); err != nil {
 		return err
 	}

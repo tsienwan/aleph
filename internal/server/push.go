@@ -382,7 +382,7 @@ func (p *pusher) check(ctx context.Context) {
 	items, unreachable := p.items(ctx)
 	st := p.o.Store.Get()
 	// 没接上的服务不算看过：以后接上时，它那边早就有的事也只记下、不推
-	off := map[string]bool{"hostower": st.Hostower.URL == "", "lumibox": st.Lumibox.URL == ""}
+	off := map[string]bool{"hostower": p.o.Store.Watched().URL == "", "lumibox": st.Lumibox.URL == ""}
 	for _, s := range unreachable {
 		off[s] = true
 	}

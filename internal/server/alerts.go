@@ -53,7 +53,7 @@ func (m *alarms) loop(ctx context.Context) {
 		case <-t.C:
 		}
 		st := m.o.Store.Get()
-		if st.Hostower.URL == "" || st.Hostower.MetricsToken == "" || st.Alerts == (store.Alerts{}) {
+		if m.o.Store.Watched().MetricsToken == "" || st.Alerts == (store.Alerts{}) {
 			m.mu.Lock()
 			clear(m.m)
 			m.mu.Unlock()

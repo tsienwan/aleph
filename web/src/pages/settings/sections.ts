@@ -24,14 +24,19 @@ export type SectionId =
 export interface SectionDef {
   id: SectionId;
   icon: LucideIcon;
-  group: () => string | null;
+  group: (hosts: boolean) => string | null;
   label: () => string;
   lead?: () => string;
-  has?: () => string[]; // 里面有哪些东西：在“快速打开”里搜这些词也找得到这一项
+  has?: (hosts: boolean) => string[]; // 里面有哪些东西：在“快速打开”里搜这些词也找得到这一项。hosts 是部署时有没有放开主机
 }
 
-export const sections: SectionDef[] = [
-  { id: "general", icon: SlidersHorizontal, group: () => null, label: () => t("通用"), has: () => [t("外观"), t("主题色"), t("语言"), t("震动反馈")] },
+const agents = (hosts: boolean) => (hosts ? t("Agent 和主机") : "Agent");
+
+// shownSections 是现在要列出来的几项：主机收起来时没有 Hostower。
+export const shownSections = (hosts: boolean) => sections.filter((s) => hosts || s.id !== "hostower");
+
+const sections: SectionDef[] = [
+  { id: "general", icon: SlidersHorizontal, group: () => null, label: () => t("通用"), has: (hosts) => [t("外观"), t("主题色"), t("语言"), t("震动反馈"), ...(hosts ? [t("主机"), "Hostower"] : [])] },
   {
     id: "sunny",
     icon: Smile,
@@ -79,28 +84,28 @@ export const sections: SectionDef[] = [
   {
     id: "hermes",
     icon: Bot,
-    group: () => t("Agent 和主机"),
+    group: agents,
     label: () => "Hermes",
     lead: () => t("接上以后就能在 Agent 页和 Hermes 聊天；它要做危险的事时会先停下来问你。"),
   },
   {
     id: "openclaw",
     icon: Sparkles,
-    group: () => t("Agent 和主机"),
+    group: agents,
     label: () => "OpenClaw",
     lead: () => t("接上以后就能在 Agent 页和 OpenClaw 聊天。它的对话接口不报告工具进度，也不能在 Aleph 里审批。"),
   },
   {
     id: "codex",
     icon: SquareTerminal,
-    group: () => t("Agent 和主机"),
+    group: agents,
     label: () => "Codex",
     lead: () => t("经 Aleph 节点和另一台机器上的 Codex 聊天：能看到它跑的命令和改的文件，能随时停下。"),
   },
   {
     id: "hostower",
     icon: Server,
-    group: () => t("Agent 和主机"),
+    group: agents,
     label: () => "Hostower",
     lead: () => t("看主机状态，也能派任务；派出去的命令照常由 Hostower 判级，Aleph 不能批准任何请求。"),
     has: () => [t("主机告警"), t("主机状态"), t("派任务")],

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CircleCheck, CircleMinus, CircleX, LoaderCircle, TriangleAlert } from "lucide-react";
 import { get, send } from "../api";
 import { humanSize } from "../files";
+import { useHosts } from "../hosts";
 import { t, tError } from "../i18n";
 import { ask, toast } from "./Sheet";
 
@@ -118,6 +119,7 @@ function detail(c: Check): string {
 }
 
 export function DiagnosticsCard() {
+  const hosts = useHosts();
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -148,7 +150,7 @@ export function DiagnosticsCard() {
         <div className="set-row">
           <span className="row-text">
             <strong>{t("检查连着的服务和数据目录")}</strong>
-            <span>{t("只读，不改设置；查 Hostower 的 MCP 令牌会在 Hostower 留一条审计记录。")}</span>
+            <span>{hosts ? t("只读，不改设置；查 Hostower 的 MCP 令牌会在 Hostower 留一条审计记录。") : t("只读，不改设置。")}</span>
           </span>
           <button type="button" className="btn btn-primary btn-sm" onClick={run} disabled={busy}>
             {busy && <LoaderCircle size={16} className="spin" aria-hidden />} {result ? t("再查一次") : t("开始检查")}

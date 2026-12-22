@@ -17,7 +17,7 @@ func TestStaticPrecompressed(t *testing.T) {
 		"assets/app.js.gz": {Data: []byte("GZ-JS")},
 		"assets/f.woff2":   {Data: []byte("font")},
 	}
-	h := static(root)
+	h := static(root, func(*http.Request) bool { return true })
 	get := func(target, ae string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", target, nil)
 		req.Header.Set("Accept-Encoding", ae)

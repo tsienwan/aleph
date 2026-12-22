@@ -1,8 +1,9 @@
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { authChanged, useBoot } from "./api";
 import { Broken } from "./components/Broken";
 import { Loading } from "./components/Loading";
+import { HostsShown, useHosts } from "./hosts";
 import { useLang } from "./i18n";
 import { Shell } from "./components/Shell";
 import { CodePrompt } from "./components/CodePrompt";
@@ -90,22 +91,24 @@ export default function App() {
   if (!boot.authed) return <Login key={lang} passkey={boot.passkey} onDone={refresh} />;
   return (
     // 播放器在路由外面：换页面时视频不断，离开播放页就在小窗里接着放。
-    <PlayerProvider key={lang}>
-      <Prefetch />
-      <CodePrompt />
-      <Dialogs />
-      <RandomPick />
-      <Broken quiet>
-        <SunnyLayer chat={!!boot.services?.sunny} eye={!!boot.services?.sunny_eye} />
-      </Broken>
-      <Routes>
-        <Route
-          path="/play/:kind/:name"
-          element={<PlayPage />}
-        />
-        <Route path="*" element={<Pages />} />
-      </Routes>
-    </PlayerProvider>
+    <HostsShown value={boot.no_hosts ? "never" : boot.hosts ? "on" : "off"} key={lang}>
+      <PlayerProvider>
+        <Prefetch />
+        <CodePrompt />
+        <Dialogs />
+        <RandomPick />
+        <Broken quiet>
+          <SunnyLayer chat={!!boot.services?.sunny} eye={!!boot.services?.sunny_eye} />
+        </Broken>
+        <Routes>
+          <Route
+            path="/play/:kind/:name"
+            element={<PlayPage />}
+          />
+          <Route path="*" element={<Pages />} />
+        </Routes>
+      </PlayerProvider>
+    </HostsShown>
   );
 }
 
@@ -132,6 +135,7 @@ function PlayPage() {
 // 等新页面的脚本下完才换，网慢的时候看起来就像点了没反应。
 function Pages() {
   const { pathname } = useLocation();
+  const hosts = useHosts();
   return (
     <Shell>
       <Broken at={pathname}>
@@ -141,7 +145,7 @@ function Pages() {
             <Route path="/media" element={<Media />} />
             <Route path="/files" element={<Files />} />
             <Route path="/agent" element={<Agent />} />
-            <Route path="/hosts" element={<Hosts />} />
+            <Route path="/hosts" element={hosts ? <Hosts /> : <Navigate to="/" replace />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/settings/:section" element={<Settings />} />
             <Route path="/search" element={<SearchPage />} />

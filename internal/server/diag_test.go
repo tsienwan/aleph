@@ -40,7 +40,11 @@ func TestDiagnostics(t *testing.T) {
 		return m
 	}
 
-	// 什么都没连时每一项都是 off。
+	// 主机收起来时不提 Hostower；放出来、什么都没连时每一项都是 off。
+	if out, _ := run(); len(out.Checks) != 6 || byID(out.Checks)["hostower_mcp"].ID != "" {
+		t.Fatalf("主机收起来时应该只有 6 项：%+v", out.Checks)
+	}
+	h.st.Update(func(s *store.State) { s.Hosts = true })
 	out, _ := run()
 	if len(out.Checks) != 8 {
 		t.Fatalf("应该有 8 项检查：%+v", out.Checks)

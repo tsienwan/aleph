@@ -104,7 +104,7 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 	// 页面关掉或刷新会取消请求；取到的结果是大家共用的，不跟着取消，否则“被取消”会当成“连不上”缓存起来
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), inboxFetchMax)
 	var wg sync.WaitGroup
-	hc := b.o.Store.Hostower()
+	hc := b.o.Store.Watched()
 	hostKey := ""
 	if hc.URL != "" && hc.MCPToken != "" {
 		hostKey = hc.URL + "\x00" + hc.MCPToken
@@ -153,7 +153,7 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 	b.mu.Unlock()
 	st := b.o.Store.Get()
 	items = append(items, loginItems(st.Auth)...)
-	if b.al != nil {
+	if b.al != nil && st.Hosts { // 刚收起来时，下一次看之前还记着旧的
 		items = append(items, b.al.items()...)
 	}
 	if b.bk != nil {

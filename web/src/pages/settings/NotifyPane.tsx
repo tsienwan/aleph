@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { send, useGet } from "../../api";
 import { toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
+import { useHosts } from "../../hosts";
 import { ago, k, t, useLang } from "../../i18n";
 import { PushDenied, currentSub, isIOS, permission, pushSupported, standalone, subscribe, unsubscribe } from "../../push";
 import type { PushConf } from "../../push";
@@ -21,9 +22,13 @@ const pushEvents = [
   { key: "login", label: k("登录提醒"), hint: k("有新设备登录，或者有人连着输错密码") },
 ];
 
+// 主机收起来时不会有这两类事，不列出来；选过什么照样留着
+const hostEvents = ["approval", "host"];
+
 // NotifyPane 管推送通知：这台设备开不开、推哪几类事、哪些设备在收。
 export function NotifyPane({ onSaved }: { onSaved: () => void }) {
   const lang = useLang();
+  const hosts = useHosts();
   const [rev, setRev] = useState(0);
   const { data: conf, error: loadError } = useGet<PushConf>("/push", rev);
   const [mine, setMine] = useState<string | null | undefined>(undefined); // 这台设备的推送地址；undefined 是还没查
@@ -143,7 +148,7 @@ export function NotifyPane({ onSaved }: { onSaved: () => void }) {
 
       <Label>{t("推送哪些事")}</Label>
       <div className="set-group">
-        {pushEvents.map((e) => (
+        {pushEvents.filter((e) => hosts || !hostEvents.includes(e.key)).map((e) => (
           <div key={e.key} className="set-row">
             <span className="row-text">
               <strong>{t(e.label)}</strong>

@@ -1,6 +1,5 @@
 import { ChevronRight, KeyRound, LoaderCircle, Server } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { send, useGet } from "../../api";
 import type { HostowerSettings } from "../../api";
 import { Sheet, ask, toast } from "../../components/Sheet";
@@ -186,14 +185,12 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
 
 // ---------- 用 Hostower 一键开启 Agent 接口 ----------
 
-// Hostower 的“一键开启 Agent 接口”页面传回来的结果。结果里没有密钥，密钥是 Aleph 自己生成的那份。
+// Hostower 的“一键开启 Agent 接口”页面传回来的结果，只取连上它要用的。结果里没有密钥，密钥是 Aleph 自己生成的那份；
+// 是哪台主机、哪个实例也不取。
 export interface LinkResult {
   ok: boolean;
   error?: string;
   kind?: string;
-  host?: string;
-  instance?: string;
-  bind?: string;
   port?: number;
   url?: string;
 }
@@ -246,9 +243,6 @@ function linkAgent(
           ok: !!m.ok,
           error: m.error,
           kind: m.kind,
-          host: m.host,
-          instance: m.instance,
-          bind: m.bind,
           port: m.port,
           url: m.url,
         });
@@ -262,7 +256,19 @@ function linkAgent(
   });
 }
 
-// HostowerRow 是“连接方式”里“用 Hostower 一键开启”那一行：连上了 Hostower 才能用；没连上时点它去连 Hostower。
+// hostowerOrigin 取出 Hostower 的来源。密钥要交给它，所以只认 https；本机回环地址可以用 http。看不懂时返回空。
+function hostowerOrigin(raw: string): string {
+  try {
+    const u = new URL(raw.trim());
+    const local = u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+    return (u.protocol === "https:" || local) && !u.username && !u.password ? u.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+// HostowerRow 是“连接方式”里“用 Hostower 一键开启”那一行。它只用 Hostower 的网址打开那边的页面，由所有者在那里登录、批准，
+// 用不到令牌，也读不到主机，所以主机收起来、甚至在部署时禁用了也照样能用。没连着 Hostower 时，点它先填网址（不保存）。
 export function HostowerRow({
   kind,
   onDone,
@@ -274,35 +280,14 @@ export function HostowerRow({
 }) {
   const ho = useGet<HostowerSettings>("/settings/hostower");
   const [state, setState] = useState<"idle" | "open" | "wait">("idle");
-  const h = ho.data?.hostower;
-  const body = (sub: string, badge: boolean) => (
-    <>
-      <Tile icon={Server} />
-      <span className="row-text">
-        <strong>
-          {t("用 Hostower 一键开启")}
-          {badge && <span className="set-badge">{t("推荐")}</span>}
-        </strong>
-        <span>{sub}</span>
-      </span>
-      {state === "idle" ? (
-        <ChevronRight size={18} aria-hidden className="set-chev" />
-      ) : (
-        <LoaderCircle size={18} aria-hidden className="spin set-chev" />
-      )}
-    </>
-  );
-  if (!h || !h.connected || !h.url) {
-    return (
-      <Link to="/settings/hostower" className="set-row set-row-link">
-        {body(t("要先在设置里连上 Hostower"), false)}
-      </Link>
-    );
-  }
-  const start = async () => {
+  const [addr, setAddr] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [bad, setBad] = useState<string | null>(null);
+  const known = ho.data?.hostower.url ?? "";
+  const start = async (url: string) => {
     setState("open");
     const key = randomKey(); // 64 位十六进制，符合 Hostower 对密钥格式的要求
-    const r = await linkAgent(h.url, kind, key, () => setState("wait"));
+    const r = await linkAgent(url, kind, key, () => setState("wait"));
     setState("idle");
     if (r.ok) onDone(key, r);
     else onError(linkError(r.error));
@@ -314,9 +299,56 @@ export function HostowerRow({
         ? t("等 Hostower 批准和执行…")
         : t("在 Hostower 上打开接口服务，地址和密钥自动填好");
   return (
-    <button type="button" className="set-row set-row-btn" disabled={state !== "idle"} onClick={start}>
-      {body(sub, true)}
-    </button>
+    <>
+      <button type="button" className="set-row set-row-btn" disabled={state !== "idle"} onClick={() => (known ? start(known) : setAsking(true))}>
+        <Tile icon={Server} />
+        <span className="row-text">
+          <strong>
+            {t("用 Hostower 一键开启")}
+            {known && <span className="set-badge">{t("推荐")}</span>}
+          </strong>
+          <span>{sub}</span>
+        </span>
+        {state === "idle" ? (
+          <ChevronRight size={18} aria-hidden className="set-chev" />
+        ) : (
+          <LoaderCircle size={18} aria-hidden className="spin set-chev" />
+        )}
+      </button>
+      {asking && (
+        <Sheet title={t("用 Hostower 一键开启")} keep onClose={() => setAsking(false)}>
+          <form
+            className="set-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const origin = hostowerOrigin(addr);
+              if (!origin) return setBad(t("地址必须是 https 开头的网址（只有本机可以用 http）。"));
+              setBad(null);
+              setAsking(false);
+              void start(origin);
+            }}
+          >
+            <label className="field">
+              <span>{t("地址")}</span>
+              <input
+                type="url"
+                inputMode="url"
+                required
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://hostower.example.com"
+                value={addr}
+                onChange={(e) => setAddr(e.target.value)}
+              />
+            </label>
+            <p className="set-note">{t("会打开 Hostower 的页面，由它的所有者登录并批准。这里只用这个地址，不需要令牌，也不会带来主机的数据。")}</p>
+            <ErrorLine error={bad} />
+            <FormActions busy={false} busyLabel={t("正在连接…")} label={t("打开 Hostower")} onCancel={() => setAsking(false)} />
+          </form>
+        </Sheet>
+      )}
+    </>
   );
 }
 

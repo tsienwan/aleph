@@ -119,6 +119,12 @@ var migrations = []func(raw map[string]any){
 			p["events"] = append(events, "host", "login")
 		}
 	},
+	// 20 → 21：加上显不显示主机的开关；已经连着 Hostower 的开着，没连的收起来。
+	func(raw map[string]any) {
+		h, _ := raw["hostower"].(map[string]any)
+		u, _ := h["url"].(string)
+		raw["hosts"] = u != ""
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -377,6 +383,7 @@ type State struct {
 	Version   int             `json:"version"`
 	Lumibox   Lumibox         `json:"lumibox"`
 	Hostower  Hostower        `json:"hostower"`
+	Hosts     bool            `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
 	Hermes    Hermes          `json:"hermes"`
 	Providers map[string]bool `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
 	OpenClaw  AgentConn       `json:"openclaw"`         // 到 OpenClaw 网关的连接，Key 是网关令牌
@@ -449,6 +456,8 @@ type Store struct {
 	snap cipher.AEAD // 本机快照也另用一把
 	mu   sync.RWMutex
 	s    State
+
+	noHosts bool // 部署时禁用了主机，见 DisableHosts
 }
 
 // Open 打开数据目录里的设置，目录不存在时创建。
@@ -549,7 +558,26 @@ func (s *Store) Dir() string { return filepath.Dir(s.path) }
 func (s *Store) Get() State {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return clone(s.s)
+	st := clone(s.s)
+	if s.noHosts {
+		st.Hosts, st.Hostower = false, Hostower{}
+	}
+	return st
+}
+
+// DisableHosts 在部署时禁用主机（启动参数 -no-hosts），启动时调一次。之后从这里读不到 Hostower 的地址和令牌，
+// 所以没有哪个功能能去问它；已经存着的连接留在盘上，去掉这个参数就回来。
+func (s *Store) DisableHosts() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noHosts = true
+}
+
+// HostsDisabled 说主机是不是在部署时禁用了。
+func (s *Store) HostsDisabled() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.noHosts
 }
 
 // Update 修改设置并写盘；写盘失败时内存里的设置不变。
@@ -646,6 +674,19 @@ func (s *Store) SetLumibox(lb Lumibox) error {
 func (s *Store) Hostower() Hostower {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.noHosts {
+		return Hostower{}
+	}
+	return s.s.Hostower
+}
+
+// Watched 返回后台要去问的那个 Hostower：没有连接、或者主机收起来了，就是空的。
+func (s *Store) Watched() Hostower {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.s.Hosts || s.noHosts {
+		return Hostower{}
+	}
 	return s.s.Hostower
 }
 

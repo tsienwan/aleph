@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -264,7 +265,10 @@ type diag struct {
 
 func (d diag) handle(w http.ResponseWriter, r *http.Request) {
 	checks := []func(context.Context) diagCheck{
-		d.a.checkLumibox, d.a.checkIndexer, d.hw.checkMetrics, d.hw.checkMCP, d.ch.checkHermes, d.ch.checkClaw, d.ch.checkCodex, d.a.checkFFmpeg,
+		d.a.checkLumibox, d.a.checkIndexer, d.ch.checkHermes, d.ch.checkClaw, d.ch.checkCodex, d.a.checkFFmpeg,
+	}
+	if d.a.o.Store.Get().Hosts {
+		checks = slices.Insert(checks, 2, d.hw.checkMetrics, d.hw.checkMCP)
 	}
 	out := make([]diagCheck, len(checks))
 	var wg sync.WaitGroup

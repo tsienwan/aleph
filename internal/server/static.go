@@ -65,7 +65,8 @@ func servePre(w http.ResponseWriter, r *http.Request, root fs.FS, name string) b
 }
 
 // static 提供嵌入的前端：存在的文件原样返回（有压缩好的就发压缩好的），其余路径交给单页应用的 index.html。
-func static(root fs.FS) http.Handler {
+// hosts 说来的这个人看不看得到主机：登录了、而且没有收起来。没登录时应用清单里不提主机。
+func static(root fs.FS, hosts func(*http.Request) bool) http.Handler {
 	if root == nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "前端还没有构建：先在 web 目录里运行 npm run build", http.StatusServiceUnavailable)
@@ -81,7 +82,7 @@ func static(root fs.FS) http.Handler {
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")
 				}
-				if name == "manifest.webmanifest" && manifest(w, r, root, name) {
+				if name == "manifest.webmanifest" && manifest(w, r, root, name, hosts(r)) {
 					return
 				}
 				if !servePre(w, r, root, name) {

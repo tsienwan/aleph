@@ -236,6 +236,9 @@ func (c *chat) summaries() []chatSummary {
 
 // names 是最近一次读到的主机名；还没读过时是空的，不为了找名字专门去问一次。
 func (h *ho) names() []string {
+	if !h.o.Store.Get().Hosts {
+		return []string{}
+	}
 	if h.demo() {
 		out := []string{}
 		for _, x := range demoHosts() {

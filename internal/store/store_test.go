@@ -110,3 +110,18 @@ func TestMigratePushEvents(t *testing.T) {
 		t.Fatalf("重新打开读不回密钥：%v", err)
 	}
 }
+
+// 主机的开关：已经连着 Hostower 的升级以后照样看得到，没连的收起来。
+func TestMigrateHosts(t *testing.T) {
+	for conf, want := range map[string]bool{`{}`: false, `{"url":"https://hostower.example.com"}`: true} {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"version":20,"hostower":`+conf+`}`), 0o600)
+		s, err := Open(dir, "x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Get().Hosts != want {
+			t.Errorf("%s：应该是 %v", conf, want)
+		}
+	}
+}

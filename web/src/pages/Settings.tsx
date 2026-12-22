@@ -8,6 +8,7 @@ import { DiagnosticsCard } from "../components/Diagnostics";
 import { useMedia } from "../components/ui";
 import { pref } from "../companion/prefs";
 import { hapticsOn } from "../haptics";
+import { useHosts } from "../hosts";
 import { ago, getLangChoice, languages, t } from "../i18n";
 import type { PasskeyList } from "../passkey";
 import type { PushConf } from "../push";
@@ -32,7 +33,7 @@ import type { SunnyConf } from "./settings/SunnyPane";
 import { UpdatePane } from "./settings/UpdatePane";
 import type { UpdateState } from "./settings/UpdatePane";
 import { Label, Status, Tile, hostOf, themes } from "./settings/parts";
-import { sections } from "./settings/sections";
+import { shownSections } from "./settings/sections";
 import type { SectionDef, SectionId } from "./settings/sections";
 
 // 设置页分成几项：手机上先列出各项、点进去看一项；电脑上左边是目录、右边是当前这一项。
@@ -115,10 +116,10 @@ function useSummaries(lb: Lumibox | undefined, rev: number): Record<SectionId, S
   };
 }
 
-function grouped(): { group: string | null; items: SectionDef[] }[] {
+function grouped(hosts: boolean): { group: string | null; items: SectionDef[] }[] {
   const out: { group: string | null; items: SectionDef[] }[] = [];
-  for (const s of sections) {
-    const g = s.group();
+  for (const s of shownSections(hosts)) {
+    const g = s.group(hosts);
     const last = out[out.length - 1];
     if (last && last.group === g) last.items.push(s);
     else out.push({ group: g, items: [s] });
@@ -128,12 +129,13 @@ function grouped(): { group: string | null; items: SectionDef[] }[] {
 
 // SettingsIndex 是手机上的设置首页：分组列出各项，每项带状态和一行小字，点进去是那一项。
 function SettingsIndex({ sums }: { sums: Record<SectionId, Summary> }) {
+  const hosts = useHosts();
   return (
     <div className="page set-index">
       <header className="page-head">
         <h1>{t("设置")}</h1>
       </header>
-      {grouped().map(({ group, items }, i) => (
+      {grouped(hosts).map(({ group, items }, i) => (
         <div key={group ?? i}>
           {group && <Label>{group}</Label>}
           <div className="set-group">
@@ -161,6 +163,7 @@ function SettingsIndex({ sums }: { sums: Record<SectionId, Summary> }) {
 export default function Settings() {
   const { section } = useParams();
   const { boot } = useBoot();
+  const hosts = useHosts();
   const wide = useMedia("(min-width: 900px)");
   const loaded = useGet<SettingsData>("/settings");
   const [saved, setSaved] = useState<SettingsData | null>(null);
@@ -175,6 +178,7 @@ export default function Settings() {
     window.scrollTo({ top: 0 });
   }, [section]);
 
+  const sections = shownSections(hosts);
   const cur = sections.find((s) => s.id === section);
   if (section && !cur) return <Navigate to="/settings" replace />;
   const id: SectionId | null = cur?.id ?? (wide ? "general" : null);
@@ -264,7 +268,7 @@ export default function Settings() {
     <div className="page set-split">
       <nav className="set-nav" aria-label={t("设置")}>
         <h1>{t("设置")}</h1>
-        {grouped().map(({ group, items }, i) => (
+        {grouped(hosts).map(({ group, items }, i) => (
           <div key={group ?? i} className="set-nav-group">
             {group && <h3 className="set-label">{group}</h3>}
             {items.map((s) => {

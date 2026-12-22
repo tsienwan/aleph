@@ -39,8 +39,8 @@ func headerLang(header string) string {
 	return "en"
 }
 
-// manifest 发应用清单，加上这种语言的快捷入口。读不出来时返回 false，由调用方原样发送。
-func manifest(w http.ResponseWriter, r *http.Request, root fs.FS, name string) bool {
+// manifest 发应用清单，加上这种语言的快捷入口。hosts 是要不要带上“主机”。读不出来时返回 false，由调用方原样发送。
+func manifest(w http.ResponseWriter, r *http.Request, root fs.FS, name string, hosts bool) bool {
 	raw, err := fs.ReadFile(root, name)
 	if err != nil {
 		return false
@@ -52,6 +52,9 @@ func manifest(w http.ResponseWriter, r *http.Request, root fs.FS, name string) b
 	lang := headerLang(r.Header.Get("Accept-Language"))
 	var list []map[string]any
 	for i, text := range shortcutText[lang] {
+		if shortcutURL[i] == "/hosts" && !hosts {
+			continue
+		}
 		list = append(list, map[string]any{
 			"name": text, "url": shortcutURL[i],
 			"icons": []map[string]string{{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"}},
@@ -63,7 +66,7 @@ func manifest(w http.ResponseWriter, r *http.Request, root fs.FS, name string) b
 		return false
 	}
 	w.Header().Set("Content-Type", preTypes[".webmanifest"])
-	w.Header().Set("Vary", "Accept-Language")
+	w.Header().Set("Vary", "Accept-Language, Cookie")
 	w.Write(out)
 	return true
 }

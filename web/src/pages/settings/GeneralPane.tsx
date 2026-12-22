@@ -1,6 +1,11 @@
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useGet } from "../../api";
+import type { HostowerSettings } from "../../api";
+import { toast } from "../../components/Sheet";
 import { canVibrate, haptic, hapticsOn, setHaptics } from "../../haptics";
+import { showHosts, useHosts, useHostsAllowed } from "../../hosts";
 import { k, t } from "../../i18n";
 import { accents, getAccent, getTheme, setAccent, setTheme } from "../../theme";
 import type { Accent, ThemeChoice } from "../../theme";
@@ -9,7 +14,49 @@ import { Label, Switch, themes } from "./parts";
 
 const accentNames: Record<Accent, string> = { default: k("默认"), violet: k("紫罗兰"), pink: k("樱粉"), orange: k("橘子"), teal: k("薄荷") };
 
+// HostsGroup 是要不要显示主机的开关。打开了还没连 Hostower 时，下面多一行带你去连。
+function HostsGroup() {
+  const on = useHosts();
+  const { data } = useGet<HostowerSettings>("/settings/hostower");
+  const [busy, setBusy] = useState(false);
+  const change = async (v: boolean) => {
+    haptic("tap");
+    setBusy(true);
+    try {
+      await showHosts(v);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Label>{t("功能")}</Label>
+      <div className="set-group">
+        <div className="set-row">
+          <span className="row-text">
+            <strong>{t("主机")}</strong>
+            <span>{t("连上 Hostower，看服务器状态、派任务、收告警。关着时，相关的页签、设置和提醒都收起来。")}</span>
+          </span>
+          <Switch on={on} label={t("主机")} disabled={busy} onChange={change} />
+        </div>
+        {on && data && !data.hostower.connected && (
+          <Link to="/settings/hostower" className="set-row set-row-link">
+            <span className="row-text">
+              <strong>{t("连接 Hostower")}</strong>
+              <span>{t("要用到两个令牌，都在 Hostower 的网页上签发")}</span>
+            </span>
+            <ChevronRight size={18} aria-hidden className="set-chev" />
+          </Link>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function GeneralPane() {
+  const allowed = useHostsAllowed();
   const [accent, pickAccent] = useState<Accent>(getAccent);
   const [theme, setChoice] = useState<ThemeChoice>(getTheme);
   const [vibrate, setVibrate] = useState(hapticsOn);
@@ -70,6 +117,7 @@ export function GeneralPane() {
       <div className="set-group set-gap">
         <LangRow />
       </div>
+      {allowed && <HostsGroup />}
       <Label>{t("这台设备")}</Label>
       <div className="set-group">
         <div className="set-row">

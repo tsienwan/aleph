@@ -72,6 +72,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 			out["version"] = o.Version
 			out["demo"] = o.Demo && st.Lumibox.URL == ""
 			out["remux"] = a.rx.available()
+			out["hosts"] = st.Hosts
+			out["no_hosts"] = o.Store.HostsDisabled()
 			out["services"] = map[string]bool{"lumibox": st.Lumibox.URL != "", "hostower": st.Hostower.URL != "" || (o.Demo && st.Lumibox.URL == ""), "hermes": st.Hermes.URL != "", "openclaw": st.OpenClaw.URL != "", "codex": st.Codex.URL != "", "sunny": st.Sunny.URL != "", "sunny_eye": st.Sunny.Eye.Model != ""}
 		}
 		writeJSON(w, http.StatusOK, out)
@@ -274,6 +276,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("DELETE /api/v1/sunny/chat", su.clear)
 	api.HandleFunc("PUT /api/v1/settings/hostower", au.fresh(hw.connect))
 	api.HandleFunc("DELETE /api/v1/settings/hostower", au.fresh(hw.disconnect))
+	api.HandleFunc("PUT /api/v1/settings/hosts", hw.show)
 	api.HandleFunc("GET /api/v1/hosts", hw.list)
 	api.HandleFunc("POST /api/v1/hosts/classify", hw.classify)
 	api.HandleFunc("GET /api/v1/hosts/tasks", hw.tasks)
@@ -311,7 +314,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	mux.Handle("/api/", guard(o.site, gate))
 	// 给 Agent 下载附件用的链接：不用登录，靠签名和过期时间保护（见 attach.go）。
 	mux.HandleFunc("GET /agent-files/{id}/{name}", ch.agentFile)
-	mux.Handle("/", static(o.Static))
+	mux.Handle("/", static(o.Static, func(r *http.Request) bool { return o.Store.Get().Hosts && au.authed(r) }))
 	return au, su, headers(o.site, mux)
 }
 

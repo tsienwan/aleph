@@ -13,6 +13,8 @@ export interface Boot {
   version?: string;
   demo?: boolean;
   remux?: boolean; // 服务器上有 ffmpeg，浏览器放不了的视频可以转换
+  hosts?: boolean; // 要不要显示主机，见 hosts.ts
+  no_hosts?: boolean; // 部署时禁用了主机
   services?: Record<ServiceKey, boolean>;
 }
 
