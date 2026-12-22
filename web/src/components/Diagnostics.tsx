@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { CircleCheck, CircleMinus, CircleX, LoaderCircle, TriangleAlert } from "lucide-react";
-import { get } from "../api";
+import { get, send } from "../api";
 import { humanSize } from "../files";
 import { t, tError } from "../i18n";
-import { toast } from "./Sheet";
+import { ask, toast } from "./Sheet";
 
 // 连接诊断：一键检查连着的服务、ffmpeg 和数据目录。不自动跑，因为检查 Hostower 的 MCP 令牌会在 Hostower 留一条审计。
 
@@ -19,7 +19,7 @@ interface Check {
 }
 
 interface Usage {
-  id: "remux" | "attachments" | "meta" | "other";
+  id: "remux" | "covers" | "attachments" | "meta" | "backups" | "other";
   bytes: number;
   files: number;
 }
@@ -50,9 +50,17 @@ export function sandboxName(s: string): string {
 
 const usageNames: Record<Usage["id"], () => string> = {
   remux: () => t("转换好的视频"),
+  covers: () => t("缩小的封面"),
   attachments: () => t("聊天附件"),
   meta: () => t("联网查来的封面和简介"),
+  backups: () => t("自动留的备份"),
   other: () => t("设置和聊天记录"),
+};
+
+// 清掉也不会丢东西的两类：下次要用时会重新生成
+const clearable: Partial<Record<Usage["id"], () => string>> = {
+  remux: () => t("清掉转换好的视频？以后再看要重新转换一次。"),
+  covers: () => t("清掉缩小的封面？打开页面时会重新做。"),
 };
 
 const stateWords: Record<State, () => string> = {
@@ -123,6 +131,17 @@ export function DiagnosticsCard() {
     }
   };
 
+  const clear = async (id: Usage["id"]) => {
+    if (!(await ask(clearable[id]!(), t("清掉")))) return;
+    try {
+      const { freed } = await send<{ freed: number }>("POST", "/storage/clear", { what: id });
+      setResult((r) => r && { ...r, storage: { ...r.storage, total: Math.max(0, r.storage.total - freed), free: r.storage.free < 0 ? r.storage.free : r.storage.free + freed, parts: r.storage.parts.map((p) => (p.id === id ? { ...p, bytes: Math.max(0, p.bytes - freed), files: p.bytes <= freed ? 0 : p.files } : p)) } });
+      toast.ok(t("腾出了 {size}", { size: humanSize(freed) }));
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
   return (
     <>
       <div className="set-group diag-run">
@@ -164,7 +183,12 @@ export function DiagnosticsCard() {
                 <strong>{usageNames[u.id]()}</strong>
                 <span>{t("{n} 个文件", { n: u.files })}</span>
               </div>
-              <span className="mono">{humanSize(u.bytes)}</span>
+              {clearable[u.id] && u.bytes > 0 && (
+                <button type="button" className="btn btn-soft btn-sm diag-clear" onClick={() => clear(u.id)}>
+                  {t("清掉")}
+                </button>
+              )}
+              <span className="mono diag-size">{humanSize(u.bytes)}</span>
             </div>
           ))}
           <div className="row">

@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import { ChevronsUpDown, Fingerprint, KeyRound, Languages, Monitor, Moon, Sun } from "lucide-react";
 import { send } from "../api";
 import { PickMenu } from "../components/PickMenu";
+import { SecondField } from "../components/SecondField";
 import { getLangChoice, languages, setLangChoice, t, useLang } from "../i18n";
 import { passkeyLogin, passkeySupported } from "../passkey";
 import { getTheme, setTheme } from "../theme";
@@ -84,21 +85,13 @@ function useSubmit(action: () => Promise<void>) {
   return { busy, error, run, setError };
 }
 
-function CodeField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="field">
-      <span>{t("动态码")}</span>
-      <input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code" placeholder="000000" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))} />
-    </label>
-  );
-}
-
 // Login 一次只显示一种登录方式：添加过 Passkey 的设备先用 Passkey，密码放在“其他登录方式”里。
 export function Login({ passkey, onDone }: { passkey: boolean; onDone: () => void }) {
   const canPasskey = passkey && passkeySupported();
   const [way, setWay] = useState<"passkey" | "password">(canPasskey ? "passkey" : "password");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  const [spare, setSpare] = useState(false); // 验证器丢了，用恢复码
   const form = useSubmit(async () => {
     await send("POST", "/auth/login", { password, code });
     onDone();
@@ -129,7 +122,7 @@ export function Login({ passkey, onDone }: { passkey: boolean; onDone: () => voi
       sub={t("请先验证身份")}
       note={t("继续之前，需要确认是你本人。")}
       title={t("登录")}
-      hint={way === "passkey" ? t("用面容、指纹或设备密码确认是你。") : t("输入密码，和验证器里现在显示的 6 位数字。")}
+      hint={way === "passkey" ? t("用面容、指纹或设备密码确认是你。") : spare ? t("输入密码，和一个还没用过的恢复码。") : t("输入密码，和验证器里现在显示的 6 位数字。")}
     >
       {way === "passkey" ? (
         <div className="form">
@@ -146,10 +139,21 @@ export function Login({ passkey, onDone }: { passkey: boolean; onDone: () => voi
             {/* 自己点进来的，直接开始输入；一打开就是这个表单时，只在有鼠标的设备上自动选中，手机上不弹键盘 */}
             <input type="password" required autoFocus={canPasskey || matchMedia("(hover: hover)").matches} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
-          <CodeField value={code} onChange={setCode} />
+          <SecondField spare={spare} value={code} onChange={setCode} />
           {errorLine}
           <button type="submit" className="btn btn-primary btn-block" disabled={form.busy}>
             {form.busy ? t("正在登录…") : t("登录")}
+          </button>
+          <button
+            type="button"
+            className="set-text-btn auth-spare"
+            onClick={() => {
+              setSpare(!spare);
+              setCode("");
+              form.setError(null);
+            }}
+          >
+            {spare ? t("用动态码") : t("验证器不在身边？用恢复码")}
           </button>
         </form>
       )}
@@ -218,8 +222,8 @@ export function Setup({ onDone }: { onDone: () => void }) {
         <a className="btn btn-soft btn-block" href={totp.uri}>
           {t("在这台设备的验证器应用里打开")}
         </a>
-        <p className="form-hint">{t("密钥只显示这一次。验证器丢了的话，只能在服务器上用 -reset-login 重新设置。")}</p>
-        <CodeField value={code} onChange={setCode} />
+        <p className="form-hint">{t("密钥只显示这一次。登录以后到“设置 → 登录与设备”生成一组恢复码，验证器丢了也能进来。")}</p>
+        <SecondField spare={false} value={code} onChange={setCode} />
         {finish.error && (
           <p className="form-error" role="alert">
             {finish.error}

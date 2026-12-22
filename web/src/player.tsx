@@ -6,6 +6,7 @@ import { get, send } from "./api";
 import type { Boot, Part, RemuxJob, Tweak } from "./api";
 import { useCoverColor, useTint } from "./color";
 import { t } from "./i18n";
+import { netBack, netDown, suspect } from "./net";
 import { haptic } from "./haptics";
 import { decodeText } from "./files";
 import { parseSubtitle, pickSubtitle } from "./subs";
@@ -90,17 +91,81 @@ export async function remuxReady(n: Pick<Now, "dir" | "name" | "part">, onProgre
 export const watchPath = (n: Pick<Now, "dir" | "name" | "part">) =>
   `/play/video/${encodeURIComponent(n.name)}?dir=${encodeURIComponent(n.dir)}&part=${encodeURIComponent(n.part)}`;
 
-// 进度随手记下，失败了也不打扰人；keepalive 让离开页面时的那一次也能发出去。
-// 小葵在旁边陪着的时候一并告诉后端在看什么（title）、看完这一集算不算看完整部（whole），她会记得一起看过。
-export function saveProgress(kind: string, dir: string, name: string, part: string, pos: number, total: number, title = "", whole = false) {
-  const sunny = !!title && ctl.present;
-  fetch("/api/v1/progress", {
+// today 是看的人这边的日期（2026-05-20 这样），足迹按它归到哪一天。
+export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// 进度先记在本机，后端说收到了才删；每部作品只留最后一次。没网、Aleph 没起来或者页面先关了，下次打开或又连上时补报。
+// at 是当时的时间，后端拿它和别的设备上报的比，不会用旧的盖掉新的。
+const lateKey = "aleph.progress.late";
+type Report = Record<string, unknown>;
+type Late = Record<string, Report>;
+
+function late(): Late {
+  try {
+    return (JSON.parse(localStorage.getItem(lateKey) ?? "{}") as Late) || {};
+  } catch {
+    return {};
+  }
+}
+
+function setLate(next: Late) {
+  try {
+    if (Object.keys(next).length) localStorage.setItem(lateKey, JSON.stringify(next));
+    else localStorage.removeItem(lateKey);
+  } catch {
+    // 本机存不下就算了
+  }
+}
+
+// deliver 报一次进度，收到了就把本机记的那一份删掉（期间又记了新的就留着新的）。
+// 要设超时：网络突然没了时浏览器可能还以为旧连接连着，请求会一直等着、不报错。
+async function deliver(key: string, kept: Report, body: Report): Promise<boolean> {
+  const res = await fetch("/api/v1/progress", {
     method: "PUT",
     credentials: "same-origin",
     keepalive: true,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind, dir, name, part, pos, total, ...(sunny && { sunny, title, whole }) }),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
   }).catch(() => null);
+  if (!res || (res.status >= 502 && res.status <= 504)) suspect(); // 前面有反向代理时，Aleph 没起来是 502 到 504
+  if (res?.status === 401) return false; // 登录过期：留着，登录以后再报
+  if (!res || res.status >= 500) {
+    again();
+    return false;
+  }
+  wait = firstWait;
+  const left = late();
+  if (JSON.stringify(left[key]) === JSON.stringify(kept)) {
+    delete left[key];
+    setLate(left);
+  }
+  return true;
+}
+
+// again 过一会儿再报一次，越等越久。断得很短、页面还没发现就又通了的时候靠它；真断了就等 netBack。
+const firstWait = 8000;
+let wait = firstWait;
+let retry = 0;
+function again() {
+  window.clearTimeout(retry);
+  retry = window.setTimeout(() => !netDown() && void flushLate(), wait);
+  wait = Math.min(wait * 2, 300_000);
+}
+
+async function flushLate() {
+  for (const [key, kept] of Object.entries(late())) if (!(await deliver(key, kept, kept))) return;
+}
+
+// 进度随手记下，失败了也不打扰人；keepalive 让离开页面时的那一次也能发出去。
+// whole 是看完这一集算不算看完整部；小葵在旁边陪着的时候一并告诉后端在看什么（title），她会记得一起看过。
+export function saveProgress(kind: string, dir: string, name: string, part: string, pos: number, total: number, title = "", whole = false) {
+  const sunny = !!title && ctl.present;
+  const body = { kind, dir, name, part, pos, total, whole, day: today(), ...(sunny && { sunny, title }) };
+  const key = `${kind}\x00${dir}\x00${name}`;
+  const kept = { ...body, at: Math.floor(Date.now() / 1000) };
+  setLate({ ...late(), [key]: kept });
+  void deliver(key, kept, body);
 }
 
 // 只有一个文件，或者正在放最后一集
@@ -118,6 +183,11 @@ const fadeSecs = 12;
 const same = (a: Now | null, b: Pick<Now, "dir" | "name" | "part">) => !!a && a.dir === b.dir && a.name === b.name && a.part === b.part;
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    void flushLate();
+    window.addEventListener(netBack, flushLate);
+    return () => window.removeEventListener(netBack, flushLate);
+  }, []);
   const [video] = useState(() => {
     const v = document.createElement("video");
     v.playsInline = true;

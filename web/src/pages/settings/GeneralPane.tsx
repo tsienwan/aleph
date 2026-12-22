@@ -1,13 +1,16 @@
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { canVibrate, haptic, hapticsOn, setHaptics } from "../../haptics";
-import { t } from "../../i18n";
-import { getTheme, setTheme } from "../../theme";
-import type { ThemeChoice } from "../../theme";
+import { k, t } from "../../i18n";
+import { accents, getAccent, getTheme, setAccent, setTheme } from "../../theme";
+import type { Accent, ThemeChoice } from "../../theme";
 import { LangRow } from "./LangRow";
 import { Label, Switch, themes } from "./parts";
 
+const accentNames: Record<Accent, string> = { default: k("默认"), violet: k("紫罗兰"), pink: k("樱粉"), orange: k("橘子"), teal: k("薄荷") };
+
 export function GeneralPane() {
+  const [accent, pickAccent] = useState<Accent>(getAccent);
   const [theme, setChoice] = useState<ThemeChoice>(getTheme);
   const [vibrate, setVibrate] = useState(hapticsOn);
   return (
@@ -42,6 +45,28 @@ export function GeneralPane() {
           </button>
         ))}
       </div>
+      <Label>{t("主题色")}</Label>
+      <div className="set-group accent-row" role="radiogroup" aria-label={t("主题色")}>
+        {accents.map((a) => (
+          <button
+            key={a}
+            type="button"
+            role="radio"
+            aria-checked={accent === a}
+            className="accent"
+            onClick={() => {
+              setAccent(a);
+              pickAccent(a);
+              haptic("tap");
+            }}
+          >
+            <span className={`accent-dot accent-${a}`} aria-hidden>
+              {accent === a && <Check size={17} strokeWidth={3} />}
+            </span>
+            {t(accentNames[a])}
+          </button>
+        ))}
+      </div>
       <div className="set-group set-gap">
         <LangRow />
       </div>
@@ -67,7 +92,7 @@ export function GeneralPane() {
           />
         </div>
       </div>
-      <p className="set-foot">{t("外观和震动只对这台设备生效。")}</p>
+      <p className="set-foot">{t("外观、主题色和震动只对这台设备生效。")}</p>
     </>
   );
 }

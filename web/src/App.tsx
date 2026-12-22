@@ -7,6 +7,7 @@ import { useLang } from "./i18n";
 import { Shell } from "./components/Shell";
 import { CodePrompt } from "./components/CodePrompt";
 import { Dialogs } from "./components/Sheet";
+import { RandomPick } from "./components/RandomPick";
 import { Login, Setup } from "./pages/Auth";
 import Home from "./pages/Home";
 import { SunnyLayer } from "./companion/SunnyLayer";
@@ -26,6 +27,7 @@ const loaders = {
   downloads: () => import("./pages/Downloads"),
   title: () => import("./pages/Title"),
   drafts: () => import("./pages/Drafts"),
+  history: () => import("./pages/History"),
 };
 const Media = lazy(loaders.media);
 const Files = lazy(loaders.files);
@@ -37,6 +39,7 @@ const SearchPage = lazy(loaders.search);
 const Downloads = lazy(loaders.downloads);
 const Title = lazy(loaders.title);
 const Drafts = lazy(loaders.drafts);
+const History = lazy(loaders.history);
 
 // usePrefetch 在页面空闲时把各个页面的脚本取一遍。有 service worker 时等它接管之后再取，取到的才会被它存下。
 function usePrefetch() {
@@ -91,6 +94,7 @@ export default function App() {
       <Prefetch />
       <CodePrompt />
       <Dialogs />
+      <RandomPick />
       <Broken quiet>
         <SunnyLayer chat={!!boot.services?.sunny} eye={!!boot.services?.sunny_eye} />
       </Broken>
@@ -144,6 +148,7 @@ function Pages() {
             <Route path="/downloads" element={<Downloads />} />
             <Route path="/drafts" element={<Drafts />} />
             <Route path="/drafts/:id" element={<Drafts />} />
+            <Route path="/history" element={<History />} />
             <Route path="/title/:kind/:name" element={<Title />} />
             <Route path="*" element={<Home />} />
           </Routes>

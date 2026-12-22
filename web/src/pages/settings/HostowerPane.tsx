@@ -6,6 +6,7 @@ import type { HostowerSettings } from "../../api";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { Pill } from "../../components/ui";
 import { t } from "../../i18n";
+import { Alerts } from "./Alerts";
 import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
 
 type HostowerConf = HostowerSettings["hostower"];
@@ -168,6 +169,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
           <Pill ok={conf.mcp}>{conf.mcp ? t("已填") : t("没填")}</Pill>
         </div>
       </div>
+      {conf.metrics && <Alerts rev={saved ? 1 : 0} />}
       <Danger
         title={t("断开连接")}
         hint={t("删掉 Aleph 里保存的 Hostower 令牌")}

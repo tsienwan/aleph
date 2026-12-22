@@ -17,6 +17,8 @@ const pushEvents = [
   { key: "update", label: k("追的作品有更新"), hint: k("正在看的和收藏的，多了新的一集、一话或一章") },
   { key: "download_done", label: k("下载完成"), hint: k("Lumibox 的离线下载做完了") },
   { key: "download", label: k("下载失败"), hint: k("Lumibox 里的离线下载出错") },
+  { key: "host", label: k("主机告警"), hint: k("主机连不上，磁盘、内存或流量快满了；在 Hostower 那一项里设多少算满") },
+  { key: "login", label: k("登录提醒"), hint: k("有新设备登录，或者有人连着输错密码") },
 ];
 
 // NotifyPane 管推送通知：这台设备开不开、推哪几类事、哪些设备在收。

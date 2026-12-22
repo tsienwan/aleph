@@ -38,6 +38,7 @@ interface AddOptions {
 
 export interface PasskeyList {
   passkeys: { id: string; name: string; created_at: number }[];
+  recovery: number; // 还剩几个没用过的恢复码
 }
 
 // passkeyLogin 用 Passkey 登录；用户取消时浏览器会抛出错误，由调用方决定要不要显示。

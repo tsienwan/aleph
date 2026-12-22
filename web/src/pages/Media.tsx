@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BookOpen, BookText, Clapperboard, GalleryHorizontal, LayoutGrid, TriangleAlert } from "lucide-react";
+import { BookOpen, BookText, Clapperboard, Dices, GalleryHorizontal, LayoutGrid, TriangleAlert } from "lucide-react";
 import { useGet } from "../api";
 import type { Item, MediaData, MediaKind } from "../api";
 import { CoverCard, WideCard } from "../components/Cover";
 import { ItemActs } from "../components/ItemActs";
+import { openRandom } from "../components/RandomPick";
 import { Chips, Empty, Section } from "../components/ui";
 import { k, t } from "../i18n";
 
@@ -107,6 +108,9 @@ export default function Media() {
       <h1 className="page-title only-desk">{t(kind.label)}</h1>
       <div className="chips-bar chips-sticky">
         <Chips<string> value={`f:${filter}`} onChange={onChip} options={options} />
+        <button type="button" className="ib" onClick={() => openRandom(kind.key)} aria-label={t("随便挑一部")} title={t("随便挑一部")} aria-haspopup="dialog">
+          <Dices size={20} strokeWidth={1.8} aria-hidden />
+        </button>
         <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
           <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
         </button>

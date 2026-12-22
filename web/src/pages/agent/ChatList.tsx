@@ -1,6 +1,7 @@
-import { Ellipsis, LoaderCircle, PencilLine, Plus } from "lucide-react";
-import { useState } from "react";
-import type { Chat, ChatSummary } from "../../api";
+import { Ellipsis, LoaderCircle, PencilLine, Plus, Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { get } from "../../api";
+import type { Chat, ChatHit, ChatSummary } from "../../api";
 import { ago, t } from "../../i18n";
 import { ChatSheet } from "./ChatSheet";
 import { AGENT_NAMES } from "./Composer";
@@ -13,27 +14,80 @@ interface ListProps {
   onRemoved: (id: string) => void;
 }
 
+const searchFrom = 4; // 会话不多时一眼就看得完，不放搜索框
+
+// useFind 在聊过的内容里找：停下来一小会儿才去问，没问到之前先留着上一次的。q 为空时是 null。
+function useFind(q: string): ChatHit[] | null {
+  const [hits, setHits] = useState<ChatHit[] | null>(null);
+  useEffect(() => {
+    if (!q) return setHits(null);
+    const ctl = new AbortController();
+    const timer = window.setTimeout(() => {
+      get<{ chats: ChatHit[] }>(`/chats/search?q=${encodeURIComponent(q)}`, ctl.signal).then((d) => setHits(d.chats), () => null);
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [q]);
+  return q ? hits : null;
+}
+
+// Mark 把命中的字标出来。
+function Mark({ text, q }: { text: string; q: string }) {
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark>{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  );
+}
+
 export function ChatList({ list, current, onPick, onRenamed, onRemoved }: ListProps) {
   const [more, setMore] = useState<ChatSummary | null>(null);
+  const [q, setQ] = useState("");
+  const word = q.trim();
+  const hits = useFind(word);
+  const rows: (ChatSummary & Partial<ChatHit>)[] | null = word ? hits : list;
   return (
     <nav className="chats" aria-label={t("会话")}>
       <button type="button" className="chats-new" onClick={() => onPick("new")}>
         <Plus size={18} aria-hidden />
         {t("新对话")}
       </button>
-      {list === null ? (
+      {list && list.length >= searchFrom && (
+        <div className="search chats-find" role="search">
+          <Search size={17} strokeWidth={1.8} aria-hidden />
+          <input type="search" enterKeyHint="search" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("在聊过的内容里找")} aria-label={t("在聊过的内容里找")} />
+          {q && (
+            <button type="button" className="chats-clear" onClick={() => setQ("")} aria-label={t("清掉")}>
+              <X size={16} strokeWidth={2} aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+      {rows === null ? (
         <p className="dim chats-hint">{t("正在读取…")}</p>
-      ) : list.length === 0 ? (
-        <p className="dim chats-hint">{t("还没有对话。")}</p>
+      ) : rows.length === 0 ? (
+        <p className="dim chats-hint">{word ? t("没有聊过“{q}”。", { q: word }) : t("还没有对话。")}</p>
       ) : (
         <ul>
-          {list.map((c) => (
+          {rows.map((c) => (
             <li key={c.id} className={c.id === current ? "chats-row chats-on" : "chats-row"}>
               <button type="button" className="chats-item" aria-current={c.id === current ? "page" : undefined} onClick={() => onPick(c.id)}>
-                <span className="chats-name ellipsis">{c.title || t("新对话")}</span>
+                <span className="chats-name ellipsis">{word ? <Mark text={c.title || t("新对话")} q={word} /> : c.title || t("新对话")}</span>
+                {word && c.snippet && (
+                  <span className="chats-snip">
+                    {c.role === "user" && `${t("我")}${t("：")}`}
+                    <Mark text={c.snippet} q={word} />
+                  </span>
+                )}
                 <span className="chats-sub ellipsis">
                   {c.running && <LoaderCircle size={12} className="spin" aria-hidden />}
-                  {[AGENT_NAMES[c.agent ?? "hermes"], c.running ? t("正在回答…") : ago(c.updated)].join(" · ")}
+                  {[AGENT_NAMES[c.agent ?? "hermes"], c.running ? t("正在回答…") : ago(word && c.at ? c.at : c.updated), word && (c.n ?? 0) > 1 && t("{n} 处", { n: c.n! })].filter(Boolean).join(" · ")}
                 </span>
               </button>
               <button type="button" className="icon-btn chats-more" onClick={() => setMore(c)} aria-label={t("“{name}”的更多操作", { name: c.title || t("新对话") })} title={t("更多")} aria-haspopup="dialog">

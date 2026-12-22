@@ -1,13 +1,17 @@
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
+import { suspect } from "../net";
 
 // Loading 是页面脚本或内容还没取回来时的占位：点了马上看得到反应。
 // 很快就好的不闪一下；等了很久还没来，多半是网络卡住了，给一个刷新的按钮。
 export function Loading() {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    const id = window.setTimeout(() => setSlow(true), 8000);
+    const id = window.setTimeout(() => {
+      setSlow(true);
+      suspect(); // 也可能是连不上了
+    }, 8000);
     return () => window.clearTimeout(id);
   }, []);
   return (

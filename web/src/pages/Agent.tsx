@@ -13,6 +13,7 @@ import { Empty } from "../components/ui";
 import { parseDraft } from "../draft";
 import type { Platform } from "../draft";
 import { haptic } from "../haptics";
+import { netBack } from "../net";
 import { t } from "../i18n";
 import { ChatHead, ChatList } from "./agent/ChatList";
 import { AGENT_NAMES, Composer, Welcome } from "./agent/Composer";
@@ -87,6 +88,16 @@ export default function Agent() {
   useEffect(() => {
     if (connected) loadList();
   }, [connected, loadList]);
+
+  // 断网以后又连上：列表和开着的会话都重新读一遍
+  useEffect(() => {
+    const again = () => {
+      if (connected) loadList();
+      if (current && current !== "new") loadChat(current);
+    };
+    window.addEventListener(netBack, again);
+    return () => window.removeEventListener(netBack, again);
+  }, [connected, current, loadList, loadChat]);
 
   const agentOn = agents.includes(agent);
   useEffect(() => {

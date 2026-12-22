@@ -187,6 +187,7 @@ export async function remove(key: string) {
 export async function clearAll() {
   running.forEach((c) => c.abort());
   commit([]);
+  localStorage.removeItem("aleph.progress.late"); // 没来得及补报的进度（player.tsx）
   navigator.serviceWorker?.controller?.postMessage("clear");
   if ("caches" in window) await caches.delete(CACHE);
 }

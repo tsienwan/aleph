@@ -21,8 +21,32 @@ export function setTheme(choice: ThemeChoice) {
   apply(choice);
 }
 
+// 主题色：链接、进度、选中的样子用哪种颜色。选择存在本机，生效方式是给 <html> 设 data-accent；默认的不设。
+export type Accent = "default" | "violet" | "pink" | "orange" | "teal";
+export const accents: Accent[] = ["default", "violet", "pink", "orange", "teal"];
+
+const accentKey = "aleph.accent";
+
+export function getAccent(): Accent {
+  const v = localStorage.getItem(accentKey) as Accent;
+  return accents.includes(v) ? v : "default";
+}
+
+export function setAccent(a: Accent) {
+  if (a === "default") localStorage.removeItem(accentKey);
+  else localStorage.setItem(accentKey, a);
+  applyAccent();
+}
+
+function applyAccent() {
+  const a = getAccent();
+  if (a === "default") delete document.documentElement.dataset.accent;
+  else document.documentElement.dataset.accent = a;
+}
+
 // initTheme 在渲染前调用一次；跟随系统时，系统切换深浅会立即生效。
 export function initTheme() {
   apply(getTheme());
+  applyAccent();
   media.addEventListener("change", () => apply(getTheme()));
 }

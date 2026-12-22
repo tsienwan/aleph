@@ -5,6 +5,7 @@ import { useBoot, useGet } from "../api";
 import type { HomeData, Item, MediaKind } from "../api";
 import { CoverCard, WideCard, detailPath, kindIcon, playPath, sub, tone } from "../components/Cover";
 import { ItemActs } from "../components/ItemActs";
+import { WeekShelf } from "../components/WeekShelf";
 import { Chips } from "../components/ui";
 import { k, t } from "../i18n";
 
@@ -174,6 +175,7 @@ export default function Home() {
           </div>
         </Shelf>
       )}
+      {slides.length > 0 && <WeekShelf />}
       {favs.length > 0 && (
         <Shelf title={t("收藏")} to={`/media?kind=${filter === "all" ? favs[0].kind : filter}&f=favorite`}>
           <div className="row-scroll row-poster">

@@ -1,5 +1,6 @@
 import { File as FileIcon, FileArchive, FileText, Film, Folder, Image, Music } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { day } from "./i18n";
 
 // 文件页、搜索页、预览共用的小工具。
 
@@ -40,7 +41,7 @@ export function humanSize(n: number): string {
 }
 
 // Lumibox 的修改时间有的是秒、有的是毫秒。
-export const dateOf = (mtime: number) => new Date(mtime * (mtime < 1e11 ? 1000 : 1)).toLocaleDateString();
+export const dateOf = (mtime: number) => day(mtime < 1e11 ? mtime : mtime / 1000);
 
 export const join = (dir: string, name: string) => (dir === "/" ? `/${name}` : `${dir}/${name}`);
 export const filesLink = (p: string, open?: string) => `/files?path=${encodeURIComponent(p)}${open ? `&open=${encodeURIComponent(open)}` : ""}`;

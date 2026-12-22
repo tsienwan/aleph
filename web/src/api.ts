@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { t, tError } from "./i18n";
+import { suspect, useNetRev } from "./net";
 
 export type ServiceKey = "lumibox" | "hostower" | "hermes" | "openclaw" | "codex" | "sunny" | "sunny_eye";
 export type MediaKind = "video" | "comic" | "novel";
@@ -53,14 +54,17 @@ export interface Tweak {
 // 这是什么事由界面按 kind 写。
 export interface InboxItem {
   id: string;
-  kind: "approval" | "agent" | "download" | "update" | "download_done"; // Hostower 上待批准 | Agent 等你确认 | 下载失败 | 追的有更新 | 下载完成
+  // Hostower 上待批准 | Agent 等你确认 | 下载失败 | 主机告警 | 传备份失败 | 追的有更新 | 下载完成 | 登录提醒
+  kind: "approval" | "agent" | "download" | "host" | "backup" | "update" | "download_done" | "login";
   title: string;
   detail?: string;
   level?: string;
   at?: number;
   link?: string; // 站内路径；external 时是 Hostower 网页上这个请求的地址
   external?: boolean;
-  count?: number; // 更新了几集
+  count?: number; // 更新了几集；登录提醒里是输错了几次
+  what?: "offline" | "disk" | "mem" | "traffic" | "failed"; // 主机出了什么事；登录提醒里 failed 是有人连着输错
+  value?: number; // 主机告警：用到百分之几
 }
 
 export interface HomeData {
@@ -169,23 +173,54 @@ function promptCode(): Promise<boolean> {
   return asking;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, retried = false): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
+const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+// call 发一次请求，成功才返回。只读的请求没发出去时隔一小会儿再试一次（手机换网络时常断这么一下），
+// 还是不行就去确认是不是断网了。后端要求先输动态码时弹框，验证通过后原样再发一次。
+async function call(path: string, init: RequestInit, retried = false): Promise<Response> {
+  const go = () => fetch(`/api/v1${path}`, { credentials: "same-origin", ...init });
+  let res: Response;
+  try {
+    res = await go().catch(async (e: Error) => {
+      if (e.name === "AbortError" || init.method !== "GET") throw e;
+      await wait(700);
+      return go();
+    });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    suspect();
+    throw Object.assign(new Error(t("连不上 Aleph，看看网络。")), { code: "network" });
+  }
+  if (res.ok) return res;
+  if (res.status === 401) window.dispatchEvent(new Event(authChanged));
+  if (res.status >= 502 && res.status <= 504) suspect(); // 前面的反代还在，Aleph 没在跑（比如正在更新）
+  const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+  if (data?.error?.code === "need_verify" && !retried && (await promptCode())) return call(path, init, true);
+  const message = data?.error?.message ?? t("请求失败（{status}）", { status: res.status });
+  // code 给需要按原因分别处理的地方用
+  throw Object.assign(new Error(tError(data?.error?.code ?? "", message)), { code: data?.error?.code ?? "" });
+}
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await call(path, {
     method,
-    credentials: "same-origin",
     signal,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) {
-    if (res.status === 401) window.dispatchEvent(new Event(authChanged));
-    const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
-    if (data?.error?.code === "need_verify" && !retried && (await promptCode())) return request<T>(method, path, body, signal, true);
-    const message = data?.error?.message ?? t("请求失败（{status}）", { status: res.status });
-    // code 给需要按原因分别处理的地方用
-    throw Object.assign(new Error(tError(data?.error?.code ?? "", message)), { code: data?.error?.code ?? "" });
-  }
-  return res.json() as Promise<T>;
+  return (res.status === 204 ? undefined : res.json()) as Promise<T>;
+}
+
+// fetchFile 用 POST 取一份文件（导出备份）。
+export async function fetchFile(path: string, body: unknown): Promise<{ name: string; data: Blob }> {
+  const res = await call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "";
+  return { name, data: await res.blob() };
+}
+
+// sendForm 用表单传文件。
+export async function sendForm<T>(path: string, form: FormData): Promise<T> {
+  return (await call(path, { method: "POST", body: form })).json() as Promise<T>;
 }
 
 // get 读一次接口；需要自己控制刷新（比如定时刷新时不想先清空旧数据）时用它。
@@ -362,6 +397,23 @@ export interface ChatSummary {
   running: boolean;
 }
 
+// ChatHit 是在聊过的内容里搜到的一个会话：snippet 是最近命中的那一段，n 是一共命中几条（只有标题对上时是 0）。
+export interface ChatHit extends ChatSummary {
+  snippet?: string;
+  role?: "user" | "assistant";
+  at?: number;
+  n: number;
+}
+
+// Footprints 是足迹：每天看了多少秒，看过哪些。
+export interface Footprints {
+  days: Record<string, Partial<Record<MediaKind, number>>>;
+  works: (Item & { first: number; last: number; secs: number; done?: number })[];
+  total: number;
+  done: number;
+  paused: boolean;
+}
+
 export interface Chat {
   id: string;
   agent?: AgentKind;
@@ -393,9 +445,9 @@ export function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: 
 }
 
 // useGet 读取一个接口；路径变化时取消上一次请求，避免旧结果盖掉新结果。
-// rev 变化时重新读取：新结果到之前、或者这一次没读到时，先留着同一个路径的旧内容，页面不会闪空。
+// rev 变化时重新读取：新结果到之前、或者这一次没读到时，先留着同一个路径的旧内容，页面不会闪空。断网以后又连上也会重新读。
 export function useGet<T>(path: string, rev = 0): { data: T | null; error: string | null } {
-  const key = `${path}#${rev}`;
+  const key = `${path}#${rev}#${useNetRev()}`;
   const [state, setState] = useState<{ path: string; key: string; data: T | null; error: string | null }>({ path, key, data: null, error: null });
   useEffect(() => {
     const ctl = new AbortController();

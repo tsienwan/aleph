@@ -4,6 +4,7 @@ import { ChevronRight, CloudDownload, Link2, Search as SearchIcon, TriangleAlert
 import { send, useGet } from "../api";
 import type { Item, MediaKind } from "../api";
 import { playPath } from "../components/Cover";
+import { QuickList } from "../components/Quick";
 import { Empty, Page, SearchBar, Section, Segments } from "../components/ui";
 import { dateOf, filesLink, humanSize, iconOf } from "../files";
 import { toast } from "../components/Sheet";
@@ -177,12 +178,26 @@ export default function SearchPage() {
     if (shared) setParams({ q: shared }, { replace: true });
   }, [shared, setParams]);
   const show = (key: "files" | "web") => setParams(key === "web" ? { q, in: "web" } : { q }, { replace: true });
+  // 正在打的字还没提交：先列出能直接打开的
+  const [typed, setTyped] = useState<{ on: string; text: string } | null>(null);
+  const typing = typed?.on === q && typed.text.trim() !== q && typed.text.trim() !== "" && linksOf(typed.text).length === 0 ? typed.text : null;
+  const navigate = useNavigate();
   if (shared) return null;
+  const bar = (
+    <div className="home-top">
+      <SearchBar key={q} initial={q} web={web} autoFocus={q === ""} onType={(text) => setTyped({ on: q, text })} />
+    </div>
+  );
+  if (typing !== null)
+    return (
+      <Page>
+        {bar}
+        <QuickList q={typing} onSearch={() => navigate(`/search?q=${encodeURIComponent(typing.trim())}${web ? "&in=web" : ""}`)} />
+      </Page>
+    );
   return (
     <Page>
-      <div className="home-top">
-        <SearchBar key={q} initial={q} web={web} />
-      </div>
+      {bar}
       {q === "" && <Empty icon={SearchIcon} title={t("搜点什么")} hint={t("输入名字搜索 Lumibox 里的文件，或者去网上找资源；粘贴网址或磁力链，就让 Lumibox 离线下载。")} to="/downloads" action={t("看下载任务")} />}
       {links.length > 0 && <OfflineCard key={q} links={links} />}
       {q !== "" && links.length === 0 && (

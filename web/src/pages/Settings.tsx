@@ -1,5 +1,4 @@
-import { Activity, Bell, BookHeart, Bot, ChevronLeft, ChevronRight, CircleArrowUp, Globe, HardDrive, PackageSearch, Server, ShieldCheck, SlidersHorizontal, Smile, Sparkles, SquareTerminal } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -9,12 +8,14 @@ import { DiagnosticsCard } from "../components/Diagnostics";
 import { useMedia } from "../components/ui";
 import { pref } from "../companion/prefs";
 import { hapticsOn } from "../haptics";
-import { getLangChoice, languages, t } from "../i18n";
+import { ago, getLangChoice, languages, t } from "../i18n";
 import type { PasskeyList } from "../passkey";
 import type { PushConf } from "../push";
 import { getTheme } from "../theme";
 import { AccountPane } from "./settings/AccountPane";
 import type { SessionInfo } from "./settings/AccountPane";
+import { BackupPane } from "./settings/BackupPane";
+import type { BackupState } from "./settings/BackupPane";
 import { AgentPane, clawSpec, codexSpec, hermesSpec } from "./settings/AgentPane";
 import type { AgentConf } from "./settings/AgentPane";
 import { GeneralPane } from "./settings/GeneralPane";
@@ -31,122 +32,11 @@ import type { SunnyConf } from "./settings/SunnyPane";
 import { UpdatePane } from "./settings/UpdatePane";
 import type { UpdateState } from "./settings/UpdatePane";
 import { Label, Status, Tile, hostOf, themes } from "./settings/parts";
+import { sections } from "./settings/sections";
+import type { SectionDef, SectionId } from "./settings/sections";
 
 // 设置页分成几项：手机上先列出各项、点进去看一项；电脑上左边是目录、右边是当前这一项。
 // 每一项有自己的地址（/settings/lumibox 这样），刷新、返回都停在原处。
-
-type SectionId =
-  | "general"
-  | "sunny"
-  | "memory"
-  | "notify"
-  | "lumibox"
-  | "indexer"
-  | "meta"
-  | "hermes"
-  | "openclaw"
-  | "codex"
-  | "hostower"
-  | "account"
-  | "diagnostics"
-  | "update";
-
-interface SectionDef {
-  id: SectionId;
-  icon: LucideIcon;
-  group: () => string | null;
-  label: () => string;
-  lead?: () => string;
-}
-
-const sections: SectionDef[] = [
-  { id: "general", icon: SlidersHorizontal, group: () => null, label: () => t("通用") },
-  {
-    id: "sunny",
-    icon: Smile,
-    group: () => null,
-    label: () => t("角色"),
-    lead: () => t("陪你看片、看书、聊天的小伙伴。点一下就能说话，按住能拎起来，拖到屏幕边上只探出半个头，再往外就收起来。"),
-  },
-  {
-    id: "memory",
-    icon: BookHeart,
-    group: () => null,
-    label: () => t("记忆"),
-    lead: () => t("你们一起看过的、聊过的点点滴滴。小事会慢慢淡忘，珍藏的一直都在。"),
-  },
-  {
-    id: "notify",
-    icon: Bell,
-    group: () => null,
-    label: () => t("通知"),
-    lead: () => t("有事要你处理时推到手机或电脑上，Aleph 没开着也收得到。"),
-  },
-  {
-    id: "lumibox",
-    icon: HardDrive,
-    group: () => t("媒体"),
-    label: () => "Lumibox",
-    lead: () => t("视频、漫画、小说和文件页的内容都从这里来。"),
-  },
-  {
-    id: "indexer",
-    icon: PackageSearch,
-    group: () => t("媒体"),
-    label: () => t("资源搜索"),
-    lead: () => t("在搜索页的“网上的资源”里找，看中哪条点一下，就由 Lumibox 下载。"),
-  },
-  {
-    id: "meta",
-    icon: Globe,
-    group: () => t("媒体"),
-    label: () => t("联网查资料"),
-    lead: () => t("在作品的详情页点“换封面和简介”，从这几个网站查。"),
-  },
-  {
-    id: "hermes",
-    icon: Bot,
-    group: () => t("Agent 和主机"),
-    label: () => "Hermes",
-    lead: () => t("接上以后就能在 Agent 页和 Hermes 聊天；它要做危险的事时会先停下来问你。"),
-  },
-  {
-    id: "openclaw",
-    icon: Sparkles,
-    group: () => t("Agent 和主机"),
-    label: () => "OpenClaw",
-    lead: () => t("接上以后就能在 Agent 页和 OpenClaw 聊天。它的对话接口不报告工具进度，也不能在 Aleph 里审批。"),
-  },
-  {
-    id: "codex",
-    icon: SquareTerminal,
-    group: () => t("Agent 和主机"),
-    label: () => "Codex",
-    lead: () => t("经 Aleph 节点和另一台机器上的 Codex 聊天：能看到它跑的命令和改的文件，能随时停下。"),
-  },
-  {
-    id: "hostower",
-    icon: Server,
-    group: () => t("Agent 和主机"),
-    label: () => "Hostower",
-    lead: () => t("看主机状态，也能派任务；派出去的命令照常由 Hostower 判级，Aleph 不能批准任何请求。"),
-  },
-  {
-    id: "account",
-    icon: ShieldCheck,
-    group: () => t("账号"),
-    label: () => t("登录与设备"),
-    lead: () => t("每次登录 30 天内有效。看到不认识的设备就让它退出，再换掉密码。"),
-  },
-  {
-    id: "diagnostics",
-    icon: Activity,
-    group: () => t("账号"),
-    label: () => t("连接诊断"),
-    lead: () => t("出问题时先在这里查一遍。"),
-  },
-  { id: "update", icon: CircleArrowUp, group: () => t("账号"), label: () => t("更新") },
-];
 
 // useLatest 和 useGet 一样，但重新读取的时候先留着上一次的结果，目录上的状态不会闪一下。
 function useLatest<T>(path: string, rev: number): T | null {
@@ -174,6 +64,7 @@ function useSummaries(lb: Lumibox | undefined, rev: number): Record<SectionId, S
   const sess = useLatest<{ sessions: SessionInfo[] }>("/auth/sessions", rev);
   const push = useLatest<PushConf>("/push", rev);
   const up = useLatest<UpdateState>("/update", rev);
+  const bk = useLatest<BackupState>("/backup", rev);
   const conn = (c: Pick<AgentConf, "connected" | "url"> | null | undefined): Summary =>
     c
       ? {
@@ -218,6 +109,7 @@ function useSummaries(lb: Lumibox | undefined, rev: number): Record<SectionId, S
         .filter(Boolean)
         .join(" · "),
     },
+    backup: bk ? { sub: bk.snapshots[0] ? t("最近一份：{when}", { when: ago(bk.snapshots[0].at) }) : t("还没有备份") } : {},
     diagnostics: {},
     update: up ? { sub: up.newer ? t("有新版本 {v}", { v: up.latest ?? "" }) : up.current } : {},
   };
@@ -338,6 +230,9 @@ export default function Settings() {
       break;
     case "account":
       pane = <AccountPane onSaved={bump} />;
+      break;
+    case "backup":
+      pane = <BackupPane onSaved={bump} />;
       break;
     case "diagnostics":
       pane = <DiagnosticsCard />;

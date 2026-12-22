@@ -1,18 +1,20 @@
 import { ChevronRight, Monitor, Plus, Smartphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { authChanged, send, useGet } from "../../api";
 import { ask, toast } from "../../components/Sheet";
-import { ago, t } from "../../i18n";
+import { ago, day, t } from "../../i18n";
 import { clearAll } from "../../offline";
 import { passkeyAdd, passkeySupported } from "../../passkey";
 import type { PasskeyList } from "../../passkey";
+import { Logins } from "./Logins";
+import { Security } from "./Security";
 import { Label, Tile } from "./parts";
 
 export interface SessionInfo {
   id: string;
   device?: string;
-  method?: "password" | "passkey";
+  method?: "password" | "passkey" | "recovery";
   created_at?: number;
   last_used?: number;
   current?: boolean;
@@ -22,16 +24,27 @@ export function deviceIcon(device = ""): LucideIcon {
   return /iPhone|iPad|Android|Mobile/i.test(device) ? Smartphone : Monitor;
 }
 
-// AccountPane 管 Passkey、登录过的设备和退出登录。删 Passkey、让别的设备退出之前后端会要求先输动态码。
+// AccountPane 管 Passkey、密码和验证器、登录过的设备、登录记录和退出登录。改动之前后端会要求先输动态码。
 export function AccountPane({ onSaved }: { onSaved: () => void }) {
-  const me = useGet<PasskeyList>("/auth/me");
+  const [rev, setRev] = useState(0); // 改过密码、换过恢复码以后重新读一遍
+  const me = useGet<PasskeyList>("/auth/me", rev);
   const [keys, setKeys] = useState<PasskeyList | null>(null);
-  const sess = useGet<{ sessions: SessionInfo[] }>("/auth/sessions");
+  const sess = useGet<{ sessions: SessionInfo[] }>("/auth/sessions", rev);
   const [devices, setDevices] = useState<SessionInfo[] | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const passkeys = keys ?? me.data;
   const list = devices ?? sess.data?.sessions;
+  // 看过这一页，铃铛里的登录提醒就不用再提了
+  useEffect(() => {
+    send("POST", "/inbox/read", { what: "logins" }).catch(() => null);
+  }, []);
+  const changed = () => {
+    setKeys(null);
+    setDevices(null);
+    setRev((n) => n + 1);
+    onSaved();
+  };
 
   const runKeys = async (p: Promise<PasskeyList>) => {
     try {
@@ -60,10 +73,10 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
   };
   const line = (s: SessionInfo) => {
     const parts: string[] = [];
-    if (s.method) parts.push(s.method === "passkey" ? "Passkey" : t("密码加动态码"));
+    if (s.method) parts.push(s.method === "passkey" ? "Passkey" : s.method === "recovery" ? t("密码加恢复码") : t("密码加动态码"));
     if (s.created_at)
       parts.push(
-        t("登录于 {date}", { date: new Date(s.created_at * 1000).toLocaleDateString() }),
+        t("登录于 {date}", { date: day(s.created_at) }),
       );
     if (s.current) parts.push(t("正在使用"));
     else if (ago(s.last_used)) parts.push(t("最近使用：{when}", { when: ago(s.last_used) }));
@@ -80,7 +93,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
               <strong className="ellipsis">{p.name}</strong>
               <span>
                 {t("添加于 {date}", {
-                  date: new Date(p.created_at * 1000).toLocaleDateString(),
+                  date: day(p.created_at),
                 })}
               </span>
             </span>
@@ -130,6 +143,8 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
         {t("用指纹、面容或设备密码登录，不用再输密码和动态码。添加和删除之前要先输一次动态码。")}
       </p>
 
+      {passkeys && <Security recovery={passkeys.recovery} onChanged={changed} />}
+
       <Label>{t("登录过的设备")}</Label>
       <div className="set-group">
         {list?.map((s) => (
@@ -158,8 +173,8 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
           </div>
         ))}
       </div>
-      <div className="set-group set-gap">
-        {list && list.length > 1 && (
+      {list && list.length > 1 && (
+        <div className="set-group set-gap">
           <button
             type="button"
             className="set-row set-row-btn"
@@ -175,7 +190,12 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
             </span>
             <ChevronRight size={18} aria-hidden className="set-chev" />
           </button>
-        )}
+        </div>
+      )}
+
+      <Logins rev={rev} />
+
+      <div className="set-group set-gap">
         <button type="button" className="set-row set-row-btn set-danger" onClick={logout}>
           <span className="row-text">
             <strong>{t("退出登录")}</strong>

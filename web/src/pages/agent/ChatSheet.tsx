@@ -1,4 +1,4 @@
-import { PencilLine, Trash2 } from "lucide-react";
+import { FileDown, PencilLine, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { send } from "../../api";
@@ -6,8 +6,9 @@ import { Act, Acts } from "../../components/Acts";
 import { Sheet } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
+import { exportChat } from "./export";
 
-// ChatSheet 是一条会话的“更多”：改名、删除，会话列表和对话顶上都用它。删除要再点一次确认；start 可以直接打开改名。
+// ChatSheet 是一条会话的“更多”：改名、存成 Markdown、删除，会话列表和对话顶上都用它。删除要再点一次确认；start 可以直接打开改名。
 interface Props {
   chat: { id: string; title: string };
   start?: "menu" | "rename";
@@ -70,9 +71,11 @@ export function ChatSheet({ chat, start = "menu", onRenamed, onRemoved, onClose 
       {step === "menu" && (
         <Acts>
           <Act icon={PencilLine} label={t("改名")} onClick={() => setStep("rename")} />
+          <Act icon={FileDown} label={t("存成 Markdown")} onClick={() => run(async () => void (await exportChat(chat.id)))} />
           <Act icon={Trash2} label={t("删除")} danger onClick={() => setStep("remove")} />
         </Acts>
       )}
+      {step === "menu" && bad}
       {step === "rename" && (
         <form className="form" onSubmit={rename}>
           <label className="field">

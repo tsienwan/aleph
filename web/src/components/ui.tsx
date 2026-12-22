@@ -1,5 +1,5 @@
 import type { FormEvent, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { haptic } from "../haptics";
 import { Link, useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
@@ -80,43 +80,30 @@ export function Pill({ ok, children }: { ok: boolean; children: ReactNode }) {
 }
 
 // SearchBar 是全局的输入框：输入后回车进入搜索页。
-// shortcut 为真时（电脑顶栏里那一个）按 ⌘K / Ctrl+K 聚焦；web 是搜索页正看着“网上的资源”，换个词还在那里搜。
-export function SearchBar({ initial = "", shortcut = false, autoFocus = false, web = false }: { initial?: string; shortcut?: boolean; autoFocus?: boolean; web?: boolean }) {
+// web 是搜索页正看着“网上的资源”，换个词还在那里搜；onType 在打字时报告现在输入的内容（搜索页边打边列出能直接打开的）。
+export function SearchBar({ initial = "", autoFocus = false, web = false, onType }: { initial?: string; autoFocus?: boolean; web?: boolean; onType?: (q: string) => void }) {
   const [q, setQ] = useState(initial);
   const navigate = useNavigate();
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!shortcut) return;
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        input.current?.focus();
-        input.current?.select();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [shortcut]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const v = q.trim();
     if (v) navigate(`/search?q=${encodeURIComponent(v)}${web ? "&in=web" : ""}`);
   };
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   return (
     <form className="search" role="search" onSubmit={submit}>
       <Search size={18} strokeWidth={1.8} aria-hidden />
       <input
-        ref={input}
         type="search"
         enterKeyHint="search"
         autoFocus={autoFocus}
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => {
+          setQ(e.target.value);
+          onType?.(e.target.value);
+        }}
         placeholder={t("搜索，或粘贴链接")}
         aria-label={t("搜索，或粘贴链接")}
       />
-      {shortcut && <kbd aria-hidden>{mac ? "⌘K" : "Ctrl K"}</kbd>}
     </form>
   );
 }
