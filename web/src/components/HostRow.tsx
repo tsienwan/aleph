@@ -19,6 +19,15 @@ function size(n: number): string {
   return m && Number(m[1]) >= 10 ? `${Math.round(Number(m[1]))}${m[2]}` : s;
 }
 
+// 流量照 Hostower 里填的额度显示：那边能按 1000 也能按 1024 换算，这里只拿得到字节数，看哪种除下来是整数就是哪种。
+// 一律写成 GB，填的 2000 GB 就显示 2000 GB，不会变成 1.8 TB。
+function traffic(used: number, limit: number): [string, string] {
+  const whole = (v: number) => Math.abs(v - Math.round(v)) < 1e-6 * Math.max(1, v);
+  const [per, unit] = whole(limit / 1e9) || !whole(limit / 2 ** 30) ? [1e9, "GB"] : [2 ** 30, "GiB"];
+  const num = (v: number) => String(v >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
+  return [`${num(used / per)} ${unit}`, `${num(limit / per)} ${unit}`];
+}
+
 // 系统名写短一点：去掉 “GNU/Linux” 和括号里的代号（Debian GNU/Linux 12 (bookworm) → Debian 12）。
 function shortOS(os: string): string {
   return os.replace(/\s*GNU\/Linux/, "").replace(/\s*\([^)]*\)\s*$/, "").trim();
@@ -34,8 +43,14 @@ function uptimeShort(sec: number): string {
   return d > 0 ? t("{n} 天", { n: d }) : t("{h} 小时", { h: Math.floor(sec / 3600) });
 }
 
-// 最满的那个挂载点代表这台主机的磁盘。
-const diskOf = (h: Host) => h.disks.reduce<Host["disks"][number] | null>((m, d) => (!m || d.used > m.used ? d : m), null);
+// 磁盘显示系统盘（/）；没有就取最大的那块。别的盘快满了（75% 以上）时换成最满的那块，免得漏看。
+// 不能直接取最满的：/boot 这种一两 GB 的小分区常常比系统盘满。
+function diskOf(h: Host): Host["disks"][number] | null {
+  const most = (key: "used" | "size") => h.disks.reduce<Host["disks"][number] | null>((m, d) => (!m || d[key] > m[key] ? d : m), null);
+  const full = most("used");
+  if (full && full.used >= 75) return full;
+  return h.disks.find((d) => d.mount === "/") ?? most("size");
+}
 const trafficOf = (h: Host) => (h.traffic_limit ? ((h.traffic_used ?? 0) / h.traffic_limit) * 100 : 0);
 
 // 需要注意的项数：离线算一项，用到 90% 以上的每项算一项。
@@ -123,8 +138,8 @@ export function HostCard({ host }: { host: Host }) {
               <dd>
                 {host.traffic_limit ? (
                   <>
-                    {size(host.traffic_used ?? 0)}
-                    <span className="hc-of"> / {size(host.traffic_limit)}</span>
+                    {traffic(host.traffic_used ?? 0, host.traffic_limit)[0]}
+                    <span className="hc-of"> / {traffic(host.traffic_used ?? 0, host.traffic_limit)[1]}</span>
                   </>
                 ) : (
                   <span className="hc-of">{t("不限")}</span>

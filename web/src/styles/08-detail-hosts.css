@@ -593,13 +593,65 @@ a.shelf-head:active {
 
 .dispatch-head {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
+}
+
+.head-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--chip);
+}
+
+.head-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.head-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .dispatch-head h3 {
+  display: -webkit-box;
   margin: 0;
+  overflow: hidden;
   font-size: 18px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.head-text > span {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* 关闭：一个小圆底，离上边和右边一样远；能点的范围比看见的大一圈 */
+.dispatch-head > .icon-btn {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  width: 36px;
+  height: 36px;
+  margin-right: calc(16px - var(--sheet-pad, 16px));
+  background: var(--chip);
+}
+
+.dispatch-head > .icon-btn::before {
+  position: absolute;
+  inset: -6px;
+  content: "";
 }
 
 .dispatch textarea {
@@ -969,9 +1021,9 @@ a.shelf-head:active {
 }
 
 .dispatch-sheet .dispatch {
-  max-height: 88dvh;
+  max-height: 80dvh;
   overflow-y: auto;
-  padding: 20px 16px calc(16px + var(--safe-b));
+  padding: 16px var(--sheet-pad) var(--sheet-pad);
 }
 
 @media (min-width: 900px) {
@@ -1006,10 +1058,6 @@ a.shelf-head:active {
   .dispatch-sheet {
     width: min(560px, calc(100% - 48px));
     margin: auto;
-    border-radius: 16px;
   }
 
-  .dispatch-sheet .dispatch {
-    padding: 24px;
-  }
 }

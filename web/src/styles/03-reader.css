@@ -449,9 +449,9 @@ a.hero {
   color: var(--dim);
 }
 
-/* 小说目录：一章一行，正在读的那一章加粗、左边一条强调色竖线（不只靠颜色） */
+/* 小说目录：一章一行，正在读的那一章加粗、有底色 */
 .toc {
-  margin: 0 -4px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -461,9 +461,8 @@ a.hero {
   width: 100%;
   min-height: 44px;
   align-items: center;
-  padding: 8px 12px;
+  padding: 8px var(--row-pad);
   border: 0;
-  border-radius: 10px;
   background: none;
   color: var(--text);
   font: inherit;
@@ -478,9 +477,7 @@ a.hero {
 
 .toc-item[aria-current] {
   font-weight: 700;
-  color: var(--acc-text);
-  background: var(--acc-soft);
-  box-shadow: inset 3px 0 0 var(--acc-fill);
+  background: var(--chip);
 }
 
 .toc-item span {

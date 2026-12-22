@@ -1,4 +1,5 @@
 import { haptic } from "../haptics";
+import { STILL, mainMoves, modelFile, still } from "./files";
 import type { Context } from "./chatter";
 import { onPrefs, pref } from "./prefs";
 import type { Cat, Mode, Side, Spot } from "./spot";
@@ -15,6 +16,7 @@ const EDGE_IN = 56; // 松手时身体中线离屏幕边不到这么多：只从
 const TUCK_IN = 18; // 再靠外：收起来
 const PEEK_W = 0.42; // 探头时露出来的那半个头有多宽、多高（身高的比例），点按区只盖住它
 const PEEK_H = 0.68;
+const PEEK_IN = 0.3; // 模型还没到时，静态图的挂点在屏幕边里面多远（和 sunny.ts 的 PEEK.into 一样）
 const PEEK_UP = 0.71; // 露出来的半个头，中间比（歪过去之前的）脚底高这么多个身高
 
 export interface View {
@@ -25,17 +27,18 @@ export interface View {
 }
 
 
-// idle 等浏览器闲下来（最多等 4 秒）
+// idle 等浏览器闲下来（最多等一秒半）
 const idle = () =>
   new Promise<void>((ok) => {
-    if ("requestIdleCallback" in window) window.requestIdleCallback(() => ok(), { timeout: 4000 });
-    else setTimeout(ok, 1500);
+    if ("requestIdleCallback" in window) window.requestIdleCallback(() => ok(), { timeout: 1500 });
+    else setTimeout(ok, 300); // Safari 没有 requestIdleCallback
   });
 
 class Ctl {
   private stage = document.createElement("div");
   private layer: HTMLElement | null = null;
   private hit: HTMLButtonElement | null = null;
+  private img: HTMLImageElement | null = null; // 模型到之前的静态图
   private sunny: Sunny | null = null;
   private loading = false;
   private broken = false;
@@ -110,6 +113,8 @@ class Ctl {
       window.clearInterval(this.timer);
       this.sunny?.dispose();
       this.sunny = null;
+      this.img?.remove();
+      this.img = null;
       this.loading = false;
       this.layer = this.hit = null;
       this.held = null;
@@ -207,14 +212,17 @@ class Ctl {
     this.loading = true;
     const layer = this.layer;
     let made: Sunny | null = null;
-    // 她要下载一两 MB：你没有点名找她时，等页面自己的内容忙完再下
+    // 脚本、模型和动作同时开始下。你没有点名找她时，等页面自己忙完再搭起来（解模型、建画布会占住页面一会儿）
+    const code = import("./sunny");
+    const files = Promise.all([modelFile(), mainMoves()]);
+    for (const p of [code, files]) p.catch(() => null); // 出错在下面统一处理
     const calmDown = this.slot || this.chat || this.press ? Promise.resolve() : idle();
     calmDown
-      .then(() => import("./sunny"))
+      .then(() => code)
       .then(async (m) => {
         if (this.layer !== layer || !layer) return;
         const s = (made = new m.Sunny(this.stage, calmQuery.matches));
-        await s.load();
+        await s.load(files);
         if (this.layer !== layer) return s.dispose();
         this.sunny = s;
         this.fails = 0;
@@ -279,7 +287,7 @@ class Ctl {
     if (sp.mode !== "stand") {
       const form = sp.side === "left" ? "edge-left" : "edge-right";
       // 收起来时整个人在屏幕外面，点一下小把手就从那里探进来
-      const into = (sp.mode === "tucked" ? -0.25 : s ? s.peek(form) : 0) * CH;
+      const into = (sp.mode === "tucked" ? -0.25 : s ? s.peek(form) : PEEK_IN) * CH;
       const mid = Math.max(64 + (CH * PEEK_H) / 2, Math.min(H - 8 - (CH * PEEK_H) / 2, sp.y * H));
       return { x: sp.side === "left" ? into : W - into, y: mid + PEEK_UP * CH, form };
     }
@@ -319,6 +327,25 @@ class Ctl {
       if (jump) this.put();
     }
     this.button(t);
+    this.poster(t);
+  }
+  // poster 模型还没下完时，先在她该在的地方放一张静态图；模型画出来之后再拿走
+  private poster(t: { x: number; y: number; form: Form }) {
+    const url = !this.sunny && this.wanted() && !this.blocked && (this.spot.mode !== "tucked" || this.chat) ? still[t.form] : undefined;
+    const old = this.img;
+    if (!url) {
+      if (old && !this.sunny) old.remove();
+      else if (old) window.setTimeout(() => old.remove(), 150);
+      this.img = null;
+      return;
+    }
+    const img = (this.img ??= new Image());
+    if (!img.src.endsWith(url)) img.src = url;
+    const k = (window.innerWidth >= 900 ? 120 : 96) / STILL.tall;
+    img.className = "sunny-still";
+    img.alt = "";
+    img.style.transform = `translate(${(t.x - (STILL.w / 2) * k).toFixed(1)}px, ${(t.y + (STILL.ground - STILL.h) * k).toFixed(1)}px) scale(${k})`;
+    if (!img.isConnected) this.layer?.prepend(img);
   }
   // gaze：陪看时朝画面那边转多少、抬多少头
   private gaze(x: number, y: number): [number, number] {

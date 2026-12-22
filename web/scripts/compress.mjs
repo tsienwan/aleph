@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
 const dist = fileURLToPath(new URL("../dist", import.meta.url));
-const types = new Set([".js", ".mjs", ".css", ".html", ".svg", ".json", ".webmanifest", ".glb"]); // glb 是小葵的模型，网格数据压得动
+const types = new Set([".js", ".mjs", ".css", ".html", ".svg", ".json", ".webmanifest", ".glb", ".bin"]); // glb、bin 是小葵的模型和动作，压得动
 
 let before = 0;
 let br = 0;

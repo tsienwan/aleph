@@ -403,7 +403,7 @@
   gap: 2px;
   margin: 0 0 6px -6px;
   padding: 6px 8px 6px 2px;
-  color: var(--acc-text);
+  color: var(--text);
   font-size: 16px;
   text-decoration: none;
 }
@@ -711,10 +711,6 @@
 /* 选集弹层：最多占屏幕的七成，列表在里面滚 */
 .parts-sheet .sheet-body {
   max-height: min(70vh, 640px);
-}
-
-.parts-sheet .eplist {
-  margin: 4px -6px 0;
 }
 
 /* 设置页：没连接时顶上的状态行；连接方式里“推荐”的小标签 */

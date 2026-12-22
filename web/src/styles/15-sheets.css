@@ -43,6 +43,73 @@
   overflow-x: auto;
 }
 
+/* 弹窗里成列的选项和操作（模型、目录、选集、更多）：标题不动，只有这一列滚；一直铺到弹窗的边，选中块离边 8px */
+.sheet :is(.acts, .mpick-sheet, .toc, .eplist) {
+  min-height: 0;
+  margin: 0 calc(-1 * var(--sheet-pad)) calc(-1 * var(--sheet-pad));
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet :is(.act, .mpick-opt, .toc-item, .ep) {
+  border-radius: var(--row-r);
+}
+
+.sheet .ep {
+  padding-inline: var(--row-pad);
+}
+
+.sheet .ep.on {
+  background: var(--chip);
+}
+
+.act {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 var(--row-pad);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.act:active,
+.act:focus-visible {
+  background: var(--chip);
+}
+
+@media (hover: hover) {
+  .act:hover {
+    background: var(--chip);
+  }
+}
+
+.act-danger {
+  color: var(--red);
+}
+
+.act + .act-danger {
+  margin-top: 9px;
+}
+
+.act + .act-danger::before {
+  position: absolute;
+  inset: -5px var(--row-pad) auto;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+
 .ask-text {
   margin: 0;
   color: var(--text);
@@ -119,8 +186,12 @@ body:has(.has-mini) .toast {
 }
 
 @media (min-width: 600px) {
-  .pop-sheet .sheet-body {
-    padding: 22px 24px 24px;
+  .pop-sheet {
+    --sheet-pad: 24px;
+  }
+
+  .pop-sheet.pop-narrow {
+    width: 400px;
   }
 
   .pop-sheet.pop-wide {
@@ -287,5 +358,36 @@ body:has(.has-mini) .toast {
   .pop-sheet[open],
   .toast {
     animation: none;
+  }
+}
+
+/* 用鼠标的电脑上，菜单和弹窗里的滚动条：细一条，轨道透明，两头让开圆角，不会把右边两个角盖成直角 */
+@media (hover: hover) and (pointer: fine) {
+  :is(.mpick-menu, .menu-pop, .lang-pop, .sheet, .sheet *)::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  :is(.mpick-menu, .menu-pop, .lang-pop, .sheet, .sheet *)::-webkit-scrollbar-track {
+    margin: 12px 0;
+    background: transparent;
+  }
+
+  :is(.mpick-menu, .menu-pop, .lang-pop, .sheet, .sheet *)::-webkit-scrollbar-thumb {
+    border: 4px solid transparent;
+    border-radius: 6px;
+    background: var(--line-2) content-box;
+  }
+
+  :is(.mpick-menu, .menu-pop, .lang-pop, .sheet, .sheet *)::-webkit-scrollbar-thumb:hover {
+    background-color: var(--dim);
+  }
+
+  /* 火狐没有上面这一套 */
+  @supports not selector(::-webkit-scrollbar) {
+    :is(.mpick-menu, .menu-pop, .lang-pop, .sheet, .sheet *) {
+      scrollbar-width: thin;
+      scrollbar-color: var(--line-2) transparent;
+    }
   }
 }

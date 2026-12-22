@@ -251,7 +251,7 @@ function Guide() {
 // backKind 说这一页要不要返回键：不在页签里的页面要（"all"：手机和电脑都要；"mobile"：电脑的侧栏里本来就有入口，只在手机上要）。
 function backKind(pathname: string): "all" | "mobile" | null {
   if (pathname.startsWith("/title/")) return "all";
-  if (pathname === "/search" || pathname === "/settings" || pathname === "/downloads") return "mobile";
+  if (pathname === "/search" || pathname === "/downloads") return "mobile";
   return null;
 }
 

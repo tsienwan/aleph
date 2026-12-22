@@ -306,6 +306,7 @@ type Provider struct {
 
 // Models 读 Hermes 能用的模型（GET /api/model/options）。这个接口的格式没有正式说明，所以宽松地读：
 // 认得出的服务和模型就列出来，认不出就返回空，页面只显示“默认模型”。
+// 没登录的服务（authenticated 为 false）和这个账号用不了的模型（unavailable_models）不列；正在用的那家排最前。
 func (c *Client) Models(ctx context.Context) ([]Provider, error) {
 	var raw any
 	if err := c.do(ctx, http.MethodGet, "/api/model/options", nil, &raw); err != nil {
@@ -325,10 +326,12 @@ func strOf(m map[string]any, keys ...string) string {
 
 func parseProviders(raw any) []Provider {
 	var list []any
+	current := ""
 	switch v := raw.(type) {
 	case []any:
 		list = v
 	case map[string]any:
+		current = strOf(v, "provider")
 		for _, k := range []string{"providers", "options", "data"} {
 			if l, ok := v[k].([]any); ok {
 				list = l
@@ -337,10 +340,22 @@ func parseProviders(raw any) []Provider {
 		}
 	}
 	out := []Provider{}
+	first := -1
 	for _, x := range list {
 		m, ok := x.(map[string]any)
 		if !ok {
 			continue
+		}
+		if on, ok := m["authenticated"].(bool); ok && !on {
+			continue
+		}
+		locked := map[string]bool{}
+		if l, ok := m["unavailable_models"].([]any); ok {
+			for _, y := range l {
+				if id, ok := y.(string); ok {
+					locked[strings.TrimSpace(id)] = true
+				}
+			}
 		}
 		p := Provider{ID: strOf(m, "slug", "id", "provider", "name")}
 		p.Name = strOf(m, "label", "name", "display_name", "title")
@@ -356,13 +371,21 @@ func parseProviders(raw any) []Provider {
 			case map[string]any:
 				id = strOf(v, "id", "model", "name", "slug")
 			}
-			if id != "" && len(id) <= 200 && len(p.Models) < 100 {
+			if id != "" && !locked[id] && len(id) <= 200 && len(p.Models) < 100 {
 				p.Models = append(p.Models, id)
 			}
 		}
 		if p.ID != "" && len(p.ID) <= 100 && len(p.Models) > 0 && len(out) < 50 {
 			out = append(out, p)
+			if on, _ := m["is_current"].(bool); on || (current != "" && strings.EqualFold(p.ID, current)) {
+				first = len(out) - 1
+			}
 		}
+	}
+	if first > 0 {
+		p := out[first]
+		copy(out[1:first+1], out[:first])
+		out[0] = p
 	}
 	return out
 }

@@ -27,7 +27,9 @@ export default defineConfig({
   // 每次构建先清空 dist；dist/.gitkeep 从 public 复制回来，没构建时 go:embed 也有文件可嵌。
   // 页面按路由分开打包（见 src/App.tsx）。几个页面共用的图标会拆成几百字节的小文件，它们在空闲时预先取，
   // 不影响首屏；把图标强行并成一个文件反而会把 React 也拆出去，首屏要下载的更多，所以不并。
-  build: { outDir: "dist", emptyOutDir: true, sourcemap: false, assetsInlineLimit: 0 },
+  build: { outDir: "dist", emptyOutDir: true, sourcemap: false, assetsInlineLimit: 0,
+    // three.js 单独一个文件：它不常变，Aleph 升级后不用重新下载
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "three", test: /node_modules[\\/]three[\\/]/ }] } } } },
   server: {
     port: 5174,
     proxy: { "/api": { target: "http://127.0.0.1:8660", changeOrigin: false } },

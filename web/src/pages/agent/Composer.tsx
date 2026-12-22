@@ -9,7 +9,8 @@ import { haptic } from "../../haptics";
 import { takeHandoff } from "../../companion/talk";
 import { FilePick } from "../../components/FilePick";
 import { useFit } from "../../components/fit";
-import { toast } from "../../components/Sheet";
+import { Sheet, toast } from "../../components/Sheet";
+import { useMedia } from "../../components/ui";
 import { k, t, tError } from "../../i18n";
 import { EFFORTS, MAX_FILE, MAX_FILES, fileURL, isImage, size } from "./Messages";
 
@@ -44,14 +45,21 @@ function uploadOne(file: File, onProgress: (f: number) => void): Promise<Attachm
   });
 }
 
-// Menu 是输入框上方弹出的一个小菜单，点外面就关。
+// Menu 是输入框里的一个选项按钮：手机上点开是从底部升起的弹窗（和别处一样），电脑上是贴着按钮的小菜单，点外面就关。
 function Menu({ label, icon, value, className = "", children }: { label: string; icon: React.ReactNode; value: string; className?: string; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const wide = useMedia("(min-width: 900px)");
   const box = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
-  useFit(pop, open);
+  useFit(pop, open && wide);
+  // 选项多的时候，一打开就能看见现在选的是哪个（弹窗在自己的 effect 里显示，比这里早，量得到位置）
   useEffect(() => {
-    if (!open) return;
+    const el = pop.current;
+    const on = open && el?.querySelector<HTMLElement>(".mpick-on");
+    if (el && on) el.scrollTop = on.offsetTop - (el.clientHeight - on.offsetHeight) / 2;
+  }, [open]);
+  useEffect(() => {
+    if (!open || !wide) return;
     const off = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -62,18 +70,25 @@ function Menu({ label, icon, value, className = "", children }: { label: string;
       document.removeEventListener("pointerdown", off);
       document.removeEventListener("keydown", esc);
     };
-  }, [open]);
+  }, [open, wide]);
   return (
     <div className={`mpick ${className}`} ref={box}>
-      <button type="button" className="mpick-btn" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
+      <button type="button" className="mpick-btn" aria-haspopup={wide ? "menu" : "dialog"} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
         {icon}
         <span className="ellipsis">{value}</span>
         <ChevronDown size={14} aria-hidden />
       </button>
-      {open && (
+      {open && wide && (
         <div className="mpick-menu" ref={pop} role="menu" aria-label={label}>
           {children(() => setOpen(false))}
         </div>
+      )}
+      {open && !wide && (
+        <Sheet title={label} onClose={() => setOpen(false)}>
+          <div className="mpick-sheet" ref={pop} role="menu" aria-label={label}>
+            {children(() => setOpen(false))}
+          </div>
+        </Sheet>
       )}
     </div>
   );

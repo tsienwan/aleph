@@ -1,9 +1,10 @@
-import { ChevronDown, ClipboardList, ExternalLink, Plus, RefreshCw, Send, Server, X } from "lucide-react";
+import { ChevronDown, ClipboardList, ExternalLink, Plus, RefreshCw, Send, Server } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { get, send, useBoot } from "../api";
 import type { Classified, Host, HostTask, HostsData } from "../api";
 import { HostCard, Summary, sortHosts } from "../components/HostRow";
+import { SheetHead } from "../components/Reader";
 import { Empty, Page, Section } from "../components/ui";
 import { haptic } from "../haptics";
 import { ask, toast } from "../components/Sheet";
@@ -159,12 +160,7 @@ function Dispatch({ hosts, onDone, onClose }: { hosts: Host[]; onDone: (task: Ho
   return (
     <dialog ref={ref} className="sheet dispatch-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
     <form className="dispatch" onSubmit={submit}>
-      <div className="dispatch-head">
-        <h3>{t("派任务")}</h3>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t("关闭")} title={t("关闭")}>
-          <X size={20} aria-hidden />
-        </button>
-      </div>
+      <SheetHead title={t("派任务")} onClose={onClose} />
       <div className="field">
         <span>{t("在哪些主机上")}</span>
         <div className="host-picks">

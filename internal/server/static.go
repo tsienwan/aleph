@@ -20,7 +20,8 @@ var preTypes = map[string]string{
 	".svg":         "image/svg+xml",
 	".json":        "application/json",
 	".webmanifest": "application/manifest+json",
-	".glb":         "model/gltf-binary", // 小葵的模型：网格数据压得动（3.3 MB → Brotli 约 1.4 MB）
+	".glb":         "model/gltf-binary",        // 小葵的模型：网格数据压得动（2.7 MB → Brotli 约 0.8 MB）
+	".bin":         "application/octet-stream", // 小葵的动作
 }
 
 // accepts 判断 Accept-Encoding 里有没有某种压缩方式（写了 q=0 的不算）。

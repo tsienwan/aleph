@@ -8,7 +8,18 @@ import { SheetHead } from "./Reader";
 // 它们都浮在页面上面，不往页面里插内容，原来看着的地方不会被顶走。
 
 // Sheet 是弹窗：手机上从底部升起，电脑上居中。keep 为真时点外面不关，免得填了一半的东西丢掉。
-export function Sheet({ title, onClose, keep, wide, children }: { title: string; onClose: () => void; keep?: boolean; wide?: boolean; children: ReactNode }) {
+interface SheetProps {
+  title: string;
+  sub?: string; // 标题下面的一行说明
+  icon?: ReactNode; // 标题前面的图标
+  onClose: () => void;
+  keep?: boolean;
+  wide?: boolean;
+  narrow?: boolean; // 只有几个操作时，电脑上窄一点
+  children: ReactNode;
+}
+
+export function Sheet({ title, sub, icon, onClose, keep, wide, narrow, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -20,7 +31,7 @@ export function Sheet({ title, onClose, keep, wide, children }: { title: string;
   return (
     <dialog
       ref={ref}
-      className={wide ? "sheet pop-sheet pop-wide" : "sheet pop-sheet"}
+      className={`sheet pop-sheet ${wide ? "pop-wide" : narrow ? "pop-narrow" : ""}`}
       aria-label={title}
       onCancel={(e) => {
         if (e.target !== ref.current) return; // 里面的文件选择框取消时也会冒泡上来
@@ -30,7 +41,7 @@ export function Sheet({ title, onClose, keep, wide, children }: { title: string;
       onClick={(e) => !keep && e.target === ref.current && onClose()}
     >
       <div className="sheet-body">
-        <SheetHead title={title} onClose={onClose} />
+        <SheetHead title={title} sub={sub} icon={icon} onClose={onClose} />
         {children}
       </div>
     </dialog>

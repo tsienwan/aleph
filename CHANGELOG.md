@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.3.4 (2026-12-22)
+
+- Sunny appears sooner: the first visit downloads half as much data, the model and its script load at the same time, and a still image holds her place until she is ready.
+- Traffic on the Hosts page is shown the way the quota was entered in Hostower (2000 GB stays 2000 GB). Disk usage shows the system disk, or the fullest one once any disk passes 75%.
+- Removed the back button from the main Settings page on phones, and the "Settings" back link on subpages now uses the normal text color.
+- The title bar of an agent chat stays at the top while you scroll. Both the title bar and each row in the chat list have a "More" button to rename or delete the chat, and the selected row no longer runs into its neighbours.
+- On phones, choosing a model, thinking effort or draft now opens the same sheet as elsewhere. All sheets now float above the bottom edge as cards with four rounded corners, and the selected row follows the curve of the card. The “More” menu for files and chats has a new design. On desktop, scrollbars in menus and dialogs are thinner and no longer square off the rounded corners on the right.
+- The model menu no longer lists models that Hermes marks as signed out or unavailable to your account, and puts the provider in use first.
+
 ## v0.3.3 (2026-12-22)
 
 - Redesigned the Hosts page: one card per host, rings for CPU, memory and disk, and aligned network and traffic figures. Cards sit side by side on desktop.

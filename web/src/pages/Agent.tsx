@@ -1,4 +1,4 @@
-import { ChevronLeft, FilePenLine, MessageSquare, Trash2 } from "lucide-react";
+import { ChevronLeft, FilePenLine, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { get, send, useBoot } from "../api";
@@ -13,9 +13,8 @@ import { Empty } from "../components/ui";
 import { parseDraft } from "../draft";
 import type { Platform } from "../draft";
 import { haptic } from "../haptics";
-import { ask } from "../components/Sheet";
 import { t } from "../i18n";
-import { ChatList, ChatTitle } from "./agent/ChatList";
+import { ChatHead, ChatList } from "./agent/ChatList";
 import { AGENT_NAMES, Composer, Welcome } from "./agent/Composer";
 import { Answer, ApprovalCard, Bubble, UserMsg } from "./agent/Messages";
 import { useRun } from "./agent/useRun";
@@ -151,10 +150,14 @@ export default function Agent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitTitle, chat?.id]);
 
-  const renamed = (title: string) => {
-    if (!chat) return;
-    setChat({ ...chat, title, title_by: "user" });
-    setList((l) => l && l.map((x) => (x.id === chat.id ? { ...x, title, title_by: "user" } : x)));
+  const renamed = (id: string, title: string) => {
+    setChat((c) => (c && c.id === id ? { ...c, title, title_by: "user" } : c));
+    setList((l) => l && l.map((x) => (x.id === id ? { ...x, title, title_by: "user" } : x)));
+  };
+  // 列表里删掉的正好是开着的那个，就回到没选会话的样子
+  const removed = (id: string) => {
+    setList((l) => l && l.filter((x) => x.id !== id));
+    if (id === current) setParams({});
   };
 
   // 新内容出来时，如果本来就在底部附近，跟着滚到整页最底下，最后几行才不会被输入框挡住。
@@ -215,17 +218,6 @@ export default function Agent() {
     haptic("tap");
     try {
       await send("POST", `/chats/runs/${encodeURIComponent(runID)}/stop`);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
-
-  const remove = async () => {
-    if (!chat || !(await ask(t("删掉这个对话？只删 Aleph 里的记录，Agent 那边的会话不动。"), t("删除"), { danger: true }))) return;
-    try {
-      await send("DELETE", `/chats/${encodeURIComponent(chat.id)}`);
-      setParams({});
-      loadList();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -299,7 +291,7 @@ export default function Agent() {
             {error}
           </p>
         ) : (
-          <ChatList list={list} current={current} onPick={go} />
+          <ChatList list={list} current={current} onPick={go} onRenamed={renamed} onRemoved={removed} />
         )}
       </aside>
       <section className={fresh ? "agent-main agent-fresh" : "agent-main"} aria-label={t("对话")}>
@@ -309,12 +301,7 @@ export default function Agent() {
               <button type="button" className="icon-btn agent-back" aria-label={t("返回")} onClick={() => go("")}>
                 <ChevronLeft size={22} aria-hidden />
               </button>
-              <ChatTitle chat={chat && chat.id === current ? chat : null} onSaved={renamed} onError={setError} />
-              {chat && !running && (
-                <button type="button" className="icon-btn" aria-label={t("删掉这个对话")} title={t("删掉这个对话")} onClick={remove}>
-                  <Trash2 size={18} aria-hidden />
-                </button>
-              )}
+              <ChatHead key={current} chat={chat && chat.id === current ? chat : null} onRenamed={renamed} onRemoved={removed} />
             </header>
             <div className="thread">
               {opening && !error && <Loading />}

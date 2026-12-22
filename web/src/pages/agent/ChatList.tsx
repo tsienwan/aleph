@@ -1,11 +1,20 @@
-import { LoaderCircle, PencilLine, Plus } from "lucide-react";
-import { useRef, useState } from "react";
-import { send } from "../../api";
+import { Ellipsis, LoaderCircle, PencilLine, Plus } from "lucide-react";
+import { useState } from "react";
 import type { Chat, ChatSummary } from "../../api";
 import { ago, t } from "../../i18n";
+import { ChatSheet } from "./ChatSheet";
 import { AGENT_NAMES } from "./Composer";
 
-export function ChatList({ list, current, onPick }: { list: ChatSummary[] | null; current: string | null; onPick: (id: string) => void }) {
+interface ListProps {
+  list: ChatSummary[] | null;
+  current: string | null;
+  onPick: (id: string) => void;
+  onRenamed: (id: string, title: string) => void;
+  onRemoved: (id: string) => void;
+}
+
+export function ChatList({ list, current, onPick, onRenamed, onRemoved }: ListProps) {
+  const [more, setMore] = useState<ChatSummary | null>(null);
   return (
     <nav className="chats" aria-label={t("会话")}>
       <button type="button" className="chats-new" onClick={() => onPick("new")}>
@@ -19,87 +28,49 @@ export function ChatList({ list, current, onPick }: { list: ChatSummary[] | null
       ) : (
         <ul>
           {list.map((c) => (
-            <li key={c.id}>
-              <button type="button" className={`chats-item ${c.id === current ? "chats-on" : ""}`} aria-current={c.id === current ? "page" : undefined} onClick={() => onPick(c.id)}>
-                <span className="ellipsis">{c.title || t("新对话")}</span>
-                {c.agent && c.agent !== "hermes" && <span className="chats-agent">{AGENT_NAMES[c.agent]}</span>}
-                <span className="chats-when">{c.running ? <LoaderCircle size={13} className="spin" aria-label={t("正在回答…")} /> : ago(c.updated)}</span>
+            <li key={c.id} className={c.id === current ? "chats-row chats-on" : "chats-row"}>
+              <button type="button" className="chats-item" aria-current={c.id === current ? "page" : undefined} onClick={() => onPick(c.id)}>
+                <span className="chats-name ellipsis">{c.title || t("新对话")}</span>
+                <span className="chats-sub ellipsis">
+                  {c.running && <LoaderCircle size={12} className="spin" aria-hidden />}
+                  {[AGENT_NAMES[c.agent ?? "hermes"], c.running ? t("正在回答…") : ago(c.updated)].join(" · ")}
+                </span>
+              </button>
+              <button type="button" className="icon-btn chats-more" onClick={() => setMore(c)} aria-label={t("“{name}”的更多操作", { name: c.title || t("新对话") })} title={t("更多")} aria-haspopup="dialog">
+                <Ellipsis size={18} strokeWidth={2} aria-hidden />
               </button>
             </li>
           ))}
         </ul>
       )}
+      {more && <ChatSheet chat={more} onRenamed={(title) => onRenamed(more.id, title)} onRemoved={() => onRemoved(more.id)} onClose={() => setMore(null)} />}
     </nav>
   );
 }
 
-// ChatTitle 是对话顶上的标题：点一下就能改，回车或点别处保存，Esc 不改。改过的标题不会再被自动起的标题盖掉。
-export function ChatTitle({ chat, onSaved, onError }: { chat: Chat | null; onSaved: (title: string) => void; onError: (e: string) => void }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState("");
-  const busy = useRef(false);
+// ChatHead 是对话顶上那一行里的标题和“更多”：点标题直接改名，“更多”里有改名和删除。改过的标题不会再被自动起的标题盖掉。
+export function ChatHead({ chat, onRenamed, onRemoved }: { chat: Chat | null; onRenamed: (id: string, title: string) => void; onRemoved: (id: string) => void }) {
+  const [open, setOpen] = useState<"menu" | "rename" | null>(null);
   const title = chat?.title || t("新对话");
-  if (!chat || !editing)
+  if (!chat)
     return (
       <h2 className="chat-title">
-        {chat ? (
-          <button
-            type="button"
-            className="chat-title-btn"
-            title={t("改标题")}
-            onClick={() => {
-              setValue(chat.title);
-              setEditing(true);
-            }}
-          >
-            <span className="ellipsis">{title}</span>
-            <PencilLine size={15} aria-hidden className="chat-title-pen" />
-            <span className="sr-only">{t("改标题")}</span>
-          </button>
-        ) : (
-          <span className="ellipsis">{title}</span>
-        )}
+        <span className="ellipsis">{title}</span>
       </h2>
     );
-  const save = async () => {
-    if (busy.current) return;
-    const next = value.trim().replace(/\s+/g, " ");
-    if (!next || next === chat.title) {
-      setEditing(false);
-      return;
-    }
-    busy.current = true;
-    try {
-      const r = await send<{ title: string }>("PUT", `/chats/${encodeURIComponent(chat.id)}/title`, { title: next });
-      onSaved(r.title);
-      setEditing(false);
-    } catch (e) {
-      onError((e as Error).message);
-    } finally {
-      busy.current = false;
-    }
-  };
   return (
-    <form
-      className="chat-title-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save();
-      }}
-    >
-      <input
-        className="chat-title-input"
-        aria-label={t("对话标题")}
-        autoFocus
-        maxLength={80}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onFocus={(e) => e.target.select()}
-        onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setEditing(false);
-        }}
-      />
-    </form>
+    <>
+      <h2 className="chat-title">
+        <button type="button" className="chat-title-btn" title={t("改标题")} onClick={() => setOpen("rename")} aria-haspopup="dialog">
+          <span className="ellipsis">{title}</span>
+          <PencilLine size={15} aria-hidden className="chat-title-pen" />
+          <span className="sr-only">{t("改标题")}</span>
+        </button>
+      </h2>
+      <button type="button" className="icon-btn" onClick={() => setOpen("menu")} aria-label={t("“{name}”的更多操作", { name: title })} title={t("更多")} aria-haspopup="dialog">
+        <Ellipsis size={20} aria-hidden />
+      </button>
+      {open && <ChatSheet chat={chat} start={open} onRenamed={(x) => onRenamed(chat.id, x)} onRemoved={() => onRemoved(chat.id)} onClose={() => setOpen(null)} />}
+    </>
   );
 }

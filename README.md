@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.3.3** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.3.4** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 ## Features
 

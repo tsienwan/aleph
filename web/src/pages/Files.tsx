@@ -6,10 +6,11 @@ import { send, useGet } from "../api";
 import { FilePick } from "../components/FilePick";
 import { Preview } from "../components/Preview";
 import { Empty, Page } from "../components/ui";
-import { dateOf, downloadURL, filesLink, humanSize, iconOf, join, previewKind } from "../files";
+import { dateOf, downloadURL, filesLink, humanSize, join, previewKind } from "../files";
 import { askText, toast } from "../components/Sheet";
 import { t, tError } from "../i18n";
 import { ItemSheet } from "./files/ItemSheet";
+import { Thumb } from "./files/Thumb";
 
 interface Entry {
   name: string;
@@ -58,13 +59,6 @@ function uploadOne(dir: string, file: File, onProgress: (f: number) => void): Pr
     xhr.onerror = () => reject(new Error(t("上传中断了，检查一下网络。")));
     xhr.send(file);
   });
-}
-
-// Thumb 是图标或缩略图；缩略图加载失败时退回图标。
-function Thumb({ entry, size }: { entry: Entry; size: number }) {
-  const Icon = iconOf(entry.name, entry.is_dir);
-  const [ok, setOk] = useState(true);
-  return entry.thumb && ok ? <img src={entry.thumb} alt="" loading="lazy" decoding="async" onError={() => setOk(false)} /> : <Icon size={size} strokeWidth={1.6} aria-hidden />;
 }
 
 // Item 是一项：文件夹点进去；能预览的打开预览；其余直接下载。

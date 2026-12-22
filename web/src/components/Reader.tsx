@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { BookmarkPlus, Trash2, X } from "lucide-react";
 import { get, send } from "../api";
 import { haptic } from "../haptics";
@@ -69,10 +70,14 @@ export function useSheet() {
   return ref;
 }
 
-export function SheetHead({ title, onClose }: { title: string; onClose: () => void }) {
+export function SheetHead({ title, sub, icon, onClose }: { title: string; sub?: string; icon?: ReactNode; onClose: () => void }) {
   return (
     <div className="dispatch-head">
-      <h3>{title}</h3>
+      {icon && <span className="head-icon">{icon}</span>}
+      <div className="head-text">
+        <h3>{title}</h3>
+        {sub && <span>{sub}</span>}
+      </div>
       <button type="button" className="icon-btn" onClick={onClose} aria-label={t("关闭")} title={t("关闭")}>
         <X size={20} aria-hidden />
       </button>

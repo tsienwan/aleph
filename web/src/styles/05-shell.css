@@ -17,7 +17,7 @@
   gap: 2px;
   height: calc(var(--topbar) + var(--safe-t));
   padding: var(--safe-t) 6px 0 14px;
-  background: var(--bar);
+  background: var(--bg);
   transition: transform 0.25s var(--ease);
 }
 

@@ -32,7 +32,7 @@ Aleph 能看到你的媒体库、文件和主机，还能替你和 Agent 对话�
 
 ## 角色（小葵）
 
-- 模型和动作打包在 `web/src/companion/assets/sunny.glb` 里；设计稿和 Blender 工程很大，只留在本机的 `design/`，不进仓库。
+- 模型在 `web/src/companion/assets/sunny.glb`，动作在旁边的 `moves-*.bin`，都是压缩过的格式，由 `companion/unpack.ts` 还原；模型到之前先显示的静态图在 `assets/still/`，改了样子或姿势要重截；设计稿和 Blender 工程很大，只留在本机的 `design/`，不进仓库。
 - 不镜像（向日葵发夹在她左边，镜像会换边）；不能冒出动物耳朵、尖角头发或糊成一团；按 6fps 逐帧检查正面和侧面。
 - 新姿势要单独设计，不拿现有的图拼凑。
 

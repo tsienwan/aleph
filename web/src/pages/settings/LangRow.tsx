@@ -1,5 +1,6 @@
 import { Check, ChevronsUpDown } from "lucide-react";
 import { useRef, useState } from "react";
+import { SheetHead } from "../../components/Reader";
 import { haptic } from "../../haptics";
 import { getLangChoice, languages, setLangChoice, t, useLang } from "../../i18n";
 import type { LangChoice } from "../../i18n";
@@ -50,6 +51,7 @@ export function LangRow() {
         <ChevronsUpDown size={16} className="set-chev" aria-hidden />
       </button>
       <dialog ref={pop} className="lang-pop" aria-label={t("语言")} onClose={() => setOpen(false)} onClick={(e) => e.target === pop.current && pop.current?.close()}>
+        <SheetHead title={t("语言")} onClose={() => pop.current?.close()} />
         <div className="lang-list" role="menu" aria-label={t("语言")} onKeyDown={onKey}>
           {options.map((o) => (
             <button

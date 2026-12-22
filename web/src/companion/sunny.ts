@@ -6,8 +6,9 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
-import modelURL from "./assets/sunny.glb?url";
 import { Chatter, type Context } from "./chatter";
+import { moreMoves } from "./files";
+import { clips, packed } from "./unpack";
 import type { Sky } from "./weather";
 
 const faceURLs = import.meta.glob<string>("./assets/face/*.webp", { eager: true, query: "?url", import: "default" });
@@ -137,6 +138,7 @@ export class Sunny {
   private body: THREE.Group | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private acts: Partial<Record<Pose, THREE.AnimationAction>> = {};
+  private full = false; // 所有动作都下完了
   private cur: THREE.AnimationAction | null = null;
   private curName = "";
   private bones: Record<string, THREE.Object3D> = {};
@@ -375,10 +377,13 @@ export class Sunny {
     m.needsUpdate = true;
   }
 
-  async load() {
+  async load(files: Promise<[ArrayBuffer, ArrayBuffer]>) {
     const loader = new GLTFLoader();
     loader.register(cspImages);
-    const gltf = await loader.loadAsync(modelURL);
+    loader.register(packed);
+    const [model, moves] = await files;
+    if (this.dead) return;
+    const gltf = await loader.parseAsync(model, "");
     if (this.dead) return;
     const body = new THREE.Group();
     body.add(gltf.scene);
@@ -425,25 +430,43 @@ export class Sunny {
     this.scene.add(body);
     this.body = body;
     const mixer = new THREE.AnimationMixer(gltf.scene);
-    for (const clip of gltf.animations) {
-      // Blender 从第 1 帧写关键帧，导出后每条轨都从 1/30 秒开始；不挪到 0，循环会多停一帧
-      const t0 = Math.min(...clip.tracks.map((t) => t.times[0]));
-      if (t0 > 1e-5) {
-        for (const t of clip.tracks) t.times = t.times.map((x) => x - t0); // 很多轨共用一份时间数组，必须新建
-        clip.resetDuration();
-      }
-      const a = mixer.clipAction(clip);
-      const once = ONCE.has(clip.name);
-      a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
-      a.clampWhenFinished = once;
-      this.acts[clip.name as Pose] = a;
-    }
     this.mixer = mixer;
+    this.learn(clips(moves));
     this.resize();
     this.X = this.homeX();
     this.play("idle", 0);
     this.onHide();
     this.wake();
+    void this.rest();
+  }
+
+  // rest 她已经出来了，再把其余动作取回来。没取到就先只会站、坐、走这几样，过一会儿再试
+  private async rest(tries = 0): Promise<void> {
+    try {
+      const more = await moreMoves();
+      if (this.dead) return;
+      this.learn(clips(more));
+      this.full = true;
+      // 正好在做一件要用到新动作的事：按现在的状态重新演
+      const m = this.mood;
+      if (m !== "idle") {
+        this.mood = "idle";
+        this.setMood(m);
+      }
+    } catch {
+      if (tries < 3) window.setTimeout(() => !this.dead && void this.rest(tries + 1), 15_000);
+    }
+  }
+
+  private learn(list: THREE.AnimationClip[]) {
+    if (!this.mixer) return;
+    for (const clip of list) {
+      const a = this.mixer.clipAction(clip);
+      const once = ONCE.has(clip.name);
+      a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+      a.clampWhenFinished = once;
+      this.acts[clip.name as Pose] = a;
+    }
   }
 
   /** topic 她刚才在做什么（聊天时告诉她的“大脑”，问她“刚才在干嘛”接得上）。 */
@@ -684,7 +707,8 @@ export class Sunny {
 
   private play(name: Pose, fade = FADE) {
     const next = this.acts[name];
-    if (!next) return;
+    // 这个动作还没下完：先站着
+    if (!next) return void (name !== "idle" && !this.full && this.play(name.startsWith("held") ? "held_good" : "idle", fade));
     if (this.cur === next && next.loop !== THREE.LoopOnce) return;
     next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).play();
     if (this.cur && fade > 0) this.cur.crossFadeTo(next, fade, false);
@@ -705,7 +729,7 @@ export class Sunny {
   /** done 等一个一次性动作播完；没被打断时交回待机。 */
   private async done(name: Pose, g: number) {
     const a = this.acts[name];
-    if (!a) return;
+    if (!a) return this.nextFrame();
     // 播完时 three.js 会把它停在最后一帧（paused）；被打断时 gen 会变
     do await this.nextFrame();
     while (g === this.gen && !this.dead && a.isRunning());
@@ -750,7 +774,7 @@ export class Sunny {
 
   // 空闲时隔一会儿做个小动作：多半是在输入框上溜达，偶尔挥手、想事情；很久没人理打一个哈欠
   private idleTick(now: number) {
-    if (this.busy || this.mood !== "idle" || this.calm || !this.pageIdle) return;
+    if (this.busy || this.mood !== "idle" || this.calm || !this.pageIdle || !this.full) return;
     if (this.chat.voice.line) return; // 正说着话：说完再动
     if (!this.composer && this.form !== "stand") {
       // 坐在小窗上、探着头时不做站着的小动作，只偶尔自言自语

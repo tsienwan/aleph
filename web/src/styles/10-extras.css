@@ -313,11 +313,6 @@
   .meta-sheet {
     max-width: 560px;
     margin: auto;
-    border-radius: 16px;
-  }
-
-  .meta-sheet .sheet-body {
-    border-radius: 16px;
   }
 }
 

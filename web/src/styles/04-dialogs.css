@@ -52,21 +52,25 @@
 
 /* ---------- 对话框：手机上从底部升起，宽屏上居中 ---------- */
 
-.sheet {
-  width: 100%;
-  max-width: 100%;
-  max-height: 80dvh;
-  margin: auto 0 0;
-  padding: 0;
-  border: 1px solid var(--edge);
-  border-bottom: 0;
-  border-radius: 24px 24px 0 0;
-  background: var(--bg);
-  color: var(--text);
+/* 手机上是浮在屏幕底部的一张卡片：四角都圆，两边和底部留边，底边和页签栏对齐。
+   里面的选中块离边 8px，圆角跟着外框算（--row-r），两条弧线才平行；行里的字和标题左边对齐 */
+.sheet,
+.lang-pop {
+  --sheet-r: 28px;
+  --sheet-pad: 20px;
+  --row-r: calc(var(--sheet-r) - 8px);
+  --row-pad: calc(var(--sheet-pad) - 8px);
 }
 
-:root[data-theme="dark"] .sheet {
-  background: #151517;
+.sheet {
+  width: calc(100% - 24px);
+  max-width: 100%;
+  max-height: 80dvh;
+  margin: auto 12px var(--bar-gap, 12px);
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--sheet-r);
+  color: var(--text);
 }
 
 .sheet::backdrop {
@@ -78,7 +82,7 @@
   flex-direction: column;
   gap: 12px;
   max-height: 80dvh;
-  padding: 20px 16px calc(16px + var(--safe-b));
+  padding: 16px var(--sheet-pad) var(--sheet-pad);
 }
 
 .sheet-body h2 {
@@ -136,10 +140,10 @@
 
 @media (min-width: 600px) {
   .sheet {
+    --sheet-r: 24px;
     width: 460px;
     margin: auto;
     border: 1px solid var(--edge);
-    border-radius: 24px;
   }
 }
 
@@ -348,16 +352,6 @@ button.file-row {
   margin: 0;
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   color: var(--text);
-}
-
-.item-sheet .dispatch-head h3 {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.item-danger strong,
-.item-danger .file-icon {
-  color: var(--red);
 }
 
 .item-ask {

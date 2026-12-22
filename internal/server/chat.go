@@ -35,9 +35,9 @@ const (
 	maxInput      = 16 << 10         // 一条消息最多多少字节
 	maxToolText   = 500              // 工具的预览和结果最多留多少字
 	maxApprovalTx = 2000
-	maxThink      = 20000           // 思考过程最多留多少字
-	maxInlineImg  = 6 << 20         // 一条消息里直接发给模型的图片一共多大；再多的改成发链接
-	modelsTTL     = 5 * time.Minute // 模型列表缓存多久
+	maxThink      = 20000       // 思考过程最多留多少字
+	maxInlineImg  = 6 << 20     // 一条消息里直接发给模型的图片一共多大；再多的改成发链接
+	modelsTTL     = time.Minute // 模型列表缓存多久；Hermes 刚启动时会先把没核对完的模型标成用不了，别记太久
 )
 
 // efforts 是能选的思考强度，按 Hermes 认的写法。空的表示用默认。

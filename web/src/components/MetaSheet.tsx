@@ -1,9 +1,10 @@
 import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ImageOff, LoaderCircle, Search, X } from "lucide-react";
+import { ImageOff, LoaderCircle, Search } from "lucide-react";
 import { get, send, useGet } from "../api";
 import type { MediaKind, MetaResult, MetaSource } from "../api";
+import { SheetHead } from "./Reader";
 import { Segments } from "./ui";
 import { k, t, useLang } from "../i18n";
 import { haptic } from "../haptics";
@@ -129,12 +130,7 @@ export function MetaSheet({
   return (
     <dialog ref={ref} className="sheet meta-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
       <div className="sheet-body meta-body">
-        <div className="dispatch-head">
-          <h3>{t("联网查封面和简介")}</h3>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label={t("关闭")} title={t("关闭")}>
-            <X size={20} aria-hidden />
-          </button>
-        </div>
+        <SheetHead title={t("联网查封面和简介")} onClose={onClose} />
         {sources.length > 1 && (
           <Segments<MetaSource>
             value={src}

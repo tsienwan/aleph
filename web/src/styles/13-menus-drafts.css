@@ -39,7 +39,7 @@
   min-height: 40px;
   padding: 0 12px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: none;
   color: var(--text);
   font: inherit;
@@ -65,17 +65,16 @@
 
 /* 选语言的列表：手机上从底部升起，电脑上贴着设置里那一行弹出来（位置由 LangRow 给）。语言多了在里面滚动 */
 .lang-pop {
-  width: 100%;
+  width: calc(100% - 24px);
   max-width: 100%;
-  max-height: 70dvh;
-  margin: auto 0 0;
+  max-height: 80dvh;
+  margin: auto 12px var(--bar-gap, 12px);
   padding: 0;
   border: 0;
-  border-radius: 20px 20px 0 0;
+  border-radius: var(--sheet-r);
   background: var(--pop);
   color: var(--text);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
 }
 
 .lang-pop::backdrop {
@@ -83,6 +82,8 @@
 }
 
 .lang-pop[open] {
+  display: flex;
+  flex-direction: column;
   animation: lang-up 0.22s var(--ease);
 }
 
@@ -93,14 +94,32 @@
   }
 }
 
+.lang-pop .dispatch-head {
+  padding: 16px var(--sheet-pad) 12px;
+}
+
 .lang-list {
   display: grid;
-  padding: 10px 8px calc(10px + var(--safe-b));
+  gap: 4px;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .lang-pop .menu-item {
-  min-height: 48px;
-  font-size: 15px;
+  min-height: 52px;
+  padding: 0 var(--row-pad);
+  border-radius: var(--row-r);
+  font-size: 16px;
+}
+
+.lang-pop .menu-item[aria-checked="true"] {
+  background: var(--chip);
+}
+
+.lang-pop .menu-item svg {
+  color: var(--text);
 }
 
 .lang-name {
@@ -115,6 +134,9 @@
 
 @media (min-width: 900px) {
   .lang-pop {
+    --sheet-r: 14px;
+    --row-r: 8px;
+    --row-pad: 12px;
     top: var(--pop-top);
     right: var(--pop-right);
     bottom: var(--pop-bottom);
@@ -122,7 +144,6 @@
     width: 280px;
     max-height: var(--pop-max);
     margin: 0;
-    border-radius: 14px;
     box-shadow: 0 0 0 1px var(--line), 0 16px 40px -12px rgba(0, 0, 0, 0.5);
   }
 
@@ -134,7 +155,12 @@
     background: transparent;
   }
 
+  .lang-pop .dispatch-head {
+    display: none;
+  }
+
   .lang-list {
+    gap: 0;
     padding: 6px;
   }
 
@@ -715,24 +741,6 @@
   .chat-title-pen {
     opacity: 0.6;
   }
-}
-
-.chat-title-form {
-  flex: 1;
-  min-width: 0;
-}
-
-.chat-title-input {
-  width: 100%;
-  height: 36px;
-  margin-left: -8px;
-  padding: 0 10px;
-  border: 1px solid var(--acc-text);
-  border-radius: 10px;
-  outline: none;
-  background: var(--field);
-  color: var(--text);
-  font: 700 17px/1 var(--sans);
 }
 
 /* 一轮里调用的工具收成一行，和“思考过程”同一种样子：点开才逐条列出 */
