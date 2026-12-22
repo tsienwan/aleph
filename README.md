@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.4.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.5.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 ## Features
 
@@ -19,14 +19,16 @@ Current version: **v0.4.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had a
 | Videos | Plays your library with seeking, episodes in a row, progress, external and embedded subtitles. Playback speed, picture-in-picture, intro and credits skipping, sleep timer. Formats a browser can't play are converted with ffmpeg. |
 | Comics, novels, PDFs | Scroll, single page or two-page spread, left-to-right or right-to-left. Novels in txt, md and epub with chapters, bookmarks, in-book search, reading aloud, font size and background. |
 | Files | Browse, preview, upload, rename and delete files in Lumibox. |
-| Search and downloads | Search your own files, or your own Prowlarr, Jackett or Torznab indexer. Lumibox does the downloading. On Android you can share links to Aleph. Aleph ships with no download sites. |
+| Search and downloads | Press Ctrl+K to open a title, chat, host or setting. Search your own files, or your own Prowlarr, Jackett or Torznab indexer. Lumibox does the downloading. On Android you can share links to Aleph. Aleph ships with no download sites. |
 | Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover next to the original file. |
 | Offline | Save a title to the device and open it without a connection. |
-| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Review drafts before an agent publishes them. |
-| Hosts | CPU, memory, disk and traffic of your servers, and tasks dispatched through Hostower. Approval always happens in Hostower. |
+| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Review drafts before an agent publishes them. Search past chats and save them as Markdown. |
+| Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up, and tasks dispatched through Hostower. Approval always happens in Hostower. |
 | Sunny | Talks about the scene or page you are on, remembers what you tell her and knows the weather. She uses any OpenAI-compatible model you choose, has a daily spending limit and has no tools, so she can't touch your things. |
-| Notices | A bell and push notifications for things that need you, new episodes and finished downloads. |
-| Interface | Seven languages, light and dark themes, installable on phones and computers. |
+| History | How long you watched and read each day, and what you finished, kept only in your own Aleph. When you can't decide, it picks something for you. |
+| Notices | A bell and push notifications for things that need you, new episodes, finished downloads and new sign-ins. |
+| Backup and account | Export an encrypted backup, or send one to Lumibox every day. Recovery codes get you in if you lose your authenticator. |
+| Interface | Seven languages, light and dark themes, five accent colors, installable on phones and computers. |
 
 ## Screenshots
 

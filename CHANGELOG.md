@@ -2,6 +2,21 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.5.0 (2026-12-23)
+
+- Backups: export an encrypted file, or have one sent to Lumibox every day. Aleph also keeps a daily copy of its own. Before restoring, it shows what the backup contains and saves a copy of what you have now.
+- You can change your password and switch authenticator apps in Settings. New recovery codes let you sign in with your password if you lose the authenticator.
+- A sign-in log. The bell, and push if you like, tells you about sign-ins from new devices and repeated wrong passwords.
+- Alerts when a host goes offline or its disk, memory or traffic is nearly used up. You choose the limits.
+- History: how long you watched and read each day, your streak, and what you have seen and finished. It stays in your own Aleph, and you can pause or clear it.
+- Can't decide what to watch? "Pick something for me" chooses from what you haven't seen.
+- Press Ctrl+K (⌘K on a Mac), or tap the magnifier on a phone, to open a title, chat, host, page or setting.
+- Search what was said in your chats, and save a chat as Markdown.
+- When the connection drops, Aleph says so, keeps retrying and refreshes the page once it is back. Your place in a video or book is saved and sent later.
+- Five accent colors.
+- Clear converted videos and shrunken covers in Diagnostics to free up space.
+- Fixed dates of files and signed-in devices not following the interface language.
+
 ## v0.4.0 (2026-12-23)
 
 - Videos now have playback speed (remembered) and picture-in-picture, and holding a finger on the picture plays at 2×. On a computer, press `?` for all shortcuts. Lock screen and headset buttons can change episodes and seek.
