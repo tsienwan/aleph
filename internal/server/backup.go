@@ -222,7 +222,7 @@ func (b *backups) get(w http.ResponseWriter, r *http.Request) { writeJSON(w, htt
 
 func weakBackupPw(w http.ResponseWriter, pw string) bool {
 	if len([]rune(pw)) < minBackupPw || len(pw) > 256 {
-		writeErr(w, http.StatusBadRequest, "weak_backup_password", "备份口令至少要 10 个字符。")
+		writeErr(w, http.StatusBadRequest, "weak_backup_password", "备份密码至少要 10 个字符。")
 		return true
 	}
 	return false
@@ -356,7 +356,7 @@ func (b *backups) inspect(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case errors.Is(err, store.ErrPassword):
-			writeErr(w, http.StatusForbidden, "bad_backup_password", "口令不对，或者这个文件坏了。")
+			writeErr(w, http.StatusForbidden, "bad_backup_password", "密码不对，或者这个文件坏了。")
 			return
 		case err != nil:
 			writeErr(w, http.StatusBadRequest, "bad_backup", err.Error())

@@ -557,6 +557,7 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 		Whole bool   `json:"whole"` // 看完这一集就算看完整部
 		Day   string `json:"day"`   // 看的人那边是哪一天，记足迹用
+		At    int64  `json:"at"`    // 没网时看的，连上以后补报：当时的时间
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -568,7 +569,18 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "进度的内容不对。")
 		return
 	}
-	p := store.Progress{Kind: in.Kind, Dir: dir, Name: in.Name, Part: in.Part, Pos: in.Pos, Total: in.Total, Updated: time.Now().Unix()}
+	now := time.Now().Unix()
+	p := store.Progress{Kind: in.Kind, Dir: dir, Name: in.Name, Part: in.Part, Pos: in.Pos, Total: in.Total, Updated: now}
+	if in.At > 0 && in.At < now {
+		p.Updated = in.At
+		// 之后在别的设备上又看过：以那边的为准
+		for _, old := range a.o.Store.Get().Progress {
+			if old.Kind == p.Kind && old.Dir == p.Dir && old.Name == p.Name && old.Updated > in.At {
+				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+				return
+			}
+		}
+	}
 	err := a.o.Store.Update(func(s *store.State) {
 		next := []store.Progress{p}
 		for _, old := range s.Progress {

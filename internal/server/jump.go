@@ -210,6 +210,9 @@ func around(text, q string) string {
 		}
 		from, to := max(0, i-findAround), min(len(rs), i+len(want)+findAround)
 		s := strings.Join(strings.Fields(string(rs[from:to])), " ")
+		if !strings.ContainsAny(q, "*`") { // Markdown 的记号在摘要里只是杂音
+			s = strings.NewReplacer("**", "", "`", "").Replace(s)
+		}
 		if from > 0 {
 			s = "…" + s
 		}

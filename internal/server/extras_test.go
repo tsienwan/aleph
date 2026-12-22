@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -287,5 +288,37 @@ func TestManifest(t *testing.T) {
 	}
 	if manifest(httptest.NewRecorder(), req, root, "坏的") || manifest(httptest.NewRecorder(), req, root, "没有") {
 		t.Fatal("读不出来时应该原样发送")
+	}
+}
+
+// 没网时看的进度，连上以后带着当时的时间补报：不能盖掉之后在别的设备上看的。
+func TestLateProgress(t *testing.T) {
+	h, _, _ := showHarness(t)
+	now := time.Now().Unix()
+	put := func(pos int, at int64) {
+		t.Helper()
+		if rec := h.do("PUT", "/api/v1/progress", fmt.Sprintf(`{"kind":"video","dir":"/视频","name":"深海","part":"第10集.mp4","pos":%d,"total":100,"at":%d}`, pos, at)); rec.Code != 200 {
+			t.Fatalf("保存进度：%d %s", rec.Code, rec.Body)
+		}
+	}
+	want := func(pos float64, updated int64) {
+		t.Helper()
+		p := h.st.Get().Progress
+		if len(p) != 1 || p[0].Pos != pos || (updated > 0 && p[0].Updated != updated) {
+			t.Fatalf("应该停在 %v（%d）：%+v", pos, updated, p)
+		}
+	}
+	put(10, now-600)
+	want(10, now-600)
+	put(5, now-900) // 更早看的，不算
+	want(10, now-600)
+	put(20, now-300)
+	want(20, now-300)
+	put(30, 0)
+	put(40, now-60)
+	want(30, 0)
+	put(50, now+9000) // 时钟不准，当成现在
+	if p := h.st.Get().Progress[0]; p.Pos != 50 || p.Updated > time.Now().Unix() {
+		t.Fatalf("不该记成将来：%+v", p)
 	}
 }
