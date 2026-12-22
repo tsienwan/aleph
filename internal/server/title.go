@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -19,8 +20,8 @@ import (
 // （单独的一问一答，不进这个会话的上下文：Hermes、OpenClaw 用另一个会话编号，Codex 用不保存的一次性会话）。
 // 你改过的标题不会再被自动起的盖掉。
 
-// autoTitles 为假时不自动起标题（测试里关掉，免得假的 Agent 多收到一问）。
-var autoTitles = true
+// noTitles 为真时不自动起标题（测试里关掉，免得假的 Agent 多收到一问）。
+var noTitles atomic.Bool
 
 const (
 	titleMax     = 40 // 标题最多多少字
@@ -58,7 +59,7 @@ func cleanTitle(s string) string {
 
 // maybeTitle 在第一轮回答完以后起标题。在 wrapUp 里调用。
 func (c *chat) maybeTitle(chatID string, v RunView) {
-	if !autoTitles || v.State != "completed" || strings.TrimSpace(v.Text) == "" {
+	if noTitles.Load() || v.State != "completed" || strings.TrimSpace(v.Text) == "" {
 		return
 	}
 	ch, ok := c.o.Chats.Get(chatID)

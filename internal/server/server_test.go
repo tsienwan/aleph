@@ -150,7 +150,7 @@ type harness struct {
 func newBare(t *testing.T) *harness {
 	t.Helper()
 	// 默认不自动起标题：假的 Agent 只该收到测试发的消息（TestCodexChat 自己打开）
-	autoTitles = false
+	noTitles.Store(true)
 	dir := t.TempDir()
 	st, err := store.Open(dir, "")
 	if err != nil {

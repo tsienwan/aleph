@@ -91,6 +91,15 @@ func TestClarify(t *testing.T) {
 	if rec := answer("q2", "甲, 乙"); rec.Code != 409 || !strings.Contains(rec.Body.String(), "no_question") {
 		t.Fatalf("Hermes 不等了要说清楚：%d %s", rec.Code, rec.Body)
 	}
+	// 等这一轮记进聊天记录再结束，不然它还在写已经删掉的临时目录
+	saved := false
+	for i := 0; i < 500 && !saved; i++ {
+		time.Sleep(10 * time.Millisecond)
+		saved = strings.Contains(h.do("GET", "/api/v1/chats/"+sent.Chat, "").Body.String(), `"state":"completed"`)
+	}
+	if !saved {
+		t.Fatal("这一轮没有记进聊天记录")
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if len(got) != 2 || got[0]["request_id"] != "q1" || got[0]["execution_generation"] != 2.0 || got[0]["answer"] != "web-2" || len(got[0]) != 3 {

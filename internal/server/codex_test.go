@@ -56,8 +56,8 @@ func TestCodexChat(t *testing.T) {
 	defer node.Close()
 
 	h := newHarness(t)
-	autoTitles = true
-	defer func() { autoTitles = false }()
+	noTitles.Store(false)
+	defer noTitles.Store(true)
 	if rec := h.do("POST", "/api/v1/chats/send", `{"agent":"codex","text":"看看目录"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "codex_not_connected") {
 		t.Fatalf("没连节点时应该说没连：%d %s", rec.Code, rec.Body)
 	}
