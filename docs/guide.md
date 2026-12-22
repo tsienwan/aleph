@@ -67,7 +67,9 @@
 - **会话**：30 天有效，Cookie 是 HttpOnly、SameSite=Strict，公开地址是 https 时带 Secure。服务器只保存会话令牌的哈希。同时最多保留 30 个会话，再登录时退出最久没用的那个。
 - **登录过的设备**：设置页列出还有效的登录：哪台设备和浏览器（从 User-Agent 归纳出“iPhone · Safari”这样的一小段，不存完整的 User-Agent）、用密码还是 Passkey 登录的、什么时候登录、最近什么时候用过（隔 10 分钟才记一次）。可以让某一台退出，或退出除这台以外的所有设备；这两样要先输一次动态码，免得偷到会话的人反过来把你踢下线。
 - **忘了密码或丢了验证器**：在服务器上加 `-reset-login` 启动一次，登录会被清空并重新进入首次设置；连接设置不受影响。
-- **对外访问**：默认只能用本机地址（127.0.0.1、localhost）打开。要从别的设备访问，放到启用了 HTTPS 的反向代理后面，并在启动时用 `-public-url https://aleph.example.com` 给出那个地址；别的主机名一律拒绝。写请求必须来自 Aleph 自己的页面。经由 https 公开地址访问时，响应带 HSTS（180 天），浏览器之后只会用 https 打开它。
+- **对外访问**：默认只能用本机地址（127.0.0.1、localhost）打开。要从别的设备访问，放到启用了 HTTPS 的反向代理后面，并在启动时用 `-public-url https://aleph.example.com` 给出那个地址；别的主机名一律拒绝。
+- **备用地址**：同一个 Aleph 想从几个地址打开时（比如一个直连、一个经另一台机器中转），用 `-alt-urls "https://cn.aleph.example.com"` 登记其余的地址，空格或逗号分隔，最多 10 个。必须是 https，并且是对外地址的子域名，这样 Passkey 录一次在每个地址上都能用。设置、进度、收藏这些存在服务器上，两边一样；浏览器把每个地址当成不同的网站，所以要各登录一次，存到本机的内容和阅读设置也各算各的。通知只在常用的那个地址上开，两边都开会收到两份。给 Agent 下载附件的链接用对外地址。
+- **来源校验**：写请求必须来自 Aleph 自己的页面。经由 https 公开地址访问时，响应带 HSTS（180 天），浏览器之后只会用 https 打开它。
 - 密码用 PBKDF2-HMAC-SHA256（60 万次迭代）保存哈希；动态码密钥和令牌一样加密后才落盘。
 
 ## 媒体库怎么认内容和封面
@@ -94,7 +96,7 @@
 
 - `cmd/aleph`：程序入口。
 - `cmd/aleph-node`：装在有 Codex 的机器上的节点，逻辑在 `internal/node`。
-- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、附件 `attach.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，铃铛 `inbox.go` 和追更 `follow.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`。
+- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、附件 `attach.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，铃铛 `inbox.go` 和追更 `follow.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`。
 - `internal/update`：检查新版本、下载、校验签名、换成新版本，启动不了就退回；`tools/relsign` 是发布时用的签名工具。
 - `internal/auth`：登录用的密码学（密码哈希、动态码、Passkey 的校验），只用标准库。
 - `internal/lumibox`、`internal/hostower`、`internal/hermes`、`internal/openclaw`、`internal/codex`：访问这几个服务（Codex 是访问节点）的客户端，令牌只放在请求头里，不跟随跳转。后四个共用 `internal/httpx` 的连接池：连接、握手、等响应头都有上限。

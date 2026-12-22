@@ -10,7 +10,7 @@ Aleph 是你自己那些服务的入口。内容和文件来自 [Lumibox](https:
 
 名字取自希伯来字母表的第一个字母，也取自那篇同名小说：从一个点看到一切。
 
-当前版本：**v0.2.0**（见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。还没有做过外部安全评审。
+当前版本：**v0.3.0**（见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。还没有做过外部安全评审。
 
 ## 功能
 
@@ -87,6 +87,7 @@ Passkey、装到主屏幕、离线内容和推送通知都需要 HTTPS。
 | 选项 | 作用 |
 | --- | --- |
 | `-public-url` | 对外访问的地址，例如 `https://aleph.example.com` |
+| `-alt-urls` | 备用地址：也能打开 Aleph 的其他地址，空格或逗号分隔，最多 10 个。比如经另一台更快的机器中转的 `https://cn.aleph.example.com`。必须是 https，并且是对外地址的子域名。Passkey 在每个地址上都能用，登录要各登一次。 |
 | `-remux-cache-gb` | 转换好的视频最多占多少空间（默认 20 GB，0 表示不转换） |
 | `-reset-login` | 清掉密码、动态码和 Passkey，重新做首次设置 |
 | `ALEPH_KEY` | 环境变量：加密令牌用的口令。正式使用时请设置，否则密钥就放在数据目录里。 |

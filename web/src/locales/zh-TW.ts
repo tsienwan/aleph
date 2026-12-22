@@ -241,7 +241,7 @@ const dict: Record<string, string> = {
   "这里没有子目录了。": "這裡沒有子目錄了。",
   "正在读取…": "正在讀取…",
   "用这个目录": "使用這個目錄",
-  "error.host_not_allowed": "Aleph 只能從本機自己的位址，或啟動時以 -public-url 指定的位址開啟。",
+  "error.host_not_allowed": "Aleph 只能從本機自己的位址，或啟動時以 -public-url / -alt-urls 指定的位址開啟。",
   "error.unauthorized": "請先登入。",
   "error.too_many_attempts": "失敗次數過多，請稍後再試。",
   "error.already_set_up": "登入已經設定過了。",

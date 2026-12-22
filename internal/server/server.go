@@ -27,6 +27,8 @@ type Options struct {
 	// PublicURL 是对外访问 Aleph 的地址，例如 https://aleph.example.com；为 nil 时只能用本机回环地址访问。
 	// 允许的主机名、Passkey 认的站点、Cookie 要不要 Secure 都由它决定，不看请求里的转发头。
 	PublicURL *url.URL
+	// AltURLs 是备用地址（ParseAltURLs 解析过的）：也能打开 Aleph 的其他公开地址。
+	AltURLs []*url.URL
 	// Updater 检查和安装新版本；为 nil 时（测试里）没有更新的接口。
 	Updater *update.Updater
 }
@@ -248,20 +250,20 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
-	mux.Handle("/api/", guard(o.PublicURL, gate))
+	mux.Handle("/api/", guard(o.site, gate))
 	// 给 Agent 下载附件用的链接：不用登录，靠签名和过期时间保护（见 attach.go）。
 	mux.HandleFunc("GET /agent-files/{id}/{name}", ch.agentFile)
 	mux.Handle("/", static(o.Static))
-	return au, su, headers(o.PublicURL, mux)
+	return au, su, headers(o.site, mux)
 }
 
 // guard 是所有接口的第一道检查，登录之前和之后都生效：
 // 一、只接受用本机回环地址或启动时给的公开地址访问，别的网站没法用域名重新绑定的办法碰到接口；
 // 二、写请求必须同源（主机名和协议都要对上），别的网站没法替你提交。经由公开地址访问时协议必须是公开地址的协议
 // （https 的站点不认 http 页面发来的写请求）；本机回环地址上 http、https 都认（本机可能另有一层 https 代理）。
-func guard(public *url.URL, next http.Handler) http.Handler {
+func guard(site func(host string) *url.URL, next http.Handler) http.Handler {
 	hostOK := func(hostport string) bool {
-		if public != nil && strings.EqualFold(hostport, public.Host) {
+		if site(hostport) != nil {
 			return true
 		}
 		host := hostport
@@ -276,14 +278,14 @@ func guard(public *url.URL, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !hostOK(r.Host) {
-			writeErr(w, http.StatusForbidden, "host_not_allowed", "只能用本机地址，或者启动时用 -public-url 给出的地址访问 Aleph。")
+			writeErr(w, http.StatusForbidden, "host_not_allowed", "只能用本机地址，或者启动时用 -public-url、-alt-urls 给出的地址访问 Aleph。")
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			origin, err := url.Parse(r.Header.Get("Origin"))
 			scheme := origin != nil && (origin.Scheme == "http" || origin.Scheme == "https")
-			if err == nil && public != nil && strings.EqualFold(r.Host, public.Host) {
-				scheme = origin.Scheme == public.Scheme
+			if u := site(r.Host); err == nil && u != nil {
+				scheme = origin.Scheme == u.Scheme
 			}
 			if err != nil || origin.Host == "" || origin.Host != r.Host || !scheme {
 				writeErr(w, http.StatusForbidden, "bad_origin", "写请求必须来自 Aleph 自己的页面。")
@@ -303,12 +305,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // headers 给所有响应加安全头。内容安全策略禁止内联脚本和一切第三方来源；封面图片由 Aleph 转发，所以也是同源的。
 // 不加 Cross-Origin-Opener-Policy：设置页的“用 Hostower 一键开启”要靠 window.opener 和 Hostower 打开的窗口互发消息。
-func headers(public *url.URL, next http.Handler) http.Handler {
+func headers(site func(host string) *url.URL, next http.Handler) http.Handler {
 	const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
 		"connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	// 页面用不到摄像头、麦克风、定位这些，明确关掉；全屏（播放视频）和 Passkey 照常可用。
 	const permissions = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()"
-	https := public != nil && public.Scheme == "https"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", csp)
@@ -318,7 +319,7 @@ func headers(public *url.URL, next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", permissions)
 		// 只在经由 https 公开地址访问时要求浏览器以后都用 https；本机回环地址上是 http，不能加。
-		if https && strings.EqualFold(r.Host, public.Host) {
+		if u := site(r.Host); u != nil && u.Scheme == "https" {
 			h.Set("Strict-Transport-Security", "max-age=15552000")
 		}
 		next.ServeHTTP(w, r)

@@ -241,7 +241,7 @@ const dict: Record<string, string> = {
   "这里没有子目录了。": "サブフォルダはありません。",
   "正在读取…": "読み込み中…",
   "用这个目录": "このフォルダを使う",
-  "error.host_not_allowed": "Aleph は、このマシン自身のアドレス、または起動時に -public-url で指定したアドレスからのみ開けます。",
+  "error.host_not_allowed": "Aleph は、このマシン自身のアドレス、または起動時に -public-url / -alt-urls で指定したアドレスからのみ開けます。",
   "error.unauthorized": "先にログインしてください。",
   "error.too_many_attempts": "失敗が多すぎます。しばらくしてからもう一度お試しください。",
   "error.already_set_up": "ログインはすでに設定済みです。",

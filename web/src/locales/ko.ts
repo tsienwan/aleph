@@ -241,7 +241,7 @@ const dict: Record<string, string> = {
   "这里没有子目录了。": "여기에는 하위 폴더가 없습니다.",
   "正在读取…": "불러오는 중…",
   "用这个目录": "이 폴더 사용",
-  "error.host_not_allowed": "Aleph는 이 컴퓨터 자체의 주소 또는 시작할 때 -public-url로 지정한 주소로만 열 수 있습니다.",
+  "error.host_not_allowed": "Aleph는 이 컴퓨터 자체의 주소 또는 시작할 때 -public-url / -alt-urls로 지정한 주소로만 열 수 있습니다.",
   "error.unauthorized": "먼저 로그인하세요.",
   "error.too_many_attempts": "실패한 시도가 너무 많습니다. 잠시 후 다시 시도하세요.",
   "error.already_set_up": "로그인이 이미 설정되어 있습니다.",

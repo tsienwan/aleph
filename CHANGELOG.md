@@ -2,6 +2,10 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.3.0 (2026-12-22)
+
+- **Alternate addresses**: Aleph can be opened from more than one address, for example a direct one and one relayed through a faster machine. List the others with `-alt-urls`; each must be a subdomain of the public address. A passkey added on one works on all of them.
+
 ## v0.2.0 (2026-12-22)
 
 - **Updates**: Settings → Updates shows new versions and installs them with one click, or automatically when nobody is using Aleph. Every version is signature-checked, and Aleph goes back to the previous one if the new one doesn't start.

@@ -81,12 +81,14 @@ func newAuthn(o Options) *authn {
 	return a
 }
 
-// https 报告请求是不是经由启动时给的 https 公开地址来的：决定 Cookie 要不要带 Secure、Passkey 认哪个来源。
+// https 报告请求是不是经由启动时给的 https 公开地址（或备用地址）来的：决定 Cookie 要不要带 Secure、Passkey 认哪个来源。
 func (a *authn) https(r *http.Request) bool {
-	return a.o.PublicURL != nil && a.o.PublicURL.Scheme == "https" && strings.EqualFold(r.Host, a.o.PublicURL.Host)
+	u := a.o.site(r.Host)
+	return u != nil && u.Scheme == "https"
 }
 
 // expect 给出 Passkey 认的来源（origin）和站点（rpID）。主机名已经由 guard 核对过是本机地址或启动时给的公开地址。
+// 从备用地址来的，来源是那个备用地址，站点仍然是对外地址的域名，所以录一次 Passkey 每个地址都能用。
 func (a *authn) expect(r *http.Request, challenge []byte) auth.Ceremony {
 	scheme, host := "http", r.Host
 	if a.https(r) {
@@ -94,6 +96,9 @@ func (a *authn) expect(r *http.Request, challenge []byte) auth.Ceremony {
 	}
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
+	}
+	if a.o.site(r.Host) != nil {
+		host = a.o.PublicURL.Hostname()
 	}
 	return auth.Ceremony{Challenge: challenge, Origin: scheme + "://" + r.Host, RPID: host}
 }

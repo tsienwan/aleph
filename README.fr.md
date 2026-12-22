@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.2.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.3.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 ## Fonctionnalités
 
@@ -87,6 +87,7 @@ Les passkeys, l'installation sur l'écran d'accueil, les copies hors ligne et le
 | Option | Rôle |
 | --- | --- |
 | `-public-url` | Adresse publique, par exemple `https://aleph.example.com` |
+| `-alt-urls` | Autres adresses qui ouvrent aussi Aleph, séparées par des espaces ou des virgules, 10 au maximum. Par exemple `https://cn.aleph.example.com`, relayée par une machine plus rapide. Chacune doit être en https et être un sous-domaine de l'adresse publique. Les passkeys fonctionnent sur toutes ; la connexion se fait séparément sur chacune. |
 | `-remux-cache-gb` | Espace disque pour les vidéos converties (20 Go par défaut, 0 désactive la conversion) |
 | `-reset-login` | Efface le mot de passe, l'authentification et les passkeys, puis relance la configuration |
 | `ALEPH_KEY` | Variable d'environnement : la phrase secrète qui chiffre les jetons. À définir pour un usage réel ; sinon la clé reste dans le dossier de données. |

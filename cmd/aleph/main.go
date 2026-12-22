@@ -9,7 +9,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -85,6 +84,7 @@ func main() {
 	demo := flag.Bool("demo", false, "返回演示数据，用来在没有连接任何服务时检查界面")
 	data := flag.String("data", "data", "数据目录（保存连接设置）")
 	public := flag.String("public-url", "", "对外访问 Aleph 的地址，例如 https://aleph.example.com（反向代理上的地址）。不给时只能用本机回环地址访问")
+	alt := flag.String("alt-urls", "", "备用地址：也能打开 Aleph 的其他公开地址，空格或逗号分隔，必须是 -public-url 的子域名，例如 https://cn.aleph.example.com")
 	remuxGB := flag.Int("remux-cache-gb", 20, "浏览器放不了的视频由 ffmpeg 转成 mp4，转好的文件最多占多少 GB（0 表示不转换）")
 	reset := flag.Bool("reset-login", false, "清掉密码、动态码、Passkey 和所有会话，然后重新做首次设置（忘了密码或丢了验证器时用）")
 	flag.Parse()
@@ -98,16 +98,16 @@ func main() {
 		handoff(*data, managed)
 	}
 
-	var publicURL *url.URL
-	if *public != "" {
-		u, err := url.Parse(*public)
-		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || strings.Trim(u.Path, "/") != "" {
-			log.Fatal("-public-url 要写成 https://aleph.example.com 这样，不带路径")
-		}
-		if u.Scheme != "https" {
-			log.Print("注意：-public-url 不是 https，密码和会话会在明文连接上传输，Passkey 也用不了")
-		}
-		publicURL = u
+	publicURL, err := server.ParsePublicURL(*public)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if publicURL != nil && publicURL.Scheme != "https" {
+		log.Print("注意：-public-url 不是 https，密码和会话会在明文连接上传输，Passkey 也用不了")
+	}
+	altURLs, err := server.ParseAltURLs(publicURL, *alt)
+	if err != nil {
+		log.Fatal(err)
 	}
 	// 先占住端口再碰设置：新版本如果连端口都占不到，设置还没被它改成新格式，退回去的旧版本照样读得了。
 	ln, err := net.Listen("tcp", *addr)
@@ -158,7 +158,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           server.New(server.Options{Version: version, Static: web.FS(), Demo: *demo, Store: st, Chats: chats, Drafts: drafts, Infos: infos, Remux: remux, PublicURL: publicURL, Updater: updater}),
+		Handler:           server.New(server.Options{Version: version, Static: web.FS(), Demo: *demo, Store: st, Chats: chats, Drafts: drafts, Infos: infos, Remux: remux, PublicURL: publicURL, AltURLs: altURLs, Updater: updater}),
 		ReadHeaderTimeout: 10 * time.Second,
 		// 不设读写的总时限：视频、上传和事件流都可能持续很久。只限制空闲的长连接留多久。
 		IdleTimeout: 2 * time.Minute,

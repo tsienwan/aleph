@@ -241,7 +241,7 @@ const dict: Record<string, string> = {
   "这里没有子目录了。": "Hier gibt es keine Unterordner.",
   "正在读取…": "Laden …",
   "用这个目录": "Diesen Ordner verwenden",
-  "error.host_not_allowed": "Aleph kann nur über die eigene Adresse dieses Rechners oder die beim Start mit -public-url angegebene Adresse geöffnet werden.",
+  "error.host_not_allowed": "Aleph kann nur über die eigene Adresse dieses Rechners oder die beim Start mit -public-url / -alt-urls angegebene Adresse geöffnet werden.",
   "error.unauthorized": "Bitte melde dich zuerst an.",
   "error.too_many_attempts": "Zu viele Fehlversuche. Versuche es gleich noch einmal.",
   "error.already_set_up": "Die Anmeldung wurde bereits eingerichtet.",

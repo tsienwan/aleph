@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.2.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.3.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 ## Features
 
@@ -87,6 +87,7 @@ Passkeys, installing to the home screen, offline copies and push notifications a
 | Option | Meaning |
 | --- | --- |
 | `-public-url` | Public address, for example `https://aleph.example.com` |
+| `-alt-urls` | Other addresses that also open Aleph, separated by spaces or commas, up to 10. For example `https://cn.aleph.example.com`, relayed through a faster machine. Each must use https and be a subdomain of the public address. Passkeys work on all of them; you sign in on each one separately. |
 | `-remux-cache-gb` | Disk space for converted videos (default 20 GB, 0 turns conversion off) |
 | `-reset-login` | Clears the password, authenticator and passkeys, then starts setup again |
 | `ALEPH_KEY` | Environment variable: the passphrase that encrypts tokens on disk. Set it for real use; otherwise the key sits in the data directory. |

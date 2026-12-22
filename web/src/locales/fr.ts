@@ -241,7 +241,7 @@ const dict: Record<string, string> = {
   "这里没有子目录了。": "Aucun sous-dossier ici.",
   "正在读取…": "Chargement…",
   "用这个目录": "Utiliser ce dossier",
-  "error.host_not_allowed": "Aleph ne peut être ouvert que depuis l'adresse propre à cette machine, ou l'adresse indiquée avec -public-url au démarrage.",
+  "error.host_not_allowed": "Aleph ne peut être ouvert que depuis l'adresse propre à cette machine, ou l'adresse indiquée avec -public-url / -alt-urls au démarrage.",
   "error.unauthorized": "Veuillez d'abord vous connecter.",
   "error.too_many_attempts": "Trop de tentatives échouées. Réessayez dans un instant.",
   "error.already_set_up": "La connexion est déjà configurée.",

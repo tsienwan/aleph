@@ -282,7 +282,7 @@ const en: Record<string, string> = {
 
   // 后端的错误代码
   "error.host_not_allowed":
-    "Aleph can only be opened from this machine's own address, or the address given with -public-url at startup.",
+    "Aleph can only be opened from this machine's own address, or the address given with -public-url / -alt-urls at startup.",
   "error.unauthorized": "Please sign in first.",
   "error.too_many_attempts": "Too many failed attempts. Try again in a moment.",
   "error.already_set_up": "Sign-in has already been set up.",
