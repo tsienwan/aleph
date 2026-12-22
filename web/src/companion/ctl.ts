@@ -11,10 +11,11 @@ import type { Sky } from "./weather";
 // three.js 和模型第一次要显示时才下载；加载失败就安静地不显示，不影响别的功能。
 
 const calmQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-const EDGE_IN = 56; // 松手时身体中线离屏幕边不到这么多：扒上去
+const EDGE_IN = 56; // 松手时身体中线离屏幕边不到这么多：只从边上探出半个头
 const TUCK_IN = 18; // 再靠外：收起来
-const EDGE_CUT = 0.03; // 扒边的动作是按“屏幕边切在离身体中线 0.03 个身高的地方”做的，手正好搭在边上（blender/anim/more.py）
-const SHOWN = 0.42; // 扒边时露出多少（身高的比例），点按区按它算
+const PEEK_W = 0.42; // 探头时露出来的那半个头有多宽、多高（身高的比例），点按区只盖住它
+const PEEK_H = 0.68;
+const PEEK_UP = 0.71; // 露出来的半个头，中间比（歪过去之前的）脚底高这么多个身高
 
 export interface View {
   mode: Mode | "held" | "dock" | "off"; // dock 是站在 Agent 输入框上，off 是没显示
@@ -275,7 +276,13 @@ class Ctl {
     const half = CH * 0.36;
     if (this.chat && this.capTop) return { x: this.chatSide() === "left" ? 14 + half : W - 14 - half, y: this.capTop - 6, form: "stand" };
     const sp = this.spot;
-    if (sp.mode !== "stand") return { x: sp.side === "left" ? EDGE_CUT * CH : W - EDGE_CUT * CH, y: Math.max(64 + CH, Math.min(H - 8, sp.y * H + CH / 2)), form: sp.side === "left" ? "edge-left" : "edge-right" };
+    if (sp.mode !== "stand") {
+      const form = sp.side === "left" ? "edge-left" : "edge-right";
+      // 收起来时整个人在屏幕外面，点一下小把手就从那里探进来
+      const into = (sp.mode === "tucked" ? -0.25 : s ? s.peek(form) : 0) * CH;
+      const mid = Math.max(64 + (CH * PEEK_H) / 2, Math.min(H - 8 - (CH * PEEK_H) / 2, sp.y * H));
+      return { x: sp.side === "left" ? into : W - into, y: mid + PEEK_UP * CH, form };
+    }
     const x = Math.max(half + 8, Math.min(W - half - 8, sp.x * W));
     // 地面：屏幕底边；有页签栏、小窗时站在它们上沿
     const pad = this.layer ? parseFloat(getComputedStyle(this.layer).paddingBottom) || 0 : 0;
@@ -303,10 +310,11 @@ class Ctl {
     if (s) {
       if (t.form === "watch") s.setWatch(...this.gaze(t.x, t.y));
       s.setForm(t.form);
-      if (jump || calmQuery.matches || this.blocked) {
+      if (jump || calmQuery.matches || this.blocked || (this.spot.mode === "tucked" && !this.chat)) {
         this.x = t.x;
         this.y = t.y;
         this.hop = 0;
+        s.snap();
       }
       if (jump) this.put();
     }
@@ -340,7 +348,9 @@ class Ctl {
       x = this.spot.side === "left" ? 0 : W - w;
       y = Math.max(70, Math.min(window.innerHeight - h - 20, this.spot.y * window.innerHeight - h / 2));
     } else if (t.form === "edge-left" || t.form === "edge-right") {
-      w = CH * SHOWN;
+      w = Math.max(44, CH * PEEK_W);
+      h = CH * PEEK_H;
+      y = t.y - PEEK_UP * CH - h / 2;
       x = t.form === "edge-left" ? 0 : W - w;
     } else if (t.form === "sit") y += CH * 0.12;
     b.style.width = `${Math.round(w)}px`;
@@ -436,7 +446,7 @@ class Ctl {
     const d = Math.min(x, window.innerWidth - x);
     return d <= TUCK_IN ? "tucked" : d <= EDGE_IN ? "edge" : "stand";
   }
-  // hint：快到边上时那一侧亮一下，松手前就知道会扒上去还是收起来
+  // hint：快到边上时那一侧亮一下，松手前就知道会探头还是收起来
   private hint(m: Mode | null) {
     if (!this.layer || !this.held) return;
     const side: Side = this.held.tx < window.innerWidth / 2 ? "left" : "right";
@@ -466,6 +476,7 @@ class Ctl {
 
   /** moveTo 去一个新位置并记住。 */
   moveTo(s: Spot, save = true) {
+    const hidden = this.spot.mode === "tucked" && !this.held;
     this.held = null;
     if (this.layer) this.layer.dataset.hint = "";
     this.spot = s;
@@ -473,6 +484,11 @@ class Ctl {
     this.refresh();
     this.check(true);
     this.settle(false);
+    if (hidden && this.sunny && !this.slot) {
+      // 收着时画面停在上一次的样子，露面之前先画一帧新的，免得闪一下
+      this.sunny.redraw();
+      this.put();
+    }
   }
   /** reset 回到这类页面默认的位置。 */
   reset() {

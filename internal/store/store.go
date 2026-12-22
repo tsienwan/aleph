@@ -102,6 +102,8 @@ var migrations = []func(raw map[string]any){
 			p["events"] = append(events, "update", "download_done")
 		}
 	},
+	// 16 → 17：加上升级方式；默认手动。
+	func(raw map[string]any) { raw["update"] = map[string]any{} },
 }
 
 var formatVersion = len(migrations) + 1
@@ -332,6 +334,12 @@ type State struct {
 	Push      Push       `json:"push"`
 	Indexer   Indexer    `json:"indexer"` // 找外部资源用的索引
 	Weather   Weather    `json:"weather"` // 小葵看哪里的天气
+	Update    Upgrade    `json:"update"`
+}
+
+// Upgrade 是升级方式。
+type Upgrade struct {
+	Auto bool `json:"auto"` // 有新版本时自己升级；默认只提示
 }
 
 // Store 是打开的设置。可以并发使用。

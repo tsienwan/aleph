@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.2.0 (2026-12-22)
+
+- **Updates**: Settings → Updates shows new versions and installs them with one click, or automatically when nobody is using Aleph. Every version is signature-checked, and Aleph goes back to the previous one if the new one doesn't start.
+- When Hostower installed Aleph (`ALEPH_MANAGED_BY=hostower`), it only checks for new versions and leaves updating to Hostower.
+- Ready-made images at `ghcr.io/tsienwan/aleph` for amd64 and arm64, and signed programs on the releases page. `docker compose up -d` no longer has to build from source.
+- Sunny at the edge of the screen now just tilts half her head in, instead of showing half her body.
+
 ## v0.1.0 (2026-12-22)
 
 First public version.

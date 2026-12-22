@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.1.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.2.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 ## Features
 
@@ -51,7 +51,7 @@ You need Docker with Compose v2.
 ```sh
 git clone https://github.com/tsienwan/aleph.git
 cd aleph
-docker compose up -d --build
+docker compose up -d
 docker compose logs aleph
 ```
 
@@ -90,8 +90,13 @@ Passkeys, installing to the home screen, offline copies and push notifications a
 | `-remux-cache-gb` | Disk space for converted videos (default 20 GB, 0 turns conversion off) |
 | `-reset-login` | Clears the password, authenticator and passkeys, then starts setup again |
 | `ALEPH_KEY` | Environment variable: the passphrase that encrypts tokens on disk. Set it for real use; otherwise the key sits in the data directory. |
+| `ALEPH_MANAGED_BY` | Environment variable: the tool that installed Aleph and handles its updates, for example `hostower`. Aleph then only checks for new versions. |
 
 Back up the whole data volume. It holds your settings, progress, chats and Sunny's memory.
+
+## Updates
+
+Aleph checks GitHub for a new version every 6 hours. Install it from **Settings → Updates**, or turn on automatic updates there. Every version is signature-checked, and if a new one doesn't start, Aleph goes back to the previous one. If Hostower installed Aleph, update it in Hostower instead.
 
 ## Security
 

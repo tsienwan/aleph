@@ -10,7 +10,7 @@ Aleph는 직접 운영하는 서비스로 들어가는 입구입니다. 미디�
 
 이름은 히브리 문자의 첫 글자이자, 같은 이름의 단편 소설에 나오는 모든 것이 보이는 한 점에서 따왔습니다.
 
-현재 버전: **v0.1.0** ([CHANGELOG.md](CHANGELOG.md) 참고). 외부 보안 검토는 아직 받지 않았습니다.
+현재 버전: **v0.2.0** ([CHANGELOG.md](CHANGELOG.md) 참고). 외부 보안 검토는 아직 받지 않았습니다.
 
 ## 기능
 
@@ -51,7 +51,7 @@ Docker와 Compose v2가 필요합니다.
 ```sh
 git clone https://github.com/tsienwan/aleph.git
 cd aleph
-docker compose up -d --build
+docker compose up -d
 docker compose logs aleph
 ```
 
@@ -90,8 +90,13 @@ aleph.example.com {
 | `-remux-cache-gb` | 변환한 영상이 쓸 공간 (기본 20GB, 0이면 변환하지 않음) |
 | `-reset-login` | 비밀번호, 인증 앱, 패스키를 지우고 처음 설정부터 다시 시작 |
 | `ALEPH_KEY` | 환경 변수: 토큰을 암호화하는 암호문. 실제로 사용할 때는 꼭 설정하세요. 그러지 않으면 키가 데이터 디렉터리에 놓입니다. |
+| `ALEPH_MANAGED_BY` | 환경 변수: Aleph를 설치하고 업데이트를 맡는 도구(예: `hostower`). 설정하면 Aleph는 새 버전이 있는지만 확인합니다. |
 
 데이터 볼륨 전체를 백업하세요. 설정, 진행 상황, 대화, 써니의 기억이 모두 들어 있습니다.
+
+## 업데이트
+
+Aleph는 6시간마다 GitHub에서 새 버전을 확인합니다. **설정 → 업데이트**에서 설치하거나 자동 업데이트를 켜세요. 모든 버전은 서명을 검증하며, 새 버전이 시작되지 않으면 이전 버전으로 돌아갑니다. Hostower로 설치했다면 Hostower에서 업데이트합니다.
 
 ## 보안
 

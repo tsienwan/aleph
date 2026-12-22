@@ -319,6 +319,12 @@
   text-align: center;
 }
 
+.set-link {
+  color: var(--link, var(--acc-text));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .set-link-row {
   display: flex;
   align-items: center;

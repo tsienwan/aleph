@@ -1,10 +1,10 @@
 // 小葵在别的页面待在哪：每一类页面各记一个位置，只存在这台设备上。
 
-export type Mode = "stand" | "edge" | "tucked"; // 站着 | 扒在屏幕边 | 收起来只剩小把手
+export type Mode = "stand" | "edge" | "tucked"; // 站着 | 从屏幕边探出半个头 | 收起来只剩小把手
 export type Side = "left" | "right";
 export type Cat = "video" | "comic" | "novel" | "page";
 
-/** x、y 是脚底在屏幕里的位置（比例）；扒边和收起时只看 side 和 y（身体中间的高度）。 */
+/** x、y 是脚底在屏幕里的位置（比例）；探头和收起时只看 side 和 y（露出来那部分中间的高度）。 */
 export interface Spot {
   mode: Mode;
   side: Side;

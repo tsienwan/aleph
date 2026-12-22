@@ -1,0 +1,152 @@
+import { CircleArrowUp } from "lucide-react";
+import { useEffect, useState } from "react";
+import { get, send, useGet } from "../../api";
+import { ago, t, tError } from "../../i18n";
+import { ErrorLine, Label, Switch } from "./parts";
+
+// 后端给的一句说明：code 查词典，message 是中文原文
+interface Note {
+  code: string;
+  message: string;
+}
+export interface UpdateState {
+  current: string;
+  latest?: string;
+  url?: string;
+  newer: boolean;
+  checked_at?: number; // 毫秒
+  can_apply: boolean; // 能不能自己升级；不能时 reason 说明为什么
+  reason?: Note;
+  managed?: boolean; // 由部署它的工具（比如 Hostower）更新
+  state: "idle" | "checking" | "downloading" | "restarting";
+  error?: Note;
+  failed?: string; // 上次没能启动的版本
+  auto: boolean;
+}
+
+const say = (n: Note) => tError(n.code, n.message);
+
+// UpdatePane 看有没有新版本，选自动还是手动升级。由 Hostower 装的只看，不在这里升级。
+export function UpdatePane({ onSaved }: { onSaved: () => void }) {
+  const loaded = useGet<UpdateState>("/update");
+  const [fresh, setFresh] = useState<UpdateState | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [lost, setLost] = useState(false); // 切换时服务会断一下
+  const [error, setError] = useState<string | null>(null);
+  const st = fresh ?? loaded.data;
+  const working = st?.state === "downloading" || st?.state === "restarting";
+  const from = st?.current;
+
+  // 升级时每隔一会儿看一次；换成新版本以后刷新页面，界面也跟着换
+  useEffect(() => {
+    if (!working) return;
+    const id = window.setInterval(async () => {
+      try {
+        const n = await get<UpdateState>("/update");
+        setLost(false);
+        if (n.current !== from) window.location.reload();
+        else setFresh(n);
+      } catch {
+        setLost(true);
+      }
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [working, from]);
+
+  if (!st) return <ErrorLine error={loaded.error} />;
+
+  const run = async (job: () => Promise<UpdateState>) => {
+    setError(null);
+    try {
+      setFresh(await job());
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const check = async () => {
+    setChecking(true);
+    await run(() => send<UpdateState>("POST", "/update/check"));
+    setChecking(false);
+  };
+  const apply = () => {
+    if (window.confirm(t("升级到 {v}？会重启一下，正在放的视频、上传和回答会断开。", { v: st.latest ?? "" }))) run(() => send<UpdateState>("POST", "/update/apply"));
+  };
+  const auto = async (on: boolean) => {
+    setSaving(true);
+    await run(() => send<UpdateState>("PUT", "/update", { auto: on }));
+    setSaving(false);
+  };
+  const crashed = !!st.failed && st.failed === st.latest;
+  const problem = error ?? (st.error && !working ? say(st.error) : null);
+
+  return (
+    <>
+      {st.newer && (
+        <div className="set-group set-gap">
+          <div className="set-row">
+            <span className="set-tile" aria-hidden>
+              <CircleArrowUp size={18} strokeWidth={1.8} />
+            </span>
+            <span className="row-text" role="status">
+              <strong>{t("有新版本 {v}", { v: st.latest ?? "" })}</strong>
+              <span>
+                {st.state === "restarting" || lost
+                  ? t("正在切换到新版本，马上回来…")
+                  : working
+                    ? t("正在下载并校验…")
+                    : crashed
+                      ? t("上次换过去没能启动，已经退回现在这一版。")
+                      : st.can_apply && st.auto
+                        ? t("没人在用的时候会自己升级。")
+                        : st.url && (
+                            <a href={st.url} target="_blank" rel="noopener noreferrer" className="set-link">
+                              {t("看看改了什么")}
+                            </a>
+                          )}
+              </span>
+            </span>
+            {st.can_apply && (
+              <button type="button" className="btn btn-primary btn-sm" disabled={working} onClick={apply}>
+                {t("现在升级")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="set-group set-gap">
+        <div className="set-row">
+          <span className="row-text">
+            <strong>{t("当前版本")}</strong>
+            <span>
+              {!st.checked_at ? t("还没有检查过") : st.newer || !st.latest ? t("{when}检查过", { when: ago(st.checked_at / 1000) }) : t("已经是最新版本 · {when}检查过", { when: ago(st.checked_at / 1000) })}
+            </span>
+          </span>
+          <span className="mono set-val">{st.current}</span>
+          <button type="button" className="btn btn-soft btn-sm" disabled={checking || working} onClick={check}>
+            {checking ? t("正在检查…") : t("检查更新")}
+          </button>
+        </div>
+      </div>
+      <ErrorLine error={problem} />
+      {st.can_apply ? (
+        <>
+          <Label>{t("升级方式")}</Label>
+          <div className="set-group">
+            <div className="set-row">
+              <span className="row-text">
+                <strong>{t("自动升级")}</strong>
+                <span>{t("每 6 小时看一次，有新版本就等没人在用时换过去。关着时只提示。")}</span>
+              </span>
+              <Switch on={st.auto} label={t("自动升级")} disabled={saving} onChange={auto} />
+            </div>
+          </div>
+          <p className="set-foot">{t("新版本要通过发布签名校验才会用；换过去没能启动，就自动退回原来的版本。")}</p>
+        </>
+      ) : (
+        st.reason && <p className="set-foot">{say(st.reason)}</p>
+      )}
+    </>
+  );
+}

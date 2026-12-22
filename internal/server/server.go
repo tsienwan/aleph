@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/tsienwan/aleph/internal/store"
+	"github.com/tsienwan/aleph/internal/update"
 )
 
 // Options 是启动服务需要的东西。
@@ -26,6 +27,8 @@ type Options struct {
 	// PublicURL 是对外访问 Aleph 的地址，例如 https://aleph.example.com；为 nil 时只能用本机回环地址访问。
 	// 允许的主机名、Passkey 认的站点、Cookie 要不要 Secure 都由它决定，不看请求里的转发头。
 	PublicURL *url.URL
+	// Updater 检查和安装新版本；为 nil 时（测试里）没有更新的接口。
+	Updater *update.Updater
 }
 
 // New 返回完整的 HTTP 处理器。
@@ -217,10 +220,20 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/hosts/tasks", hw.submit)
 	api.HandleFunc("GET /api/v1/hosts/tasks/{id}", hw.task)
 	api.HandleFunc("POST /api/v1/hosts/tasks/{id}/cancel", hw.cancel)
+	use := &activity{}
+	if o.Updater != nil {
+		up := &updates{o: o, u: o.Updater}
+		api.HandleFunc("GET /api/v1/update", up.get)
+		api.HandleFunc("PUT /api/v1/update", up.set)
+		api.HandleFunc("POST /api/v1/update/check", up.check)
+		api.HandleFunc("POST /api/v1/update/apply", up.apply)
+		o.Updater.SetQuiet(func() bool { return use.quiet() && ch.idle() && a.rx.idle() })
+	}
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "接口不存在")
 	})
 
+	inUse := use.watch(api)
 	// 接口先过 guard，再看是不是公开的接口，其余的都要登录。
 	gate := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := open.Handler(r); pattern != "" {
@@ -231,7 +244,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 			writeErr(w, http.StatusUnauthorized, "unauthorized", "请先登录。")
 			return
 		}
-		api.ServeHTTP(w, r)
+		inUse.ServeHTTP(w, r)
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })

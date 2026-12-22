@@ -296,8 +296,8 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
               [
                 [k("站在左边"), place2("stand", "left")],
                 [k("站在右边"), place2("stand", "right")],
-                [k("扒在左边"), place2("edge", "left")],
-                [k("扒在右边"), place2("edge", "right")],
+                [k("从左边探头"), place2("edge", "left")],
+                [k("从右边探头"), place2("edge", "right")],
                 [k("收起来"), place2("tucked", side)],
                 [k("回到默认的位置"), () => (ctl.closeChat(), ctl.reset())],
               ] as [string, () => void][]

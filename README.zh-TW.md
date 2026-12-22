@@ -10,7 +10,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 
 名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
 
-目前版本：**v0.1.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
+目前版本：**v0.2.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
 
 ## 功能
 
@@ -51,7 +51,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 ```sh
 git clone https://github.com/tsienwan/aleph.git
 cd aleph
-docker compose up -d --build
+docker compose up -d
 docker compose logs aleph
 ```
 
@@ -90,8 +90,13 @@ Passkey、安裝到主畫面、離線內容和推播通知都需要 HTTPS。
 | `-remux-cache-gb` | 轉換好的影片最多占多少空間（預設 20 GB，0 表示不轉換） |
 | `-reset-login` | 清除密碼、動態碼和 Passkey，重新進行首次設定 |
 | `ALEPH_KEY` | 環境變數：加密權杖用的口令。正式使用時請設定，否則金鑰就放在資料目錄裡。 |
+| `ALEPH_MANAGED_BY` | 環境變數：由誰安裝並負責更新，例如 `hostower`。設了以後 Aleph 只看有沒有新版本，不自己升級。 |
 
 備份整個資料卷即可，設定、進度、聊天記錄和小葵的記憶都在裡面。
+
+## 更新
+
+Aleph 每 6 小時去 GitHub 看一次有沒有新版本。在**設定 → 更新**裡點一下就升級，也可以打開自動升級。每個版本都驗證簽章，新版本沒能啟動就自動退回原來的。用 Hostower 安裝的，在 Hostower 裡更新。
 
 ## 安全
 

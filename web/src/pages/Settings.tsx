@@ -1,4 +1,4 @@
-import { Activity, Bell, BookHeart, Bot, ChevronLeft, ChevronRight, Flower2, Globe, HardDrive, Info, PackageSearch, Server, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
+import { Activity, Bell, BookHeart, Bot, ChevronLeft, ChevronRight, CircleArrowUp, Flower2, Globe, HardDrive, PackageSearch, Server, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -28,6 +28,8 @@ import { MetaPane } from "./settings/MetaPane";
 import { NotifyPane } from "./settings/NotifyPane";
 import { SunnyPane } from "./settings/SunnyPane";
 import type { SunnyConf } from "./settings/SunnyPane";
+import { UpdatePane } from "./settings/UpdatePane";
+import type { UpdateState } from "./settings/UpdatePane";
 import { Label, Status, Tile, hostOf, themes } from "./settings/parts";
 
 // 设置页分成几项：手机上先列出各项、点进去看一项；电脑上左边是目录、右边是当前这一项。
@@ -46,7 +48,8 @@ type SectionId =
   | "codex"
   | "hostower"
   | "account"
-  | "diagnostics";
+  | "diagnostics"
+  | "update";
 
 interface SectionDef {
   id: SectionId;
@@ -63,7 +66,7 @@ const sections: SectionDef[] = [
     icon: Flower2,
     group: () => null,
     label: () => t("小葵"),
-    lead: () => t("陪你看片、看书、聊天的小伙伴。点她一下就能说话，按住能把她拎起来，拖到屏幕边上会扒住，再往外就收起来。"),
+    lead: () => t("陪你看片、看书、聊天的小伙伴。点她一下就能说话，按住能把她拎起来，拖到屏幕边上只探出半个头，再往外就收起来。"),
   },
   {
     id: "memory",
@@ -142,6 +145,7 @@ const sections: SectionDef[] = [
     label: () => t("连接诊断"),
     lead: () => t("出问题时先在这里查一遍。"),
   },
+  { id: "update", icon: CircleArrowUp, group: () => t("账号"), label: () => t("更新") },
 ];
 
 // useLatest 和 useGet 一样，但重新读取的时候先留着上一次的结果，目录上的状态不会闪一下。
@@ -169,6 +173,7 @@ function useSummaries(lb: Lumibox | undefined, rev: number): Record<SectionId, S
   const me = useLatest<PasskeyList>("/auth/me", rev);
   const sess = useLatest<{ sessions: SessionInfo[] }>("/auth/sessions", rev);
   const push = useLatest<PushConf>("/push", rev);
+  const up = useLatest<UpdateState>("/update", rev);
   const conn = (c: Pick<AgentConf, "connected" | "url"> | null | undefined): Summary =>
     c
       ? {
@@ -214,6 +219,7 @@ function useSummaries(lb: Lumibox | undefined, rev: number): Record<SectionId, S
         .join(" · "),
     },
     diagnostics: {},
+    update: up ? { sub: up.newer ? t("有新版本 {v}", { v: up.latest ?? "" }) : up.current } : {},
   };
 }
 
@@ -229,13 +235,7 @@ function grouped(): { group: string | null; items: SectionDef[] }[] {
 }
 
 // SettingsIndex 是手机上的设置首页：分组列出各项，每项带状态和一行小字，点进去是那一项。
-function SettingsIndex({
-  sums,
-  version,
-}: {
-  sums: Record<SectionId, Summary>;
-  version: string;
-}) {
+function SettingsIndex({ sums }: { sums: Record<SectionId, Summary> }) {
   return (
     <div className="page set-index">
       <header className="page-head">
@@ -259,25 +259,11 @@ function SettingsIndex({
                 </Link>
               );
             })}
-            {isLast(items) && (
-              <div className="set-row">
-                <Tile icon={Info} />
-                <span className="row-text">
-                  <strong>{t("版本")}</strong>
-                </span>
-                <span className="mono set-val">{version}</span>
-              </div>
-            )}
           </div>
         </div>
       ))}
     </div>
   );
-}
-
-// 版本放在最后一组的末尾。
-function isLast(items: SectionDef[]): boolean {
-  return items[items.length - 1].id === sections[sections.length - 1].id;
 }
 
 export default function Settings() {
@@ -300,7 +286,7 @@ export default function Settings() {
   const cur = sections.find((s) => s.id === section);
   if (section && !cur) return <Navigate to="/settings" replace />;
   const id: SectionId | null = cur?.id ?? (wide ? "general" : null);
-  if (!id) return <SettingsIndex sums={sums} version={version} />;
+  if (!id) return <SettingsIndex sums={sums} />;
   const def = sections.find((s) => s.id === id)!;
 
   let pane: ReactNode;
@@ -355,6 +341,9 @@ export default function Settings() {
       break;
     case "diagnostics":
       pane = <DiagnosticsCard />;
+      break;
+    case "update":
+      pane = <UpdatePane onSaved={bump} />;
       break;
   }
   const body = (

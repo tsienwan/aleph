@@ -40,7 +40,7 @@
   - 会话标题：新对话先用第一条消息当标题；第一轮答完以后，Aleph 让同一个 Agent 另外起一个短标题（单独问一次，不进这个对话的上下文）。点对话顶上的标题可以改名，改过的不会再被自动起的盖掉。
   - 发布草稿：发消息时选“写成草稿”并选平台（小红书、抖音或其他），Agent 会把成稿放进回答里的草稿卡片，先不发。草稿可以存下来，在“草稿”页里改；点“确认发布”后，Aleph 才把确认过的内容原样发回原来那个对话，让 Agent 用它自己的工具去发。Aleph 自己不碰任何平台的账号。
 - 小葵（英文名 Sunny）：一个 3D 小角色。和 Agent 对话时站在输入框上，跟着进度做动作；在别的页面也陪着你，待在哪每类页面各记各的。
-  - 按住能把她拎起来，拖到屏幕边上会扒住，再往外就收起来，边上留一个小把手。全屏播放、打开弹窗和键盘弹起时她先让开。系统开了“减少动态效果”时只换姿势。
+  - 按住能把她拎起来，拖到屏幕边上，她就从边上歪着探出半个头，身子留在屏幕外面；再往外就收起来，边上留一个小把手。全屏播放、打开弹窗和键盘弹起时她先让开。系统开了“减少动态效果”时只换姿势。
   - 聊天：点她一下，旁边出现输入胶囊。要先在设置的“小葵”里接一个模型，任何兼容 OpenAI 的纯模型接口（`/chat/completions`）都行；看片、看书时可以另外指定一个更便宜的模型。这条路上没有任何工具，她动不了你的东西；要办事就点“拿去问 Agent”。每天花多少有上限，到了就停。
   - 看你在看的内容：默认关着，第一次用要同意。只发刚放过的字幕（最多两分钟）或刚读过的正文（最多 1500 字），后面的情节不发；设置、文件和主机里的内容不发。
   - 看漫画：漫画没有字幕，要在设置里另外接一个能看图的模型（可以和聊天共用一个接口）。默认关着，第一次用要同意。聊天或她自己找话说时，后端取出你正翻到的这一页、缩小后发给这个模型写成几句描述，再给她聊；看过的页不重复花钱，后面的页不发。PDF 漫画看不了。
@@ -94,7 +94,8 @@
 
 - `cmd/aleph`：程序入口。
 - `cmd/aleph-node`：装在有 Codex 的机器上的节点，逻辑在 `internal/node`。
-- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、附件 `attach.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，铃铛 `inbox.go` 和追更 `follow.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`）。
+- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、附件 `attach.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，铃铛 `inbox.go` 和追更 `follow.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`。
+- `internal/update`：检查新版本、下载、校验签名、换成新版本，启动不了就退回；`tools/relsign` 是发布时用的签名工具。
 - `internal/auth`：登录用的密码学（密码哈希、动态码、Passkey 的校验），只用标准库。
 - `internal/lumibox`、`internal/hostower`、`internal/hermes`、`internal/openclaw`、`internal/codex`：访问这几个服务（Codex 是访问节点）的客户端，令牌只放在请求头里，不跟随跳转。后四个共用 `internal/httpx` 的连接池：连接、握手、等响应头都有上限。
 - `internal/indexer`：资源索引（Prowlarr、Torznab）的客户端。
@@ -122,10 +123,24 @@ go run ./tools/check                     # 提交前跑：gofmt、vet、测试�
 ## 用容器部署
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
 第一次启动后用 `docker compose logs aleph` 看首次设置码。端口只发布到本机的 `127.0.0.1:8660`；对外访问时在 `docker-compose.yml` 里打开 `-public-url` 那一行，并在反向代理上启用 HTTPS。镜像基于 Alpine，里面是一个静态二进制、根证书和用来转换视频的 ffmpeg，用非 root 用户运行，根文件系统只读，设置、资料和转换好的视频保存在数据卷 `aleph-data` 里。`Dockerfile` 里的基础镜像按摘要固定，前端依赖用 `npm ci --ignore-scripts` 安装（不跑依赖包自带的安装脚本）；升级基础镜像时把标签和摘要一起换掉。
+
+要用自己改过的代码，加上 `--build` 从源码构建。
+
+## 更新
+
+在**设置 → 更新**里看有没有新版本。Aleph 每 6 小时去 GitHub 的发布页看一次。
+
+- 默认手动：有新版本时只提示，点“现在升级”才装。打开“自动升级”后，等 10 分钟没有人在用、没有 Agent 在回答、也没有视频在转换时才换过去；一直有人在用，最多等 24 小时。
+- 新版本下载到数据目录的 `update` 文件夹里，用编译进程序的发布公钥（ed25519）校验签名，对不上就不用。换过去时进程原地换成新程序，容器不会停，登录和数据都在。以后容器重启，启动时会再校验一次签名，接着用升级过的版本；换了更新的镜像，就用镜像里的。
+- 新版本没能启动时，下次启动自动退回原来的版本，自动升级也不再试这一版（可以手动再试）。
+- 设了环境变量 `ALEPH_MANAGED_BY` 时，由装它的工具负责更新，Aleph 自己只看有没有新版本：页面上没有升级按钮，接口也不接受升级。用 Hostower 安装的设成 `hostower`，在 Hostower 的“应用 → 已安装”里更新。
+- Windows 上、自己编译的版本、没有带发布公钥的构建，只能看，不能自己升级。
+
+发布：打 `v1.2.3` 这样的标签，`.github/workflows/release.yml` 就会构建各平台的程序、签名、建发布页，并推送镜像 `ghcr.io/tsienwan/aleph`。签名用的私钥只放在仓库的机密 `ALEPH_RELEASE_KEY` 里，公钥放在变量 `ALEPH_UPDATE_KEY` 里，用 `go run ./tools/relsign gen` 生成。
 
 ## 令牌怎么保存
 

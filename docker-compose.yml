@@ -2,8 +2,9 @@
 # 第一次启动后用 docker compose logs aleph 看首次设置码。
 services:
   aleph:
+    # 有发布好的镜像就直接用；想用自己改过的代码，加上 --build 从源码构建。
+    image: ghcr.io/tsienwan/aleph:0
     build: .
-    image: aleph:local
     restart: unless-stopped
     ports:
       - "127.0.0.1:8660:8660"

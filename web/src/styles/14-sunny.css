@@ -241,7 +241,7 @@
   border-radius: 0 12px 12px 0;
 }
 
-/* 拖到边上时那一侧亮一下：细的是会扒上去，粗的是会收起来 */
+/* 拖到边上时那一侧亮一下：细的是会探头，粗的是会收起来 */
 .sunny-layer::before,
 .sunny-layer::after {
   position: absolute;

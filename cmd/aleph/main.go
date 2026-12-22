@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -12,12 +13,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/tsienwan/aleph/internal/server"
 	"github.com/tsienwan/aleph/internal/store"
+	"github.com/tsienwan/aleph/internal/update"
 	"github.com/tsienwan/aleph/web"
 )
 
@@ -39,10 +42,44 @@ func healthcheck(addr string) int {
 	return 0
 }
 
-// version 在构建时用 -ldflags "-X main.version=…" 注入。
-var version = "dev"
+// 都在发布构建时用 -ldflags "-X main.version=…" 注入。updateRepo 是发布仓库（owner/name，空的用默认的那个），
+// updateKey 是 base64 的发布公钥：没有它的构建只能检查更新，不能升级。
+var (
+	version    = "dev"
+	updateRepo string
+	updateKey  string
+)
+
+// handoff：数据目录里如果有一份验过签、比自己新的版本，就接力过去，这样容器重启后跑的仍然是升级过的版本。
+// 上一次切换没有成功启动时丢掉新版本，继续用自己（回滚）。
+func handoff(data, managed string) {
+	if os.Getenv(update.HandoffEnv) != "" {
+		return
+	}
+	// 由部署工具管理时只跑镜像里的这一版；以前自己下载的版本丢掉，免得和部署工具记的版本对不上。
+	if strings.TrimSpace(managed) != "" {
+		update.Discard(data)
+		return
+	}
+	path, v, ok := update.Staged(data, version, updateKey)
+	if !ok {
+		return
+	}
+	log.Printf("切换到数据目录里的新版本 %s", v)
+	err := update.MarkPending(data, v)
+	if err == nil {
+		err = update.Exec(path, os.Args)
+	}
+	log.Printf("切换失败，继续运行当前版本：%v", err)
+	update.Rollback(data)
+}
 
 func main() {
+	// 升级时用它核对下载到的程序是哪个版本
+	if len(os.Args) == 2 && os.Args[1] == "version" {
+		fmt.Println(version)
+		return
+	}
 	addr := flag.String("addr", "127.0.0.1:8660", "监听地址")
 	check := flag.Bool("check", false, "访问本机的健康检查接口后退出（给容器的健康检查用）")
 	demo := flag.Bool("demo", false, "返回演示数据，用来在没有连接任何服务时检查界面")
@@ -56,6 +93,11 @@ func main() {
 		os.Exit(healthcheck(*addr))
 	}
 
+	managed := os.Getenv("ALEPH_MANAGED_BY") // 装它的部署工具，比如 hostower；设了就不自己升级
+	if !*demo {
+		handoff(*data, managed)
+	}
+
 	var publicURL *url.URL
 	if *public != "" {
 		u, err := url.Parse(*public)
@@ -66,6 +108,11 @@ func main() {
 			log.Print("注意：-public-url 不是 https，密码和会话会在明文连接上传输，Passkey 也用不了")
 		}
 		publicURL = u
+	}
+	// 先占住端口再碰设置：新版本如果连端口都占不到，设置还没被它改成新格式，退回去的旧版本照样读得了。
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatal(err)
 	}
 	// 加密用的口令从环境变量读，不放在命令行里（命令行会出现在进程列表里）。
 	st, err := store.Open(*data, os.Getenv("ALEPH_KEY"))
@@ -95,17 +142,28 @@ func main() {
 		log.Print("登录已经重置")
 	}
 
+	// 容器停止时发的是 SIGTERM（docker stop），按 Ctrl+C 是 SIGINT，两种都要好好收尾。
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	restartTo := make(chan string, 1)
+	updater := update.New(update.Config{
+		Version: version, Repo: updateRepo, PubKey: updateKey, API: os.Getenv("ALEPH_UPDATE_API"), DataDir: *data, Dev: *demo, ManagedBy: managed,
+		Auto: func() bool { return st.Get().Update.Auto },
+		// 新版本就位后先好好停下服务，再原地切换过去
+		Restart: func(path string) {
+			restartTo <- path
+			stop()
+		},
+	})
+
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           server.New(server.Options{Version: version, Static: web.FS(), Demo: *demo, Store: st, Chats: chats, Drafts: drafts, Infos: infos, Remux: remux, PublicURL: publicURL}),
+		Handler:           server.New(server.Options{Version: version, Static: web.FS(), Demo: *demo, Store: st, Chats: chats, Drafts: drafts, Infos: infos, Remux: remux, PublicURL: publicURL, Updater: updater}),
 		ReadHeaderTimeout: 10 * time.Second,
 		// 不设读写的总时限：视频、上传和事件流都可能持续很久。只限制空闲的长连接留多久。
 		IdleTimeout: 2 * time.Minute,
 	}
 
-	// 容器停止时发的是 SIGTERM（docker stop），按 Ctrl+C 是 SIGINT，两种都要好好收尾。
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	// Shutdown 一开始 ListenAndServe 就会返回，所以要等这里收完尾再退出，正在进行的请求才有机会做完。
 	closed := make(chan struct{})
 	go func() {
@@ -119,9 +177,25 @@ func main() {
 	}()
 
 	log.Printf("Aleph %s 正在监听 http://%s", version, *addr)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	// 走到这里说明这个版本起得来：上一次切换算成功。
+	update.MarkHealthy(*data)
+	go updater.Run(ctx)
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 	<-closed
+	select {
+	case path := <-restartTo:
+		log.Print("切换到新版本")
+		if err := update.MarkPending(*data, updater.Status().Latest); err != nil {
+			log.Fatal(err)
+		}
+		// -reset-login 只管这一次启动，不能带给新版本，否则登录又会被清掉。成功时不返回：进程原地换成新版本。
+		args := slices.DeleteFunc(slices.Clone(os.Args), func(a string) bool { return strings.HasPrefix(strings.TrimLeft(a, "-"), "reset-login") })
+		err := update.Exec(path, args)
+		update.Rollback(*data)
+		log.Fatalf("切换到新版本失败：%v", err)
+	default:
+	}
 	log.Print("Aleph 已经停止")
 }

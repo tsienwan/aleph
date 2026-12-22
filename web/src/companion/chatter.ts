@@ -237,11 +237,11 @@ export class Chatter {
     }
   }
   /** released：放下来了。没来得及说的就不说了。 */
-  released() {
+  released(ground: boolean) {
     this.pending = null;
     this.topic = { t: "held", at: performance.now() };
     if (this.voice.line) this.voice.hide();
-    else if (Math.random() < 0.25) this.later(700, () => this.say(LINES.landed, "landed", 3));
+    else if (ground && Math.random() < 0.25) this.later(700, () => this.say(LINES.landed, "landed", 3));
   }
 
   /** free 说一句现成的话（模型写的），规则和碎碎念一样。 */

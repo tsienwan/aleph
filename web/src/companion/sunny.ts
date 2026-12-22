@@ -57,8 +57,6 @@ const FACE_TIMELINE: Record<string, [number, Face][]> = {
 const FACE_LOOPS: Record<string, [number, Face][][]> = {
   held_good: [[[48, "neutral"]], [[14, "neutral"], [30, "talk"], [48, "neutral"]], [[16, "neutral"], [34, "shut"], [48, "neutral"]], [[48, "neutral"]]],
   held_limp: [[[54, "drowsy"]], [[16, "drowsy"], [40, "blink_calm"], [54, "drowsy"]], [[20, "drowsy"], [36, "yawn_small"], [54, "blink_calm"]]],
-  edge_left: [[[44, "neutral"], [64, "talk"], [75, "neutral"], [83, "blink"], [120, "neutral"]], [[120, "neutral"]], [[42, "neutral"], [66, "shut"], [120, "neutral"]]],
-  edge_right: [[[44, "neutral"], [64, "talk"], [75, "neutral"], [83, "blink"], [120, "neutral"]], [[120, "neutral"]], [[42, "neutral"], [66, "shut"], [120, "neutral"]]],
   wait_rock: [[[80, "neutral"]], [[14, "neutral"], [34, "shut"], [80, "neutral"]], [[30, "neutral"], [46, "talk"], [54, "neutral"], [66, "talk"], [80, "neutral"]]],
   work_bag: [[[42, "work"], [48, "blink"], [68, "talk"], [90, "work"]], [[46, "work"], [68, "sad"], [90, "work"]], [[48, "work"], [70, "neutral"], [90, "work"]]],
   work_lookout: [[[26, "neutral"], [37, "work"], [58, "neutral"], [60, "blink"], [86, "neutral"], [97, "work"], [120, "neutral"]], [[24, "neutral"], [50, "open"], [120, "neutral"]]],
@@ -73,11 +71,18 @@ export type Mood = "idle" | "think" | "talk" | "tool" | "ask" | "wait";
 // wait：和后端的连接断了一会儿（手机切网络、电脑睡眠）。安静地站着，不说话、不做小动作，连上后按最新状态接着演。
 // 一次性的反应
 export type Cue = "done" | "ok" | "failed" | "stopped";
-// 在别的页面时的样子：站着 | 坐在小窗上沿 | 陪你看上面（左边）的画面 | 扒在屏幕左右边 | 被拎着
+// 在别的页面时的样子：站着 | 坐在小窗上沿 | 陪你看上面（左边）的画面 | 从屏幕左右边探出半个头 | 被拎着
 export type Form = "stand" | "sit" | "watch" | "edge-left" | "edge-right" | "held";
 const FREE_GROUND = 44; // 自己那块小画布里，脚底离画布底边多高
 // 被拎着时按钟摆摆：手指在后领上方。
 const HANG = 0.95; // 挂点离脚底（身高的比例）
+// 从屏幕边探头：绕头顶的挂点歪过去，头朝屏幕里，身子和脚都留在屏幕外面，只露半个头。再正一点（42° 以下）袖子和手就会露出来。
+// into 是挂点在屏幕边里面多远（身高的比例，ctl.ts 按它摆位置），roll 歪多少度，yaw 脸往屏幕里转多少度（免得眼睛被屏幕边切开）。
+// 花在她左边，不能镜像，所以左右两边各调各的。说话时再探出来一点（TALK_OUT）。
+const PEEK = { "edge-left": { into: 0.3, roll: -47, yaw: 14 }, "edge-right": { into: 0.3, roll: 47, yaw: -14 } };
+const TALK_OUT = { into: 0.03, roll: 4 };
+const HAIR_FALL = [0, 0.15, 0.15, 0.15]; // 歪着的时候后发每一节往下垂回去多少（占歪的角度）
+const RAD = Math.PI / 180;
 const SWING_MAX = 0.384; // 最多摆 22°
 type HeldPose = "held_good" | "held_kick" | "held_plead" | "held_limp" | "held_stiff";
 const SWINGS: Record<HeldPose, [number, number, number]> = { held_good: [8.5, 0.72, 0.32], held_stiff: [11, 0.9, 0.25], held_kick: [9, 0.55, 0.38], held_plead: [8, 0.65, 0.34], held_limp: [7, 0.48, 0.42] };
@@ -119,7 +124,7 @@ function cspImages(parser: GLTFParser) {
   return { name: "aleph_csp_images" };
 }
 
-type Pose = "idle" | "walk" | "run" | "sit" | "wave" | "think" | "poked" | "cheer" | "sad" | "peek" | "ask" | "yawn" | HeldPose | "land" | "edge_left" | "edge_right" | "work_bag" | "work_lookout" | "work_palm" | "work_fist" | "wait_rock" | IdlePose | "poke_nuzzle" | "poke_ticklish";
+type Pose = "idle" | "walk" | "run" | "sit" | "wave" | "think" | "poked" | "cheer" | "sad" | "peek" | "ask" | "yawn" | HeldPose | "land" | "work_bag" | "work_lookout" | "work_palm" | "work_fist" | "wait_rock" | IdlePose | "poke_nuzzle" | "poke_ticklish";
 // 空闲时的小动作：看云、扶扶发夹、伸懒腰、脚尖画圈
 type IdlePose = "idle_sky" | "idle_clip" | "idle_stretch" | "idle_toe";
 
@@ -223,7 +228,7 @@ export class Sunny {
       pose: () => this.curName,
       moving: () => this.curName === "walk" || this.curName === "run",
       shown: () => !!this.body && this.running(),
-      // 打招呼：被拎着、扒在边上、坐着时只说话不挥手，免得抢走正在演的
+      // 打招呼：被拎着、探着头、坐着时只说话不挥手，免得抢走正在演的
       wave: () => (this.composer || this.form === "stand") && this.perform(async (g) => this.once("wave", 0.22, g)),
       where: () => ({ x: this.X, ground: this.ground, CH: this.CH, sit: Math.min(1, this.drop / SIT_DROP), W: this.composer ? this.W : window.innerWidth, ox: this.composer ? 0 : this.left }),
       composer: () => this.composer,
@@ -302,7 +307,7 @@ export class Sunny {
     if (v) this.chat.cancel();
     this.wake();
   }
-  private redraw() {
+  redraw() {
     this.step(performance.now(), 0.001);
     this.renderer.render(this.scene, this.camera);
   }
@@ -748,7 +753,7 @@ export class Sunny {
     if (this.busy || this.mood !== "idle" || this.calm || !this.pageIdle) return;
     if (this.chat.voice.line) return; // 正说着话：说完再动
     if (!this.composer && this.form !== "stand") {
-      // 坐在小窗上、扒在边上时不做站着的小动作，只偶尔自言自语
+      // 坐在小窗上、探着头时不做站着的小动作，只偶尔自言自语
       if (this.form === "sit" && now - this.idleSince > this.nextIdle) {
         this.idleSince = now;
         this.chat.act("sitting");
@@ -857,8 +862,8 @@ export class Sunny {
     this.touched();
     this.pokedAt = performance.now();
     if (speak) this.chat.poke(this.curName);
-    if (this.form === "edge-left" || this.form === "edge-right") {
-      // 扒在边上时手抓着框，不跳：眨一下眼，笑一笑
+    if (this.peeking) {
+      // 探着头的时候不跳：眨一下眼，笑一笑
       this.perform(async (g) => {
         this.face = "blink";
         if (!(await this.sleep(260, g))) return;
@@ -893,7 +898,8 @@ export class Sunny {
     if (f === this.form && !again) return;
     const from = this.form;
     this.form = f;
-    this.rollT = 0;
+    const peek = f === "edge-left" || f === "edge-right" ? PEEK[f] : null;
+    this.rollT = (peek?.roll ?? 0) * RAD;
     if (from === "held" && f !== "held") this.landed();
     switch (f) {
       case "held":
@@ -906,7 +912,8 @@ export class Sunny {
             this.play("idle", 0.16); // 从坐着、被拎着换过来先回到站姿，免得手扫过身体
             if (!(await this.sleep(160, g))) return;
           }
-          this.play(f === "edge-left" ? "edge_left" : "edge_right", 0.28);
+          this.play("idle", 0.28);
+          this.yawT = (peek?.yaw ?? 0) * RAD;
         });
         break;
       case "sit":
@@ -925,6 +932,14 @@ export class Sunny {
         });
     }
   }
+  /** peek：从这一边探头时，头顶的挂点在屏幕里面多远（身高的比例）。 */
+  peek(f: "edge-left" | "edge-right") {
+    return PEEK[f].into;
+  }
+  /** snap：不用慢慢歪过去，直接到位。 */
+  snap() {
+    this.roll = this.rollT;
+  }
   /** 陪你看的时候朝哪边转（弧度，负的是她往屏幕左边看）、抬多少头。 */
   private watchYaw = -0.42;
   private watchUp = 0.14;
@@ -942,7 +957,7 @@ export class Sunny {
   }
 
   private landed() {
-    this.chat.released();
+    this.chat.released(!this.peeking); // 探着头时脚没着地，不说“踩到啦”
     this.swing = this.swingV = this.pull = this.speed = 0;
   }
 
@@ -1070,10 +1085,10 @@ export class Sunny {
     this.raf = 0;
     if (!this.running()) return;
     // 动作是按 30 帧做的：最多画 60 帧；站着不动（待机、没在走）超过 1 秒降到 30 帧，系统要求减少动态效果时一直 30 帧
-    // 在别的页面平时 30 帧（多半同时放着视频），扒在边上 20 帧就够，拎着的时候才放开到 60 帧
+    // 在别的页面平时 30 帧（多半同时放着视频），探着头 20 帧就够，拎着的时候才放开到 60 帧
     // 减少动态效果时，姿势换完就停着不动，一秒画 10 帧，只够眨眼
     const frozen = this.calm && this.sinceSwitch > 1.5 && !this.chat.voice.line;
-    const cap = this.form === "held" ? 1000 / 60 : frozen ? 1000 / 10 : !this.composer && this.form.startsWith("edge") && !this.chat.voice.line ? 1000 / 20 : this.calm || this.still > 1 || !this.composer ? 1000 / 30 : 1000 / 60;
+    const cap = this.form === "held" ? 1000 / 60 : frozen ? 1000 / 10 : !this.composer && this.peeking && !this.chat.voice.line ? 1000 / 20 : this.calm || this.still > 1 || !this.composer ? 1000 / 30 : 1000 / 60;
     if (now - this.last < cap - 2) {
       this.raf = requestAnimationFrame(this.frame);
       return;
@@ -1112,15 +1127,17 @@ export class Sunny {
     this.showProps(dt);
     if (this.form === "held") this.pendulum(dt);
     else {
-      this.roll = lerp(this.roll, this.rollT, 1 - Math.exp(-dt * 9));
+      const out = this.peeking && !this.calm && this.chat.voice.line ? 1 : 0;
+      this.talkOut = lerp(this.talkOut, out, 1 - Math.exp(-dt * 7));
+      this.roll = lerp(this.roll, this.rollT + Math.sign(this.rollT) * this.talkOut * TALK_OUT.roll * RAD, 1 - Math.exp(-dt * 9));
       this.fatigue *= Math.exp(-dt / 50); // 歇着的时候慢慢缓过来
     }
     const h = HANG * CH;
-    body.position.set(this.X + Math.sin(this.roll) * h, this.ground - this.drop * CH + (1 - Math.cos(this.roll)) * h, 0);
+    body.position.set(this.X + Math.sin(this.roll) * h - Math.sign(this.rollT) * this.talkOut * TALK_OUT.into * CH, this.ground - this.drop * CH + (1 - Math.cos(this.roll)) * h, 0);
     body.rotation.set(TILT, this.yaw, this.roll, "ZXY"); // 先转身，再俯视，最后在屏幕里歪（被拎着时绕后领摆）
     this.lookQ = null;
     this.faceYaw.value = this.yaw;
-    if (bones.head && Math.abs(this.yaw) > 1e-3) {
+    if (bones.head && !this.peeking && Math.abs(this.yaw) > 1e-3) {
       // 绕她自己的竖轴回看镜头
       body.updateMatrixWorld(true);
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
@@ -1148,6 +1165,22 @@ export class Sunny {
         }
       }
     }
+    if (this.peeking) {
+      // 头歪着，后发照样往下垂：一节一节往回转
+      body.updateMatrixWorld(true);
+      for (const c of HAIR_UNLOOK[0]) {
+        for (let i = 2; i <= 4; i++) {
+          const b = bones[`${c}_${i}`];
+          if (!b) continue;
+          const parent = b.parent as THREE.Object3D;
+          parent.updateMatrixWorld(true);
+          const qb = parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+          const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1).applyQuaternion(qb).normalize(), -HAIR_FALL[i - 1] * this.roll);
+          b.quaternion.premultiply(q);
+          this.hairUndo.push([b, q]);
+        }
+      }
+    }
     // 陪你看的时候微微抬头
     this.tip = lerp(this.tip, this.form === "watch" && this.curName === "idle" ? this.watchUp : 0, 1 - Math.exp(-dt * 4));
     if (bones.head && this.tip > 1e-3) {
@@ -1157,8 +1190,8 @@ export class Sunny {
     }
     this.shadow.position.set(this.X, this.ground - this.drop * CH + 1, -200);
     this.shadow.scale.set(CH * 0.5, CH * 0.12, 1);
-    // 坐在沿上、被拎着、扒在边上时脚下没有地面，不画影子
-    this.shadow.material.opacity = this.form === "held" || this.form.startsWith("edge") ? 0 : 1 - Math.min(1, this.drop / SIT_DROP);
+    // 坐在沿上、被拎着、探着头时脚下没有地面，不画影子
+    this.shadow.material.opacity = this.form === "held" || this.peeking ? 0 : 1 - Math.min(1, this.drop / SIT_DROP);
     this.chat.tick(now);
     this.faceFrame(now);
     this.idleTick(now);
@@ -1184,6 +1217,10 @@ export class Sunny {
     }
   }
 
+  private talkOut = 0; // 探着头说话时又探出来多少（0 到 1）
+  private get peeking() {
+    return this.form === "edge-left" || this.form === "edge-right";
+  }
   private tip = 0;
   private tipQ: THREE.Quaternion | null = null;
 

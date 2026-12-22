@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.1.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.2.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 ## Fonctionnalités
 
@@ -51,7 +51,7 @@ Il vous faut Docker avec Compose v2.
 ```sh
 git clone https://github.com/tsienwan/aleph.git
 cd aleph
-docker compose up -d --build
+docker compose up -d
 docker compose logs aleph
 ```
 
@@ -90,8 +90,13 @@ Les passkeys, l'installation sur l'écran d'accueil, les copies hors ligne et le
 | `-remux-cache-gb` | Espace disque pour les vidéos converties (20 Go par défaut, 0 désactive la conversion) |
 | `-reset-login` | Efface le mot de passe, l'authentification et les passkeys, puis relance la configuration |
 | `ALEPH_KEY` | Variable d'environnement : la phrase secrète qui chiffre les jetons. À définir pour un usage réel ; sinon la clé reste dans le dossier de données. |
+| `ALEPH_MANAGED_BY` | Variable d'environnement : l'outil qui a installé Aleph et gère ses mises à jour, par exemple `hostower`. Aleph se contente alors de vérifier s'il existe une nouvelle version. |
 
 Sauvegardez tout le volume de données : il contient les réglages, la progression, les discussions et la mémoire de Sunny.
+
+## Mises à jour
+
+Aleph cherche une nouvelle version sur GitHub toutes les 6 heures. Installez-la depuis **Réglages → Mises à jour**, ou activez-y la mise à jour automatique. La signature de chaque version est vérifiée, et si la nouvelle ne démarre pas, Aleph revient à la précédente. Si Hostower a installé Aleph, mettez-le à jour dans Hostower.
 
 ## Sécurité
 

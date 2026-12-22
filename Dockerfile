@@ -1,6 +1,6 @@
 # 第一阶段：构建前端
 # 基础镜像按摘要固定：同一个 Dockerfile 每次拉到的都是同一份。升级时把标签和摘要一起换掉。
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 # 不跑依赖包自带的安装脚本：构建只需要它们的文件
@@ -9,15 +9,21 @@ COPY web/ ./
 RUN npm run build
 
 # 第二阶段：构建程序（前端嵌进二进制）
-FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 WORKDIR /src
 COPY go.mod ./
 COPY cmd ./cmd
 COPY internal ./internal
 COPY web/embed.go ./web/
 COPY --from=web /src/web/dist ./web/dist
+ARG TARGETOS
+ARG TARGETARCH
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /aleph ./cmd/aleph
+# 发布公钥和发布仓库（见 .github/workflows/release.yml）。没有公钥的镜像只能检查更新，不能自己升级。
+ARG UPDATE_KEY=
+ARG UPDATE_REPO=
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.updateKey=${UPDATE_KEY} -X main.updateRepo=${UPDATE_REPO}" -o /aleph ./cmd/aleph
 # 数据目录归运行用户所有；挂上数据卷时，卷会沿用这个归属
 RUN mkdir /data && chown 65534:65534 /data && chmod 700 /data
 
