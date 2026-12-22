@@ -168,13 +168,6 @@ export default function Agent() {
     if (near.current) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, pending]);
 
-  if (boot && !connected)
-    return (
-      <div className="page">
-        <Empty icon={MessageSquare} to="/settings/hermes" title={t("还没有连接 Agent")} hint={t("在设置里连接 Hermes、OpenClaw 或 Codex，就能在这里和 Agent 对话。")} action={t("去设置")} />
-      </div>
-    );
-
   const go = (id: string) => {
     haptic("tap");
     setParams(id ? { c: id } : {});
@@ -280,6 +273,13 @@ export default function Agent() {
   // 小葵的持续状态：等你批准 > 工具在跑 > 在出字 > 在想（刚发出、还没有任何输出）
   const live = run && run.state === "running" ? run : null;
   const mood: Mood = live && linkDown ? "wait" : live?.approval ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : "idle";
+
+  if (boot && !connected)
+    return (
+      <div className="page">
+        <Empty icon={MessageSquare} to="/settings/hermes" title={t("还没有连接 Agent")} hint={t("在设置里连接 Hermes、OpenClaw 或 Codex，就能在这里和 Agent 对话。")} action={t("去设置")} />
+      </div>
+    );
 
   return (
     <div className={`page agent ${inChat ? "agent-in" : ""} ${inChat && sunnyOn ? "agent-sunny" : ""}`}>

@@ -2,6 +2,10 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.3.1 (2026-12-22)
+
+- Fixed the Agent page failing to open when no agent is connected. It now shows how to connect one.
+
 ## v0.3.0 (2026-12-22)
 
 - **Alternate addresses**: Aleph can be opened from more than one address, for example a direct one and one relayed through a faster machine. List the others with `-alt-urls`; each must be a subdomain of the public address. A passkey added on one works on all of them.
