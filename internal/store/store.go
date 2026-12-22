@@ -1,0 +1,717 @@
+// Package store 保存 Aleph 的设置：到各个服务的连接，和登录用的东西。
+// 都写在数据目录的 config.json 里；令牌和动态码密钥加密后才落盘。
+package store
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// migrations 把旧格式的 config.json 一步步改成当前格式：第 i 项把版本 i+1 改成 i+2。
+// 改格式时只在末尾追加，不改已有的条目；运行时的其他代码只认识当前格式。
+var migrations = []func(raw map[string]any){
+	// 1 → 2：加上登录用的 auth。
+	func(raw map[string]any) { raw["auth"] = map[string]any{} },
+	// 2 → 3：加上观看进度。
+	func(raw map[string]any) { raw["progress"] = []any{} },
+	// 3 → 4：每类媒体的目录从一个变成多个；已有的进度记上它原来所在的目录。
+	func(raw map[string]any) {
+		lb, _ := raw["lumibox"].(map[string]any)
+		libs, _ := lb["libraries"].(map[string]any)
+		for kind, v := range libs {
+			if s, _ := v.(string); s != "" {
+				libs[kind] = []any{s}
+			} else {
+				libs[kind] = []any{}
+			}
+		}
+		list, _ := raw["progress"].([]any)
+		for _, v := range list {
+			if p, ok := v.(map[string]any); ok {
+				kind, _ := p["kind"].(string)
+				if dirs, _ := libs[kind].([]any); len(dirs) > 0 {
+					p["dir"] = dirs[0]
+				}
+			}
+		}
+	},
+	// 4 → 5：加上到 Hostower 的连接。
+	func(raw map[string]any) { raw["hostower"] = map[string]any{} },
+	// 5 → 6：加上到 Hermes 的连接。
+	func(raw map[string]any) { raw["hermes"] = map[string]any{} },
+	// 6 → 7：加上到 OpenClaw 的连接。
+	func(raw map[string]any) { raw["openclaw"] = map[string]any{} },
+	// 7 → 8：加上收藏和联网查资料的设置。
+	func(raw map[string]any) {
+		raw["favorites"] = []any{}
+		raw["meta"] = map[string]any{}
+	},
+	// 8 → 9：会话加上对外的编号，好在设置页列出、单个退出；以前的会话不知道是哪台设备、什么时候登录的。
+	func(raw map[string]any) {
+		au, _ := raw["auth"].(map[string]any)
+		list, _ := au["sessions"].([]any)
+		for _, v := range list {
+			if x, ok := v.(map[string]any); ok {
+				x["id"] = NewID()
+			}
+		}
+	},
+	// 9 → 10：加上漫画和小说的书签。
+	func(raw map[string]any) { raw["bookmarks"] = []any{} },
+	// 10 → 11：令牌限定的目录从一个变成一组（Lumibox 的令牌可以限定好几个目录）。
+	func(raw map[string]any) {
+		lb, _ := raw["lumibox"].(map[string]any)
+		if lb == nil {
+			return
+		}
+		scopes := []any{}
+		if s, _ := lb["scope"].(string); s != "" {
+			scopes = append(scopes, s)
+		}
+		lb["scopes"] = scopes
+		delete(lb, "scope")
+	},
+	// 11 → 12：加上推送通知；默认四类事都推，还没有设备订阅。
+	func(raw map[string]any) {
+		raw["push"] = map[string]any{"events": []any{"approval", "agent", "agent_done", "download"}, "subs": []any{}}
+	},
+	// 12 → 13：加上到 Codex 节点的连接。
+	func(raw map[string]any) { raw["codex"] = map[string]any{} },
+	// 13 → 14：加上小葵聊天用的模型接口。
+	func(raw map[string]any) { raw["sunny"] = map[string]any{} },
+	// 14 → 15：加上让 Agent 查小葵记忆的密钥。
+	func(raw map[string]any) { raw["recall"] = map[string]any{} },
+	// 15 → 16：加上资源搜索、天气和小葵看图的模型；通知多了“追的有更新”和“下载完成”两类，已有的设置默认也推。
+	func(raw map[string]any) {
+		raw["indexer"] = map[string]any{}
+		raw["weather"] = map[string]any{}
+		if p, _ := raw["push"].(map[string]any); p != nil {
+			events, _ := p["events"].([]any)
+			p["events"] = append(events, "update", "download_done")
+		}
+	},
+}
+
+var formatVersion = len(migrations) + 1
+
+// Libraries 是三类媒体各自在 Lumibox 里的目录，每类可以有好几个（比如分散在几个网盘里），合在一起算一个库；空表示还没选。
+type Libraries struct {
+	Video []string `json:"video"`
+	Comic []string `json:"comic"`
+	Novel []string `json:"novel"`
+}
+
+// Of 返回某一类媒体的目录。
+func (l Libraries) Of(kind string) []string {
+	switch kind {
+	case "video":
+		return l.Video
+	case "comic":
+		return l.Comic
+	case "novel":
+		return l.Novel
+	}
+	return nil
+}
+
+// Has 判断 dir 是不是某一类媒体选定的目录之一。
+func (l Libraries) Has(kind, dir string) bool {
+	return dir != "" && slices.Contains(l.Of(kind), dir)
+}
+
+// Lumibox 是到 Lumibox 的连接。URL 为空表示没有连接。Token 落盘时是密文。
+type Lumibox struct {
+	URL       string    `json:"url"`
+	Token     string    `json:"token"`
+	User      string    `json:"user"`   // 令牌属于谁（连接时从 Lumibox 读到的）
+	Scopes    []string  `json:"scopes"` // 令牌限定的目录，可以有好几个；空表示不限
+	ReadOnly  bool      `json:"read_only"`
+	Libraries Libraries `json:"libraries"`
+}
+
+// Root 是浏览文件、搜索时的起点：令牌只限定一个目录时从那里开始，否则从根目录开始
+// （限定了好几个目录时，Lumibox 在根目录下只列出这几个目录和通往它们的上层）。
+func (l Lumibox) Root() string {
+	if len(l.Scopes) == 1 {
+		return l.Scopes[0]
+	}
+	return "/"
+}
+
+// Hostower 是到 Hostower 的连接。URL 为空表示没有连接；两个令牌各管一件事，落盘时都是密文：
+// MetricsToken 是 Hostower 的指标令牌（htm_…），只能读 /metrics，用来看主机状态；
+// MCPToken 是 Hostower 的 MCP 令牌，用来提交命令、查结果。没填的那一个对应的功能就不可用。
+type Hostower struct {
+	URL          string `json:"url"`
+	MetricsToken string `json:"metrics_token"`
+	MCPToken     string `json:"mcp_token"`
+}
+
+// Hermes 是到 Hermes Agent 接口服务的连接。
+type Hermes = AgentConn
+
+// AgentConn 是到一个 Agent 接口服务的连接。URL 为空表示没有连接；Key 落盘时是密文。
+type AgentConn struct {
+	URL string `json:"url"`
+	Key string `json:"key"`
+}
+
+// Sunny 是小葵聊天用的模型接口（OpenAI 兼容）。URL 为空表示没有接，她只说固定的台词；Key 落盘时是密文。
+// InPrice、OutPrice 是每百万 token 多少元，Daily 是一天最多花多少元；价格不知道（都是 0）时按 token 数封顶。
+type Sunny struct {
+	URL      string  `json:"url"`
+	Key      string  `json:"key"`
+	Model    string  `json:"model"`
+	InPrice  float64 `json:"in_price"`
+	OutPrice float64 `json:"out_price"`
+	Daily    float64 `json:"daily"`
+	// 看片、看书和她自己开口时用的模型，和上面同一个接口；空着就都用 Model。
+	LightModel    string  `json:"light_model"`
+	LightInPrice  float64 `json:"light_in_price"`
+	LightOutPrice float64 `json:"light_out_price"`
+	// Eye 是替她看漫画画面的模型；没有时她看不到画面。
+	Eye Eye `json:"eye"`
+}
+
+// Eye 是一个能看图的模型接口，可以和聊天的是同一家，也可以是另一家。Model 为空表示没有接；Key 落盘时是密文。
+type Eye struct {
+	URL      string  `json:"url"`
+	Key      string  `json:"key"`
+	Model    string  `json:"model"`
+	InPrice  float64 `json:"in_price"`
+	OutPrice float64 `json:"out_price"`
+}
+
+// Indexer 是到资源索引（Prowlarr、Jackett 或别的 Torznab 接口）的连接。URL 为空表示没有接；Key 落盘时是密文。
+type Indexer struct {
+	URL  string `json:"url"`
+	Key  string `json:"key"`
+	Kind string `json:"kind"` // prowlarr | torznab
+}
+
+// Weather 是小葵看哪里的天气。Place 为空表示没有选。坐标只留两位小数，查天气够用了。
+type Weather struct {
+	Place string  `json:"place"`
+	Lat   float64 `json:"lat"`
+	Lon   float64 `json:"lon"`
+}
+
+// Light 是看片、看书和她自己开口时该用的模型。
+func (s Sunny) Light() Sunny {
+	if s.LightModel != "" {
+		s.Model, s.InPrice, s.OutPrice = s.LightModel, s.LightInPrice, s.LightOutPrice
+	}
+	return s
+}
+
+// Passkey 是一个登记过的 Passkey。ID 和 PublicKey 是不带填充的 URL 安全 base64。
+type Passkey struct {
+	ID        string `json:"id"`
+	PublicKey string `json:"public_key"`
+	Name      string `json:"name"`
+	SignCount uint32 `json:"sign_count"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// Session 是一个登录会话。只保存会话令牌的 SHA-256，拿到这个文件也冒充不了会话。
+// ID 是对外的编号（设置页里列出、单个退出时用），和令牌没有关系，看到它也冒充不了会话。
+type Session struct {
+	ID       string `json:"id"`
+	Hash     string `json:"hash"`
+	Expires  int64  `json:"expires"`
+	Created  int64  `json:"created"`   // 登录的时间；迁移来的旧会话是 0
+	LastUsed int64  `json:"last_used"` // 最近一次用它访问的时间，粗略到几分钟
+	Device   string `json:"device"`    // 从浏览器的 User-Agent 归纳出的设备和浏览器，例如“iPhone · Safari”；认不出时为空
+	Method   string `json:"method"`    // 怎么登录的：password（密码加动态码，含首次设置）| passkey
+}
+
+// NewID 生成一个随机的对外编号（会话、书签用）。
+func NewID() string {
+	b := make([]byte, 8)
+	rand.Read(b)
+	return fmt.Sprintf("%x", b)
+}
+
+// Auth 是登录用的东西。Password 为空表示还没有做首次设置。TOTPSecret 落盘时是密文。
+type Auth struct {
+	Password   string    `json:"password"`    // 密码的哈希
+	TOTPSecret string    `json:"totp"`        // 动态码密钥
+	TOTPLast   int64     `json:"totp_last"`   // 上次用掉的动态码的时间步，同一个码不能用两次
+	UserHandle string    `json:"user_handle"` // Passkey 里代表所有者的随机编号
+	Passkeys   []Passkey `json:"passkeys"`
+	Sessions   []Session `json:"sessions"`
+}
+
+// Progress 是一项媒体看到哪里了。Lumibox 自己的进度接口不认令牌，所以进度存在 Aleph 这边。
+// Pos 和 Total 的单位随类型不同：视频是秒，漫画是页，小说是分块后的位置。
+type Progress struct {
+	Kind    string  `json:"kind"`
+	Dir     string  `json:"dir"`  // 在哪个库目录里
+	Name    string  `json:"name"` // 库目录下的名字
+	Part    string  `json:"part"` // 哪一集、哪一话；单个文件时为空
+	Pos     float64 `json:"pos"`
+	Total   float64 `json:"total"`
+	Updated int64   `json:"updated"`
+}
+
+// Favorite 是收藏的一项媒体。
+type Favorite struct {
+	Kind  string `json:"kind"`
+	Dir   string `json:"dir"`
+	Name  string `json:"name"`
+	Added int64  `json:"added"`
+}
+
+// Bookmark 是漫画或小说里的一个书签。Pos 和 Progress 的 Pos 一样：漫画是页码（从 1 开始），小说是分块后的位置。
+// Note 是加书签时那里的一小段文字（小说）或者为空（漫画），只用来在列表里认出是哪儿。
+type Bookmark struct {
+	ID    string  `json:"id"`
+	Kind  string  `json:"kind"`
+	Dir   string  `json:"dir"`
+	Name  string  `json:"name"`
+	Part  string  `json:"part"`
+	Pos   float64 `json:"pos"`
+	Total float64 `json:"total"`
+	Note  string  `json:"note"`
+	Added int64   `json:"added"`
+}
+
+// MetaConf 是联网查封面和简介的设置。TMDBKey 是所有者自己在 TMDB 申请的 API 密钥，落盘时是密文；
+// Bangumi 和 Open Library 不要密钥。
+type MetaConf struct {
+	TMDBKey string `json:"tmdb_key"`
+}
+
+// Push 是推送通知的设置。Key 是 VAPID 私钥（P-256 的 d，base64url），落盘时是密文；第一次有设备订阅时生成。
+// Events 是要推送哪几类事：approval（Hostower 待批准）、agent（Agent 等你确认）、agent_done（Agent 回答完了）、
+// update（追的有更新）、download（下载失败）、download_done（下载完成）。
+type Push struct {
+	Key    string    `json:"key"`
+	Events []string  `json:"events"`
+	Subs   []PushSub `json:"subs"`
+}
+
+// PushSub 是一台订阅了通知的设备（浏览器给的推送地址和加密用的公钥）。Lang 是订阅时界面的语言，通知按它写。
+type PushSub struct {
+	ID       string `json:"id"`
+	Endpoint string `json:"endpoint"`
+	P256dh   string `json:"p256dh"`
+	Auth     string `json:"auth"`
+	Lang     string `json:"lang"`
+	Name     string `json:"name"`
+	Added    int64  `json:"added"`
+}
+
+// State 是全部设置。Progress 按最近看的排在前面，Favorites 按收藏的先后、新的在前。
+type State struct {
+	Version   int        `json:"version"`
+	Lumibox   Lumibox    `json:"lumibox"`
+	Hostower  Hostower   `json:"hostower"`
+	Hermes    Hermes     `json:"hermes"`
+	OpenClaw  AgentConn  `json:"openclaw"` // 到 OpenClaw 网关的连接，Key 是网关令牌
+	Codex     AgentConn  `json:"codex"`    // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
+	Sunny     Sunny      `json:"sunny"`    // 小葵聊天用的模型
+	Recall    Recall     `json:"recall"`   // 让 Agent 查小葵的记忆
+	Auth      Auth       `json:"auth"`
+	Progress  []Progress `json:"progress"`
+	Favorites []Favorite `json:"favorites"`
+	Meta      MetaConf   `json:"meta"`
+	Bookmarks []Bookmark `json:"bookmarks"` // 新加的在前
+	Push      Push       `json:"push"`
+	Indexer   Indexer    `json:"indexer"` // 找外部资源用的索引
+	Weather   Weather    `json:"weather"` // 小葵看哪里的天气
+}
+
+// Store 是打开的设置。可以并发使用。
+type Store struct {
+	path string
+	aead cipher.AEAD
+	mem  cipher.AEAD // 小葵的记忆另用一把钥匙
+	mu   sync.RWMutex
+	s    State
+}
+
+// Open 打开数据目录里的设置，目录不存在时创建。
+// secret 是加密用的口令；为空时用数据目录里的 key 文件（第一次自动生成）。
+// key 文件和设置放在一起，只能防住设置文件单独泄露；要真正分开保管，请提供 secret。
+func Open(dir, secret string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("创建数据目录：%w", err)
+	}
+	material := []byte(secret)
+	if secret == "" {
+		keyPath := filepath.Join(dir, "key")
+		b, err := os.ReadFile(keyPath)
+		if errors.Is(err, os.ErrNotExist) {
+			b = make([]byte, 32)
+			rand.Read(b)
+			err = os.WriteFile(keyPath, b, 0o600)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("读写密钥文件：%w", err)
+		}
+		material = b
+	}
+	derive := func(info string) (cipher.AEAD, error) {
+		key, err := hkdf.Key(sha256.New, material, nil, info, 32)
+		if err != nil {
+			return nil, err
+		}
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			return nil, err
+		}
+		return cipher.NewGCM(block)
+	}
+	aead, err := derive("aleph config v1")
+	if err != nil {
+		return nil, err
+	}
+	mem, err := derive("aleph sunny memory v1")
+	if err != nil {
+		return nil, err
+	}
+	// 新装的：推送默认每类事都推（和迁移里给旧设置补的一样）
+	s := &Store{path: filepath.Join(dir, "config.json"), aead: aead, mem: mem, s: State{Version: formatVersion, Push: Push{Events: []string{"approval", "agent", "agent_done", "download", "update", "download_done"}}}}
+
+	b, err := os.ReadFile(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读设置：%w", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("设置文件损坏：%w", err)
+	}
+	v, _ := raw["version"].(float64)
+	from := int(v)
+	if from < 1 || from > formatVersion {
+		return nil, fmt.Errorf("设置文件的版本是 %d，这个程序只认识到 %d", from, formatVersion)
+	}
+	for i := from; i < formatVersion; i++ {
+		migrations[i-1](raw)
+	}
+	raw["version"] = formatVersion
+	b, _ = json.Marshal(raw)
+	if err := json.Unmarshal(b, &s.s); err != nil {
+		return nil, fmt.Errorf("设置文件损坏：%w", err)
+	}
+	for _, f := range []*string{&s.s.Lumibox.Token, &s.s.Auth.TOTPSecret, &s.s.Hostower.MetricsToken, &s.s.Hostower.MCPToken, &s.s.Hermes.Key, &s.s.OpenClaw.Key, &s.s.Meta.TMDBKey, &s.s.Push.Key, &s.s.Codex.Key, &s.s.Sunny.Key, &s.s.Sunny.Eye.Key, &s.s.Indexer.Key} {
+		if *f, err = s.open(*f); err != nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, errors.New("解不开保存的密文：加密口令或 key 文件和保存时的不一样")
+	}
+	if from != formatVersion {
+		if err := s.save(s.s); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+func clone(s State) State {
+	s.Auth.Passkeys = slices.Clone(s.Auth.Passkeys)
+	s.Auth.Sessions = slices.Clone(s.Auth.Sessions)
+	s.Progress = slices.Clone(s.Progress)
+	s.Favorites = slices.Clone(s.Favorites)
+	s.Bookmarks = slices.Clone(s.Bookmarks)
+	s.Push.Events = slices.Clone(s.Push.Events)
+	s.Push.Subs = slices.Clone(s.Push.Subs)
+	s.Lumibox.Scopes = slices.Clone(s.Lumibox.Scopes)
+	s.Lumibox.Libraries = Libraries{slices.Clone(s.Lumibox.Libraries.Video), slices.Clone(s.Lumibox.Libraries.Comic), slices.Clone(s.Lumibox.Libraries.Novel)}
+	return s
+}
+
+// Dir 是数据目录（设置文件所在的目录）。
+func (s *Store) Dir() string { return filepath.Dir(s.path) }
+
+// Get 返回全部设置的一份副本。
+func (s *Store) Get() State {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return clone(s.s)
+}
+
+// Update 修改设置并写盘；写盘失败时内存里的设置不变。
+func (s *Store) Update(fn func(*State)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := clone(s.s)
+	fn(&next)
+	next.Version = formatVersion
+	if err := s.save(next); err != nil {
+		return err
+	}
+	s.s = next
+	return nil
+}
+
+// Renamed 在 dir 里的 old 改名成 name 以后，把它（和它里面的东西）的进度、收藏、书签换到新名字上。
+func (s *Store) Renamed(dir, old, name string) error {
+	return s.Update(func(st *State) {
+		fix := renamer(dir, old, name)
+		for i := range st.Progress {
+			p := &st.Progress[i]
+			fix(&p.Dir, &p.Name, &p.Part)
+		}
+		for i := range st.Favorites {
+			f := &st.Favorites[i]
+			fix(&f.Dir, &f.Name, nil)
+		}
+		for i := range st.Bookmarks {
+			b := &st.Bookmarks[i]
+			fix(&b.Dir, &b.Name, &b.Part)
+		}
+	})
+}
+
+// renamer 返回一个函数：目录 at、名字 item（和里面的 part）指的是改了名的那个文件或文件夹时，就地换成新的。
+func renamer(dir, old, name string) func(at, item, part *string) {
+	from := strings.TrimSuffix(dir, "/") + "/" + old
+	return func(at, item, part *string) {
+		switch {
+		case *at == dir && *item == old:
+			*item = name
+		case part != nil && *part != "":
+			// 改的是这一项里面的某一集，或者装着几集的文件夹
+			base := strings.TrimSuffix(*at, "/") + "/" + *item + "/"
+			if full := base + *part; strings.HasPrefix(from, base) && (full == from || strings.HasPrefix(full, from+"/")) {
+				*part = strings.TrimSuffix(from[len(base):], old) + name + full[len(from):]
+			}
+		}
+	}
+}
+
+// CheckSession 报告有没有哈希为 hash、在 now（Unix 秒）时还没过期的会话，有的话一并给出它最近一次使用的时间。
+// 每个接口请求都要查一次，所以直接在锁里查，不像 Get 那样复制整份设置。
+func (s *Store) CheckSession(hash string, now int64) (lastUsed int64, ok bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, x := range s.s.Auth.Sessions {
+		if x.Hash == hash && x.Expires > now {
+			return x.LastUsed, true
+		}
+	}
+	return 0, false
+}
+
+// Lumibox 返回到 Lumibox 的连接设置。
+func (s *Store) Lumibox() Lumibox {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.s.Lumibox
+}
+
+// SetLumibox 保存到 Lumibox 的连接设置。
+func (s *Store) SetLumibox(lb Lumibox) error {
+	return s.Update(func(st *State) { st.Lumibox = lb })
+}
+
+// Hostower 返回到 Hostower 的连接设置。
+func (s *Store) Hostower() Hostower {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.s.Hostower
+}
+
+// SetHostower 保存到 Hostower 的连接设置。
+func (s *Store) SetHostower(h Hostower) error {
+	return s.Update(func(st *State) { st.Hostower = h })
+}
+
+// Hermes 返回到 Hermes 的连接设置。
+func (s *Store) Hermes() Hermes {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.s.Hermes
+}
+
+// SetHermes 保存到 Hermes 的连接设置。
+func (s *Store) SetHermes(h Hermes) error {
+	return s.Update(func(st *State) { st.Hermes = h })
+}
+
+// OpenClaw 返回到 OpenClaw 的连接设置。
+func (s *Store) OpenClaw() AgentConn {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.s.OpenClaw
+}
+
+// SetOpenClaw 保存到 OpenClaw 的连接设置。
+func (s *Store) SetOpenClaw(c AgentConn) error {
+	return s.Update(func(st *State) { st.OpenClaw = c })
+}
+
+// Codex 返回到 Codex 节点的连接设置。
+func (s *Store) Codex() AgentConn {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.s.Codex
+}
+
+// SetCodex 保存到 Codex 节点的连接设置。
+func (s *Store) SetCodex(c AgentConn) error {
+	return s.Update(func(st *State) { st.Codex = c })
+}
+
+// Sunny 返回小葵聊天用的模型接口。
+func (s *Store) Sunny() Sunny {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.s.Sunny
+}
+
+// SetSunny 保存小葵聊天用的模型接口。
+func (s *Store) SetSunny(v Sunny) error {
+	return s.Update(func(st *State) { st.Sunny = v })
+}
+
+// Recall 是让 Agent 查小葵记忆用的密钥：只存它的 SHA-256，空着就是关着。
+type Recall struct {
+	Hash    string `json:"hash"`
+	Created int64  `json:"created"`
+}
+
+func (s *Store) Recall() Recall {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.s.Recall
+}
+
+func (s *Store) SetRecall(v Recall) error {
+	return s.Update(func(st *State) { st.Recall = v })
+}
+
+// save 把设置写到盘上（见 writeAtomic），断电也不会留下半个文件。
+func (s *Store) save(st State) error {
+	st.Lumibox.Token = s.seal(st.Lumibox.Token)
+	st.Auth.TOTPSecret = s.seal(st.Auth.TOTPSecret)
+	st.Hostower.MetricsToken = s.seal(st.Hostower.MetricsToken)
+	st.Hostower.MCPToken = s.seal(st.Hostower.MCPToken)
+	st.Hermes.Key = s.seal(st.Hermes.Key)
+	st.OpenClaw.Key = s.seal(st.OpenClaw.Key)
+	st.Meta.TMDBKey = s.seal(st.Meta.TMDBKey)
+	st.Push.Key = s.seal(st.Push.Key)
+	st.Codex.Key = s.seal(st.Codex.Key)
+	st.Sunny.Key = s.seal(st.Sunny.Key)
+	st.Sunny.Eye.Key = s.seal(st.Sunny.Eye.Key)
+	st.Indexer.Key = s.seal(st.Indexer.Key)
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(s.path, b); err != nil {
+		return fmt.Errorf("写设置：%w", err)
+	}
+	return nil
+}
+
+// writeAtomic 把 b 写成 path：先写到旁边的临时文件、落盘（Sync），再改名替换。
+// 改名之前内容已经在盘上，所以断电或进程被杀时，path 要么是旧的完整内容，要么是新的完整内容。
+// 调用方各自持有自己的锁，同一个 path 不会被同时写。
+func writeAtomic(path string, b []byte) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// memoryFile 是小葵的记忆文件的外层：正文整个加密，外面只看得到格式版本。
+type memoryFile struct {
+	Version int    `json:"version"`
+	Cipher  string `json:"cipher"`
+}
+
+const memoryAAD = "sunny-memory:1"
+
+// ReadMemory 读出小葵的记忆（解密后的内容）；还没有时是空的。
+func (s *Store) ReadMemory() ([]byte, error) {
+	b, err := os.ReadFile(filepath.Join(s.Dir(), "sunny-memory.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f memoryFile
+	if err := json.Unmarshal(b, &f); err != nil || f.Version != 1 {
+		return nil, errors.New("小葵的记忆文件损坏，或者是更新的版本写的")
+	}
+	raw, err := base64.StdEncoding.DecodeString(f.Cipher)
+	n := s.mem.NonceSize()
+	if err != nil || len(raw) < n {
+		return nil, errors.New("小葵的记忆文件损坏")
+	}
+	plain, err := s.mem.Open(nil, raw[:n], raw[n:], []byte(memoryAAD))
+	if err != nil {
+		return nil, errors.New("解不开小葵的记忆：加密口令或 key 文件和保存时的不一样")
+	}
+	return plain, nil
+}
+
+// WriteMemory 加密后写下小葵的记忆。
+func (s *Store) WriteMemory(plain []byte) error {
+	nonce := make([]byte, s.mem.NonceSize())
+	rand.Read(nonce)
+	b, err := json.Marshal(memoryFile{Version: 1, Cipher: base64.StdEncoding.EncodeToString(s.mem.Seal(nonce, nonce, plain, []byte(memoryAAD)))})
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(s.Dir(), "sunny-memory.json"), b)
+}
+
+func (s *Store) seal(plain string) string {
+	if plain == "" {
+		return ""
+	}
+	nonce := make([]byte, s.aead.NonceSize())
+	rand.Read(nonce)
+	return base64.StdEncoding.EncodeToString(s.aead.Seal(nonce, nonce, []byte(plain), nil))
+}
+
+func (s *Store) open(enc string) (string, error) {
+	if enc == "" {
+		return "", nil
+	}
+	b, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil || len(b) < s.aead.NonceSize() {
+		return "", errors.New("密文格式不对")
+	}
+	n := s.aead.NonceSize()
+	plain, err := s.aead.Open(nil, b[:n], b[n:], nil)
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}

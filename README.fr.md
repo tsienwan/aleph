@@ -1,0 +1,134 @@
+# Aleph
+
+[简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | **Français** | [Deutsch](README.de.md)
+
+**Une seule application pour vos films, bandes dessinées, romans, fichiers, agents IA et serveurs.** Auto-hébergée, pour une seule personne, pensée d'abord pour le téléphone.
+
+![Accueil : reprendre la lecture, avec Sunny dans le coin](docs/images/en/home.png)
+
+Aleph est la porte d'entrée des services que vous hébergez vous-même. Les médias et les fichiers viennent de [Lumibox](https://github.com/tsienwan/lumibox), l'état des hôtes et les tâches de [Hostower](https://github.com/tsienwan/hostower), et les discussions de Hermes, OpenClaw ou Codex. Connectez seulement ceux que vous avez. Sunny, une petite compagne en 3D, vous tient compagnie pendant que vous regardez et lisez.
+
+Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
+
+Version actuelle : **v0.1.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+
+## Fonctionnalités
+
+| Domaine | Ce que vous pouvez faire |
+| --- | --- |
+| Vidéos | Lecture de votre bibliothèque : navigation, épisodes à la suite, progression, sous-titres externes et intégrés. Les formats que le navigateur ne lit pas sont convertis avec ffmpeg. |
+| BD, romans, PDF | Défilement continu, page simple ou double, de gauche à droite ou de droite à gauche. Romans en txt, md et epub avec chapitres, signets, taille du texte et fond réglables. |
+| Fichiers | Parcourir, prévisualiser, envoyer, renommer et supprimer les fichiers de Lumibox. |
+| Recherche et téléchargements | Cherchez dans vos fichiers ou dans votre propre indexeur Prowlarr, Jackett ou Torznab ; Lumibox se charge du téléchargement. Sur Android, vous pouvez partager un lien vers Aleph. Aucun site de téléchargement n'est fourni. |
+| Fiches des œuvres | Affiches, résumés, distribution et notes depuis TMDB, Bangumi ou Open Library ; l'affiche peut être enregistrée à côté du fichier d'origine. |
+| Hors ligne | Enregistrez une œuvre sur l'appareil et ouvrez-la sans connexion. |
+| Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés et approuvez vous-même les étapes risquées. Vous relisez les brouillons avant qu'un agent ne les publie. |
+| Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, et tâches envoyées par Hostower. L'approbation se fait toujours dans Hostower. |
+| Sunny | Elle parle de la scène ou de la page en cours, se souvient de ce que vous lui dites et connaît la météo. Vous choisissez son modèle (compatible OpenAI), ses dépenses quotidiennes sont plafonnées et elle n'a aucun outil : elle ne peut rien toucher. |
+| Alertes | Une cloche et des notifications push pour ce qui vous attend, les nouveaux épisodes et les téléchargements terminés. |
+| Interface | Sept langues, thèmes clair et sombre, installable sur téléphone et ordinateur. |
+
+## Captures d'écran
+
+Les œuvres, hôtes et conversations des captures sont fictifs.
+
+**Sur le téléphone**
+
+![Sur le téléphone](docs/images/en/phone.png)
+
+| **Discuter avec un agent et voir ce qu'il a fait** | **Hôtes et tâches envoyées** |
+| --- | --- |
+| ![Discuter avec un agent et voir ce qu'il a fait](docs/images/en/agent.png) | ![Hôtes et tâches envoyées](docs/images/en/hosts.png) |
+
+**Bibliothèque vidéo**
+
+![Bibliothèque vidéo](docs/images/en/media.png)
+
+## Démarrage rapide
+
+Il vous faut Docker avec Compose v2.
+
+```sh
+git clone https://github.com/tsienwan/aleph.git
+cd aleph
+docker compose up -d --build
+docker compose logs aleph
+```
+
+Ouvrez <http://127.0.0.1:8660>, saisissez le code de configuration affiché dans le journal, choisissez un mot de passe et ajoutez la clé à une application d'authentification. Connectez ensuite vos services dans les **réglages**.
+
+Pour découvrir l'interface sans rien connecter, lancez-la avec des données de démonstration (Go 1.26+ et Node 24+ requis) :
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/aleph -demo
+```
+
+## L'utiliser depuis d'autres appareils
+
+Tant qu'aucune adresse publique n'est définie, Aleph ne répond que sur `127.0.0.1`. Placez-le derrière un proxy inverse en HTTPS et indiquez l'adresse dans `docker-compose.yml` :
+
+```yaml
+    command: ["-public-url", "https://aleph.example.com"]
+```
+
+Avec Caddy, la configuration du site se résume à :
+
+```
+aleph.example.com {
+    reverse_proxy 127.0.0.1:8660
+}
+```
+
+Les passkeys, l'installation sur l'écran d'accueil, les copies hors ligne et les notifications push exigent HTTPS.
+
+## Options de démarrage
+
+| Option | Rôle |
+| --- | --- |
+| `-public-url` | Adresse publique, par exemple `https://aleph.example.com` |
+| `-remux-cache-gb` | Espace disque pour les vidéos converties (20 Go par défaut, 0 désactive la conversion) |
+| `-reset-login` | Efface le mot de passe, l'authentification et les passkeys, puis relance la configuration |
+| `ALEPH_KEY` | Variable d'environnement : la phrase secrète qui chiffre les jetons. À définir pour un usage réel ; sinon la clé reste dans le dossier de données. |
+
+Sauvegardez tout le volume de données : il contient les réglages, la progression, les discussions et la mémoire de Sunny.
+
+## Sécurité
+
+- Connexion par mot de passe et code d'authentification, ou par passkey. Un nouveau code est demandé pour modifier les réglages sensibles.
+- Les jetons restent sur le serveur, chiffrés en AES-256-GCM, et ne sont jamais envoyés au navigateur. Changer l'adresse d'un service oblige à ressaisir son jeton.
+- Le contenu des fichiers, des agents et des autres services s'affiche en texte brut ou dans un bac à sable. Rien n'est chargé depuis un CDN tiers.
+- Sunny ne voit ce que vous regardez ou lisez qu'avec votre accord, et jamais la suite de l'histoire.
+
+Merci de signaler les failles en privé : [SECURITY.md](SECURITY.md).
+
+## Documentation
+
+| Document | Contenu |
+| --- | --- |
+| [docs/guide.md](docs/guide.md) | Le fonctionnement en détail (en chinois) |
+| [AGENTS.md](AGENTS.md) | Règles pour les personnes et les assistants IA qui modifient le code (en chinois) |
+| [CHANGELOG.md](CHANGELOG.md) | Notes de version |
+
+## Développement
+
+Le serveur est en Go, avec la seule bibliothèque standard. L'interface est en React et TypeScript, intégrée au binaire.
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/aleph
+go run ./tools/check
+```
+
+`cmd/aleph-node` est le petit nœud qui relie Codex CLI installé sur une autre machine.
+
+## Crédits
+
+- Les fiches et les images peuvent venir de [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/) et [Open Library](https://openlibrary.org/). Ce produit utilise l'API de TMDB mais n'est ni approuvé ni certifié par TMDB.
+- Données météo : [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
+- Polices : Inter, Noto Sans SC et Geist Mono (SIL Open Font License).
+- Réalisé avec React, three.js, pdf.js, Lucide et Vite.
+
+## Licence
+
+[AGPL-3.0](LICENSE)

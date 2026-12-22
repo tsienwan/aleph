@@ -1,0 +1,269 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// 等你处理的事（顶栏的铃铛），从三处汇总：
+//   - Agent 正在等你确认的回答（内存里正在进行的回答，不用访问别的服务）；
+//   - Aleph 提交到 Hostower、还在等批准的请求。批准只能在 Hostower 的网页上做，这里给出去那里的链接；
+//   - Lumibox 里最近一天失败的离线下载。
+//
+// 另外还有两类只是告诉你一声的：追的作品有更新（见 follow.go）、离线下载完成。看过就没了，界面上和要处理的分开放。
+//
+// 每处单独取，哪一处连不上就跳过它、在结果里说一声，不让一个服务出问题就让整个铃铛报错。
+// 每次调 Hostower 都会写一条审计，所以 Hostower 的结果缓存 inboxHostTTL；Lumibox 的缓存短一些。
+
+// 缓存多久（测试里会改短）。
+var (
+	inboxHostTTL = 60 * time.Second
+	inboxLumiTTL = 20 * time.Second
+)
+
+const (
+	inboxFailWin  = 24 * time.Hour // 失败的下载在铃铛里留多久
+	inboxDetail   = 200            // 补充说明最多多少字
+	inboxPerKind  = 20
+	inboxFetchMax = 10 * time.Second
+)
+
+// InboxItem 是铃铛里的一条。Title、Detail 是来源给的原文（请求的意图、会话标题、文件名、失败原因），按纯文本显示；
+// 说明这是什么事的文字由界面按 Kind 自己写，后端不输出界面文案。
+type InboxItem struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"` // approval（Hostower 待批准）| agent（Agent 等你确认）| download（下载失败）| update（追的有更新）| download_done（下载完成）
+	Title    string `json:"title"`
+	Detail   string `json:"detail,omitempty"`
+	Level    string `json:"level,omitempty"` // 审批的风险等级，例如 L2
+	At       int64  `json:"at,omitempty"`    // Unix 秒
+	Link     string `json:"link,omitempty"`  // 站内路径，或 External 时是 Hostower 网页上这个请求的地址
+	External bool   `json:"external,omitempty"`
+	Count    int    `json:"count,omitempty"` // 更新了几集
+}
+
+type inboxCache struct {
+	key   string // 用的是哪个地址和令牌；设置一变就作废
+	at    time.Time
+	items []InboxItem
+	err   bool
+}
+
+func (c *inboxCache) fresh(key string, ttl time.Duration) bool {
+	return c.key == key && !c.at.IsZero() && time.Since(c.at) < ttl
+}
+
+type inbox struct {
+	o  Options
+	ho *ho
+	ch *chat
+	lb *lb
+
+	mu   sync.Mutex // 同一时间只有一个请求去取，别的等它的结果
+	host inboxCache
+	lumi inboxCache
+}
+
+func newInbox(o Options, h *ho, c *chat, a *lb) *inbox { return &inbox{o: o, ho: h, ch: c, lb: a} }
+
+func (b *inbox) handle(w http.ResponseWriter, r *http.Request) {
+	if b.o.Demo && b.o.Store.Lumibox().URL == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"inbox": demoInbox, "unreachable": []string{}})
+		return
+	}
+	items, unreachable := b.collect(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"inbox": items, "unreachable": unreachable})
+}
+
+// collect 汇总三处的事，按先后排好；连不上的来源记在 unreachable 里。推送通知也用它。
+func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
+	items := b.agentItems()
+	unreachable := []string{}
+
+	b.mu.Lock()
+	// 页面关掉或刷新会取消请求；取到的结果是大家共用的，不跟着取消，否则“被取消”会当成“连不上”缓存起来
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), inboxFetchMax)
+	var wg sync.WaitGroup
+	hc := b.o.Store.Hostower()
+	hostKey := ""
+	if hc.URL != "" && hc.MCPToken != "" {
+		hostKey = hc.URL + "\x00" + hc.MCPToken
+	}
+	if hostKey != "" && !b.host.fresh(hostKey, inboxHostTTL) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			items, err := b.hostItems(ctx, hc)
+			b.host = inboxCache{key: hostKey, at: time.Now(), items: items, err: err != nil}
+		}()
+	}
+	lc := b.o.Store.Lumibox()
+	lumiKey := ""
+	if lc.URL != "" {
+		lumiKey = lc.URL + "\x00" + lc.Token
+	}
+	if lumiKey != "" && !b.lumi.fresh(lumiKey, inboxLumiTTL) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			items, err := b.lumiItems(ctx, lc)
+			b.lumi = inboxCache{key: lumiKey, at: time.Now(), items: items, err: err != nil}
+		}()
+	}
+	wg.Wait()
+	cancel()
+	if hostKey != "" {
+		items = append(items, b.host.items...)
+		if b.host.err {
+			unreachable = append(unreachable, "hostower")
+		}
+	}
+	if lumiKey != "" {
+		for _, it := range b.lumi.items {
+			// 完成的下载：看过下载任务页就不再提。缓存里留着全部，这里再挑
+			if it.Kind != "download_done" || b.lb.news != nil && it.At > b.lb.news.DownloadsSeen() {
+				items = append(items, it)
+			}
+		}
+		if b.lumi.err {
+			unreachable = append(unreachable, "lumibox")
+		}
+		items = append(items, b.lb.updateItems()...)
+	}
+	b.mu.Unlock()
+
+	// 先是要你拿主意的（审批、Agent 等确认），再是失败的下载，最后是只告诉你一声的；同一类里新的在前。
+	rank := map[string]int{"approval": 0, "agent": 1, "download": 2, "update": 3, "download_done": 4}
+	sort.SliceStable(items, func(i, j int) bool {
+		if rank[items[i].Kind] != rank[items[j].Kind] {
+			return rank[items[i].Kind] < rank[items[j].Kind]
+		}
+		return items[i].At > items[j].At
+	})
+	return items, unreachable
+}
+
+// agentItems：正在等你确认的回答，链接到那个会话。
+func (b *inbox) agentItems() []InboxItem {
+	b.ch.mu.Lock()
+	runs := make([]*run, 0, len(b.ch.runs))
+	for _, ru := range b.ch.runs {
+		runs = append(runs, ru)
+	}
+	b.ch.mu.Unlock()
+	out := []InboxItem{}
+	for _, ru := range runs {
+		v, _ := ru.snapshot()
+		if v.State != "running" || v.Approval == nil {
+			continue
+		}
+		title := ""
+		if c, ok := b.o.Chats.Get(v.Chat); ok {
+			title = c.Title
+		}
+		detail := v.Approval.Description
+		if detail == "" {
+			detail = v.Approval.Command
+		}
+		out = append(out, InboxItem{ID: "agent:" + v.ID, Kind: "agent", Title: clipInbox(title), Detail: clipInbox(detail),
+			Link: "/agent?c=" + url.QueryEscape(v.Chat)})
+		if len(out) >= inboxPerKind {
+			break
+		}
+	}
+	return out
+}
+
+// hostItems：Aleph 提交到 Hostower、还在等批准的请求。
+func (b *inbox) hostItems(ctx context.Context, conf store.Hostower) ([]InboxItem, error) {
+	c, _ := b.ho.client()
+	raw, err := c.Call(ctx, "list_requests", map[string]any{"limit": inboxPerKind})
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Requests []HostTask `json:"requests"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	items := []InboxItem{}
+	for _, t := range out.Requests {
+		if t.State != "pending" {
+			continue
+		}
+		hosts := make([]string, 0, len(t.Targets))
+		for _, x := range t.Targets {
+			hosts = append(hosts, x.Host)
+		}
+		at := int64(0)
+		if ts, err := time.Parse(time.RFC3339, t.CreatedAt); err == nil {
+			at = ts.Unix()
+		}
+		link := approveURL(conf.URL, t.ID)
+		items = append(items, InboxItem{ID: "approval:" + t.ID, Kind: "approval", Title: clipInbox(t.Intent),
+			Detail: clipInbox(strings.Join(hosts, "、")), Level: clipInbox(t.Level), At: at, Link: link, External: link != ""})
+	}
+	return items, nil
+}
+
+// lumiItems：最近一天失败和完成的离线下载，链接到“下载任务”页。
+func (b *inbox) lumiItems(ctx context.Context, conf store.Lumibox) ([]InboxItem, error) {
+	ts, err := lumibox.New(conf.URL, conf.Token).Tasks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	since := time.Now().Add(-inboxFailWin).Unix()
+	items := []InboxItem{}
+	count := map[string]int{}
+	for i := len(ts) - 1; i >= 0; i-- {
+		t := ts[i]
+		kind := map[string]string{"failed": "download", "succeeded": "download_done"}[t.State]
+		if t.Kind != "offline" || kind == "" || t.FinishedAt < since || count[kind] == inboxPerKind {
+			continue
+		}
+		count[kind]++
+		items = append(items, InboxItem{ID: kind + ":" + strconv.FormatInt(t.ID, 10), Kind: kind,
+			Title: clipInbox(b.lb.taskTitle(t)), Detail: clipInbox(t.Error), At: t.FinishedAt, Link: "/downloads"})
+	}
+	return items, nil
+}
+
+// read 把只告诉一声的那几条标成看过了。what 是 downloads 时只标下载（打开下载任务页时），all 是全部。
+func (b *inbox) read(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		What string `json:"what"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.What != "downloads" && in.What != "all" {
+		writeErr(w, http.StatusBadRequest, "bad_request", "没有这一项。")
+		return
+	}
+	if b.lb.news != nil {
+		if err := b.lb.news.Read(in.What == "downloads"); err != nil {
+			writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func clipInbox(s string) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > inboxDetail {
+		return string(r[:inboxDetail]) + "…"
+	}
+	return s
+}

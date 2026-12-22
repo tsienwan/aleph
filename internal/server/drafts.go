@@ -1,0 +1,322 @@
+package server
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/tsienwan/aleph/internal/hermes"
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// 发布草稿：小红书、抖音这类平台没有给个人用的发布接口，所以发布交给 Agent 用它自己的工具去做（比如浏览器）。
+// 为了不让 Agent 自作主张地发出去，走的是“先出草稿 → 你确认 → 再发”：
+//  1. 发消息时选了“写成草稿”，Aleph 在发给 Agent 的内容后面附一段说明，让它把成稿放进 draft 代码块，并且先别发；
+//  2. 页面把回答里的 draft 代码块显示成草稿卡片，你存下来、在草稿页里改；
+//  3. 你点“确认发布”后，Aleph 才把确认过的内容原样发回给原来那个对话里的 Agent，让它发布。
+// Aleph 自己不碰任何平台的账号。
+
+const (
+	maxDraftTitle  = 200
+	maxDraftBody   = 20000
+	maxDraftTags   = 30
+	maxDraftTag    = 50
+	maxDraftImages = 18
+	maxDraftURL    = 2000
+)
+
+// platformNames 是平台在草稿块和给 Agent 的说明里的写法。
+var platformNames = map[string]string{"xiaohongshu": "小红书", "douyin": "抖音", "other": "其他平台"}
+
+func validPlatform(p string) bool {
+	_, ok := platformNames[p]
+	return ok
+}
+
+// draftGuide 是附在消息后面、告诉 Agent 怎么写草稿的说明。
+func draftGuide(platform string) string {
+	var b strings.Builder
+	b.WriteString("（Aleph 的说明：这条要写成待发布的内容，平台是" + platformNames[platform] + "。")
+	switch platform {
+	case "xiaohongshu":
+		b.WriteString("标题最多 20 个字，正文最多 1000 字，话题标签 3 到 8 个。")
+	case "douyin":
+		b.WriteString("标题（作品描述）最多 55 个字；要拍视频的话，正文写口播稿和分镜。")
+	}
+	b.WriteString("请把成稿放进一个 draft 代码块，格式见下面。Aleph 会把它显示成草稿卡片，我确认之后会再发消息让你发布；" +
+		"在那之前不要发布，也不要用别的办法发出去。图片只写能直接打开的网址，一行一个，没有就不写这一行。\n")
+	b.WriteString("```draft\n平台: " + platformNames[platform] + "\n标题: 标题\n标签: #标签一 #标签二\n图片: https://example.com/1.jpg\n---\n正文\n```）")
+	return b.String()
+}
+
+// formatDraft 把草稿写回 draft 代码块。正文里有 ``` 时换成 ~~~ 围起来，免得提前结束。
+func formatDraft(d store.Draft) string {
+	fence := "```"
+	if strings.Contains(d.Body, "```") || strings.Contains(d.Title, "```") {
+		fence = "~~~"
+	}
+	var b strings.Builder
+	b.WriteString(fence + "draft\n平台: " + platformNames[d.Platform] + "\n")
+	if d.Title != "" {
+		b.WriteString("标题: " + d.Title + "\n")
+	}
+	if len(d.Tags) > 0 {
+		b.WriteString("标签: #" + strings.Join(d.Tags, " #") + "\n")
+	}
+	for _, u := range d.Images {
+		b.WriteString("图片: " + u + "\n")
+	}
+	b.WriteString("---\n" + d.Body + "\n" + fence)
+	return b.String()
+}
+
+// publishText 是确认之后发回给 Agent 的那条消息。
+func publishText(d store.Draft) string {
+	return "我确认发布这份草稿（编号 " + d.ID + "）。请用你自己的工具把它发布到" + platformNames[d.Platform] +
+		"，标题、正文、标签和图片都照下面的来，不要改动。发好之后把链接发给我；发不了就告诉我原因，不要换别的办法发。\n\n" + formatDraft(d)
+}
+
+// draftIn 是页面送来的草稿内容。
+type draftIn struct {
+	Chat     string   `json:"chat"`
+	Platform string   `json:"platform"`
+	Title    string   `json:"title"`
+	Body     string   `json:"body"`
+	Tags     []string `json:"tags"`
+	Images   []string `json:"images"`
+}
+
+// clean 整理并检查草稿内容，不对时写好响应、返回 false。
+func (in *draftIn) clean(w http.ResponseWriter) bool {
+	in.Title = strings.TrimSpace(in.Title)
+	in.Body = strings.TrimSpace(in.Body)
+	if !validPlatform(in.Platform) {
+		writeErr(w, http.StatusBadRequest, "bad_platform", "不认识这个平台。")
+		return false
+	}
+	if in.Body == "" && in.Title == "" {
+		writeErr(w, http.StatusBadRequest, "bad_draft", "标题和正文不能都是空的。")
+		return false
+	}
+	if utf8.RuneCountInString(in.Title) > maxDraftTitle || utf8.RuneCountInString(in.Body) > maxDraftBody {
+		writeErr(w, http.StatusBadRequest, "bad_draft", "标题或正文太长了。")
+		return false
+	}
+	tags := []string{}
+	for _, t := range in.Tags {
+		t = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(t), "#＃"))
+		if t == "" {
+			continue
+		}
+		if utf8.RuneCountInString(t) > maxDraftTag || strings.ContainsAny(t, " \n\r\t") {
+			writeErr(w, http.StatusBadRequest, "bad_draft", "标签太长，或者里面有空格。")
+			return false
+		}
+		tags = append(tags, t)
+	}
+	if len(tags) > maxDraftTags {
+		writeErr(w, http.StatusBadRequest, "bad_draft", "标签太多了。")
+		return false
+	}
+	images := []string{}
+	for _, u := range in.Images {
+		u = strings.TrimSpace(u)
+		if u == "" {
+			continue
+		}
+		p, err := url.Parse(u)
+		if err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" || len(u) > maxDraftURL || strings.ContainsAny(u, " \n\r\t") {
+			writeErr(w, http.StatusBadRequest, "bad_draft", "图片要写成 http 或 https 开头的网址。")
+			return false
+		}
+		images = append(images, u)
+	}
+	if len(images) > maxDraftImages {
+		writeErr(w, http.StatusBadRequest, "bad_draft", "图片太多了。")
+		return false
+	}
+	in.Tags, in.Images = tags, images
+	return true
+}
+
+func (in draftIn) sum() string {
+	h := sha256.New()
+	for _, s := range append([]string{in.Platform, in.Title, in.Body}, append(in.Tags, append([]string{"\x00"}, in.Images...)...)...) {
+		h.Write([]byte(s))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+// drafts 是草稿存储；打不开时写好响应、返回 nil。
+func (c *chat) drafts(w http.ResponseWriter) *store.Drafts {
+	if c.o.Drafts == nil {
+		writeErr(w, http.StatusServiceUnavailable, "drafts_unavailable", "草稿文件打不开，看一下 Aleph 的日志。")
+	}
+	return c.o.Drafts
+}
+
+func (c *chat) listDrafts(w http.ResponseWriter, r *http.Request) {
+	if c.drafts(w) == nil {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"drafts": c.o.Drafts.List()})
+}
+
+func (c *chat) draftOf(w http.ResponseWriter, r *http.Request) (store.Draft, bool) {
+	if c.drafts(w) == nil {
+		return store.Draft{}, false
+	}
+	d, ok := c.o.Drafts.Get(r.PathValue("id"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "draft_not_found", "没有这份草稿。")
+	}
+	return d, ok
+}
+
+func (c *chat) getDraft(w http.ResponseWriter, r *http.Request) {
+	if d, ok := c.draftOf(w, r); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"draft": d})
+	}
+}
+
+// createDraft 存下回答里的一张草稿卡片。同一个对话里一模一样的内容只存一份。
+func (c *chat) createDraft(w http.ResponseWriter, r *http.Request) {
+	var in draftIn
+	if c.drafts(w) == nil || !readJSON(w, r, &in) || !in.clean(w) {
+		return
+	}
+	if _, ok := c.o.Chats.Get(in.Chat); !ok {
+		writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
+		return
+	}
+	sum := in.sum()
+	if d, ok := c.o.Drafts.BySum(in.Chat, sum); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"draft": d})
+		return
+	}
+	now := time.Now().Unix()
+	d := store.Draft{ID: randomID("d_"), Chat: in.Chat, Platform: in.Platform, Title: in.Title, Body: in.Body, Tags: in.Tags, Images: in.Images,
+		Status: "draft", Sum: sum, Ver: sum, Created: now, Updated: now}
+	if err := c.o.Drafts.Put(d); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"draft": d})
+}
+
+// updateDraft 改草稿。已经发好的不能再改；确认过、还没发好的改了就退回成草稿，要重新确认。
+func (c *chat) updateDraft(w http.ResponseWriter, r *http.Request) {
+	d, ok := c.draftOf(w, r)
+	if !ok {
+		return
+	}
+	var in draftIn
+	if !readJSON(w, r, &in) || !in.clean(w) {
+		return
+	}
+	if d.Status == "published" {
+		writeErr(w, http.StatusConflict, "draft_published", "已经发布了，不能再改。")
+		return
+	}
+	d.Platform, d.Title, d.Body, d.Tags, d.Images = in.Platform, in.Title, in.Body, in.Tags, in.Images
+	d.Status, d.Confirmed, d.Updated, d.Ver = "draft", 0, time.Now().Unix(), in.sum()
+	if err := c.o.Drafts.Put(d); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"draft": d})
+}
+
+// confirmDraft 是你确认发布：把草稿原样发回给原来那个对话里的 Agent，让它发布。
+// 页面送来的 ver 必须和草稿现在的内容指纹一致，免得确认的是另一个页面上改之前的样子。
+func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
+	d, ok := c.draftOf(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Ver string `json:"ver"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if d.Status != "draft" {
+		writeErr(w, http.StatusConflict, "draft_not_editable", "这份草稿已经确认过了。")
+		return
+	}
+	if in.Ver != d.Ver {
+		writeErr(w, http.StatusConflict, "draft_changed", "草稿在别处改过了，刷新看过之后再确认。")
+		return
+	}
+	ch, ok := c.o.Chats.Get(d.Chat)
+	if !ok {
+		writeErr(w, http.StatusConflict, "chat_not_found", "写这份草稿的对话已经删掉了，没法交回给它发布。")
+		return
+	}
+	now := time.Now().Unix()
+	text := publishText(d)
+	runID, ok := c.startTurn(w, r, ch, store.Message{Role: "user", Text: text, At: now}, hermes.Turn{Text: text})
+	if !ok {
+		return
+	}
+	d.Status, d.Confirmed, d.Updated = "confirmed", now, now
+	if err := c.o.Drafts.Put(d); err != nil {
+		// 已经交给 Agent 了，记不下状态也照样返回，页面上能看到对话
+		writeJSON(w, http.StatusOK, map[string]any{"draft": d, "chat": ch.ID, "run": runID, "warn": "状态没存下：" + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"draft": d, "chat": ch.ID, "run": runID})
+}
+
+// publishedDraft 是你把草稿标记为已发布，可以带上发好之后的链接。
+func (c *chat) publishedDraft(w http.ResponseWriter, r *http.Request) {
+	d, ok := c.draftOf(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Link string `json:"link"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Link = strings.TrimSpace(in.Link)
+	if in.Link != "" {
+		p, err := url.Parse(in.Link)
+		if err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" || len(in.Link) > maxDraftURL {
+			writeErr(w, http.StatusBadRequest, "bad_publish_link", "链接要是 http 或 https 开头的网址。")
+			return
+		}
+	}
+	if d.Status == "draft" {
+		writeErr(w, http.StatusConflict, "draft_not_confirmed", "还没确认发布。")
+		return
+	}
+	d.Status, d.Link, d.Updated = "published", in.Link, time.Now().Unix()
+	if err := c.o.Drafts.Put(d); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"draft": d})
+}
+
+func (c *chat) deleteDraft(w http.ResponseWriter, r *http.Request) {
+	if c.drafts(w) == nil {
+		return
+	}
+	if err := c.o.Drafts.Delete(r.PathValue("id")); err != nil {
+		if errors.Is(err, store.ErrNoDraft) {
+			writeErr(w, http.StatusNotFound, "draft_not_found", "没有这份草稿。")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, "save_failed", "删除失败："+err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

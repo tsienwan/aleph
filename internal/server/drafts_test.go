@@ -1,0 +1,140 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// TestDrafts 走一遍“先出草稿 → 你确认 → 再发”：要草稿时附上说明、存卡片、改、确认后原样交回给 Agent、标记已发布。
+func TestDrafts(t *testing.T) {
+	f := newFakeHermes(t)
+	defer f.Close()
+	h := newHarness(t)
+	if rec := h.do("PUT", "/api/v1/settings/hermes", `{"url":"`+f.URL+`","key":"`+testHermesKey+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("连接失败：%d %s", rec.Code, rec.Body)
+	}
+	if rec := h.do("POST", "/api/v1/chats/send", `{"text":"写一篇","draft":"weibo"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("不认识的平台应该被拒绝：%d", rec.Code)
+	}
+
+	// 要草稿：发给 Agent 的多一段说明，记下的还是原话
+	rec := h.do("POST", "/api/v1/chats/send", `{"text":"写一篇秋天去露营的笔记","draft":"xiaohongshu"}`)
+	var sent struct{ Chat, Run string }
+	json.Unmarshal(rec.Body.Bytes(), &sent)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("发消息失败：%d %s", rec.Code, rec.Body)
+	}
+	<-f.asked
+	close(f.answer) // 假 Hermes 的第一轮要等一次审批，直接放行
+	waitIdle(t, h, sent.Chat)
+	f.mu.Lock()
+	first := f.inputs[0]
+	f.mu.Unlock()
+	if !strings.Contains(first, "写一篇秋天去露营的笔记") || !strings.Contains(first, "```draft") || !strings.Contains(first, "平台: 小红书") {
+		t.Fatalf("发给 Agent 的内容里应该有草稿说明：%s", first)
+	}
+	var got struct{ Chat store.Chat }
+	json.Unmarshal(h.do("GET", "/api/v1/chats/"+sent.Chat, "").Body.Bytes(), &got)
+	if m := got.Chat.Messages[0]; m.Text != "写一篇秋天去露营的笔记" || m.Draft != "xiaohongshu" {
+		t.Fatalf("记下的消息不对：%+v", m)
+	}
+
+	// 存卡片：同样的内容存两次只有一份；图片只认网址
+	card := `{"chat":"` + sent.Chat + `","platform":"xiaohongshu","title":"秋天露营","body":"正文","tags":["#露营"," 秋天 "],"images":["https://example.com/1.jpg"]}`
+	var a, b struct{ Draft store.Draft }
+	json.Unmarshal(h.do("POST", "/api/v1/drafts", card).Body.Bytes(), &a)
+	json.Unmarshal(h.do("POST", "/api/v1/drafts", card).Body.Bytes(), &b)
+	if a.Draft.ID == "" || a.Draft.ID != b.Draft.ID || strings.Join(a.Draft.Tags, ",") != "露营,秋天" || a.Draft.Status != "draft" {
+		t.Fatalf("存卡片不对：%+v %+v", a.Draft, b.Draft)
+	}
+	bad := strings.Replace(card, "https://example.com/1.jpg", "javascript:alert(1)", 1)
+	if rec := h.do("POST", "/api/v1/drafts", bad); rec.Code != http.StatusBadRequest {
+		t.Fatalf("不是网址的图片应该被拒绝：%d", rec.Code)
+	}
+	if rec := h.do("POST", "/api/v1/drafts", strings.Replace(card, sent.Chat, "c_none", 1)); rec.Code != http.StatusNotFound {
+		t.Fatalf("没有的对话应该被拒绝：%d", rec.Code)
+	}
+
+	// 改：内容指纹跟着变，拿旧指纹确认不行
+	id := a.Draft.ID
+	old := a.Draft.Ver
+	var edited struct{ Draft store.Draft }
+	json.Unmarshal(h.do("PUT", "/api/v1/drafts/"+id, strings.Replace(card, "正文", "改过的正文", 1)).Body.Bytes(), &edited)
+	if edited.Draft.Body != "改过的正文" || edited.Draft.Ver == old {
+		t.Fatalf("改草稿不对：%+v", edited.Draft)
+	}
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+old+`"}`); rec.Code != http.StatusConflict {
+		t.Fatalf("拿旧指纹确认应该被拒绝：%d", rec.Code)
+	}
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", `{}`); rec.Code != http.StatusConflict {
+		t.Fatalf("没确认就标记已发布应该被拒绝：%d", rec.Code)
+	}
+
+	// 确认：确认过的内容原样交回给原来的对话
+	rec = h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`"}`)
+	var conf struct {
+		Draft     store.Draft
+		Chat, Run string
+	}
+	json.Unmarshal(rec.Body.Bytes(), &conf)
+	if rec.Code != http.StatusOK || conf.Chat != sent.Chat || conf.Run == "" || conf.Draft.Status != "confirmed" {
+		t.Fatalf("确认失败：%d %s", rec.Code, rec.Body)
+	}
+	waitIdle(t, h, sent.Chat)
+	f.mu.Lock()
+	second := f.inputs[1]
+	f.mu.Unlock()
+	for _, want := range []string{"我确认发布这份草稿", id, "改过的正文", "#露营 #秋天", "图片: https://example.com/1.jpg"} {
+		if !strings.Contains(second, want) {
+			t.Fatalf("交回给 Agent 的内容里缺 %q：%s", want, second)
+		}
+	}
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`"}`); rec.Code != http.StatusConflict {
+		t.Fatalf("确认过的不能再确认：%d", rec.Code)
+	}
+
+	// 标记已发布：链接只认网址；发好的不能再改
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", `{"link":"javascript:x"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("不是网址的链接应该被拒绝：%d", rec.Code)
+	}
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", `{"link":"https://example.com/note/1"}`); rec.Code != http.StatusOK {
+		t.Fatalf("标记已发布失败：%d %s", rec.Code, rec.Body)
+	}
+	if rec := h.do("PUT", "/api/v1/drafts/"+id, card); rec.Code != http.StatusConflict {
+		t.Fatalf("发好的不能再改：%d", rec.Code)
+	}
+	if rec := h.do("DELETE", "/api/v1/drafts/"+id, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("删除失败：%d", rec.Code)
+	}
+	var list struct{ Drafts []store.Draft }
+	json.Unmarshal(h.do("GET", "/api/v1/drafts", "").Body.Bytes(), &list)
+	if len(list.Drafts) != 0 {
+		t.Fatalf("删掉之后应该没有草稿了：%+v", list.Drafts)
+	}
+}
+
+func TestFormatDraftFence(t *testing.T) {
+	d := store.Draft{ID: "d_1", Platform: "douyin", Title: "标题", Body: "代码：\n```\nls\n```"}
+	if s := formatDraft(d); !strings.HasPrefix(s, "~~~draft\n") || !strings.HasSuffix(s, "\n~~~") {
+		t.Fatalf("正文里有 ``` 时要换成 ~~~：%s", s)
+	}
+}
+
+// waitIdle 等这个会话这一轮回答完。
+func waitIdle(t *testing.T, h *harness, chat string) {
+	t.Helper()
+	for i := 0; i < 250; i++ {
+		var s struct{ Run string }
+		json.Unmarshal(h.do("GET", "/api/v1/chats/"+chat, "").Body.Bytes(), &s)
+		if s.Run == "" {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("等不到回答结束")
+}

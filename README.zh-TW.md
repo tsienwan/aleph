@@ -1,0 +1,134 @@
+# Aleph
+
+[简体中文](README.zh-CN.md) | **繁體中文** | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+
+**影視、漫畫、小說、檔案、AI Agent 和伺服器，都在一個應用程式裡。** 自行部署，一個人使用，優先為手機設計。
+
+![首頁：繼續看，小葵在角落裡](docs/images/zh-CN/home.png)
+
+Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https://github.com/tsienwan/lumibox)，主機狀態和任務來自 [Hostower](https://github.com/tsienwan/hostower)，聊天可接 Hermes、OpenClaw 或 Codex，有哪個就接哪個。3D 小夥伴小葵會陪你一起看。
+
+名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
+
+目前版本：**v0.1.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
+
+## 功能
+
+| 方面 | 能做什麼 |
+| --- | --- |
+| 影片 | 播放媒體庫裡的影片：拖曳、連播、記錄進度，支援外掛和內嵌字幕。瀏覽器無法播放的格式用 ffmpeg 轉換。 |
+| 漫畫、小說、PDF | 連續捲動、單頁、雙頁並排，由左往右或由右往左。小說支援 txt、md、epub，有目錄、書籤，可以調整字級和背景。 |
+| 檔案 | 瀏覽、預覽、上傳、重新命名、刪除 Lumibox 裡的檔案。 |
+| 搜尋和下載 | 搜尋自己的檔案，或搜尋你自己的 Prowlarr、Jackett、Torznab 索引，由 Lumibox 去下載。Android 上可以把連結分享給 Aleph。Aleph 不自帶任何資源站。 |
+| 作品資料 | 從 TMDB、Bangumi、Open Library 查封面、簡介、演職人員和評分，封面可以存到原檔案旁邊。 |
+| 離線 | 把作品儲存到這台裝置上，沒有網路也能開啟。 |
+| Agent | 和 Hermes、OpenClaw、Codex 聊天，可以傳圖片和檔案，看得到它們用了什麼工具，危險的步驟由你批准。要發布的內容先成草稿，你確認後才發。 |
+| 主機 | 查看伺服器的處理器、記憶體、磁碟和流量，以及透過 Hostower 派出的任務。批准只在 Hostower 裡進行。 |
+| 小葵 | 聊你正在看的那一段，記得你告訴她的事，也知道天氣。模型由你選，相容 OpenAI 介面的都行；每天花費有上限；她沒有任何工具，動不了你的東西。 |
+| 提醒 | 鈴鐺和推播通知：需要你處理的事、作品更新、下載完成。 |
+| 介面 | 七種語言，淺色和深色外觀，可以安裝到手機和電腦桌面。 |
+
+## 截圖
+
+截圖裡的作品、主機和對話都是虛構的。
+
+**手機上**
+
+![手機上](docs/images/zh-CN/phone.png)
+
+| **和 Agent 聊天，看得到它做了什麼** | **主機和派出的任務** |
+| --- | --- |
+| ![和 Agent 聊天，看得到它做了什麼](docs/images/zh-CN/agent.png) | ![主機和派出的任務](docs/images/zh-CN/hosts.png) |
+
+**影片庫**
+
+![影片庫](docs/images/zh-CN/media.png)
+
+## 快速開始
+
+需要 Docker 和 Compose v2。
+
+```sh
+git clone https://github.com/tsienwan/aleph.git
+cd aleph
+docker compose up -d --build
+docker compose logs aleph
+```
+
+開啟 <http://127.0.0.1:8660>，填入日誌裡的設定碼，設好密碼，把金鑰加進驗證器應用程式。然後在**設定**裡接上你的服務。
+
+想先看看介面，可以用示範資料執行（需要 Go 1.26+ 和 Node 24+）：
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/aleph -demo
+```
+
+## 在其他裝置上使用
+
+還沒給公開網址之前，Aleph 只能在 `127.0.0.1` 開啟。把它放到啟用 HTTPS 的反向代理後面，並在 `docker-compose.yml` 裡寫上網址：
+
+```yaml
+    command: ["-public-url", "https://aleph.example.com"]
+```
+
+用 Caddy 的話，整個站點設定就是：
+
+```
+aleph.example.com {
+    reverse_proxy 127.0.0.1:8660
+}
+```
+
+Passkey、安裝到主畫面、離線內容和推播通知都需要 HTTPS。
+
+## 啟動選項
+
+| 選項 | 作用 |
+| --- | --- |
+| `-public-url` | 對外存取的網址，例如 `https://aleph.example.com` |
+| `-remux-cache-gb` | 轉換好的影片最多占多少空間（預設 20 GB，0 表示不轉換） |
+| `-reset-login` | 清除密碼、動態碼和 Passkey，重新進行首次設定 |
+| `ALEPH_KEY` | 環境變數：加密權杖用的口令。正式使用時請設定，否則金鑰就放在資料目錄裡。 |
+
+備份整個資料卷即可，設定、進度、聊天記錄和小葵的記憶都在裡面。
+
+## 安全
+
+- 用密碼加動態碼登入，或者用 Passkey。修改敏感設定要當場再輸入一次動態碼。
+- 權杖只留在伺服器上，用 AES-256-GCM 加密，不會傳給瀏覽器。改了服務網址就要重新填寫權杖。
+- 來自檔案、Agent 和其他服務的內容按純文字或在沙箱裡顯示。不從第三方 CDN 載入任何東西。
+- 你同意之後小葵才看得到你在看什麼，而且看不到後面的情節。
+
+發現漏洞請私下回報：[SECURITY.zh-CN.md](SECURITY.zh-CN.md)。
+
+## 文件
+
+| 文件 | 內容 |
+| --- | --- |
+| [docs/guide.md](docs/guide.md) | 每一項功能的詳細說明（簡體中文） |
+| [AGENTS.md](AGENTS.md) | 修改程式碼的規則，給人也給 AI 助手（簡體中文） |
+| [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md) | 每個版本的變化 |
+
+## 開發
+
+後端是 Go，只用標準函式庫；前端是 React 和 TypeScript，建置後嵌進程式裡。
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/aleph
+go run ./tools/check
+```
+
+`cmd/aleph-node` 是一個小節點，用來接入其他機器上的 Codex CLI。
+
+## 致謝
+
+- 作品資料和圖片可以來自 [TMDB](https://www.themoviedb.org/)、[Bangumi](https://bgm.tv/) 和 [Open Library](https://openlibrary.org/)。本產品使用 TMDB API，但未獲 TMDB 認可或認證。
+- 天氣資料來自 [Open-Meteo](https://open-meteo.com/)（CC BY 4.0）。
+- 字型：Inter、思源黑體（Noto Sans SC）和 Geist Mono（SIL Open Font License）。
+- 用到了 React、three.js、pdf.js、Lucide 和 Vite。
+
+## 授權條款
+
+[AGPL-3.0](LICENSE)

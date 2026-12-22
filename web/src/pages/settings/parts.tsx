@@ -1,0 +1,188 @@
+import { BookOpen, FileText, Film } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import type { MediaKind } from "../../api";
+import { k, t } from "../../i18n";
+import type { ThemeChoice } from "../../theme";
+
+export const themes: { key: ThemeChoice; label: string }[] = [
+  { key: "system", label: k("跟随系统") },
+  { key: "light", label: k("浅色") },
+  { key: "dark", label: k("深色") },
+];
+
+export const libraries: {
+  key: MediaKind;
+  label: string;
+  pick: string;
+  icon: LucideIcon;
+}[] = [
+  { key: "video", label: k("视频"), pick: k("选视频的目录"), icon: Film },
+  { key: "comic", label: k("漫画"), pick: k("选漫画的目录"), icon: BookOpen },
+  { key: "novel", label: k("小说"), pick: k("选小说的目录"), icon: FileText },
+];
+
+// dirCount 是目录那一行下面的小字：选了几个；不止一个时说明它们合在一起显示。
+export function dirCount(n: number): string {
+  if (n === 0) return t("还没有选");
+  if (n === 1) return t("1 个目录");
+  return t("{n} 个目录 · 合在一起显示", { n });
+}
+
+// ---------- 小零件 ----------
+
+export function Tile({ icon: Icon, big }: { icon: LucideIcon; big?: boolean }) {
+  return (
+    <span className={big ? "set-tile set-tile-big" : "set-tile"} aria-hidden>
+      <Icon size={big ? 26 : 18} strokeWidth={1.8} />
+    </span>
+  );
+}
+
+// Status 用圆点加文字表达连没连上：连上是实心点，没连上是空心圈，不只靠颜色。
+export function Status({ ok, children }: { ok: boolean; children: ReactNode }) {
+  return <span className={ok ? "set-st set-st-ok" : "set-st"}>{children}</span>;
+}
+
+export function Fact({ children }: { children: ReactNode }) {
+  return <span className="set-fact">{children}</span>;
+}
+
+export function ErrorLine({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <p className="form-error" role="alert">
+      {error}
+    </p>
+  );
+}
+
+export function Label({ children }: { children: ReactNode }) {
+  return <h3 className="set-label">{children}</h3>;
+}
+
+// ServiceHead 是一个已连接服务的头：图标、地址、几个事实，右边是“更改”。
+export function ServiceHead({
+  icon,
+  title,
+  facts,
+  onEdit,
+}: {
+  icon: LucideIcon;
+  title: string;
+  facts: ReactNode;
+  onEdit?: () => void;
+}) {
+  return (
+    <div className="set-svc">
+      <Tile icon={icon} big />
+      <div className="set-svc-text">
+        <strong className="ellipsis">{title}</strong>
+        <div className="set-facts">{facts}</div>
+      </div>
+      {onEdit && (
+        <button type="button" className="btn btn-soft btn-sm" onClick={onEdit}>
+          {t("更改")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Danger 是一组里唯一一行的危险操作（断开、退出登录）：红字，点了先确认。
+export function Danger({
+  title,
+  hint,
+  disabled,
+  onClick,
+}: {
+  title: string;
+  hint?: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <div className="set-group">
+      <button
+        type="button"
+        className="set-row set-row-btn set-danger"
+        disabled={disabled}
+        onClick={onClick}
+      >
+        <span className="row-text">
+          <strong>{title}</strong>
+          {hint && <span>{hint}</span>}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+export function Switch({
+  on,
+  label,
+  onChange,
+  disabled,
+}: {
+  on: boolean;
+  label: string;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      className="set-switch"
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+    />
+  );
+}
+
+// FormActions 是表单底部的按钮：左边可以放一个次要的链接按钮，右边是取消和提交。
+export function FormActions({
+  busy,
+  busyLabel,
+  label,
+  onCancel,
+  extra,
+}: {
+  busy: boolean;
+  busyLabel: string;
+  label: string;
+  onCancel?: () => void;
+  extra?: ReactNode;
+}) {
+  return (
+    <div className="set-actions">
+      <span className="set-actions-extra">{extra}</span>
+      {onCancel && (
+        <button type="button" className="btn btn-soft btn-sm" onClick={onCancel}>
+          {t("取消")}
+        </button>
+      )}
+      <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+        {busy ? busyLabel : label}
+      </button>
+    </div>
+  );
+}
+
+export function randomKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+// ---------- 通用 ----------

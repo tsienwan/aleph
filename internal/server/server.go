@@ -1,0 +1,313 @@
+// Package server 是 Aleph 的 HTTP 服务：接口、安全响应头和嵌入的网页。
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// Options 是启动服务需要的东西。
+type Options struct {
+	Version string
+	Static  fs.FS         // 构建好的前端；还没构建时为 nil
+	Demo    bool          // 没有连接 Lumibox 时返回演示数据，用来检查界面
+	Store   *store.Store  // 连接设置
+	Chats   *store.Chats  // 聊天记录
+	Drafts  *store.Drafts // 发布草稿；为 nil 时从聊天记录所在的目录打开
+	Infos   *store.Infos  // 联网查来的封面和简介
+	Remux   RemuxOptions  // 视频转换；Dir 为空时不转换
+	// PublicURL 是对外访问 Aleph 的地址，例如 https://aleph.example.com；为 nil 时只能用本机回环地址访问。
+	// 允许的主机名、Passkey 认的站点、Cookie 要不要 Secure 都由它决定，不看请求里的转发头。
+	PublicURL *url.URL
+}
+
+// New 返回完整的 HTTP 处理器。
+func New(o Options) http.Handler {
+	_, _, h := build(o)
+	return h
+}
+
+func build(o Options) (*authn, *sunny, http.Handler) {
+	mux := http.NewServeMux()
+	a := newLB(o)
+	hw := newHO(o)
+	ch := newChat(o)
+	su := newSunny(o)
+	au := newAuthn(o)
+
+	// open 是不用登录就能访问的接口：只有启动信息和登录本身。
+	open := http.NewServeMux()
+	open.HandleFunc("GET /api/v1/boot", func(w http.ResponseWriter, r *http.Request) {
+		st := o.Store.Get()
+		out := map[string]any{"needs_setup": st.Auth.Password == "", "authed": false, "passkey": len(st.Auth.Passkeys) > 0}
+		if au.authed(r) {
+			out["authed"] = true
+			out["version"] = o.Version
+			out["demo"] = o.Demo && st.Lumibox.URL == ""
+			out["remux"] = a.rx.available()
+			out["services"] = map[string]bool{"lumibox": st.Lumibox.URL != "", "hostower": st.Hostower.URL != "" || (o.Demo && st.Lumibox.URL == ""), "hermes": st.Hermes.URL != "", "openclaw": st.OpenClaw.URL != "", "codex": st.Codex.URL != "", "sunny": st.Sunny.URL != "", "sunny_eye": st.Sunny.Eye.Model != ""}
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	open.HandleFunc("POST /api/v1/auth/setup/begin", au.setupBegin)
+	open.HandleFunc("POST /api/v1/auth/setup/finish", au.setupFinish)
+	open.HandleFunc("POST /api/v1/auth/login", au.login)
+	open.HandleFunc("POST /api/v1/auth/passkey/begin", au.passkeyLoginBegin)
+	open.HandleFunc("POST /api/v1/auth/passkey/finish", au.passkeyLoginFinish)
+	open.HandleFunc("POST /api/v1/auth/logout", au.logout)
+
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/v1/auth/me", au.me)
+	api.HandleFunc("POST /api/v1/auth/verify", au.verify)
+	// 下面带 au.fresh 的操作，除了登录还要在几分钟内当场输过动态码（见 auth.go 的 fresh）。
+	api.HandleFunc("POST /api/v1/auth/passkeys/begin", au.fresh(au.passkeyAddBegin))
+	api.HandleFunc("POST /api/v1/auth/passkeys/finish", au.passkeyAddFinish)
+	api.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", au.fresh(au.passkeyDelete))
+	// 登录过的设备，见 sessions.go。
+	api.HandleFunc("GET /api/v1/auth/sessions", au.sessions)
+	api.HandleFunc("DELETE /api/v1/auth/sessions/{id}", au.fresh(au.sessionRevoke))
+	api.HandleFunc("POST /api/v1/auth/sessions/revoke-others", au.fresh(au.sessionsRevokeOthers))
+	// 首页：在看的（按最近看的排）和最近添加的（按修改时间排）。
+	api.HandleFunc("GET /api/v1/home", func(w http.ResponseWriter, r *http.Request) {
+		cont, added := a.recents(r.Context(), maxContinue), a.added(r.Context())
+		if o.Demo && o.Store.Lumibox().URL == "" {
+			cont, added = inProgress(demoItems), demoItems
+		}
+		favs := a.favorites(maxContinue)
+		if o.Demo && o.Store.Lumibox().URL == "" {
+			favs = []Item{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"continue": cont, "added": added, "favorites": favs})
+	})
+	// 等你处理的事（顶栏的铃铛），见 inbox.go。
+	ib := newInbox(o, hw, ch, a)
+	api.HandleFunc("GET /api/v1/inbox", ib.handle)
+	api.HandleFunc("POST /api/v1/inbox/read", ib.read)
+	go a.followLoop(context.Background())
+
+	// 推送通知，见 push.go。
+	pu := newPusher(o, ib)
+	ch.onDone = pu.agentDone
+	go pu.watch(context.Background())
+	api.HandleFunc("GET /api/v1/push", pu.get)
+	api.HandleFunc("POST /api/v1/push/subscribe", pu.subscribe)
+	api.HandleFunc("POST /api/v1/push/unsubscribe", pu.unsubscribe)
+	api.HandleFunc("PUT /api/v1/push/events", pu.setEvents)
+	api.HandleFunc("POST /api/v1/push/test", pu.test)
+	api.HandleFunc("GET /api/v1/diagnostics", diag{a, hw, ch}.handle)
+	api.HandleFunc("GET /api/v1/media", a.media)
+	api.HandleFunc("GET /api/v1/cover", a.cover)
+	api.HandleFunc("GET /api/v1/item", a.item)
+	api.HandleFunc("GET /api/v1/pages", a.pages)
+	api.HandleFunc("GET /api/v1/page", a.page)
+	api.HandleFunc("GET /api/v1/stream", a.stream)
+	api.HandleFunc("GET /api/v1/bookmarks", a.bookmarks)
+	api.HandleFunc("POST /api/v1/bookmarks", a.addBookmark)
+	api.HandleFunc("DELETE /api/v1/bookmarks/{id}", a.deleteBookmark)
+	api.HandleFunc("GET /api/v1/subtitles", a.subtitles)
+	api.HandleFunc("GET /api/v1/subtitle", a.subtitleFile)
+	api.HandleFunc("POST /api/v1/remux", a.remuxStart)
+	api.HandleFunc("GET /api/v1/remux/{id}", a.remuxStatus)
+	api.HandleFunc("GET /api/v1/remux/{id}/file", a.remuxFile)
+	api.HandleFunc("GET /api/v1/text", a.text)
+	api.HandleFunc("GET /api/v1/doc", a.doc)
+	api.HandleFunc("PUT /api/v1/progress", a.saveProgress)
+	api.HandleFunc("PUT /api/v1/favorites", a.setFavorite)
+	api.HandleFunc("GET /api/v1/meta/search", a.metaSearch)
+	api.HandleFunc("GET /api/v1/meta/poster", a.metaPoster)
+	api.HandleFunc("GET /api/v1/meta/photo", a.metaPhoto)
+	api.HandleFunc("POST /api/v1/meta", a.metaApply)
+	api.HandleFunc("DELETE /api/v1/meta", a.metaClear)
+	api.HandleFunc("GET /api/v1/settings/meta", a.metaSettings)
+	api.HandleFunc("PUT /api/v1/settings/meta", au.fresh(a.setMetaKey))
+	api.HandleFunc("GET /api/v1/search", a.search)
+	api.HandleFunc("POST /api/v1/offline", a.offline)
+	api.HandleFunc("GET /api/v1/offline", a.downloads)
+	api.HandleFunc("POST /api/v1/offline/{id}/cancel", a.cancelDownload)
+	// 找外部资源，见 resources.go。
+	rs := &resources{a: a}
+	api.HandleFunc("GET /api/v1/settings/indexer", rs.get)
+	api.HandleFunc("PUT /api/v1/settings/indexer", au.fresh(rs.connect))
+	api.HandleFunc("DELETE /api/v1/settings/indexer", au.fresh(rs.disconnect))
+	api.HandleFunc("GET /api/v1/resources", rs.search)
+	api.HandleFunc("POST /api/v1/resources/{id}/download", rs.download)
+	api.HandleFunc("GET /api/v1/files", a.files)
+	api.HandleFunc("GET /api/v1/files/thumb", a.fileThumb)
+	api.HandleFunc("GET /api/v1/files/download", a.download)
+	api.HandleFunc("GET /api/v1/files/raw", a.raw)
+	api.HandleFunc("PUT /api/v1/files/upload", a.upload)
+	api.HandleFunc("POST /api/v1/files/mkdir", a.mkdir)
+	api.HandleFunc("POST /api/v1/files/rename", a.rename)
+	api.HandleFunc("POST /api/v1/files/remove", a.remove)
+	api.HandleFunc("GET /api/v1/settings", a.getSettings)
+	api.HandleFunc("PUT /api/v1/settings/lumibox", au.fresh(a.connect))
+	api.HandleFunc("DELETE /api/v1/settings/lumibox", au.fresh(a.disconnect))
+	api.HandleFunc("PUT /api/v1/settings/libraries", a.setLibraries)
+	api.HandleFunc("GET /api/v1/lumibox/dirs", a.dirs)
+	api.HandleFunc("GET /api/v1/settings/hostower", hw.getSettings)
+	api.HandleFunc("GET /api/v1/settings/hermes", ch.getSettings)
+	api.HandleFunc("PUT /api/v1/settings/hermes", au.fresh(ch.connect))
+	api.HandleFunc("DELETE /api/v1/settings/hermes", au.fresh(ch.disconnect))
+	api.HandleFunc("GET /api/v1/settings/openclaw", ch.getClaw)
+	api.HandleFunc("PUT /api/v1/settings/openclaw", au.fresh(ch.connectClaw))
+	api.HandleFunc("DELETE /api/v1/settings/openclaw", au.fresh(ch.disconnectClaw))
+	api.HandleFunc("GET /api/v1/settings/codex", ch.getCodex)
+	api.HandleFunc("PUT /api/v1/settings/codex", au.fresh(ch.connectCodex))
+	api.HandleFunc("DELETE /api/v1/settings/codex", au.fresh(ch.disconnectCodex))
+	api.HandleFunc("GET /api/v1/chats", ch.list)
+	api.HandleFunc("POST /api/v1/chats/send", ch.send)
+	api.HandleFunc("GET /api/v1/drafts", ch.listDrafts)
+	api.HandleFunc("POST /api/v1/drafts", ch.createDraft)
+	api.HandleFunc("GET /api/v1/drafts/{id}", ch.getDraft)
+	api.HandleFunc("PUT /api/v1/drafts/{id}", ch.updateDraft)
+	api.HandleFunc("DELETE /api/v1/drafts/{id}", ch.deleteDraft)
+	api.HandleFunc("POST /api/v1/drafts/{id}/confirm", ch.confirmDraft)
+	api.HandleFunc("POST /api/v1/drafts/{id}/published", ch.publishedDraft)
+	api.HandleFunc("GET /api/v1/chats/models", ch.modelList)
+	api.HandleFunc("PUT /api/v1/chats/files", ch.upload)
+	api.HandleFunc("GET /api/v1/chats/files/{id}", ch.file)
+	api.HandleFunc("GET /api/v1/chats/{id}", ch.get)
+	api.HandleFunc("DELETE /api/v1/chats/{id}", ch.remove)
+	api.HandleFunc("PUT /api/v1/chats/{id}/title", ch.rename)
+	api.HandleFunc("GET /api/v1/chats/runs/{id}/stream", ch.stream)
+	api.HandleFunc("POST /api/v1/chats/runs/{id}/approval", ch.approve)
+	api.HandleFunc("POST /api/v1/chats/runs/{id}/stop", ch.stop)
+	// 小葵的聊天：独立的、没有工具的模型接口，见 sunny.go。
+	api.HandleFunc("GET /api/v1/settings/sunny", su.get)
+	api.HandleFunc("PUT /api/v1/settings/sunny", au.fresh(su.connect))
+	api.HandleFunc("DELETE /api/v1/settings/sunny", au.fresh(su.disconnect))
+	// 她看漫画用的模型和天气，见 eye.go、weather.go。
+	api.HandleFunc("PUT /api/v1/settings/sunny/eye", au.fresh(su.setEye))
+	api.HandleFunc("DELETE /api/v1/settings/sunny/eye", au.fresh(su.clearEye))
+	sky := &weather{o: o}
+	su.page, su.ffmpeg, su.sky = a.pageBytes, a.rx.ffmpeg, sky
+	api.HandleFunc("GET /api/v1/weather", sky.get)
+	api.HandleFunc("GET /api/v1/weather/places", sky.places)
+	api.HandleFunc("PUT /api/v1/settings/weather", sky.set)
+	if su.book != nil {
+		a.onWatch = su.book.Watch
+	}
+	if su.book != nil {
+		rc := &recall{o.Store, su.book}
+		api.HandleFunc("POST /api/v1/sunny/memory/agent", au.fresh(rc.open))
+		api.HandleFunc("DELETE /api/v1/sunny/memory/agent", rc.close)
+		mux.Handle("/agent-memory", rc) // 给 Agent 查记忆：只认单独的密钥（见 recall.go）
+	}
+	api.HandleFunc("GET /api/v1/sunny/memory", su.memories)
+	api.HandleFunc("POST /api/v1/sunny/memory", su.memoryAdd)
+	api.HandleFunc("PUT /api/v1/sunny/memory", su.memoryPause)
+	api.HandleFunc("DELETE /api/v1/sunny/memory", au.fresh(su.memoryDo(su.memoryClear)))
+	api.HandleFunc("PUT /api/v1/sunny/memory/{id}", su.memoryEdit)
+	api.HandleFunc("DELETE /api/v1/sunny/memory/{id}", su.memoryDo(su.memoryForget))
+	api.HandleFunc("GET /api/v1/sunny/chat", su.history)
+	api.HandleFunc("POST /api/v1/sunny/chat", su.say)
+	api.HandleFunc("DELETE /api/v1/sunny/chat", su.clear)
+	api.HandleFunc("PUT /api/v1/settings/hostower", au.fresh(hw.connect))
+	api.HandleFunc("DELETE /api/v1/settings/hostower", au.fresh(hw.disconnect))
+	api.HandleFunc("GET /api/v1/hosts", hw.list)
+	api.HandleFunc("POST /api/v1/hosts/classify", hw.classify)
+	api.HandleFunc("GET /api/v1/hosts/tasks", hw.tasks)
+	api.HandleFunc("POST /api/v1/hosts/tasks", hw.submit)
+	api.HandleFunc("GET /api/v1/hosts/tasks/{id}", hw.task)
+	api.HandleFunc("POST /api/v1/hosts/tasks/{id}/cancel", hw.cancel)
+	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, http.StatusNotFound, "not_found", "接口不存在")
+	})
+
+	// 接口先过 guard，再看是不是公开的接口，其余的都要登录。
+	gate := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := open.Handler(r); pattern != "" {
+			open.ServeHTTP(w, r)
+			return
+		}
+		if !au.authed(r) {
+			writeErr(w, http.StatusUnauthorized, "unauthorized", "请先登录。")
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
+	mux.Handle("/api/", guard(o.PublicURL, gate))
+	// 给 Agent 下载附件用的链接：不用登录，靠签名和过期时间保护（见 attach.go）。
+	mux.HandleFunc("GET /agent-files/{id}/{name}", ch.agentFile)
+	mux.Handle("/", static(o.Static))
+	return au, su, headers(o.PublicURL, mux)
+}
+
+// guard 是所有接口的第一道检查，登录之前和之后都生效：
+// 一、只接受用本机回环地址或启动时给的公开地址访问，别的网站没法用域名重新绑定的办法碰到接口；
+// 二、写请求必须同源（主机名和协议都要对上），别的网站没法替你提交。经由公开地址访问时协议必须是公开地址的协议
+// （https 的站点不认 http 页面发来的写请求）；本机回环地址上 http、https 都认（本机可能另有一层 https 代理）。
+func guard(public *url.URL, next http.Handler) http.Handler {
+	hostOK := func(hostport string) bool {
+		if public != nil && strings.EqualFold(hostport, public.Host) {
+			return true
+		}
+		host := hostport
+		if h, _, err := net.SplitHostPort(hostport); err == nil {
+			host = h
+		}
+		host = strings.ToLower(strings.Trim(host, "[]"))
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return true
+		}
+		return host == "localhost"
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !hostOK(r.Host) {
+			writeErr(w, http.StatusForbidden, "host_not_allowed", "只能用本机地址，或者启动时用 -public-url 给出的地址访问 Aleph。")
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			origin, err := url.Parse(r.Header.Get("Origin"))
+			scheme := origin != nil && (origin.Scheme == "http" || origin.Scheme == "https")
+			if err == nil && public != nil && strings.EqualFold(r.Host, public.Host) {
+				scheme = origin.Scheme == public.Scheme
+			}
+			if err != nil || origin.Host == "" || origin.Host != r.Host || !scheme {
+				writeErr(w, http.StatusForbidden, "bad_origin", "写请求必须来自 Aleph 自己的页面。")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+// headers 给所有响应加安全头。内容安全策略禁止内联脚本和一切第三方来源；封面图片由 Aleph 转发，所以也是同源的。
+// 不加 Cross-Origin-Opener-Policy：设置页的“用 Hostower 一键开启”要靠 window.opener 和 Hostower 打开的窗口互发消息。
+func headers(public *url.URL, next http.Handler) http.Handler {
+	const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
+		"connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	// 页面用不到摄像头、麦克风、定位这些，明确关掉；全屏（播放视频）和 Passkey 照常可用。
+	const permissions = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()"
+	https := public != nil && public.Scheme == "https"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Permissions-Policy", permissions)
+		// 只在经由 https 公开地址访问时要求浏览器以后都用 https；本机回环地址上是 http，不能加。
+		if https && strings.EqualFold(r.Host, public.Host) {
+			h.Set("Strict-Transport-Security", "max-age=15552000")
+		}
+		next.ServeHTTP(w, r)
+	})
+}

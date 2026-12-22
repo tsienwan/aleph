@@ -1,0 +1,134 @@
+# Aleph
+
+[简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [English](README.md) | [日本語](README.ja.md) | **한국어** | [Français](README.fr.md) | [Deutsch](README.de.md)
+
+**영상, 만화, 소설, 파일, AI 에이전트, 서버를 앱 하나로.** 직접 호스팅하는 1인용 앱이며 휴대폰을 우선으로 만들었습니다.
+
+![홈: 이어보기, 구석에 있는 써니](docs/images/en/home.png)
+
+Aleph는 직접 운영하는 서비스로 들어가는 입구입니다. 미디어와 파일은 [Lumibox](https://github.com/tsienwan/lumibox), 호스트 상태와 작업은 [Hostower](https://github.com/tsienwan/hostower), 채팅은 Hermes, OpenClaw, Codex에서 가져옵니다. 가지고 있는 것만 연결하면 됩니다. 작은 3D 친구 써니가 보고 읽는 동안 곁에 있어 줍니다.
+
+이름은 히브리 문자의 첫 글자이자, 같은 이름의 단편 소설에 나오는 모든 것이 보이는 한 점에서 따왔습니다.
+
+현재 버전: **v0.1.0** ([CHANGELOG.md](CHANGELOG.md) 참고). 외부 보안 검토는 아직 받지 않았습니다.
+
+## 기능
+
+| 분야 | 할 수 있는 일 |
+| --- | --- |
+| 영상 | 라이브러리의 영상을 재생합니다. 탐색, 연속 재생, 진행 상황 기록, 외부 자막과 내장 자막을 지원하며, 브라우저가 재생하지 못하는 형식은 ffmpeg로 변환합니다. |
+| 만화, 소설, PDF | 연속 스크롤, 한 쪽, 두 쪽 보기, 왼쪽에서 오른쪽 또는 오른쪽에서 왼쪽. 소설은 txt, md, epub을 지원하고 목차, 북마크, 글자 크기와 배경 설정이 있습니다. |
+| 파일 | Lumibox의 파일을 둘러보고, 미리 보고, 올리고, 이름을 바꾸고, 삭제합니다. |
+| 검색과 다운로드 | 내 파일이나 내 Prowlarr, Jackett, Torznab 인덱서를 검색하고, 다운로드는 Lumibox가 맡습니다. Android에서는 링크를 Aleph로 공유할 수 있습니다. 다운로드 사이트는 포함되어 있지 않습니다. |
+| 작품 정보 | TMDB, Bangumi, Open Library에서 표지, 소개, 출연진, 평점을 찾고, 표지를 원본 파일 옆에 저장할 수 있습니다. |
+| 오프라인 | 작품을 기기에 저장해 두고 연결 없이 엽니다. |
+| Agent | Hermes, OpenClaw, Codex와 대화하고 이미지와 파일을 보냅니다. 사용한 도구가 보이고, 위험한 단계는 직접 승인합니다. 게시할 내용은 초안을 확인한 뒤에 보냅니다. |
+| 호스트 | 서버의 CPU, 메모리, 디스크, 트래픽과 Hostower로 보낸 작업. 승인은 Hostower에서만 합니다. |
+| 써니 | 지금 보는 장면이나 쪽에 대해 이야기하고, 알려 준 것을 기억하며, 날씨도 압니다. OpenAI 호환 모델이면 무엇이든 고를 수 있고 하루 비용에 한도가 있습니다. 도구가 없어서 내 것을 건드릴 수 없습니다. |
+| 알림 | 처리할 일, 새 회차, 완료된 다운로드를 종 아이콘과 푸시 알림으로 알려 줍니다. |
+| 화면 | 7개 언어, 밝은 테마와 어두운 테마, 휴대폰과 컴퓨터에 설치 가능. |
+
+## 스크린샷
+
+스크린샷의 작품, 호스트, 대화는 모두 가상입니다.
+
+**휴대폰에서**
+
+![휴대폰에서](docs/images/en/phone.png)
+
+| **Agent와 대화하고 한 일을 확인** | **호스트와 맡긴 작업** |
+| --- | --- |
+| ![Agent와 대화하고 한 일을 확인](docs/images/en/agent.png) | ![호스트와 맡긴 작업](docs/images/en/hosts.png) |
+
+**영상 라이브러리**
+
+![영상 라이브러리](docs/images/en/media.png)
+
+## 빠른 시작
+
+Docker와 Compose v2가 필요합니다.
+
+```sh
+git clone https://github.com/tsienwan/aleph.git
+cd aleph
+docker compose up -d --build
+docker compose logs aleph
+```
+
+<http://127.0.0.1:8660>을 열고 로그에 있는 설정 코드를 입력한 뒤, 비밀번호를 정하고 키를 인증 앱에 추가하세요. 그다음 **설정**에서 서비스를 연결합니다.
+
+아무것도 연결하지 않고 둘러보려면 데모 데이터로 실행하세요 (Go 1.26+, Node 24+ 필요):
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/aleph -demo
+```
+
+## 다른 기기에서 사용하기
+
+공개 주소를 지정하기 전까지 Aleph는 `127.0.0.1`에서만 열립니다. HTTPS 리버스 프록시 뒤에 두고 `docker-compose.yml`에 주소를 적으세요:
+
+```yaml
+    command: ["-public-url", "https://aleph.example.com"]
+```
+
+Caddy라면 사이트 설정은 이것이 전부입니다:
+
+```
+aleph.example.com {
+    reverse_proxy 127.0.0.1:8660
+}
+```
+
+패스키, 홈 화면 설치, 오프라인 저장, 푸시 알림에는 HTTPS가 필요합니다.
+
+## 시작 옵션
+
+| 옵션 | 의미 |
+| --- | --- |
+| `-public-url` | 공개 주소. 예: `https://aleph.example.com` |
+| `-remux-cache-gb` | 변환한 영상이 쓸 공간 (기본 20GB, 0이면 변환하지 않음) |
+| `-reset-login` | 비밀번호, 인증 앱, 패스키를 지우고 처음 설정부터 다시 시작 |
+| `ALEPH_KEY` | 환경 변수: 토큰을 암호화하는 암호문. 실제로 사용할 때는 꼭 설정하세요. 그러지 않으면 키가 데이터 디렉터리에 놓입니다. |
+
+데이터 볼륨 전체를 백업하세요. 설정, 진행 상황, 대화, 써니의 기억이 모두 들어 있습니다.
+
+## 보안
+
+- 비밀번호와 인증 코드, 또는 패스키로 로그인합니다. 민감한 설정을 바꿀 때는 그 자리에서 인증 코드를 다시 묻습니다.
+- 토큰은 서버에만 AES-256-GCM으로 암호화해 두고 브라우저로 보내지 않습니다. 서비스 주소를 바꾸면 토큰도 다시 입력해야 합니다.
+- 파일, 에이전트, 다른 서비스에서 온 내용은 일반 텍스트로 또는 샌드박스 안에서 표시합니다. 제3자 CDN은 쓰지 않습니다.
+- 써니는 동의한 뒤에만 보고 있는 내용을 알 수 있고, 뒤에 나올 이야기는 받지 않습니다.
+
+취약점은 비공개로 알려 주세요: [SECURITY.md](SECURITY.md).
+
+## 문서
+
+| 문서 | 내용 |
+| --- | --- |
+| [docs/guide.md](docs/guide.md) | 기능별 자세한 설명 (중국어) |
+| [AGENTS.md](AGENTS.md) | 코드를 고치는 사람과 AI 도우미를 위한 규칙 (중국어) |
+| [CHANGELOG.md](CHANGELOG.md) | 릴리스 노트 |
+
+## 개발
+
+백엔드는 표준 라이브러리만 쓰는 Go, 프런트엔드는 React와 TypeScript이며 바이너리에 포함됩니다.
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/aleph
+go run ./tools/check
+```
+
+`cmd/aleph-node`는 다른 컴퓨터의 Codex CLI를 연결하는 작은 노드입니다.
+
+## 크레딧
+
+- 작품 정보와 이미지는 [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/), [Open Library](https://openlibrary.org/)에서 가져올 수 있습니다. 이 제품은 TMDB API를 사용하지만 TMDB의 보증이나 인증을 받지 않았습니다.
+- 날씨 데이터: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
+- 글꼴: Inter, Noto Sans SC, Geist Mono (SIL Open Font License).
+- React, three.js, pdf.js, Lucide, Vite로 만들었습니다.
+
+## 라이선스
+
+[AGPL-3.0](LICENSE)

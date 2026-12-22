@@ -1,0 +1,952 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/codex"
+	"github.com/tsienwan/aleph/internal/hermes"
+	"github.com/tsienwan/aleph/internal/openclaw"
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// 和 Agent 聊天。接 Hermes 和 OpenClaw 两种；会话、消息、工具进度、审批这几样按“任何 Agent 都有”来设计，
+// 接别的 Agent 时只换掉和它说话的那一层（OpenClaw 不报工具进度，也没有审批）。
+//
+// 一轮回答的事件流只能读一次，所以由 Aleph 的后端读：边读边记下文字、工具进度和审批，
+// 页面用自己的事件流（/chats/runs/{id}/stream）订阅这份状态。手机切到后台再回来，重新订阅就能接上；
+// 回答结束后整轮记进聊天记录。
+
+const (
+	maxRuns       = 4                // Aleph 同时让 Agent 跑的回答数
+	runTimeout    = 30 * time.Minute // 一轮回答最长多久
+	runKeep       = 10 * time.Minute // 回答结束后状态在内存里留多久（给晚到的订阅者）
+	maxInput      = 16 << 10         // 一条消息最多多少字节
+	maxToolText   = 500              // 工具的预览和结果最多留多少字
+	maxApprovalTx = 2000
+	maxThink      = 20000           // 思考过程最多留多少字
+	maxInlineImg  = 6 << 20         // 一条消息里直接发给模型的图片一共多大；再多的改成发链接
+	modelsTTL     = 5 * time.Minute // 模型列表缓存多久
+)
+
+// efforts 是能选的思考强度，按 Hermes 认的写法。空的表示用默认。
+var efforts = []string{"none", "low", "medium", "high", "xhigh", "max"}
+
+// Approval 是 Agent 正在等的审批：它想做一件危险的事，问你行不行。内容来自 Agent，按纯文本显示。
+type Approval struct {
+	Command     string `json:"command,omitempty"`
+	Description string `json:"description,omitempty"`
+	Detail      string `json:"detail,omitempty"`
+}
+
+// RunView 是一轮回答当前的样子，页面拿它整个重画。
+type RunView struct {
+	ID       string          `json:"id"`
+	Chat     string          `json:"chat"`
+	State    string          `json:"state"` // running、completed、failed、cancelled
+	Text     string          `json:"text"`
+	Think    string          `json:"think,omitempty"`
+	Tools    []store.ToolUse `json:"tools"`
+	Approval *Approval       `json:"approval,omitempty"`
+	Error    string          `json:"error,omitempty"`
+	Stopping bool            `json:"stopping,omitempty"`
+}
+
+type run struct {
+	mu      sync.Mutex
+	view    RunView
+	changed chan struct{} // 每次变化就关掉换一个新的，订阅者靠它醒来
+	remote  string        // Hermes 那边的编号
+	cancel  func()        // OpenClaw：停下就是断开这一轮的连接
+	started time.Time
+}
+
+func (r *run) snapshot() (RunView, chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v := r.view
+	v.Tools = append([]store.ToolUse{}, v.Tools...)
+	if v.Approval != nil {
+		a := *v.Approval
+		v.Approval = &a
+	}
+	return v, r.changed
+}
+
+func (r *run) update(fn func(*RunView)) {
+	r.mu.Lock()
+	fn(&r.view)
+	close(r.changed)
+	r.changed = make(chan struct{})
+	r.mu.Unlock()
+}
+
+func (r *run) done() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.view.State != "running"
+}
+
+type chat struct {
+	o    Options
+	att  *attachments
+	mu   sync.Mutex
+	runs map[string]*run // 按 Aleph 的回答编号
+	busy map[string]string
+
+	models   []hermes.Provider // 模型列表的缓存
+	modelsAt time.Time
+	modelsOf string // 缓存的是哪个地址的
+
+	onDone func(ch store.Chat, v RunView, took time.Duration) // 一轮回答结束后（推送通知用）
+}
+
+func newChat(o Options) *chat {
+	c := &chat{o: o, runs: map[string]*run{}, busy: map[string]string{}}
+	if o.Chats != nil {
+		c.att = newAttachments(o.Chats.Dir())
+		go c.att.sweep(o.Chats.Files())
+		if o.Drafts == nil {
+			d, err := store.OpenDrafts(o.Chats.Dir())
+			if err != nil {
+				log.Printf("打开草稿：%v", err) // 草稿功能用不了，别的照常
+			}
+			c.o.Drafts = d
+		}
+	}
+	return c
+}
+
+func randomID(prefix string) string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return prefix + hex.EncodeToString(b)
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+func (c *chat) client() (*hermes.Client, bool) {
+	h := c.o.Store.Hermes()
+	return hermes.New(h.URL, h.Key), h.URL != ""
+}
+
+func (c *chat) claw() (*openclaw.Client, bool) {
+	h := c.o.Store.OpenClaw()
+	return openclaw.New(h.URL, h.Key), h.URL != ""
+}
+
+// ---------- OpenClaw 的设置 ----------
+
+func clawView(h store.AgentConn) map[string]any {
+	return map[string]any{"openclaw": map[string]any{"connected": h.URL != "", "url": h.URL}}
+}
+
+func (c *chat) getClaw(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, clawView(c.o.Store.OpenClaw()))
+}
+
+func (c *chat) connectClaw(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		URL string `json:"url"`
+		Key string `json:"key"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	base, err := hermes.CleanURL(in.URL)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "hermes_bad_url", strings.ReplaceAll(err.Error(), "hermes.example.com", "openclaw.example.com"))
+		return
+	}
+	cur := c.o.Store.OpenClaw()
+	key := strings.TrimSpace(in.Key)
+	if key == "" {
+		if cur.URL != base {
+			writeErr(w, http.StatusBadRequest, "openclaw_key_required", "地址变了，需要重新填写网关令牌。")
+			return
+		}
+		key = cur.Key
+	}
+	if len(key) > 512 {
+		writeErr(w, http.StatusBadRequest, "bad_token", "令牌太长了。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if _, err := openclaw.New(base, key).Agents(ctx); err != nil {
+		chatFail(w, err)
+		return
+	}
+	next := store.AgentConn{URL: base, Key: key}
+	if err := c.o.Store.SetOpenClaw(next); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, clawView(next))
+}
+
+func (c *chat) disconnectClaw(w http.ResponseWriter, r *http.Request) {
+	if err := c.o.Store.SetOpenClaw(store.AgentConn{}); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, clawView(store.AgentConn{}))
+}
+
+func chatFail(w http.ResponseWriter, err error) {
+	var he *hermes.Error
+	var oe *openclaw.Error
+	var ce *codex.Error
+	switch {
+	case errors.As(err, &ce) && ce.Status == 0:
+		writeErr(w, http.StatusBadGateway, "codex_unreachable", ce.Message)
+	case errors.As(err, &ce) && (ce.Status == http.StatusUnauthorized || ce.Status == http.StatusForbidden):
+		writeErr(w, http.StatusBadGateway, "codex_unauthorized", "节点的访问密钥不对。")
+	case errors.As(err, &ce):
+		writeErr(w, http.StatusBadGateway, "codex_error", "Codex 节点："+ce.Message)
+	case errors.As(err, &oe) && oe.Status == 0:
+		writeErr(w, http.StatusBadGateway, "openclaw_unreachable", oe.Message)
+	case errors.As(err, &oe) && (oe.Status == http.StatusUnauthorized || oe.Status == http.StatusForbidden):
+		writeErr(w, http.StatusBadGateway, "openclaw_unauthorized", oe.Message+"。")
+	case errors.As(err, &oe) && oe.Status == http.StatusNotFound:
+		writeErr(w, http.StatusBadGateway, "openclaw_no_chat", oe.Message+"。")
+	case errors.As(err, &oe):
+		writeErr(w, http.StatusBadGateway, "openclaw_error", "OpenClaw："+oe.Message)
+	case errors.As(err, &he) && (he.Status == http.StatusUnauthorized || he.Status == http.StatusForbidden):
+		writeErr(w, http.StatusBadGateway, "hermes_unauthorized", he.Message+"。")
+	case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
+		writeErr(w, http.StatusServiceUnavailable, "hermes_busy", he.Message+"。")
+	case errors.As(err, &he):
+		writeErr(w, http.StatusBadGateway, "hermes_error", "Hermes："+he.Message)
+	default:
+		writeErr(w, http.StatusBadGateway, "hermes_unreachable", err.Error())
+	}
+}
+
+// ---------- 设置 ----------
+
+func hermesView(h store.Hermes) map[string]any {
+	return map[string]any{"hermes": map[string]any{"connected": h.URL != "", "url": h.URL}}
+}
+
+func (c *chat) getSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, hermesView(c.o.Store.Hermes()))
+}
+
+func (c *chat) connect(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		URL string `json:"url"`
+		Key string `json:"key"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	base, err := hermes.CleanURL(in.URL)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "hermes_bad_url", err.Error())
+		return
+	}
+	cur := c.o.Store.Hermes()
+	key := strings.TrimSpace(in.Key)
+	if key == "" {
+		if cur.URL != base {
+			writeErr(w, http.StatusBadRequest, "hermes_key_required", "地址变了，需要重新填写接口密钥。")
+			return
+		}
+		key = cur.Key
+	}
+	if len(key) > 512 {
+		writeErr(w, http.StatusBadRequest, "bad_token", "令牌太长了。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := hermes.New(base, key).Check(ctx); err != nil {
+		chatFail(w, err)
+		return
+	}
+	next := store.Hermes{URL: base, Key: key}
+	if err := c.o.Store.SetHermes(next); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, hermesView(next))
+}
+
+// disconnect 删掉密钥。聊天记录留着，重新连上还能看；Hermes 那边的会话不动。
+func (c *chat) disconnect(w http.ResponseWriter, r *http.Request) {
+	if err := c.o.Store.SetHermes(store.Hermes{}); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, hermesView(store.Hermes{}))
+}
+
+// ---------- 会话 ----------
+
+type chatSummary struct {
+	ID      string `json:"id"`
+	Agent   string `json:"agent"`
+	Title   string `json:"title"`
+	TitleBy string `json:"title_by,omitempty"`
+	Updated int64  `json:"updated"`
+	Running bool   `json:"running"`
+}
+
+func (c *chat) list(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := []chatSummary{}
+	for _, ch := range c.o.Chats.List() {
+		_, running := c.busy[ch.ID]
+		out = append(out, chatSummary{ID: ch.ID, Agent: ch.Agent, Title: ch.Title, TitleBy: ch.TitleBy, Updated: ch.Updated, Running: running})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chats": out})
+}
+
+func (c *chat) get(w http.ResponseWriter, r *http.Request) {
+	ch, ok := c.o.Chats.Get(r.PathValue("id"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
+		return
+	}
+	if ch.Messages == nil {
+		ch.Messages = []store.Message{}
+	}
+	c.mu.Lock()
+	runID := c.busy[ch.ID]
+	c.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"chat": ch, "run": runID})
+}
+
+func (c *chat) remove(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	c.mu.Lock()
+	_, running := c.busy[id]
+	c.mu.Unlock()
+	if running {
+		writeErr(w, http.StatusConflict, "chat_running", "这个会话还在回答，先停下再删。")
+		return
+	}
+	ch, _ := c.o.Chats.Get(id)
+	if err := c.o.Chats.Delete(id); err != nil {
+		writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
+		return
+	}
+	// 附件跟着会话一起删（别的会话还在用的除外）。
+	used := c.o.Chats.Files()
+	for _, m := range ch.Messages {
+		for _, f := range m.Files {
+			if !used[f.ID] {
+				c.att.remove(f.ID)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// send 发一条消息：没有会话编号时新建一个会话。立即返回这一轮的编号，回答从事件流里来。
+func (c *chat) send(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Chat  string     `json:"chat"`
+		Agent string     `json:"agent"` // 新对话用哪个 Agent：hermes（默认）、openclaw 或 codex
+		Text  string     `json:"text"`
+		Files []string   `json:"files"`
+		Model store.Pick `json:"model"`
+		Draft string     `json:"draft"` // 要 Agent 写成哪个平台的发布草稿；为空是普通消息
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Text = strings.TrimSpace(in.Text)
+	if (in.Text == "" && len(in.Files) == 0) || len(in.Text) > maxInput {
+		writeErr(w, http.StatusBadRequest, "bad_message", "消息不能为空，也不能太长。")
+		return
+	}
+	var ch store.Chat
+	var ok bool
+	if in.Chat != "" {
+		if ch, ok = c.o.Chats.Get(in.Chat); !ok {
+			writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
+			return
+		}
+		in.Agent = ch.Agent
+	}
+	if in.Agent == "" {
+		in.Agent = "hermes"
+	}
+	if in.Agent != "hermes" && in.Agent != "openclaw" && in.Agent != "codex" {
+		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+		return
+	}
+	if in.Agent == "openclaw" {
+		in.Model.Provider, in.Model.Effort = "", "" // OpenClaw 只能选助手
+		if in.Model.Model != "" && !strings.HasPrefix(in.Model.Model, "openclaw") && !strings.HasPrefix(in.Model.Model, "agent:") {
+			writeErr(w, http.StatusBadRequest, "bad_model", "选的模型或思考强度不对。")
+			return
+		}
+	}
+	if in.Agent == "codex" {
+		in.Model = store.Pick{} // Codex 的模型在节点上定
+	}
+	if !validPick(in.Model) {
+		writeErr(w, http.StatusBadRequest, "bad_model", "选的模型或思考强度不对。")
+		return
+	}
+	if in.Draft != "" && !validPlatform(in.Draft) {
+		writeErr(w, http.StatusBadRequest, "bad_platform", "不认识这个平台。")
+		return
+	}
+	turn, files, ok := c.attach(w, in.Text, in.Files)
+	if !ok {
+		return
+	}
+	if in.Draft != "" {
+		turn.Text += "\n\n" + draftGuide(in.Draft)
+	}
+	now := time.Now().Unix()
+	if in.Chat == "" {
+		id := randomID("c_")
+		title := in.Text
+		if title == "" && len(files) > 0 {
+			title = files[0].Name
+		}
+		ch = store.Chat{ID: id, Agent: in.Agent, Session: "aleph-" + id, Title: clip(strings.Join(strings.Fields(title), " "), 40), Created: now}
+	}
+	ch.Model = in.Model
+	runID, ok := c.startTurn(w, r, ch, store.Message{Role: "user", Text: in.Text, Files: files, Draft: in.Draft, At: now}, turn)
+	if ok {
+		writeJSON(w, http.StatusOK, map[string]any{"chat": ch.ID, "run": runID})
+	}
+}
+
+// startTurn 把一条用户消息记进会话，再交给会话的 Agent 开始回答。turn 是真正发给 Agent 的内容，
+// 可以比记下的那条多一段给 Agent 的说明。出错时已经写好了响应，返回 false。
+func (c *chat) startTurn(w http.ResponseWriter, r *http.Request, ch store.Chat, msg store.Message, turn hermes.Turn) (string, bool) {
+	cl, hok := c.client()
+	oc, ook := c.claw()
+	cx, cok := c.codexCl()
+	if (ch.Agent == "hermes" && !hok) || (ch.Agent == "openclaw" && !ook) || (ch.Agent == "codex" && !cok) {
+		code, text := "hermes_not_connected", "还没有连接 Hermes。"
+		if ch.Agent == "openclaw" {
+			code, text = "openclaw_not_connected", "还没有连接 OpenClaw。"
+		}
+		if ch.Agent == "codex" {
+			code, text = "codex_not_connected", "还没有连接 Codex 节点。"
+		}
+		writeErr(w, http.StatusConflict, code, text)
+		return "", false
+	}
+	turn.Session, turn.Provider, turn.Model, turn.Effort = ch.Session, ch.Model.Provider, ch.Model.Model, ch.Model.Effort
+
+	c.mu.Lock()
+	if _, running := c.busy[ch.ID]; running {
+		c.mu.Unlock()
+		writeErr(w, http.StatusConflict, "chat_running", "上一条还在回答，等它说完或者先停下。")
+		return "", false
+	}
+	active := 0
+	for _, x := range c.runs {
+		if !x.done() {
+			active++
+		}
+	}
+	if active >= maxRuns {
+		c.mu.Unlock()
+		writeErr(w, http.StatusServiceUnavailable, "hermes_busy", "同时在回答的太多了，等一会儿再试。")
+		return "", false
+	}
+	runID := randomID("r_")
+	c.busy[ch.ID] = runID
+	c.mu.Unlock()
+	release := func() {
+		c.mu.Lock()
+		delete(c.busy, ch.ID)
+		c.mu.Unlock()
+	}
+
+	ch.Messages = append(ch.Messages, msg)
+	ch.Updated = msg.At
+	if err := c.o.Chats.Put(ch); err != nil {
+		release()
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return "", false
+	}
+	if ch.Agent == "openclaw" {
+		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+		ru := &run{view: RunView{ID: runID, Chat: ch.ID, State: "running", Tools: []store.ToolUse{}}, changed: make(chan struct{}), cancel: cancel, started: time.Now()}
+		c.mu.Lock()
+		c.runs[runID] = ru
+		c.mu.Unlock()
+		go c.followClaw(ctx, oc, ru, turn, ch.Session)
+		return runID, true
+	}
+	if ch.Agent == "codex" {
+		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+		ru := &run{view: RunView{ID: runID, Chat: ch.ID, State: "running", Tools: []store.ToolUse{}}, changed: make(chan struct{}), cancel: cancel, started: time.Now()}
+		c.mu.Lock()
+		c.runs[runID] = ru
+		c.mu.Unlock()
+		go c.followCodex(ctx, cx, ru, turn, ch)
+		return runID, true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	remote, err := cl.Start(ctx, turn, runID)
+	cancel()
+	if err != nil {
+		release()
+		c.finish(ch.ID, RunView{State: "failed", Error: err.Error()})
+		chatFail(w, err)
+		return "", false
+	}
+	ru := &run{view: RunView{ID: runID, Chat: ch.ID, State: "running", Tools: []store.ToolUse{}}, changed: make(chan struct{}), remote: remote, started: time.Now()}
+	c.mu.Lock()
+	c.runs[runID] = ru
+	c.mu.Unlock()
+	go c.follow(cl, ru)
+	return runID, true
+}
+
+// follow 读 Hermes 的事件流，直到这一轮结束；流断了就改成查状态收尾。
+func (c *chat) follow(cl *hermes.Client, ru *run) {
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	err := cl.Events(ctx, ru.remote, func(e hermes.Event) { apply(ru, e) })
+	for !ru.done() && ctx.Err() == nil {
+		// 事件流断了（或者一开始就没连上）：每两秒查一次状态。
+		st, gerr := cl.Get(ctx, ru.remote)
+		switch {
+		case gerr == nil && (st.Status == "completed" || st.Status == "failed" || st.Status == "cancelled" || st.Status == "interrupted"):
+			ru.update(func(v *RunView) {
+				v.State = st.Status
+				if v.State == "interrupted" {
+					v.State = "failed"
+				}
+				if st.Output != "" {
+					v.Text = st.Output
+				}
+				if st.Error != "" {
+					v.Error = clip(st.Error, 500)
+				}
+			})
+		case gerr != nil && err != nil:
+			// 两条路都不通，按失败收尾。
+			ru.update(func(v *RunView) { v.State, v.Error = "failed", clip(err.Error(), 300) })
+		default:
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}
+	if !ru.done() {
+		ru.update(func(v *RunView) { v.State, v.Error = "failed", "回答太久了，Aleph 不再等它。" })
+	}
+	c.wrapUp(ru)
+}
+
+// wrapUp 把结束的一轮记进聊天记录，过一阵再从内存里删掉。
+func (c *chat) wrapUp(ru *run) {
+	v, _ := ru.snapshot()
+	c.finish(v.Chat, v)
+	c.maybeTitle(v.Chat, v)
+	c.mu.Lock()
+	delete(c.busy, v.Chat)
+	c.mu.Unlock()
+	if c.onDone != nil {
+		if ch, ok := c.o.Chats.Get(v.Chat); ok {
+			go c.onDone(ch, v, time.Since(ru.started))
+		}
+	}
+	time.AfterFunc(runKeep, func() {
+		c.mu.Lock()
+		delete(c.runs, v.ID)
+		c.mu.Unlock()
+	})
+}
+
+// followClaw 跑 OpenClaw 的一轮：边收边记，连接断开就是结束。OpenClaw 的对话接口不报工具进度，也没有审批。
+func (c *chat) followClaw(ctx context.Context, cl *openclaw.Client, ru *run, t hermes.Turn, session string) {
+	turn := openclaw.Turn{Text: t.Text, User: session, Model: t.Model}
+	for _, im := range t.Images {
+		turn.Images = append(turn.Images, openclaw.Image{Type: im.Type, Data: im.Data})
+	}
+	err := cl.Chat(ctx, turn, func(kind, s string) {
+		if kind == "think" {
+			apply(ru, hermes.Event{Type: "reasoning.delta", Raw: map[string]any{"delta": s}})
+		} else {
+			apply(ru, hermes.Event{Type: "message.delta", Raw: map[string]any{"delta": s}})
+		}
+	})
+	stopped := ru.isStopping()
+	ru.update(func(v *RunView) {
+		switch {
+		case stopped:
+			v.State = "cancelled"
+		case err != nil && ctx.Err() == context.DeadlineExceeded:
+			v.State, v.Error = "failed", "回答太久了，Aleph 不再等它。"
+		case err != nil:
+			v.State, v.Error = "failed", clip(err.Error(), 500)
+		default:
+			v.State = "completed"
+		}
+		for i := range v.Tools {
+			v.Tools[i].Done = true
+		}
+	})
+	ru.cancel()
+	c.wrapUp(ru)
+}
+
+func (r *run) isStopping() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.view.Stopping
+}
+
+// finish 把这一轮的回答记进聊天记录。
+func (c *chat) finish(chatID string, v RunView) {
+	ch, ok := c.o.Chats.Get(chatID)
+	if !ok {
+		return
+	}
+	now := time.Now().Unix()
+	ch.Messages = append(ch.Messages, store.Message{Role: "assistant", Text: v.Text, Think: v.Think, Tools: v.Tools, Error: v.Error, State: v.State, At: now})
+	ch.Updated = now
+	if err := c.o.Chats.Put(ch); err != nil {
+		// 这时已经没有请求可以回错误了，只能记下来；日志里只写会话编号，不写内容。
+		log.Printf("记不下会话 %s 的回答：%v", chatID, err)
+	}
+}
+
+// apply 把一条事件记进这一轮的状态。不认识的事件忽略。
+func apply(ru *run, e hermes.Event) {
+	ru.update(func(v *RunView) {
+		switch e.Type {
+		case "message.delta":
+			v.Text += e.Str("delta")
+		case "reasoning.delta", "reasoning.available":
+			// 思考过程：有的模型一点点给，有的整段给。
+			s := firstOf(e, "delta", "text")
+			if e.Type == "reasoning.available" && v.Think != "" && s != "" {
+				s = "\n\n" + s
+			}
+			v.Think = clip(v.Think+s, maxThink)
+		case "message.interim":
+			if already, _ := e.Raw["already_streamed"].(bool); !already && e.Str("text") != "" {
+				v.Text += e.Str("text") + "\n\n"
+			}
+		case "tool.started":
+			v.Tools = append(v.Tools, store.ToolUse{ID: e.Str("tool_call_id"), Tool: clip(e.Str("tool"), 80), Preview: clip(e.Str("preview"), maxToolText)})
+		case "tool.completed":
+			id := e.Str("tool_call_id")
+			for i := len(v.Tools) - 1; i >= 0; i-- {
+				t := &v.Tools[i]
+				if (id != "" && t.ID == id) || (id == "" && !t.Done && t.Tool == e.Str("tool")) {
+					t.Done = true
+					t.Error, _ = e.Raw["error"].(bool)
+					t.Duration, _ = e.Raw["duration"].(float64)
+					t.Result = clip(e.Str("preview"), maxToolText)
+					break
+				}
+			}
+		case "approval.request":
+			a := &Approval{Command: clip(e.Str("command"), maxApprovalTx), Description: clip(firstOf(e, "description", "reason", "title"), maxApprovalTx)}
+			if a.Command == "" && a.Description == "" {
+				rest := map[string]any{}
+				for k, x := range e.Raw {
+					if k != "event" && k != "run_id" && k != "timestamp" && k != "choices" {
+						rest[k] = x
+					}
+				}
+				b, _ := json.MarshalIndent(rest, "", "  ")
+				a.Detail = clip(string(b), maxApprovalTx)
+			}
+			v.Approval = a
+		case "approval.responded":
+			v.Approval = nil
+		case "run.completed":
+			if out := e.Str("output"); out != "" {
+				v.Text = out
+			}
+			v.State, v.Approval = "completed", nil
+		case "run.failed", "run.interrupted":
+			v.State, v.Approval = "failed", nil
+			v.Error = clip(e.Str("error"), 500)
+			if v.Error == "" {
+				v.Error = "Hermes 没能完成这一轮。"
+			}
+		case "run.cancelled":
+			v.State, v.Approval = "cancelled", nil
+		}
+		// 没收尾的工具在这一轮结束时一律算结束。
+		if v.State != "running" {
+			for i := range v.Tools {
+				v.Tools[i].Done = true
+			}
+		}
+	})
+}
+
+func firstOf(e hermes.Event, keys ...string) string {
+	for _, k := range keys {
+		if s := e.Str(k); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func (c *chat) runOf(w http.ResponseWriter, r *http.Request) *run {
+	c.mu.Lock()
+	ru := c.runs[r.PathValue("id")]
+	c.mu.Unlock()
+	if ru == nil {
+		writeErr(w, http.StatusNotFound, "run_not_found", "这一轮回答已经结束了。")
+	}
+	return ru
+}
+
+// stream 把一轮回答的状态推给页面：先推一次当前的样子，之后每次变化再推（最快每 120 毫秒一次），结束后关掉。
+func (c *chat) stream(w http.ResponseWriter, r *http.Request) {
+	ru := c.runOf(w, r)
+	if ru == nil {
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "no_stream", "不支持事件流。")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+	for {
+		v, changed := ru.snapshot()
+		b, _ := json.Marshal(v)
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+			return
+		}
+		fl.Flush()
+		if v.State != "running" {
+			return
+		}
+	wait:
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ping.C:
+				if _, err := w.Write([]byte(": ping\n\n")); err != nil {
+					return
+				}
+				fl.Flush()
+			case <-changed:
+				break wait
+			}
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(120 * time.Millisecond):
+		}
+	}
+}
+
+func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Choice string `json:"choice"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Choice != "once" && in.Choice != "deny" {
+		writeErr(w, http.StatusBadRequest, "bad_choice", "只能选“允许这一次”或“拒绝”。")
+		return
+	}
+	ru := c.runOf(w, r)
+	if ru == nil {
+		return
+	}
+	if ru.cancel != nil {
+		writeErr(w, http.StatusConflict, "no_approval", "这一轮没有在等审批。")
+		return
+	}
+	cl, ok := c.client()
+	if !ok {
+		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := cl.Approve(ctx, ru.remote, in.Choice); err != nil {
+		chatFail(w, err)
+		return
+	}
+	ru.update(func(v *RunView) { v.Approval = nil })
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (c *chat) stop(w http.ResponseWriter, r *http.Request) {
+	ru := c.runOf(w, r)
+	if ru == nil {
+		return
+	}
+	if ru.cancel != nil {
+		ru.update(func(v *RunView) { v.Stopping = true })
+		ru.cancel()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	cl, ok := c.client()
+	if !ok {
+		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := cl.Stop(ctx, ru.remote); err != nil {
+		chatFail(w, err)
+		return
+	}
+	ru.update(func(v *RunView) { v.Stopping = true })
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func validPick(p store.Pick) bool {
+	ok := func(s string, n int) bool {
+		if len(s) > n {
+			return false
+		}
+		for _, r := range s {
+			if r < 0x20 || r == 0x7f {
+				return false
+			}
+		}
+		return true
+	}
+	if p.Effort != "" && !slices.Contains(efforts, p.Effort) {
+		return false
+	}
+	return ok(p.Provider, 100) && ok(p.Model, 200)
+}
+
+// attach 把这条消息带的附件整理好：图片直接放进消息里给模型看（一共不超过 6 MB），
+// 别的文件（和放不下的图片）给 Agent 一个有时限的下载链接，这需要 Aleph 有对外地址。
+func (c *chat) attach(w http.ResponseWriter, text string, ids []string) (hermes.Turn, []store.Attachment, bool) {
+	turn := hermes.Turn{Text: text}
+	if len(ids) == 0 {
+		return turn, nil, true
+	}
+	if len(ids) > maxAttachments {
+		writeErr(w, http.StatusBadRequest, "too_many_files", "一条消息最多带 10 个文件。")
+		return turn, nil, false
+	}
+	var files, links []store.Attachment
+	inline := 0
+	for _, id := range ids {
+		m, ok := c.att.meta(id)
+		if !ok {
+			writeErr(w, http.StatusBadRequest, "file_not_found", "这个附件已经不在了。")
+			return turn, nil, false
+		}
+		files = append(files, m)
+		if inlineImages[m.Type] && inline+int(m.Size) <= maxInlineImg {
+			b, err := os.ReadFile(c.att.path(id))
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, "file_not_found", "这个附件已经不在了。")
+				return turn, nil, false
+			}
+			inline += len(b)
+			turn.Images = append(turn.Images, hermes.Image{Type: m.Type, Data: b})
+			continue
+		}
+		links = append(links, m)
+	}
+	if len(links) > 0 {
+		if c.o.PublicURL == nil {
+			writeErr(w, http.StatusBadRequest, "files_need_public_url", "图片以外的文件要让 Agent 自己下载，需要 Aleph 有对外地址（启动时用 -public-url 给出）。")
+			return turn, nil, false
+		}
+		turn.Text += attachText(c.o.PublicURL.String(), c.att, links)
+	}
+	if strings.TrimSpace(turn.Text) == "" {
+		turn.Text = "请看附件。"
+	}
+	return turn, files, true
+}
+
+// models 返回能选的模型和思考强度。读不到模型列表时只返回思考强度，页面只显示“默认模型”。
+func (c *chat) modelList(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("agent") == "codex" {
+		// Codex 的模型在节点上定，这里没有可选的
+		writeJSON(w, http.StatusOK, map[string]any{"providers": []hermes.Provider{}, "efforts": []string{}})
+		return
+	}
+	if r.URL.Query().Get("agent") == "openclaw" {
+		oc, ok := c.claw()
+		if !ok {
+			writeErr(w, http.StatusConflict, "openclaw_not_connected", "还没有连接 OpenClaw。")
+			return
+		}
+		// OpenClaw 的“模型”其实是它的助手：openclaw/default、openclaw/<助手编号>。
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		ids, err := oc.Agents(ctx)
+		cancel()
+		list := []hermes.Provider{}
+		var agents []string
+		for _, id := range ids {
+			if id != "openclaw" && id != "openclaw/default" {
+				agents = append(agents, id)
+			}
+		}
+		if err == nil && len(agents) > 0 {
+			list = append(list, hermes.Provider{ID: "openclaw", Name: "OpenClaw", Models: agents})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"providers": list, "efforts": []string{}})
+		return
+	}
+	cl, ok := c.client()
+	if !ok {
+		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
+		return
+	}
+	base := c.o.Store.Hermes().URL
+	c.mu.Lock()
+	fresh := c.modelsOf == base && time.Since(c.modelsAt) < modelsTTL
+	list := c.models
+	c.mu.Unlock()
+	if !fresh || r.URL.Query().Get("refresh") == "1" {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		got, err := cl.Models(ctx)
+		cancel()
+		if err != nil {
+			got = []hermes.Provider{}
+		}
+		list = got
+		c.mu.Lock()
+		c.models, c.modelsAt, c.modelsOf = got, time.Now(), base
+		c.mu.Unlock()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"providers": list, "efforts": efforts})
+}

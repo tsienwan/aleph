@@ -1,0 +1,286 @@
+/* ================= 外壳：YouTube 式的顶栏、电脑上的侧栏、手机上的页签栏 ================= */
+
+:root {
+  --topbar: 52px;
+  --guide: 232px;
+  --guide-mini: 76px;
+}
+
+.topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: calc(var(--topbar) + var(--safe-t));
+  padding: var(--safe-t) 6px 0 14px;
+  background: var(--bar);
+  transition: transform 0.25s var(--ease);
+}
+
+/* 往下滑时收起，往上滑时放出来；收起时页面里吸顶的标签贴到最上面 */
+:root[data-topbar="hidden"] .topbar {
+  transform: translateY(-100%);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding-right: 6px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.top-sp {
+  flex: 1;
+}
+
+.ib {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--text);
+  transition: background 0.15s var(--ease);
+}
+
+.ib:active {
+  background: var(--chip-2);
+}
+
+.badge {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 17px;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+/* 下载图标外面的进度环 */
+.ring {
+  position: absolute;
+  inset: 2px;
+  width: 36px;
+  height: 36px;
+  transform: rotate(-90deg);
+}
+
+.ring circle {
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.ring-track {
+  stroke: var(--chip-2);
+}
+
+.ring-value {
+  stroke: var(--acc-fill);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s var(--ease);
+}
+
+/* 铃铛的面板 */
+.bell {
+  position: relative;
+}
+
+.popover {
+  position: absolute;
+  top: 46px;
+  right: -40px;
+  width: min(360px, calc(100vw - 16px));
+  max-height: 70vh;
+  overflow: auto;
+  padding: 8px 0;
+  border-radius: 12px;
+  background: var(--pop);
+  box-shadow: 0 4px 32px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line);
+}
+
+.popover-head {
+  padding: 8px 16px 10px;
+  font-size: 16px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+
+.popover-head:has(button) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.popover-head-next {
+  border-top: 1px solid var(--line);
+}
+
+.popover-empty {
+  padding: 16px;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.popover-row {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.popover-row + .popover-row {
+  border-top: 1px solid var(--line);
+}
+
+.popover-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.popover-text span {
+  color: var(--dim);
+  font-size: 12.5px;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--acc-fill);
+}
+
+.dot-approval {
+  background: #ff9f0a;
+}
+
+.dot-download {
+  background: var(--red);
+}
+
+/* 新消息：看过就好，用空心圈和要处理的分开 */
+.dot-update,
+.dot-download_done {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--acc-fill);
+}
+
+.badge-dot {
+  top: 8px;
+  right: 8px;
+  min-width: 9px;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  background: var(--acc-fill);
+}
+
+/* 跟在名字后面的标签（例如设置页里的“这台设备”）：中性色，不是警示 */
+.tag.tag-after {
+  margin: 0 0 0 8px;
+  background: var(--acc-soft);
+  color: var(--acc-text);
+  vertical-align: 1px;
+}
+
+/* 能点进去处理的一条 */
+.popover-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.popover-link:hover,
+.popover-link:focus-visible {
+  background: var(--chip);
+}
+
+/* 某个服务这次没取到 */
+.popover-note {
+  margin: 0;
+  padding: 10px 16px 4px;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 12.5px;
+}
+
+/* 手机上铃铛右边还有搜索、设置，跟着铃铛对齐会伸出屏幕左边：改成贴着屏幕两边 */
+@media (max-width: 599px) {
+  .popover {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 52px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+}
+
+/* 手机的页签栏：实色、上面一条细线；选中的图标填满 */
+.tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  height: calc(var(--tabbar) + var(--safe-b));
+  padding-bottom: var(--safe-b);
+  background: var(--bar);
+  border-top: 1px solid var(--line);
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--text);
+  font-size: 10.5px;
+  line-height: 14px;
+}
+
+.tab.active {
+  font-weight: 700;
+}
+
+.tab.active svg {
+  fill: currentColor;
+  fill-opacity: 0.16;
+  stroke-width: 2.1;
+}
+
+.guide {
+  display: none;
+}
+
+.main {
+  padding-top: calc(var(--topbar) + var(--safe-t));
+  padding-bottom: calc(var(--tabbar) + 24px + var(--safe-b));
+}
+
+.only-desk {
+  display: none !important;
+}
+

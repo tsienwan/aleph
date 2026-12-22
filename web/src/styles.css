@@ -1,0 +1,16 @@
+/* 样式按区域分在 styles/ 下，按这里的顺序拼在一起：后面的文件会覆盖前面的同名规则，改顺序前先确认。
+   新样式加在管它那一块的文件里；整套外观改版时的新规则一律放在后面的文件。 */
+@import "./styles/01-tokens.css";
+@import "./styles/02-layout.css";
+@import "./styles/03-reader.css";
+@import "./styles/04-dialogs.css";
+@import "./styles/05-shell.css";
+@import "./styles/06-pages.css";
+@import "./styles/07-player.css";
+@import "./styles/08-detail-hosts.css";
+@import "./styles/09-agent.css";
+@import "./styles/10-extras.css";
+@import "./styles/11-agent-start-cast.css";
+@import "./styles/12-settings.css";
+@import "./styles/13-menus-drafts.css";
+@import "./styles/14-sunny.css";

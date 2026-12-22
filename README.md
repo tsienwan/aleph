@@ -1,0 +1,134 @@
+# Aleph
+
+[简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | **English** | [日本語](README.ja.md) | [한국어](README.ko.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+
+**One app for your films, comics, novels, files, AI agents and servers.** Self-hosted, for one person, and made for the phone first.
+
+![Home page: continue watching, with Sunny in the corner](docs/images/en/home.png)
+
+Aleph is the front door to services you run yourself. Media and files come from [Lumibox](https://github.com/tsienwan/lumibox), host status and tasks from [Hostower](https://github.com/tsienwan/hostower), and chat from Hermes, OpenClaw or Codex. Connect only the ones you have. Sunny, a small 3D companion, keeps you company while you watch and read.
+
+The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
+
+Current version: **v0.1.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+
+## Features
+
+| Area | What you get |
+| --- | --- |
+| Videos | Plays your library with seeking, episodes in a row, progress, external and embedded subtitles. Formats a browser can't play are converted with ffmpeg. |
+| Comics, novels, PDFs | Scroll, single page or two-page spread, left-to-right or right-to-left. Novels in txt, md and epub with chapters, bookmarks, font size and background. |
+| Files | Browse, preview, upload, rename and delete files in Lumibox. |
+| Search and downloads | Search your own files, or your own Prowlarr, Jackett or Torznab indexer. Lumibox does the downloading. On Android you can share links to Aleph. Aleph ships with no download sites. |
+| Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover next to the original file. |
+| Offline | Save a title to the device and open it without a connection. |
+| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, and approve risky steps yourself. Review drafts before an agent publishes them. |
+| Hosts | CPU, memory, disk and traffic of your servers, and tasks dispatched through Hostower. Approval always happens in Hostower. |
+| Sunny | Talks about the scene or page you are on, remembers what you tell her and knows the weather. She uses any OpenAI-compatible model you choose, has a daily spending limit and has no tools, so she can't touch your things. |
+| Notices | A bell and push notifications for things that need you, new episodes and finished downloads. |
+| Interface | Seven languages, light and dark themes, installable on phones and computers. |
+
+## Screenshots
+
+All titles, hosts and conversations in the screenshots are made up.
+
+**On the phone**
+
+![On the phone](docs/images/en/phone.png)
+
+| **Chat with an agent and see what it did** | **Hosts and dispatched tasks** |
+| --- | --- |
+| ![Chat with an agent and see what it did](docs/images/en/agent.png) | ![Hosts and dispatched tasks](docs/images/en/hosts.png) |
+
+**Video library**
+
+![Video library](docs/images/en/media.png)
+
+## Quick start
+
+You need Docker with Compose v2.
+
+```sh
+git clone https://github.com/tsienwan/aleph.git
+cd aleph
+docker compose up -d --build
+docker compose logs aleph
+```
+
+Open <http://127.0.0.1:8660>, enter the setup code from the log, choose a password and add the key to an authenticator app. Then connect your services in **Settings**.
+
+To look around without connecting anything, run it with demo data (needs Go 1.26+ and Node 24+):
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/aleph -demo
+```
+
+## Use it from other devices
+
+Aleph answers only on `127.0.0.1` until you give it a public address. Put it behind a reverse proxy with HTTPS and set the address in `docker-compose.yml`:
+
+```yaml
+    command: ["-public-url", "https://aleph.example.com"]
+```
+
+With Caddy, the whole site is:
+
+```
+aleph.example.com {
+    reverse_proxy 127.0.0.1:8660
+}
+```
+
+Passkeys, installing to the home screen, offline copies and push notifications all need HTTPS.
+
+## Settings at start
+
+| Option | Meaning |
+| --- | --- |
+| `-public-url` | Public address, for example `https://aleph.example.com` |
+| `-remux-cache-gb` | Disk space for converted videos (default 20 GB, 0 turns conversion off) |
+| `-reset-login` | Clears the password, authenticator and passkeys, then starts setup again |
+| `ALEPH_KEY` | Environment variable: the passphrase that encrypts tokens on disk. Set it for real use; otherwise the key sits in the data directory. |
+
+Back up the whole data volume. It holds your settings, progress, chats and Sunny's memory.
+
+## Security
+
+- Sign in with a password plus an authenticator code, or with a passkey. Changing sensitive settings asks for a fresh code.
+- Tokens stay on the server, encrypted with AES-256-GCM, and are never sent to the browser. Changing a service's address means entering its token again.
+- Content from files, agents and other services is shown as plain text or in a sandbox. Nothing is loaded from third-party CDNs.
+- Sunny sees what you are watching or reading only after you agree, and never what comes later in the story.
+
+Please report vulnerabilities privately: [SECURITY.md](SECURITY.md).
+
+## Documentation
+
+| Document | Content |
+| --- | --- |
+| [docs/guide.md](docs/guide.md) | How everything works in detail (Chinese) |
+| [AGENTS.md](AGENTS.md) | Rules for people and AI assistants who change the code (Chinese) |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+
+## Development
+
+The backend is Go using only the standard library. The frontend is React and TypeScript, embedded into the binary.
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/aleph
+go run ./tools/check
+```
+
+`cmd/aleph-node` is the small node that connects Codex CLI on another machine.
+
+## Credits
+
+- Title data and images can come from [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/) and [Open Library](https://openlibrary.org/). This product uses the TMDB API but is not endorsed or certified by TMDB.
+- Weather data by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
+- Fonts: Inter, Noto Sans SC and Geist Mono (SIL Open Font License).
+- Built with React, three.js, pdf.js, Lucide and Vite.
+
+## License
+
+[AGPL-3.0](LICENSE)

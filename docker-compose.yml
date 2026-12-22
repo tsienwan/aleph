@@ -1,0 +1,28 @@
+# 端口只发布到本机回环地址，对外访问交给反向代理并启用 HTTPS。
+# 第一次启动后用 docker compose logs aleph 看首次设置码。
+services:
+  aleph:
+    build: .
+    image: aleph:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8660:8660"
+    volumes:
+      - aleph-data:/data
+    # 对外访问的地址（反向代理上的那个）。不写时只能在这台机器上用 127.0.0.1 或 localhost 打开。
+    # command: ["-public-url", "https://aleph.example.com"]
+    # 转换好的视频最多占多少 GB 的数据卷（默认 20，0 表示不转换）：加上 "-remux-cache-gb", "40" 这样的参数。
+    # 加密令牌和动态码密钥的口令。不设时用数据卷里自动生成的 key 文件，那样只能防住设置文件单独泄露。
+    # environment:
+    #   ALEPH_KEY: 换成你自己的一长串随机字符
+    read_only: true
+    # 根文件系统只读；转换视频时 ffmpeg 可能要写临时文件，给它一小块内存里的 /tmp
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  aleph-data:

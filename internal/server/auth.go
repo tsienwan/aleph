@@ -1,0 +1,581 @@
+package server
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"log"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/auth"
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+const (
+	sessionCookie = "aleph_session"
+	sessionTTL    = 30 * 24 * time.Hour
+	ceremonyTTL   = 5 * time.Minute
+	// stepUpTTL 是当场输入动态码之后，这个会话可以改敏感设置的时长。
+	stepUpTTL   = 5 * time.Minute
+	minPassword = 10
+	maxPasskeys = 10
+	// maxSessions 是同时保留的会话数，超过时退出最久没用的那个。
+	maxSessions = 30
+	// touchEvery：会话的“最近使用”隔多久才写一次盘。每张封面都是一个请求，不能每次都写。
+	touchEvery = 10 * 60
+)
+
+// authn 是登录：首次设置、密码加动态码、Passkey、会话。只有一个账号，就是所有者。
+type authn struct {
+	o  Options
+	mu sync.Mutex
+	// check 让核对凭据的请求一个一个来：先看有没有锁住、再核对、再记下结果，整段不和别的请求交错。
+	// 否则同时发来的一批请求会在第一次失败被记下之前全部通过“锁住了没有”的检查，失败次数的上限就形同虚设；
+	// 动态码“同一个不能用两次”的检查和记下也要在同一段里完成。
+	check sync.Mutex
+	// 首次设置要用的设置码：只在还没有账号时存在，打印在启动日志里，证明来设置的人能看到服务器的日志。
+	setupCode string
+	pending   *pendingSetup
+	ceremony  map[string]ceremony
+	// 失败的次数和锁定到什么时候。只有一个账号，所以不分来源。
+	// 登录和“登录以后再输一次动态码”分开算：不然外人在登录页上乱试，就能让已经登录的所有者改不了设置。
+	logins limiter
+	steps  limiter
+	// stepUp 记着哪些会话（按会话令牌的哈希）刚刚当场输过动态码、到什么时候为止。
+	// 只放在内存里：服务重启后要重新输入。
+	stepUp map[string]time.Time
+	// touched 记着每个会话最近一次写下“最近使用”的时间，同时到来的一批请求只写一次。
+	touched map[string]int64
+}
+
+// limiter 数连续失败了几次、锁到什么时候。
+type limiter struct {
+	failures int
+	until    time.Time
+}
+
+type pendingSetup struct {
+	password string // 哈希
+	secret   string
+	expires  time.Time
+}
+
+type ceremony struct {
+	challenge []byte
+	register  bool
+	expires   time.Time
+}
+
+func newAuthn(o Options) *authn {
+	a := &authn{o: o, ceremony: map[string]ceremony{}, stepUp: map[string]time.Time{}, touched: map[string]int64{}}
+	if o.Store.Get().Auth.Password == "" {
+		a.setupCode = auth.B64.EncodeToString(auth.Random(9))
+		log.Printf("还没有设置登录。打开 Aleph 完成首次设置，设置码：%s", a.setupCode)
+	}
+	return a
+}
+
+// https 报告请求是不是经由启动时给的 https 公开地址来的：决定 Cookie 要不要带 Secure、Passkey 认哪个来源。
+func (a *authn) https(r *http.Request) bool {
+	return a.o.PublicURL != nil && a.o.PublicURL.Scheme == "https" && strings.EqualFold(r.Host, a.o.PublicURL.Host)
+}
+
+// expect 给出 Passkey 认的来源（origin）和站点（rpID）。主机名已经由 guard 核对过是本机地址或启动时给的公开地址。
+func (a *authn) expect(r *http.Request, challenge []byte) auth.Ceremony {
+	scheme, host := "http", r.Host
+	if a.https(r) {
+		scheme = "https"
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return auth.Ceremony{Challenge: challenge, Origin: scheme + "://" + r.Host, RPID: host}
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// authed 报告请求带的会话是不是有效；有效时顺便记下它最近用过（隔 touchEvery 才写一次盘）。
+func (a *authn) authed(r *http.Request) bool {
+	h := sessionHash(r)
+	if h == "" {
+		return false
+	}
+	now := time.Now().Unix()
+	last, ok := a.o.Store.CheckSession(h, now)
+	if ok && now-last >= touchEvery {
+		a.mu.Lock()
+		stale := now-a.touched[h] >= touchEvery
+		if stale {
+			a.touched[h] = now
+		}
+		a.mu.Unlock()
+		if stale {
+			a.o.Store.Update(func(st *store.State) {
+				for i := range st.Auth.Sessions {
+					if st.Auth.Sessions[i].Hash == h {
+						st.Auth.Sessions[i].LastUsed = now
+					}
+				}
+			})
+		}
+	}
+	return ok
+}
+
+// sessionHash 返回请求带的会话令牌的哈希；没带时返回空字符串。
+func sessionHash(r *http.Request) string {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	return hashToken(c.Value)
+}
+
+// verified 报告这个会话是不是刚刚当场输过动态码、还在有效期里。
+func (a *authn) verified(r *http.Request) bool {
+	h := sessionHash(r)
+	if h == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return time.Now().Before(a.stepUp[h])
+}
+
+// fresh 包住会让别人长期掌握这个账号或连接的操作（添加、删除 Passkey，修改服务地址和令牌）：
+// 只登录了还不够，还要在几分钟之内当场输过动态码。这样偷到一个会话的人加不了自己的 Passkey，
+// 也换不掉服务的地址去截令牌；会话过期后他就再也进不来。
+func (a *authn) fresh(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.verified(r) {
+			writeErr(w, http.StatusForbidden, "need_verify", "这一步要先输入动态码。")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// verify 核对一次当场输入的动态码；对了，这个会话在接下来几分钟里可以改敏感设置。
+// 失败次数的上限和登录一样，但单独算；同一个动态码不能用两次。
+func (a *authn) verify(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	h := sessionHash(r)
+	a.check.Lock()
+	defer a.check.Unlock()
+	if a.throttled(w, &a.steps) {
+		return
+	}
+	au := a.o.Store.Get().Auth
+	step, ok := auth.CheckTOTP(au.TOTPSecret, in.Code, time.Now(), au.TOTPLast)
+	a.attempt(&a.steps, ok)
+	if !ok {
+		writeErr(w, http.StatusForbidden, "bad_code", "动态码不对。")
+		return
+	}
+	if err := a.o.Store.Update(func(st *store.State) { st.Auth.TOTPLast = step }); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	now := time.Now()
+	a.mu.Lock()
+	for k, until := range a.stepUp {
+		if now.After(until) {
+			delete(a.stepUp, k)
+		}
+	}
+	a.stepUp[h] = now.Add(stepUpTTL)
+	a.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]int{"seconds": int(stepUpTTL.Seconds())})
+}
+
+// startSession 新建会话并把 Cookie 发给浏览器。method 是怎么登录的（password 或 passkey）。
+// 顺手清掉过期的会话；会话太多时退出最久没用的。
+func (a *authn) startSession(w http.ResponseWriter, r *http.Request, method string, change func(*store.Auth)) error {
+	token := auth.B64.EncodeToString(auth.Random(32))
+	now := time.Now()
+	err := a.o.Store.Update(func(st *store.State) {
+		if change != nil {
+			change(&st.Auth)
+		}
+		list := slices.DeleteFunc(st.Auth.Sessions, func(s store.Session) bool { return s.Expires <= now.Unix() })
+		for len(list) >= maxSessions { // 一样久没用时，退出先登录的
+			oldest := slices.MinFunc(list, func(x, y store.Session) int { return cmp.Compare(lastSeen(x), lastSeen(y)) })
+			list = slices.DeleteFunc(list, func(s store.Session) bool { return s.Hash == oldest.Hash })
+		}
+		st.Auth.Sessions = append(list, store.Session{
+			ID: store.NewID(), Hash: hashToken(token), Expires: now.Add(sessionTTL).Unix(),
+			Created: now.Unix(), LastUsed: now.Unix(), Device: deviceOf(r.UserAgent()), Method: method,
+		})
+	})
+	if err != nil {
+		return err
+	}
+	// 登录本身就是当场的验证（密码加动态码，或者要求验证本人的 Passkey），刚登录的几分钟里改敏感设置不用再输一次。
+	a.mu.Lock()
+	a.stepUp[hashToken(token)] = now.Add(stepUpTTL)
+	a.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: token, Path: "/", MaxAge: int(sessionTTL.Seconds()),
+		HttpOnly: true, Secure: a.https(r), SameSite: http.SameSiteStrictMode,
+	})
+	return nil
+}
+
+// throttled 在登录失败太多次之后挡住新的尝试；挡住时已经写好响应。
+// 调用方要先拿着 a.check，直到记下这次的结果（attempt）为止。
+func (a *authn) throttled(w http.ResponseWriter, l *limiter) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if time.Now().Before(l.until) {
+		writeErr(w, http.StatusTooManyRequests, "too_many_attempts", "失败次数太多，过一会儿再试。")
+		return true
+	}
+	return false
+}
+
+// attempt 记下一次核对的结果。连续失败 5 次后锁 1 分钟，之后每多失败一次翻倍，最多 15 分钟。
+func (a *authn) attempt(l *limiter, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if ok {
+		l.failures = 0
+		return
+	}
+	l.failures++
+	if l.failures >= 5 {
+		lock := time.Minute << min(l.failures-5, 4)
+		l.until = time.Now().Add(min(lock, 15*time.Minute))
+	}
+}
+
+func (a *authn) setupBegin(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Code     string `json:"code"`
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	a.check.Lock()
+	defer a.check.Unlock()
+	if a.throttled(w, &a.logins) {
+		return
+	}
+	a.mu.Lock()
+	code := a.setupCode
+	a.mu.Unlock()
+	if code == "" {
+		writeErr(w, http.StatusConflict, "already_set_up", "登录已经设置过了。")
+		return
+	}
+	ok := subtle.ConstantTimeCompare([]byte(strings.TrimSpace(in.Code)), []byte(code)) == 1
+	a.attempt(&a.logins, ok)
+	if !ok {
+		writeErr(w, http.StatusForbidden, "bad_setup_code", "设置码不对。它打印在 Aleph 的启动日志里。")
+		return
+	}
+	if len([]rune(in.Password)) < minPassword || len(in.Password) > 256 {
+		writeErr(w, http.StatusBadRequest, "weak_password", "密码至少要 10 个字符。")
+		return
+	}
+	p := &pendingSetup{password: auth.HashPassword(in.Password), secret: auth.NewTOTPSecret(), expires: time.Now().Add(15 * time.Minute)}
+	a.mu.Lock()
+	a.pending = p
+	a.mu.Unlock()
+	// 密钥只在这一次返回，给所有者录进验证器应用。
+	writeJSON(w, http.StatusOK, map[string]string{"secret": p.secret, "uri": auth.TOTPURI(p.secret, "Aleph", "owner")})
+}
+
+func (a *authn) setupFinish(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	a.check.Lock()
+	defer a.check.Unlock()
+	if a.throttled(w, &a.logins) {
+		return
+	}
+	a.mu.Lock()
+	p := a.pending
+	a.mu.Unlock()
+	if p == nil || time.Now().After(p.expires) {
+		writeErr(w, http.StatusConflict, "setup_expired", "这次设置已经过期，请从头再来。")
+		return
+	}
+	step, ok := auth.CheckTOTP(p.secret, in.Code, time.Now(), 0)
+	a.attempt(&a.logins, ok)
+	if !ok {
+		writeErr(w, http.StatusForbidden, "bad_code", "动态码不对。")
+		return
+	}
+	err := a.startSession(w, r, "password", func(au *store.Auth) {
+		*au = store.Auth{Password: p.password, TOTPSecret: p.secret, TOTPLast: step, UserHandle: auth.B64.EncodeToString(auth.Random(16))}
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	a.mu.Lock()
+	a.pending, a.setupCode = nil, ""
+	a.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *authn) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	a.check.Lock()
+	defer a.check.Unlock()
+	if a.throttled(w, &a.logins) {
+		return
+	}
+	au := a.o.Store.Get().Auth
+	// 密码和动态码一起核对，失败时不说是哪一个不对。
+	okPassword := au.Password != "" && len(in.Password) <= 256 && auth.CheckPassword(au.Password, in.Password)
+	step, okCode := auth.CheckTOTP(au.TOTPSecret, in.Code, time.Now(), au.TOTPLast)
+	ok := okPassword && okCode
+	a.attempt(&a.logins, ok)
+	if !ok {
+		writeErr(w, http.StatusForbidden, "bad_login", "密码或动态码不对。")
+		return
+	}
+	if err := a.startSession(w, r, "password", func(x *store.Auth) { x.TOTPLast = step }); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *authn) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		h := hashToken(c.Value)
+		a.forget(h)
+		a.o.Store.Update(func(st *store.State) {
+			st.Auth.Sessions = slices.DeleteFunc(st.Auth.Sessions, func(s store.Session) bool { return s.Hash == h })
+		})
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.https(r), SameSite: http.SameSiteStrictMode})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// newCeremony 记下一次 Passkey 注册或登录的挑战值，返回它的编号。
+func (a *authn) newCeremony(register bool) (string, []byte) {
+	id, challenge := auth.B64.EncodeToString(auth.Random(12)), auth.Random(32)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	for k, c := range a.ceremony {
+		if now.After(c.expires) {
+			delete(a.ceremony, k)
+		}
+	}
+	if len(a.ceremony) >= 64 { // 没完成的太多时全部作废，免得被人拿来占内存
+		clear(a.ceremony)
+	}
+	a.ceremony[id] = ceremony{challenge: challenge, register: register, expires: now.Add(ceremonyTTL)}
+	return id, challenge
+}
+
+// takeCeremony 取出并作废一个挑战值：每个只能用一次。
+func (a *authn) takeCeremony(id string, register bool) ([]byte, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, ok := a.ceremony[id]
+	delete(a.ceremony, id)
+	if !ok || c.register != register || time.Now().After(c.expires) {
+		return nil, false
+	}
+	return c.challenge, true
+}
+
+// credentialIn 是浏览器交回来的凭据（PublicKeyCredential 里用到的字段，都是 base64url）。
+type credentialIn struct {
+	Ceremony          string `json:"ceremony"`
+	Name              string `json:"name"`
+	ID                string `json:"id"`
+	ClientDataJSON    string `json:"client_data"`
+	AttestationObject string `json:"attestation"`
+	AuthenticatorData string `json:"authenticator_data"`
+	Signature         string `json:"signature"`
+}
+
+func decode(fields ...string) ([][]byte, bool) {
+	out := make([][]byte, len(fields))
+	for i, f := range fields {
+		b, err := auth.B64.DecodeString(f)
+		if err != nil || len(b) == 0 {
+			return nil, false
+		}
+		out[i] = b
+	}
+	return out, true
+}
+
+func (a *authn) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
+	id, challenge := a.newCeremony(false)
+	writeJSON(w, http.StatusOK, map[string]any{"ceremony": id, "options": map[string]any{
+		"challenge":        auth.B64.EncodeToString(challenge),
+		"rpId":             a.expect(r, nil).RPID,
+		"userVerification": "required",
+		"timeout":          int(ceremonyTTL.Milliseconds()),
+	}})
+}
+
+func (a *authn) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
+	var in credentialIn
+	if !readJSON(w, r, &in) {
+		return
+	}
+	// 这里不看、也不计登录失败的次数：签名没法靠多试几次蒙对，而计进去的话，外人乱试就能把所有者锁在外面。
+	a.check.Lock()
+	defer a.check.Unlock()
+	bad := func() {
+		writeErr(w, http.StatusForbidden, "bad_passkey", "这个 Passkey 登录不了。")
+	}
+	challenge, ok := a.takeCeremony(in.Ceremony, false)
+	raw, ok2 := decode(in.ClientDataJSON, in.AuthenticatorData, in.Signature)
+	if !ok || !ok2 {
+		bad()
+		return
+	}
+	var found *store.Passkey
+	passkeys := a.o.Store.Get().Auth.Passkeys
+	for i := range passkeys {
+		if passkeys[i].ID == in.ID {
+			found = &passkeys[i]
+		}
+	}
+	if found == nil {
+		bad()
+		return
+	}
+	pub, _ := auth.B64.DecodeString(found.PublicKey)
+	count, err := a.expect(r, challenge).VerifyAssertion(auth.Credential{PublicKey: pub, SignCount: found.SignCount}, raw[0], raw[1], raw[2])
+	if err != nil {
+		bad()
+		return
+	}
+	err = a.startSession(w, r, "passkey", func(au *store.Auth) {
+		for i := range au.Passkeys {
+			if au.Passkeys[i].ID == in.ID {
+				au.Passkeys[i].SignCount = count
+			}
+		}
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type passkeyView struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func passkeyList(au store.Auth) map[string]any {
+	out := []passkeyView{}
+	for _, p := range au.Passkeys {
+		out = append(out, passkeyView{p.ID, p.Name, p.CreatedAt})
+	}
+	return map[string]any{"passkeys": out}
+}
+
+func (a *authn) me(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, passkeyList(a.o.Store.Get().Auth))
+}
+
+func (a *authn) passkeyAddBegin(w http.ResponseWriter, r *http.Request) {
+	au := a.o.Store.Get().Auth
+	if len(au.Passkeys) >= maxPasskeys {
+		writeErr(w, http.StatusConflict, "too_many_passkeys", "Passkey 太多了，先删掉不用的。")
+		return
+	}
+	exclude := []map[string]string{}
+	for _, p := range au.Passkeys {
+		exclude = append(exclude, map[string]string{"type": "public-key", "id": p.ID})
+	}
+	id, challenge := a.newCeremony(true)
+	writeJSON(w, http.StatusOK, map[string]any{"ceremony": id, "options": map[string]any{
+		"challenge":              auth.B64.EncodeToString(challenge),
+		"rp":                     map[string]string{"name": "Aleph", "id": a.expect(r, nil).RPID},
+		"user":                   map[string]string{"id": au.UserHandle, "name": "owner", "displayName": "Aleph"},
+		"pubKeyCredParams":       []map[string]any{{"type": "public-key", "alg": -7}},
+		"authenticatorSelection": map[string]string{"residentKey": "required", "userVerification": "required"},
+		"attestation":            "none",
+		"excludeCredentials":     exclude,
+		"timeout":                int(ceremonyTTL.Milliseconds()),
+	}})
+}
+
+func (a *authn) passkeyAddFinish(w http.ResponseWriter, r *http.Request) {
+	var in credentialIn
+	if !readJSON(w, r, &in) {
+		return
+	}
+	challenge, ok := a.takeCeremony(in.Ceremony, true)
+	raw, ok2 := decode(in.ClientDataJSON, in.AttestationObject)
+	if !ok || !ok2 {
+		writeErr(w, http.StatusBadRequest, "bad_passkey", "这次添加已经过期，请再试一次。")
+		return
+	}
+	cred, err := a.expect(r, challenge).VerifyRegistration(raw[0], raw[1])
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_passkey", "添加不了这个 Passkey："+err.Error())
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" || len(name) > 64 {
+		name = "Passkey"
+	}
+	id := auth.B64.EncodeToString(cred.ID)
+	err = a.o.Store.Update(func(st *store.State) {
+		if slices.ContainsFunc(st.Auth.Passkeys, func(p store.Passkey) bool { return p.ID == id }) {
+			return
+		}
+		st.Auth.Passkeys = append(st.Auth.Passkeys, store.Passkey{
+			ID: id, PublicKey: auth.B64.EncodeToString(cred.PublicKey), Name: name, SignCount: cred.SignCount, CreatedAt: time.Now().Unix(),
+		})
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	a.me(w, r)
+}
+
+func (a *authn) passkeyDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	err := a.o.Store.Update(func(st *store.State) {
+		st.Auth.Passkeys = slices.DeleteFunc(st.Auth.Passkeys, func(p store.Passkey) bool { return p.ID == id })
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	a.me(w, r)
+}

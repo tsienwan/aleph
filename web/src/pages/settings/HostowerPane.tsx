@@ -1,0 +1,319 @@
+import { ChevronRight, KeyRound, LoaderCircle, Server } from "lucide-react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { send, useGet } from "../../api";
+import type { HostowerSettings } from "../../api";
+import { Pill } from "../../components/ui";
+import { t } from "../../i18n";
+import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
+
+type HostowerConf = HostowerSettings["hostower"];
+
+// HostowerPane 连接 Hostower。两个令牌分别管两件事，都只在 Hostower 的网页上由所有者签发：
+// 指标令牌只能读主机状态；MCP 令牌能提交命令，但不能批准任何请求。
+export function HostowerPane({ onSaved }: { onSaved: () => void }) {
+  const loaded = useGet<HostowerSettings>("/settings/hostower");
+  const [saved, setSaved] = useState<HostowerConf | null>(null);
+  const conf = saved ?? loaded.data?.hostower ?? null;
+  const [editing, setEditing] = useState(false);
+  const [url, setUrl] = useState("");
+  const [metrics, setMetrics] = useState("");
+  const [mcp, setMcp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (p: Promise<HostowerSettings>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSaved((await p).hostower);
+      setEditing(false);
+      setMetrics("");
+      setMcp("");
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!conf) return null;
+  if (!conf.connected && !editing) {
+    return (
+      <>
+        <div className="set-group">
+          <div className="set-row set-state">
+            <Tile icon={Server} />
+            <span className="row-text">
+              <strong>Hostower</strong>
+              <span>{t("连上之后能看主机、派任务")}</span>
+            </span>
+            <Status ok={false}>{t("未连接")}</Status>
+          </div>
+        </div>
+        <Label>{t("连接方式")}</Label>
+        <div className="set-group">
+          <button type="button" className="set-row set-row-btn" onClick={() => setEditing(true)}>
+            <Tile icon={KeyRound} />
+            <span className="row-text">
+              <strong>{t("填地址和令牌")}</strong>
+              <span>{t("要用到两个令牌，都在 Hostower 的网页上签发")}</span>
+            </span>
+            <ChevronRight size={18} aria-hidden className="set-chev" />
+          </button>
+        </div>
+      </>
+    );
+  }
+  if (editing) {
+    const same = conf.connected && url === conf.url;
+    return (
+      <form
+        className="set-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(
+            send<HostowerSettings>("PUT", "/settings/hostower", {
+              url,
+              metrics_token: metrics,
+              mcp_token: mcp,
+            }),
+          );
+        }}
+      >
+        <label className="field">
+          <span>{t("地址")}</span>
+          <input
+            type="url"
+            inputMode="url"
+            required
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://hostower.example.com"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        </label>
+        <div className="set-fields">
+          <label className="field">
+            <span>{t("指标令牌（看主机状态）")}</span>
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={same && conf.metrics ? t("不填就沿用已保存的") : "htm_…"}
+              value={metrics}
+              onChange={(e) => setMetrics(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>{t("MCP 令牌（派任务）")}</span>
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={same && conf.mcp ? t("不填就沿用已保存的") : t("可以不填")}
+              value={mcp}
+              onChange={(e) => setMcp(e.target.value)}
+            />
+          </label>
+        </div>
+        <p className="set-note">
+          {t(
+            "至少填一个：指标令牌只能读主机状态；MCP 令牌用来派任务，建议新建一个专门给 Aleph 用。令牌加密保存在 Aleph 的后端，浏览器之后拿不到它们。",
+          )}
+        </p>
+        <ErrorLine error={error} />
+        <FormActions
+          busy={busy}
+          busyLabel={t("正在连接…")}
+          label={t("连接")}
+          onCancel={() => setEditing(false)}
+        />
+      </form>
+    );
+  }
+  return (
+    <>
+      <ServiceHead
+        icon={Server}
+        title={conf.url}
+        onEdit={() => {
+          setUrl(conf.url);
+          setEditing(true);
+        }}
+        facts={<Status ok>{t("已连接")}</Status>}
+      />
+      <Label>{t("令牌")}</Label>
+      <div className="set-group">
+        <div className="set-row">
+          <span className="row-text">
+            <strong>{t("主机状态")}</strong>
+            <span>{t("指标令牌，只读")}</span>
+          </span>
+          <Pill ok={conf.metrics}>{conf.metrics ? t("已填") : t("没填")}</Pill>
+        </div>
+        <div className="set-row">
+          <span className="row-text">
+            <strong>{t("派任务")}</strong>
+            <span>{t("MCP 令牌，不能批准")}</span>
+          </span>
+          <Pill ok={conf.mcp}>{conf.mcp ? t("已填") : t("没填")}</Pill>
+        </div>
+      </div>
+      <ErrorLine error={error} />
+      <Danger
+        title={t("断开连接")}
+        hint={t("删掉 Aleph 里保存的 Hostower 令牌")}
+        disabled={busy}
+        onClick={() =>
+          window.confirm(
+            t(
+              "断开后，Aleph 会删掉保存的 Hostower 令牌。Hostower 里的令牌要你自己去停用或吊销。",
+            ),
+          ) && run(send<HostowerSettings>("DELETE", "/settings/hostower"))
+        }
+      />
+    </>
+  );
+}
+
+// ---------- 用 Hostower 一键开启 Agent 接口 ----------
+
+// Hostower 的“一键开启 Agent 接口”页面传回来的结果。结果里没有密钥，密钥是 Aleph 自己生成的那份。
+export interface LinkResult {
+  ok: boolean;
+  error?: string;
+  kind?: string;
+  host?: string;
+  instance?: string;
+  bind?: string;
+  port?: number;
+  url?: string;
+}
+
+function linkError(code: string | undefined): string {
+  if (code === "denied") return t("在 Hostower 里被拒绝或取消了。");
+  if (code === "bad-key" || code === "no-key")
+    return t("密钥没有交接成功，再试一次。");
+  if (code === "closed") return t("Hostower 的窗口关掉了，还没有完成。");
+  if (code === "blocked")
+    return t("浏览器拦住了弹出窗口，允许这个网站弹出窗口后再试。");
+  if (code === "unsupported")
+    return t("这个版本的 Hostower 还不能开启这种 Agent，先升级 Hostower。");
+  return t("Hostower 里的请求没有完成（{state}）。", { state: code || "?" });
+}
+
+// linkAgent 打开 Hostower 的“开启 Agent 接口”页面（kind 说是哪种 Agent），把密钥交给它，等它把结果传回来。
+// 只认 Hostower 那个来源、只认自己打开的那个窗口发来的消息；密钥只通过 postMessage 交给 Hostower 的来源，不进网址。
+// 所有者要在 Hostower 里确认、选实例、批准，可能要等一阵，所以不设超时，窗口关掉就算结束。
+function linkAgent(
+  hostower: string,
+  kind: string,
+  key: string,
+  onWait: () => void,
+): Promise<LinkResult> {
+  return new Promise((resolve) => {
+    const origin = new URL(hostower).origin;
+    const win = window.open(
+      `${origin}/link/agent?kind=${encodeURIComponent(kind)}&from=${encodeURIComponent(window.location.origin)}`,
+      "hostower-agent",
+    );
+    if (!win) return resolve({ ok: false, error: "blocked" });
+    let done = false;
+    const finish = (r: LinkResult) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", onMessage);
+      window.clearInterval(watch);
+      resolve(r);
+    };
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== origin || e.source !== win) return;
+      const m = e.data as { type?: string; v?: number } & LinkResult;
+      if (!m || m.v !== 1) return;
+      if (m.type === "hostower.agent.ready") {
+        onWait();
+        win.postMessage({ type: "hostower.agent.key", v: 1, key }, origin);
+      } else if (m.type === "hostower.agent.result") {
+        finish({
+          ok: !!m.ok,
+          error: m.error,
+          kind: m.kind,
+          host: m.host,
+          instance: m.instance,
+          bind: m.bind,
+          port: m.port,
+          url: m.url,
+        });
+      }
+    };
+    window.addEventListener("message", onMessage);
+    const watch = window.setInterval(
+      () => win.closed && finish({ ok: false, error: "closed" }),
+      1000,
+    );
+  });
+}
+
+// HostowerRow 是“连接方式”里“用 Hostower 一键开启”那一行：连上了 Hostower 才能用；没连上时点它去连 Hostower。
+export function HostowerRow({
+  kind,
+  onDone,
+  onError,
+}: {
+  kind: string;
+  onDone: (key: string, r: LinkResult) => void;
+  onError: (error: string | null) => void;
+}) {
+  const ho = useGet<HostowerSettings>("/settings/hostower");
+  const [state, setState] = useState<"idle" | "open" | "wait">("idle");
+  const h = ho.data?.hostower;
+  const body = (sub: string, badge: boolean) => (
+    <>
+      <Tile icon={Server} />
+      <span className="row-text">
+        <strong>
+          {t("用 Hostower 一键开启")}
+          {badge && <span className="set-badge">{t("推荐")}</span>}
+        </strong>
+        <span>{sub}</span>
+      </span>
+      {state === "idle" ? (
+        <ChevronRight size={18} aria-hidden className="set-chev" />
+      ) : (
+        <LoaderCircle size={18} aria-hidden className="spin set-chev" />
+      )}
+    </>
+  );
+  if (!h || !h.connected || !h.url) {
+    return (
+      <Link to="/settings/hostower" className="set-row set-row-link">
+        {body(t("要先在设置里连上 Hostower"), false)}
+      </Link>
+    );
+  }
+  const start = async () => {
+    onError(null);
+    setState("open");
+    const key = randomKey(); // 64 位十六进制，符合 Hostower 对密钥格式的要求
+    const r = await linkAgent(h.url, kind, key, () => setState("wait"));
+    setState("idle");
+    if (r.ok) onDone(key, r);
+    else onError(linkError(r.error));
+  };
+  const sub =
+    state === "open"
+      ? t("在 Hostower 里确认…")
+      : state === "wait"
+        ? t("等 Hostower 批准和执行…")
+        : t("在 Hostower 上打开接口服务，地址和密钥自动填好");
+  return (
+    <button type="button" className="set-row set-row-btn" disabled={state !== "idle"} onClick={start}>
+      {body(sub, true)}
+    </button>
+  );
+}
+
+// ---------- Hermes、OpenClaw 和 Codex ----------

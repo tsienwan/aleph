@@ -1,0 +1,249 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+)
+
+// 聊天记录单独放在数据目录的 chats.json 里，不和设置混在一起：设置要常常整份重写，聊天会越来越多。
+// 只留最近的一些，免得文件越长越大。会话本身（Agent 的上下文）存在 Agent 那边，这里只是给页面看的记录。
+
+const (
+	MaxChats        = 50    // 最多留多少个会话
+	MaxChatMessages = 200   // 每个会话最多留多少条消息
+	MaxMessageRunes = 20000 // 每条消息最多留多少字
+)
+
+// chatMigrations 和设置的 migrations 一样：只在末尾追加。
+var chatMigrations = []func(raw map[string]any){}
+
+var chatVersion = len(chatMigrations) + 1
+
+// ToolUse 是 Agent 回答时用过的一个工具。
+type ToolUse struct {
+	ID       string  `json:"id"`
+	Tool     string  `json:"tool"`
+	Preview  string  `json:"preview,omitempty"`
+	Result   string  `json:"result,omitempty"`
+	Done     bool    `json:"done"`
+	Error    bool    `json:"error,omitempty"`
+	Duration float64 `json:"duration,omitempty"`
+}
+
+// Message 是一条聊天消息。Role 是 user 或 assistant；Error 是这一轮失败的原因。
+type Message struct {
+	Role  string       `json:"role"`
+	Text  string       `json:"text"`
+	Think string       `json:"think,omitempty"` // 模型给出的思考过程
+	Tools []ToolUse    `json:"tools,omitempty"`
+	Files []Attachment `json:"files,omitempty"` // 用户随消息发的图片和文件
+	Error string       `json:"error,omitempty"`
+	State string       `json:"state,omitempty"` // assistant 的这一轮怎么结束的：completed、failed、cancelled
+	Draft string       `json:"draft,omitempty"` // user 的这一条要 Agent 写成哪个平台的发布草稿
+	At    int64        `json:"at"`
+}
+
+// Attachment 是用户随消息发的一个文件。内容放在数据目录的 attachments 下，按编号存。
+type Attachment struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+}
+
+// Chat 是一个会话。Session 是 Agent 那边的会话编号，发消息时带上它，Agent 就记得前面说过什么。
+type Chat struct {
+	ID       string    `json:"id"`
+	Agent    string    `json:"agent"` // 哪个 Agent：hermes、openclaw 或 codex
+	Session  string    `json:"session"`
+	Title    string    `json:"title"`
+	TitleBy  string    `json:"title_by,omitempty"` // 标题是谁起的：空是取的第一条消息，auto 是 Agent 起的，user 是你改的
+	Created  int64     `json:"created"`
+	Updated  int64     `json:"updated"`
+	Model    Pick      `json:"model"` // 这个会话最近一次用的模型和思考强度
+	Messages []Message `json:"messages"`
+}
+
+// Pick 是发消息时选的模型。都为空时用 Agent 自己的默认。
+type Pick struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"` // 思考强度
+}
+
+type chatFile struct {
+	Version int    `json:"version"`
+	Chats   []Chat `json:"chats"` // 最近更新的在前
+}
+
+// Chats 是打开的聊天记录。可以并发使用。
+type Chats struct {
+	path string
+	mu   sync.Mutex
+	f    chatFile
+}
+
+// OpenChats 打开数据目录里的聊天记录。
+func OpenChats(dir string) (*Chats, error) {
+	c := &Chats{path: filepath.Join(dir, "chats.json"), f: chatFile{Version: chatVersion, Chats: []Chat{}}}
+	b, err := os.ReadFile(c.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return c, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读聊天记录：%w", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("聊天记录损坏：%w", err)
+	}
+	v, _ := raw["version"].(float64)
+	from := int(v)
+	if from < 1 || from > chatVersion {
+		return nil, fmt.Errorf("聊天记录的版本是 %d，这个程序只认识到 %d", from, chatVersion)
+	}
+	for i := from; i < chatVersion; i++ {
+		chatMigrations[i-1](raw)
+	}
+	raw["version"] = chatVersion
+	b, _ = json.Marshal(raw)
+	if err := json.Unmarshal(b, &c.f); err != nil {
+		return nil, fmt.Errorf("聊天记录损坏：%w", err)
+	}
+	if c.f.Chats == nil {
+		c.f.Chats = []Chat{}
+	}
+	return c, nil
+}
+
+func cloneChat(ch Chat) Chat {
+	ch.Messages = slices.Clone(ch.Messages)
+	for i := range ch.Messages {
+		ch.Messages[i].Tools = slices.Clone(ch.Messages[i].Tools)
+		ch.Messages[i].Files = slices.Clone(ch.Messages[i].Files)
+	}
+	return ch
+}
+
+// List 返回所有会话（不带消息），最近更新的在前。
+func (c *Chats) List() []Chat {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]Chat, 0, len(c.f.Chats))
+	for _, ch := range c.f.Chats {
+		ch.Messages = nil
+		out = append(out, ch)
+	}
+	return out
+}
+
+// Get 返回一个会话的副本。
+func (c *Chats) Get(id string) (Chat, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, ch := range c.f.Chats {
+		if ch.ID == id {
+			return cloneChat(ch), true
+		}
+	}
+	return Chat{}, false
+}
+
+// ErrNoChat 表示没有这个会话。
+var ErrNoChat = errors.New("没有这个会话")
+
+// Put 新建或替换一个会话，并把它挪到最前面；超出上限的旧会话和旧消息丢掉。写盘失败时内存不变。
+func (c *Chats) Put(ch Chat) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ch = cloneChat(ch)
+	// 标题另有 SetTitle 改：拿着旧副本写回来时不要把新标题盖掉
+	for _, x := range c.f.Chats {
+		if x.ID == ch.ID && x.TitleBy != "" && (ch.TitleBy == "" || x.TitleBy == "user") {
+			ch.Title, ch.TitleBy = x.Title, x.TitleBy
+		}
+	}
+	if n := len(ch.Messages); n > MaxChatMessages {
+		ch.Messages = ch.Messages[n-MaxChatMessages:]
+	}
+	for i := range ch.Messages {
+		if r := []rune(ch.Messages[i].Text); len(r) > MaxMessageRunes {
+			ch.Messages[i].Text = string(r[:MaxMessageRunes]) + "…"
+		}
+	}
+	next := []Chat{ch}
+	for _, x := range c.f.Chats {
+		if x.ID != ch.ID {
+			next = append(next, x)
+		}
+	}
+	if len(next) > MaxChats {
+		next = next[:MaxChats]
+	}
+	return c.save(next)
+}
+
+// SetTitle 改会话的标题，不改它在列表里的位置。by 是 auto 时，你已经改过的标题不动（返回 false）。
+func (c *Chats) SetTitle(id, title, by string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next := slices.Clone(c.f.Chats)
+	for i := range next {
+		if next[i].ID != id {
+			continue
+		}
+		if by == "auto" && next[i].TitleBy == "user" {
+			return false, nil
+		}
+		next[i].Title, next[i].TitleBy = title, by
+		return true, c.save(next)
+	}
+	return false, ErrNoChat
+}
+
+// Delete 删掉一个会话。
+func (c *Chats) Delete(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next := slices.DeleteFunc(slices.Clone(c.f.Chats), func(x Chat) bool { return x.ID == id })
+	if len(next) == len(c.f.Chats) {
+		return ErrNoChat
+	}
+	return c.save(next)
+}
+
+func (c *Chats) save(list []Chat) error {
+	f := chatFile{Version: chatVersion, Chats: list}
+	b, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(c.path, b); err != nil {
+		return fmt.Errorf("写聊天记录：%w", err)
+	}
+	c.f = f
+	return nil
+}
+
+// Files 返回所有会话里还用着的附件编号。
+func (c *Chats) Files() map[string]bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string]bool{}
+	for _, ch := range c.f.Chats {
+		for _, m := range ch.Messages {
+			for _, f := range m.Files {
+				out[f.ID] = true
+			}
+		}
+	}
+	return out
+}
+
+// Dir 是聊天记录所在的数据目录。
+func (c *Chats) Dir() string { return filepath.Dir(c.path) }

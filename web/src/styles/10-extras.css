@@ -1,0 +1,403 @@
+/* ---------- 间距：标题和下面那行小字之间留一点空，说明文字不贴着上面的控件 ---------- */
+
+.row-text,
+.file-text {
+  gap: 2px;
+}
+
+.cover-sub {
+  margin-top: 2px;
+}
+
+.bill-text em {
+  margin-bottom: 6px;
+}
+
+/* 副标题和按钮都是 span：副标题紧跟标题，没有就不占位；按钮和上面的字拉开 */
+.bill-text > span:not(.bill-acts) {
+  margin-top: 4px;
+}
+
+.bill-text > span:empty {
+  display: none;
+}
+
+.bill-text > .bill-acts {
+  margin-top: 16px;
+}
+
+@media (min-width: 900px) {
+  .bill-text em {
+    margin-bottom: 10px;
+  }
+
+  .bill-text > span:not(.bill-acts) {
+    margin-top: 8px;
+  }
+
+  .bill-text > .bill-acts {
+    margin-top: 28px;
+  }
+}
+
+.detail-text h1 {
+  margin-top: 4px;
+}
+
+/* 说明文字常常有两三行，行距放宽一点；跟在分段按钮或别的控件下面时隔开 */
+.form-hint {
+  line-height: 1.65;
+}
+
+.section > .form-hint:not(:first-child),
+.segments + .form-hint {
+  margin-top: 10px;
+}
+
+.row-text span {
+  line-height: 1.5;
+}
+
+/* ---------- 设置里的 Lumibox 目录：照设计稿 D（YouTube 方向）
+   每一类一行：图标、名称、选了几个；下面一排选好的目录，最后是描边的“添加”。改地址和断开是整行可点的。 ---------- */
+
+.card + .lib-card,
+.lib-card + .lib-acts {
+  margin-top: 12px;
+}
+
+.lib-card {
+  padding: 6px 0;
+}
+
+.lib-group {
+  padding: 10px 16px 12px;
+}
+
+.lib-group + .lib-group {
+  border-top: 1px solid var(--line);
+}
+
+.lib-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+}
+
+.lib-head > svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.lib-head strong {
+  font-weight: 600;
+}
+
+.lib-card .lib-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding-left: 38px;
+}
+
+.lib-card .lib-dir {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 4px 0 14px;
+  border-radius: 17px;
+  background: var(--chip, var(--card-press));
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.lib-card .lib-dir .lib-remove {
+  width: 26px;
+  height: 26px;
+  color: var(--dim);
+  opacity: 1;
+}
+
+.lib-card .lib-add {
+  width: auto;
+  height: auto;
+  padding: 0 16px 0 12px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--acc-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lib-card .lib-add:active {
+  background: var(--card-press);
+}
+
+.lib-act {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 16px;
+  min-height: 52px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-act > svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.lib-act:active {
+  background: var(--card-press);
+}
+
+.lib-act-danger,
+.lib-act-danger > svg {
+  color: var(--red);
+}
+
+/* 一键开启 OpenClaw 后显示一次的新网关令牌 */
+.claw-token {
+  margin-bottom: 12px;
+}
+
+.claw-token pre code {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.claw-token figure {
+  margin: 0;
+}
+
+
+/* ---------- 详情页的收藏、存到本机、换封面 ---------- */
+.detail-tools {
+  margin-top: 10px;
+}
+
+.pill-btn.pill-on {
+  background: var(--acc-soft);
+  color: var(--acc-fill);
+}
+
+.pill-btn.pill-danger {
+  color: var(--red);
+}
+
+.detail-file {
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 联网查封面和简介的弹层 ---------- */
+.meta-body {
+  overflow: hidden;
+}
+
+.meta-search {
+  display: flex;
+  gap: 8px;
+}
+
+.meta-search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+.meta-list {
+  display: grid;
+  gap: 4px;
+  min-height: 120px;
+  overflow-y: auto;
+  margin: 0 -8px;
+}
+
+.meta-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.meta-row:hover,
+.meta-row:focus-visible {
+  background: var(--chip);
+}
+
+.meta-row:disabled {
+  cursor: default;
+}
+
+.meta-poster {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 84px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--chip);
+  color: var(--dim);
+}
+
+.meta-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.meta-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.meta-text strong {
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.meta-text small {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.meta-over {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.meta-text em {
+  color: var(--acc-fill);
+  font-size: 13px;
+  font-style: normal;
+}
+
+.meta-key {
+  margin-top: 12px;
+}
+
+@media (min-width: 768px) {
+  .meta-sheet {
+    max-width: 560px;
+    margin: auto;
+    border-radius: 16px;
+  }
+
+  .meta-sheet .sheet-body {
+    border-radius: 16px;
+  }
+}
+
+/* 侧栏“媒体”下的三项：比上一级缩进一点，图标小一号 */
+@media (min-width: 900px) {
+  .gi-sub {
+    gap: 14px;
+    padding-left: 32px;
+  }
+
+  .gi-sub svg {
+    opacity: 0.85;
+  }
+}
+
+/* Agent 回答里能下载的链接后面的“存到 Lumibox” */
+.md-dl {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin: 0 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--acc-soft);
+  color: var(--acc-fill);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  text-decoration: none;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.md-dl:hover {
+  text-decoration: underline;
+}
+
+.md-magnet {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+/* 视频转换的进度：盖在播放器上，背景用半透明的黑，能看到封面 */
+.watch-converting {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.watch-converting progress {
+  width: min(240px, 70%);
+  height: 4px;
+  accent-color: #fff;
+}
+
+/* ---------- 标志：没有底框，珠子跟着文字颜色走 ---------- */
+.brand-mark {
+  flex: none;
+  overflow: visible;
+}
+
+.brand-bead {
+  fill: var(--text);
+}
+
+/* Agent 正在想：珠子绕着光圈转 */
+.brand-mark-live .brand-bead {
+  transform-box: view-box;
+  transform-origin: 32px 32px;
+  animation: bead-orbit 1.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@keyframes bead-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark-live .brand-bead {
+    animation: none;
+  }
+}
+

@@ -1,0 +1,23 @@
+.git
+.claude
+bin
+data
+web/node_modules
+web/dist
+*.exe
+*.log
+.env
+.env.*
+# 镜像用不到的东西不进构建上下文：美术素材（很大）、文档、编辑器和类型检查的缓存
+design
+docs
+*.md
+*.tsbuildinfo
+.idea
+.vscode
+# 密钥和数据库永远不进镜像
+*.pem
+*.key
+*.db
+*.db-shm
+*.db-wal

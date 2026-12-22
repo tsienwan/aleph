@@ -1,0 +1,289 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// 铃铛里“告诉你一声”的事：追的剧、漫画、小说有了新的一集，以及离线下载完成。放在数据目录的 news.json 里。
+// Known 是每部作品上次看到有哪几集，和现在的一比就知道多了什么。
+
+// newsMigrations 和设置的 migrations 一样：只在末尾追加。
+var newsMigrations = []func(raw map[string]any){}
+
+var newsVersion = len(newsMigrations) + 1
+
+const (
+	newsKeep  = 14 * 24 * time.Hour // 一条更新最多留多久
+	newsNames = 200                 // 最多记多少个下载任务的名字
+)
+
+// Update 是一部作品有了更新。N 是多了几集，Part 是最后那一集的编号，PartTitle 是它的标题。
+type Update struct {
+	Kind      string `json:"kind"`
+	Dir       string `json:"dir"`
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	Part      string `json:"part"`
+	PartTitle string `json:"part_title"`
+	N         int    `json:"n"`
+	At        int64  `json:"at"`
+}
+
+type newsState struct {
+	Version int                 `json:"version"`
+	Known   map[string][]string `json:"known"`
+	Updates []Update            `json:"updates"`
+	// DownloadsSeen 是上次看下载任务页的时间：之后才完成的下载才算新的
+	DownloadsSeen int64 `json:"downloads_seen"`
+	// Names 是从资源搜索里加的下载任务叫什么（Lumibox 那边只有一串磁力链）
+	Names map[string]string `json:"names"`
+}
+
+// News 是打开的 news.json。可以并发使用。
+type News struct {
+	path string
+	mu   sync.Mutex
+	s    newsState
+}
+
+// OpenNews 打开数据目录里的 news.json。
+func OpenNews(dir string) (*News, error) {
+	n := &News{path: filepath.Join(dir, "news.json"), s: newsState{Version: newsVersion, DownloadsSeen: time.Now().Unix()}}
+	b, err := os.ReadFile(n.path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("读更新记录：%w", err)
+	}
+	if err == nil {
+		var raw map[string]any
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return nil, fmt.Errorf("更新记录损坏：%w", err)
+		}
+		v, _ := raw["version"].(float64)
+		from := int(v)
+		if from < 1 || from > newsVersion {
+			return nil, fmt.Errorf("更新记录的版本是 %d，这个程序只认识到 %d", from, newsVersion)
+		}
+		for i := from; i < newsVersion; i++ {
+			newsMigrations[i-1](raw)
+		}
+		raw["version"] = newsVersion
+		b, _ = json.Marshal(raw)
+		if err := json.Unmarshal(b, &n.s); err != nil {
+			return nil, fmt.Errorf("更新记录损坏：%w", err)
+		}
+	}
+	if n.s.Known == nil {
+		n.s.Known = map[string][]string{}
+	}
+	if n.s.Names == nil {
+		n.s.Names = map[string]string{}
+	}
+	return n, nil
+}
+
+func (n *News) save() error {
+	b, err := json.MarshalIndent(n.s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(n.path, b)
+}
+
+// Followed 是正在追的一部作品现在有哪几集，按顺序。
+type Followed struct {
+	Kind, Dir, Name, Title string
+	Parts                  []FollowedPart
+}
+
+// FollowedPart 是其中一集。
+type FollowedPart struct{ ID, Title string }
+
+func followKey(kind, dir, name string) string { return kind + "\x00" + dir + "\x00" + name }
+
+// Observe 记下一部作品现在有哪几集，多出来的变成一条更新。第一次见到的只记下，不提醒；
+// 总数没变多的（改了名、换了版本）也不提醒；一集都没读到多半是网盘出了问题，当没看见。
+func (n *News) Observe(f Followed, now time.Time) error {
+	if len(f.Parts) == 0 {
+		return nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	key := followKey(f.Kind, f.Dir, f.Name)
+	ids := make([]string, 0, len(f.Parts))
+	for _, p := range f.Parts {
+		ids = append(ids, p.ID)
+	}
+	old, met := n.s.Known[key]
+	if met && slices.Equal(old, ids) {
+		return nil
+	}
+	n.s.Known[key] = ids
+	if met && len(ids) > len(old) {
+		var last FollowedPart
+		count := 0
+		for _, p := range f.Parts {
+			if !slices.Contains(old, p.ID) {
+				last = p
+				count++
+			}
+		}
+		count = min(count, len(ids)-len(old))
+		u := Update{Kind: f.Kind, Dir: f.Dir, Name: f.Name, Title: f.Title, Part: last.ID, PartTitle: last.Title, N: count, At: now.Unix()}
+		n.s.Updates = slices.DeleteFunc(n.s.Updates, func(x Update) bool {
+			same := followKey(x.Kind, x.Dir, x.Name) == key
+			if same {
+				u.N += x.N // 上一次的更新还没看，又多了几集
+			}
+			return same
+		})
+		n.s.Updates = append([]Update{u}, n.s.Updates...)
+	}
+	return n.save()
+}
+
+// Forget 只留下还在追的作品的记录和更新，免得越积越多。
+func (n *News) Forget(keep func(kind, dir, name string) bool) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	before := len(n.s.Known) + len(n.s.Updates)
+	n.s.Updates = slices.DeleteFunc(n.s.Updates, func(u Update) bool { return !keep(u.Kind, u.Dir, u.Name) })
+	maps.DeleteFunc(n.s.Known, func(key string, _ []string) bool {
+		kind, dir, name := splitKey(key)
+		return !keep(kind, dir, name)
+	})
+	if len(n.s.Known)+len(n.s.Updates) == before {
+		return nil
+	}
+	return n.save()
+}
+
+func splitKey(key string) (kind, dir, name string) {
+	out := [3]string{}
+	i := 0
+	for _, r := range key {
+		if r == 0 && i < 2 {
+			i++
+			continue
+		}
+		out[i] += string(r)
+	}
+	return out[0], out[1], out[2]
+}
+
+// Updates 返回还没看过的更新，新的在前。
+func (n *News) Updates() []Update {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	since := time.Now().Add(-newsKeep).Unix()
+	out := []Update{}
+	for _, u := range n.s.Updates {
+		if u.At >= since {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// Opened 打开了一部作品：现在有的这几集都算看到了，它的更新不再提醒。
+func (n *News) Opened(f Followed) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	hit := false
+	n.s.Updates = slices.DeleteFunc(n.s.Updates, func(u Update) bool {
+		same := u.Kind == f.Kind && u.Dir == f.Dir && u.Name == f.Name
+		hit = hit || same
+		return same
+	})
+	key := followKey(f.Kind, f.Dir, f.Name)
+	if old, met := n.s.Known[key]; met && len(f.Parts) > 0 {
+		ids := make([]string, 0, len(f.Parts))
+		for _, p := range f.Parts {
+			ids = append(ids, p.ID)
+		}
+		if !slices.Equal(old, ids) {
+			n.s.Known[key], hit = ids, true
+		}
+	}
+	if !hit {
+		return nil
+	}
+	return n.save()
+}
+
+// Read 把更新和下载完成都标成看过了；downloads 为真时只标下载。
+func (n *News) Read(downloads bool) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !downloads {
+		n.s.Updates = nil
+	}
+	n.s.DownloadsSeen = time.Now().Unix()
+	return n.save()
+}
+
+// DownloadsSeen 是上次看下载任务的时间。
+func (n *News) DownloadsSeen() int64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.s.DownloadsSeen
+}
+
+// NameTasks 记下这几个下载任务叫什么。
+func (n *News) NameTasks(ids []int64, name string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, id := range ids {
+		n.s.Names[strconv.FormatInt(id, 10)] = name
+	}
+	if len(n.s.Names) > newsNames {
+		keys := []int64{}
+		for k := range n.s.Names {
+			id, _ := strconv.ParseInt(k, 10, 64)
+			keys = append(keys, id)
+		}
+		slices.Sort(keys)
+		for _, id := range keys[:len(keys)-newsNames] {
+			delete(n.s.Names, strconv.FormatInt(id, 10))
+		}
+	}
+	return n.save()
+}
+
+// TaskName 返回一个下载任务记下的名字，没有时是空的。
+func (n *News) TaskName(id int64) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.s.Names[strconv.FormatInt(id, 10)]
+}
+
+// Renamed 在 dir 里的 old 改名成 name 以后，把它的记录换到新名字上；改的是里面的某一集时不用管：总数没变，不会提醒。
+func (n *News) Renamed(dir, old, name string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	hit := false
+	for _, kind := range []string{"video", "comic", "novel"} {
+		if ids, ok := n.s.Known[followKey(kind, dir, old)]; ok {
+			delete(n.s.Known, followKey(kind, dir, old))
+			n.s.Known[followKey(kind, dir, name)] = ids
+			hit = true
+		}
+	}
+	for i := range n.s.Updates {
+		if u := &n.s.Updates[i]; u.Dir == dir && u.Name == old {
+			u.Name, hit = name, true
+		}
+	}
+	if !hit {
+		return nil
+	}
+	return n.save()
+}

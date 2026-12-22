@@ -1,0 +1,112 @@
+package store
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestRoundTrip 存一次再重新打开：令牌加密落盘、读回来是原文，写盘不留下临时文件。
+func TestRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	const token = "test-only-token-value"
+	st, err := Open(dir, "test-only-passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetLumibox(Lumibox{URL: "https://files.example.com", Token: token}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "config.json"))
+	if strings.Contains(string(raw), token) {
+		t.Fatal("令牌不该明文落盘")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.json.tmp")); !os.IsNotExist(err) {
+		t.Fatal("写完之后不该留下临时文件")
+	}
+
+	again, err := Open(dir, "test-only-passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Lumibox(); got.Token != token || got.URL != "https://files.example.com" {
+		t.Fatalf("读回来的设置不对：%+v", got)
+	}
+	if _, err := Open(dir, "another-passphrase"); err == nil {
+		t.Fatal("口令不对时应该打不开")
+	}
+}
+
+// TestMigrateSessions 版本 8 的设置里的会话迁移后有了对外编号，原来的会话照样有效。
+func TestMigrateSessions(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"version":8,"lumibox":{},"hostower":{},"hermes":{},"openclaw":{},"progress":[],"favorites":[],"meta":{},
+		"auth":{"sessions":[{"hash":"aa","expires":4102444800},{"hash":"bb","expires":4102444800}]}}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(dir, "test-only-passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := st.Get()
+	if s.Version != formatVersion || len(s.Auth.Sessions) != 2 {
+		t.Fatalf("迁移后不对：%+v", s)
+	}
+	a, b := s.Auth.Sessions[0], s.Auth.Sessions[1]
+	if len(a.ID) != 16 || len(b.ID) != 16 || a.ID == b.ID {
+		t.Fatalf("会话的编号不对：%q %q", a.ID, b.ID)
+	}
+	if _, ok := st.CheckSession("aa", 0); !ok {
+		t.Fatal("迁移后原来的会话应该还有效")
+	}
+}
+
+// TestChatsKeepRecent 会话超过上限时丢掉最旧的，重新打开后还在。
+func TestChatsKeepRecent(t *testing.T) {
+	dir := t.TempDir()
+	c, err := OpenChats(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range MaxChats + 3 {
+		if err := c.Put(Chat{ID: string(rune('a'+i%26)) + strings.Repeat("x", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again, err := OpenChats(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(again.List()); n != MaxChats {
+		t.Fatalf("应该只留 %d 个会话，得到 %d", MaxChats, n)
+	}
+	if err := again.Delete("not-there"); err != ErrNoChat {
+		t.Fatalf("删不存在的会话应该报 ErrNoChat，得到 %v", err)
+	}
+}
+
+// 15 → 16：已有的通知设置加上两类新的，推送以外的东西不动。
+func TestMigratePushEvents(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"version":15,"push":{"events":["agent"]},"progress":[{"kind":"video","dir":"/v","name":"a"}]}`), 0o600)
+	s, err := Open(dir, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := s.Get()
+	if len(st.Push.Events) != 3 || st.Push.Events[1] != "update" || len(st.Progress) != 1 {
+		t.Fatalf("迁移不对：%+v", st)
+	}
+	st.Indexer.Key, st.Sunny.Eye.Key = "plain-a", "plain-b"
+	if err := s.Update(func(x *State) { *x = st }); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "config.json")); strings.Contains(string(b), "plain-") {
+		t.Fatal("密钥没有加密")
+	}
+	if s, err = Open(dir, "x"); err != nil || s.Get().Indexer.Key != "plain-a" || s.Get().Sunny.Eye.Key != "plain-b" {
+		t.Fatalf("重新打开读不回密钥：%v", err)
+	}
+}

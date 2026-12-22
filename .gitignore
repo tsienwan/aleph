@@ -1,0 +1,42 @@
+# ---- 真实环境的东西永远不进仓库 ----
+/data/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.db
+*.db-shm
+*.db-wal
+
+# ---- 构建产物 ----
+/bin/
+*.exe
+*.test
+*.out
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+*.tsbuildinfo
+
+# ---- 本机与工具 ----
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/
+.claude/
+*.local
+tmp/
+
+# ---- 设计稿、Blender 工程和内部的审查记录：只留在本机 ----
+/design/
+/docs/review-*.md
+*.blend
+*.blend1
+*.mp4
+
+# ---- 个人给 AI 助手的本地补充 ----
+AGENTS.local.md
+CLAUDE.local.md
+AGENTS.override.md

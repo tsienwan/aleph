@@ -1,0 +1,559 @@
+/* ================= 弹层 ================= */
+
+.sheet {
+  background: var(--pop);
+  border: 0;
+}
+
+.sheet-body {
+  background: var(--pop);
+  border-radius: 16px 16px 0 0;
+}
+
+.sheet::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar,
+  .chips-sticky,
+  .bill-dots button {
+    transition: none;
+  }
+}
+
+/* ================= 播放页（视频）：播放器 + 环境光 + 简介 + 剧集 ================= */
+
+.play-video .play-bar {
+  border-bottom: 0;
+  background: var(--bg);
+}
+
+.watch {
+  position: relative;
+  isolation: isolate;
+  padding: 0 0 calc(var(--safe-b) + 24px);
+}
+
+/* 环境光比页面宽，在整页上裁掉（不在播放器那一栏上裁，免得两边切出硬边）；clip 不产生滚动容器，吸顶的视频照常吸顶 */
+.play-video {
+  overflow-x: clip;
+}
+
+.watch-stage {
+  position: sticky;
+  top: calc(48px + var(--safe-t));
+  z-index: 4;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.watch-slot,
+.watch-slot .player-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.player-video {
+  display: block;
+  background: #000;
+  object-fit: contain;
+}
+
+/* 环境光：放大、模糊的画面垫在播放器后面；手机上播放器贴边，用不着 */
+.watch-glow {
+  display: none;
+}
+
+.watch-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: #fff;
+  background: #000;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.watch-info {
+  padding: 12px var(--gutter) 0;
+}
+
+.watch-info h1 {
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 700;
+}
+
+.watch-sub {
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.watch-acts,
+.detail-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pill-btn.pill-soft {
+  height: 36px;
+  padding: 0 16px;
+  background: var(--chip);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.pill-btn.pill-glass {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.pill-btn.pill-main {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+/* 字幕选择：长得像一个胶囊按钮，里面是原生的下拉框（手机上弹系统的选择器） */
+.pill-select {
+  position: relative;
+  cursor: pointer;
+}
+
+.pill-select select {
+  max-width: 160px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.pill-select select:focus-visible {
+  outline: none;
+}
+
+.pill-select:focus-within {
+  outline: 2px solid var(--acc-fill);
+  outline-offset: 2px;
+}
+
+.pill-select option {
+  background: var(--pop);
+  color: var(--text);
+}
+
+/* 外挂字幕：用界面的字体，半透明黑底，深浅色外观下都看得清 */
+.player-video::cue {
+  font-family: var(--sans);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+
+/* 视频上方一条小提示（比如字幕读不出来），不挡画面中间 */
+.watch-note {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+/* 简介：灰底的一块，先显示三行 */
+.desc {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--chip);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.desc p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+.desc.open p {
+  display: block;
+}
+
+.desc-more {
+  margin-top: 4px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.section .desc {
+  margin-top: 0;
+}
+
+.watch-side {
+  padding: 20px var(--gutter) 0;
+}
+
+.watch-side-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.watch-side-head h2 {
+  font-size: 17px;
+  line-height: 26px;
+  font-weight: 700;
+}
+
+.watch-side-head span {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+/* 剧集列表 */
+.eplist {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ep {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  text-align: left;
+  transition: background 0.15s var(--ease);
+}
+
+.ep:hover {
+  background: var(--chip);
+}
+
+.ep.on {
+  background: var(--chip-2);
+}
+
+.ep-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep.on .ep-n {
+  color: var(--red);
+}
+
+.ep-t {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ep-t strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.ep-t span {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.ep.on .ep-t span {
+  color: var(--red);
+  font-weight: 600;
+}
+
+@media (min-width: 900px) {
+  .play-video .play-bar {
+    position: static;
+  }
+
+  .watch {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: 24px;
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 8px 24px 40px;
+  }
+
+  .watch-single {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 1280px;
+  }
+
+  .watch-stage {
+    position: relative;
+    top: 0;
+    border-radius: 12px;
+  }
+
+  .watch-slot {
+    overflow: hidden;
+    border-radius: 12px;
+  }
+
+  /* 环境光：整页宽的一层垫在最下面，画面缩成 32×18 再放大、模糊（参考 YouTube 的氛围模式）；
+     用椭圆的蒙版从播放器周围向四周慢慢淡到背景色，左右和下面都没有边 */
+  .watch-glow {
+    display: block;
+    position: absolute;
+    top: -72px;
+    left: 50%;
+    z-index: -1;
+    width: 100vw;
+    height: min(118vh, 1180px);
+    transform: translateX(-50%);
+    pointer-events: none;
+    -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 40%, #000 0%, rgba(0, 0, 0, 0.75) 38%, rgba(0, 0, 0, 0.25) 68%, transparent 100%);
+    mask-image: radial-gradient(ellipse 62% 58% at 50% 40%, #000 0%, rgba(0, 0, 0, 0.75) 38%, rgba(0, 0, 0, 0.25) 68%, transparent 100%);
+  }
+
+  .ambient {
+    position: absolute;
+    inset: 12% 14% 22%;
+    width: 72%;
+    height: 66%;
+    object-fit: cover;
+    filter: blur(90px) saturate(1.45);
+    opacity: 0.6;
+    transform: scale(1.25);
+  }
+
+  canvas.ambient {
+    opacity: 0;
+    transition: opacity 1.2s var(--ease);
+  }
+
+  canvas.ambient.on {
+    opacity: 0.7;
+  }
+
+  .ambient-cover {
+    transition: opacity 1.2s var(--ease);
+  }
+
+  .ambient-cover:has(~ canvas.ambient.on) {
+    opacity: 0;
+  }
+
+  :root[data-theme="light"] .ambient {
+    opacity: 0.32;
+  }
+
+  :root[data-theme="light"] canvas.ambient.on {
+    opacity: 0.4;
+  }
+
+  /* 顶栏透明，浮在环境光上 */
+  .play-video .play-bar {
+    position: relative;
+    z-index: 2;
+    background: transparent;
+  }
+  .watch-main {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .watch-info {
+    padding: 16px 0 0;
+  }
+
+  .watch-info h1 {
+    font-size: 22px;
+    line-height: 30px;
+  }
+
+  .watch-side {
+    padding: 0;
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  canvas.ambient {
+    display: none;
+  }
+}
+
+/* ================= 迷你播放器 ================= */
+
+.player-holder {
+  display: none;
+}
+
+.mini {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tabbar) + var(--safe-b));
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 60px;
+  padding: 0 6px 0 8px;
+  background: var(--pop);
+  border-top: 1px solid var(--line);
+}
+
+.mini.tinted {
+  background: color-mix(in srgb, var(--tint) 30%, var(--pop));
+}
+
+.mini-video {
+  position: relative;
+  flex: none;
+  width: 80px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000;
+  cursor: pointer;
+}
+
+.mini-video .player-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mini-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 6px;
+  text-align: left;
+}
+
+.mini-text strong,
+.mini-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-text strong {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.mini-text span {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.mini-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  width: auto;
+  height: 2px;
+  border: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+}
+
+.mini-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.mini-progress::-webkit-progress-value {
+  background: var(--red);
+}
+
+.mini-progress::-moz-progress-bar {
+  background: var(--red);
+}
+
+.has-mini .main {
+  padding-bottom: calc(var(--tabbar) + 60px + 24px + var(--safe-b));
+}
+
+@media (min-width: 900px) {
+  .mini {
+    left: auto;
+    right: 16px;
+    bottom: 16px;
+    flex-wrap: wrap;
+    width: 400px;
+    height: auto;
+    padding: 0 6px 6px 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 12px;
+    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--line);
+  }
+
+  .mini-video {
+    width: 100%;
+    margin-bottom: 4px;
+    border-radius: 0;
+  }
+
+  .mini-text {
+    padding: 4px 12px;
+  }
+
+  .mini-progress {
+    top: auto;
+    bottom: 0;
+  }
+
+  .has-mini .main {
+    padding-bottom: 40px;
+  }
+}
+

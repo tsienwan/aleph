@@ -1,0 +1,70 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// connectFake 连上假的 Lumibox，把 /视频、/漫画 选成媒体库。
+func connectFake(t *testing.T, h *harness) {
+	t.Helper()
+	lb := fakeLumibox(t)
+	t.Cleanup(lb.Close)
+	if rec := h.do("PUT", "/api/v1/settings/lumibox", `{"url":"`+lb.URL+`","token":"`+testToken+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("连接假 Lumibox：%d %s", rec.Code, rec.Body)
+	}
+	if rec := h.do("PUT", "/api/v1/settings/libraries", `{"video":["/视频"],"comic":["/漫画"],"novel":[]}`); rec.Code != http.StatusOK {
+		t.Fatalf("选媒体库：%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestFileRenameRemove(t *testing.T) {
+	h := newHarness(t)
+	connectFake(t, h)
+	h.st.Update(func(s *store.State) {
+		s.Progress = []store.Progress{{Kind: "comic", Dir: "/漫画", Name: "星港漫游", Part: "第1话/上.cbz", Pos: 3}, {Kind: "video", Dir: "/视频", Name: "电影.mkv"}}
+		s.Favorites = []store.Favorite{{Kind: "comic", Dir: "/漫画", Name: "星港漫游"}}
+		s.Bookmarks = []store.Bookmark{{Kind: "comic", Dir: "/漫画", Name: "星港漫游", Part: "第1话/上.cbz"}}
+	})
+	if rec := h.do("POST", "/api/v1/files/rename", `{"path":"/漫画/星港漫游","name":"星港"}`); rec.Code != http.StatusOK {
+		t.Fatalf("改名：%d %s", rec.Code, rec.Body)
+	}
+	if got, _ := lastImage.Load().(string); !strings.Contains(got, `rename{"name":"星港","path":"/漫画/星港漫游"}`) {
+		t.Fatalf("发给 Lumibox 的改名不对：%s", got)
+	}
+	s := h.st.Get()
+	if s.Progress[0].Name != "星港" || s.Favorites[0].Name != "星港" || s.Bookmarks[0].Name != "星港" || s.Progress[1].Name != "电影.mkv" {
+		t.Fatalf("改名后进度、收藏、书签没跟上：%+v", s)
+	}
+	// 改里面装着几话的文件夹
+	if rec := h.do("POST", "/api/v1/files/rename", `{"path":"/漫画/星港/第1话","name":"第01话"}`); rec.Code != http.StatusOK {
+		t.Fatalf("改名：%d %s", rec.Code, rec.Body)
+	}
+	if got := h.st.Get().Progress[0].Part; got != "第01话/上.cbz" {
+		t.Fatalf("里面的文件夹改名后进度没跟上：%s", got)
+	}
+	for body, code := range map[string]string{
+		`{"path":"/","name":"x"}`:        "bad_path",
+		`{"path":"/漫画","name":"x"}`:      "file_library",
+		`{"path":"/漫画/星港","name":"a/b"}`: "bad_name",
+	} {
+		if rec := h.do("POST", "/api/v1/files/rename", body); !strings.Contains(rec.Body.String(), code) {
+			t.Fatalf("%s 应该是 %s，得到 %d %s", body, code, rec.Code, rec.Body)
+		}
+	}
+	if rec := h.do("POST", "/api/v1/files/remove", `{"path":"/漫画/星港"}`); rec.Code != http.StatusOK {
+		t.Fatalf("删除：%d %s", rec.Code, rec.Body)
+	}
+	if got, _ := lastImage.Load().(string); got != `remove{"paths":["/漫画/星港"]}` {
+		t.Fatalf("发给 Lumibox 的删除不对：%s", got)
+	}
+	if rec := h.do("POST", "/api/v1/files/remove", `{"path":"/视频"}`); rec.Code != http.StatusConflict {
+		t.Fatalf("媒体库的目录不该能删，得到 %d", rec.Code)
+	}
+	if rec := h.do("POST", "/api/v1/files/remove", `{"path":"/删不掉"}`); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "网盘拒绝了") {
+		t.Fatalf("Lumibox 报的失败要说出来，得到 %d %s", rec.Code, rec.Body)
+	}
+}

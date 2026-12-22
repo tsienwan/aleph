@@ -1,0 +1,355 @@
+import { ChevronLeft, FilePenLine, MessageSquare, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { get, send, useBoot } from "../api";
+import type { AgentKind, Attachment, Chat, ChatMessage, ChatSummary, ModelOptions, ModelPick } from "../api";
+import { Companion } from "../companion/Companion";
+import { usePref } from "../companion/prefs";
+import type { Cue, Mood } from "../companion/sunny";
+import { DraftCard } from "../components/DraftCard";
+import { DraftSlot } from "../components/Markdown";
+import { Empty } from "../components/ui";
+import { parseDraft } from "../draft";
+import type { Platform } from "../draft";
+import { haptic } from "../haptics";
+import { t } from "../i18n";
+import { ChatList, ChatTitle } from "./agent/ChatList";
+import { AGENT_NAMES, Composer, Welcome } from "./agent/Composer";
+import { Answer, ApprovalCard, Bubble, UserMsg } from "./agent/Messages";
+import { useRun } from "./agent/useRun";
+
+// 和 Agent（目前是 Hermes）聊天。手机上会话列表和对话是两屏（?c=会话编号 进入对话，?c=new 是新对话），
+// 电脑上左右两栏。回答由 Aleph 的后端从 Hermes 读，页面订阅后端的事件流；切到后台再回来会重新订阅，接着显示。
+// Agent 的回答、思考过程、工具的预览和审批内容都来自远端：Markdown 组件只生成元素，其余按纯文本显示。
+
+const AGENT_KEY = "aleph.chat.agent";
+const pickKey = (a: AgentKind) => (a === "hermes" ? "aleph.chat.model" : `aleph.chat.model.${a}`);
+
+function savedPick(a: AgentKind): ModelPick {
+  try {
+    return JSON.parse(localStorage.getItem(pickKey(a)) || "{}") as ModelPick;
+  } catch {
+    return {};
+  }
+}
+
+export default function Agent() {
+  const { boot } = useBoot();
+  const [params, setParams] = useSearchParams();
+  const current = params.get("c");
+  const [list, setList] = useState<ChatSummary[] | null>(null);
+  const [chat, setChat] = useState<Chat | null>(null);
+  const [runID, setRunID] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ text: string; files: Attachment[] } | null>(null); // 刚发出、还没出现在记录里的那条
+  const [error, setError] = useState<string | null>(null);
+  const agents = (["hermes", "openclaw", "codex"] as AgentKind[]).filter((a) => boot?.services?.[a]);
+  const connected = agents.length > 0;
+  const [newAgent, setNewAgent] = useState<AgentKind>(() => (localStorage.getItem(AGENT_KEY) as AgentKind) || "hermes");
+  // 已有的对话固定用它开始时的 Agent；新对话用选的那个（没连上就换成连上的第一个）。
+  const fixed = !!chat && chat.id === current;
+  const agent: AgentKind = fixed ? (chat.agent ?? "hermes") : agents.includes(newAgent) ? newAgent : (agents[0] ?? "hermes");
+  const [optionsOf, setOptionsOf] = useState<Partial<Record<AgentKind, ModelOptions>>>({});
+  const options = optionsOf[agent] ?? null;
+  const [picks, setPicks] = useState<Partial<Record<AgentKind, ModelPick>>>({});
+  const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
+  const [draft, setDraft] = useState<Platform | "">("");
+  const ownNav = useRef(false); // 新对话发出第一条后换到它的编号：这不算换对话，草稿开关不复位
+  const pick = picks[agent] ?? savedPick(agent);
+
+  const setPick = (p: ModelPick) => {
+    setPicks((x) => ({ ...x, [agent]: p }));
+    localStorage.setItem(pickKey(agent), JSON.stringify(p));
+  };
+  const chooseAgent = (a: AgentKind) => {
+    setNewAgent(a);
+    localStorage.setItem(AGENT_KEY, a);
+  };
+
+  const loadList = useCallback(() => {
+    get<{ chats: ChatSummary[] }>("/chats").then(
+      (d) => setList(d.chats),
+      (e: Error) => setError(e.message),
+    );
+  }, []);
+
+  const loadChat = useCallback((id: string) => {
+    get<{ chat: Chat; run: string }>(`/chats/${encodeURIComponent(id)}`).then(
+      (d) => {
+        setChat(d.chat);
+        setRunID(d.run || null);
+        setPending(null);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (connected) loadList();
+  }, [connected, loadList]);
+
+  const agentOn = agents.includes(agent);
+  useEffect(() => {
+    if (!agentOn || optionsOf[agent]) return;
+    const done = (o: ModelOptions) => setOptionsOf((x) => ({ ...x, [agent]: o }));
+    get<ModelOptions>(`/chats/models?agent=${agent}`).then(done, () => done({ providers: [], efforts: agent === "hermes" ? ["none", "low", "medium", "high", "xhigh", "max"] : [] }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent, agentOn]);
+
+  useEffect(() => {
+    setError(null);
+    if (ownNav.current) ownNav.current = false;
+    else setDraft("");
+    if (!current || current === "new") {
+      setChat(null);
+      setRunID(null);
+      setPending(null);
+      return;
+    }
+    if (chat?.id !== current) loadChat(current);
+    // 只在换会话时读；同一个会话的更新由回答结束时触发。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, loadChat]);
+
+  // 打开一个会话时，沿用它上次选的模型。
+  const chatID = chat?.id;
+  useEffect(() => {
+    if (chat?.model && (chat.model.model || chat.model.effort)) setPicks((x) => ({ ...x, [chat.agent ?? "hermes"]: chat.model as ModelPick }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatID]);
+
+  // 小葵的反应：一轮回答结束时按结果演一下（只演这一页上看着它结束的那一轮）
+  const [cue, setCue] = useState<{ c: Cue; n: number; secs?: number } | null>(null);
+  const watched = useRef<{ id: string; at: number } | null>(null);
+  const sunnyOn = usePref("show");
+  const [talking, setTalking] = useState(false); // 最近一小会儿里回答的字还在往外冒
+
+  const [run, linkDown] = useRun(runID, () => {
+    if (current && current !== "new") loadChat(current);
+    loadList();
+  });
+
+  // 第一轮答完以后 Agent 会另外起一个标题，过几秒才到：标题还是第一条消息时，隔一会儿再看几次。
+  const awaitTitle = !!chat && !chat.title_by && !runID && chat.messages.filter((x) => x.role === "assistant").length === 1 && chat.messages.some((x) => x.role === "assistant" && x.state === "completed");
+  useEffect(() => {
+    if (!awaitTitle || !chat) return;
+    const id = chat.id;
+    let stop = false;
+    const check = () =>
+      get<{ chat: Chat }>(`/chats/${encodeURIComponent(id)}`).then((d) => {
+        if (stop || !d.chat.title_by) return;
+        stop = true;
+        setChat((c) => (c && c.id === id ? { ...c, title: d.chat.title, title_by: d.chat.title_by } : c));
+        setList((l) => l && l.map((x) => (x.id === id ? { ...x, title: d.chat.title, title_by: d.chat.title_by } : x)));
+      }, () => null);
+    const timers = [3000, 8000, 16000, 30000, 60000].map((ms) => window.setTimeout(() => !stop && check(), ms));
+    return () => {
+      stop = true;
+      timers.forEach(window.clearTimeout);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awaitTitle, chat?.id]);
+
+  const renamed = (title: string) => {
+    if (!chat) return;
+    setChat({ ...chat, title, title_by: "user" });
+    setList((l) => l && l.map((x) => (x.id === chat.id ? { ...x, title, title_by: "user" } : x)));
+  };
+
+  // 新内容出来时，如果本来就在底部附近，跟着滚到整页最底下，最后几行才不会被输入框挡住。
+  const near = useRef(true);
+  useEffect(() => {
+    const onScroll = () => {
+      near.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 240;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    if (near.current) window.scrollTo({ top: document.documentElement.scrollHeight });
+  }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, pending]);
+
+  if (boot && !connected)
+    return (
+      <div className="page">
+        <Empty icon={MessageSquare} to="/settings/hermes" title={t("还没有连接 Agent")} hint={t("在设置里连接 Hermes、OpenClaw 或 Codex，就能在这里和 Agent 对话。")} action={t("去设置")} />
+      </div>
+    );
+
+  const go = (id: string) => {
+    haptic("tap");
+    setParams(id ? { c: id } : {});
+    window.scrollTo({ top: 0 });
+  };
+
+  const sendText = async (text: string, files: Attachment[]) => {
+    setError(null);
+    setPending({ text, files });
+    near.current = true;
+    const mine: ChatMessage = { role: "user", text, files, at: 0, draft: draft || undefined };
+    try {
+      const r = await send<{ chat: string; run: string }>("POST", "/chats/send", {
+        chat: current && current !== "new" ? current : "",
+        agent,
+        text,
+        files: files.map((f) => f.id),
+        model: pick,
+        draft,
+      });
+      if (r.chat !== current) {
+        setChat({ id: r.chat, agent, title: text || files[0]?.name || "", created: 0, updated: 0, model: pick, messages: [mine] });
+        ownNav.current = true;
+        setParams({ c: r.chat }, { replace: true });
+      } else {
+        setChat((c) => (c ? { ...c, messages: [...c.messages, mine] } : c));
+      }
+      setPending(null);
+      setRunID(r.run);
+      loadList();
+      return true;
+    } catch (e) {
+      setPending(null);
+      setError((e as Error).message);
+      setCue({ c: "failed", n: Date.now() });
+      return false;
+    }
+  };
+
+  const stop = async () => {
+    if (!runID) return;
+    haptic("tap");
+    try {
+      await send("POST", `/chats/runs/${encodeURIComponent(runID)}/stop`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const remove = async () => {
+    if (!chat || !window.confirm(t("删掉这个对话？只删 Aleph 里的记录，Agent 那边的会话不动。"))) return;
+    try {
+      await send("DELETE", `/chats/${encodeURIComponent(chat.id)}`);
+      setParams({});
+      loadList();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  // draft 代码块画成草稿卡片；正在写的那一条先不让存，等写完
+  const slotFor = (live: boolean) => (text: string) => {
+    const d = parseDraft(text);
+    return d ? <DraftCard draft={d} chat={chat?.id ?? null} live={live} /> : null;
+  };
+
+  useEffect(() => {
+    if (!run) return;
+    if (run.state === "running") {
+      if (watched.current?.id !== run.id) watched.current = { id: run.id, at: Date.now() };
+      return;
+    }
+    const w = watched.current;
+    if (w?.id !== run.id) return;
+    watched.current = null;
+    // 几秒钟就答完、没用工具的简短回答不用跳起来欢呼，笑一下就好
+    const quick = Date.now() - w.at < 5000 && run.tools.length === 0;
+    const c: Cue = run.state === "completed" ? (quick ? "ok" : "done") : run.state === "failed" ? "failed" : "stopped";
+    setCue({ c, n: Date.now(), secs: (Date.now() - w.at) / 1000 });
+  }, [run]);
+
+  // 字停下来超过 1.2 秒（模型在想下一步、等工具）就不算在说话了；这一轮结束、换了一轮也不算
+  const textLen = run?.state === "running" ? run.text.length : 0;
+  const lastLen = useRef(0);
+  const quiet = useRef(0);
+  useEffect(() => {
+    const grew = textLen > lastLen.current;
+    lastLen.current = textLen;
+    window.clearTimeout(quiet.current);
+    if (!grew) {
+      setTalking(false);
+      return;
+    }
+    setTalking(true);
+    quiet.current = window.setTimeout(() => setTalking(false), 1200);
+  }, [textLen]);
+  useEffect(() => () => window.clearTimeout(quiet.current), []);
+
+  const inChat = !!current;
+  const running = !!runID && (!run || run.state === "running");
+  const messages = chat?.messages ?? [];
+  const fresh = inChat && messages.length === 0 && !pending && !run;
+  // 小葵的持续状态：等你批准 > 工具在跑 > 在出字 > 在想（刚发出、还没有任何输出）
+  const live = run && run.state === "running" ? run : null;
+  const mood: Mood = live && linkDown ? "wait" : live?.approval ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : "idle";
+
+  return (
+    <div className={`page agent ${inChat ? "agent-in" : ""} ${inChat && sunnyOn ? "agent-sunny" : ""}`}>
+      <aside className="agent-side">
+        <div className="agent-side-head">
+          <h1 className="agent-title">Agent</h1>
+          <Link to="/drafts" className="pill-btn pill-soft agent-drafts">
+            <FilePenLine size={16} aria-hidden /> {t("草稿")}
+          </Link>
+        </div>
+        <ChatList list={list} current={current} onPick={go} />
+      </aside>
+      <section className={fresh ? "agent-main agent-fresh" : "agent-main"} aria-label={t("对话")}>
+        {inChat ? (
+          <>
+            <header className="agent-head">
+              <button type="button" className="icon-btn agent-back" aria-label={t("返回")} onClick={() => go("")}>
+                <ChevronLeft size={22} aria-hidden />
+              </button>
+              <ChatTitle chat={chat && chat.id === current ? chat : null} onSaved={renamed} onError={setError} />
+              {chat && !running && (
+                <button type="button" className="icon-btn" aria-label={t("删掉这个对话")} title={t("删掉这个对话")} onClick={remove}>
+                  <Trash2 size={18} aria-hidden />
+                </button>
+              )}
+            </header>
+            <div className="thread">
+              {fresh && <Welcome agent={AGENT_NAMES[agent]} onPick={(text) => setSeed({ text, n: Date.now() })} />}
+              <DraftSlot.Provider value={slotFor(false)}>
+                {messages.map((m, i) => (
+                  <Bubble key={i} m={m} />
+                ))}
+              </DraftSlot.Provider>
+              {pending && <UserMsg text={pending.text} files={pending.files} draft={draft || undefined} sending />}
+              {run && run.state === "running" && (
+                <DraftSlot.Provider value={slotFor(true)}>
+                  <Answer m={run} live waiting={!!run.approval} />
+                </DraftSlot.Provider>
+              )}
+              {run && run.state === "running" && <ApprovalCard run={run} onError={setError} />}
+              {error && (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+            <Composer
+              running={running}
+              stopping={!!run?.stopping}
+              agent={agent}
+              agents={fixed ? [] : agents}
+              onAgent={chooseAgent}
+              pick={pick}
+              options={options}
+              onPick={setPick}
+              onSend={sendText}
+              onStop={stop}
+              seed={seed}
+              draft={draft}
+              onDraft={setDraft}
+              stage={sunnyOn ? <Companion mood={mood} cue={cue} tool={live?.tools.findLast((x) => !x.done)?.tool} ctx={{ idle: !pending && !runID && !linkDown && !error && (fresh || !!chat), fresh, runId: runID }} /> : undefined}
+            />
+          </>
+        ) : (
+          <div className="agent-pick">
+            <MessageSquare size={34} strokeWidth={1.5} aria-hidden />
+            <p>{t("选一个对话，或者开始新对话。")}</p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

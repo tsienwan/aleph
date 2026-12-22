@@ -1,0 +1,359 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// 文件页：浏览、下载、上传、新建文件夹、改名、删除。能看到哪些目录、能不能写，都由 Lumibox 按令牌判定，
+// Aleph 只是带着令牌转发。下载的内容一律当作附件发给浏览器，不在 Aleph 的页面里打开：
+// 网盘里的文件不可信，在自己的站点里显示一个 html 或 svg 就等于让它以 Aleph 的身份运行。
+
+// fileEntry 是文件页里的一行。
+type fileEntry struct {
+	Name  string `json:"name"`
+	Size  int64  `json:"size"`
+	Mtime int64  `json:"mtime"`
+	IsDir bool   `json:"is_dir"`
+	Thumb string `json:"thumb,omitempty"` // 图片才有：缩略图的地址
+}
+
+// client 返回到 Lumibox 的客户端；还没连接时写好响应并返回 nil。
+func (a *lb) client(w http.ResponseWriter) *lumibox.Client {
+	cfg := a.o.Store.Lumibox()
+	if cfg.URL == "" {
+		writeErr(w, http.StatusConflict, "not_connected", "还没有连接 Lumibox。")
+		return nil
+	}
+	return lumibox.New(cfg.URL, cfg.Token)
+}
+
+// files 列出一个目录。不给路径时从令牌限定的目录开始。
+func (a *lb) files(w http.ResponseWriter, r *http.Request) {
+	cfg := a.o.Store.Lumibox()
+	if cfg.URL == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"state": "disconnected", "path": "/", "root": "/", "write": false, "items": []fileEntry{}})
+		return
+	}
+	root := cfg.Root()
+	dir := root
+	if p := r.URL.Query().Get("path"); p != "" {
+		if dir = cleanDir(p); dir == "" {
+			writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := a.acquire(ctx); err != nil {
+		return
+	}
+	l, err := lumibox.New(cfg.URL, cfg.Token).Dir(ctx, dir)
+	a.release()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	items := make([]fileEntry, 0, len(l.Items))
+	for _, e := range l.Items {
+		it := fileEntry{Name: e.Name, Size: e.Size, Mtime: e.Mtime, IsDir: e.IsDir}
+		if _, ext := splitExt(e.Name); !e.IsDir && imageExt[ext] {
+			it.Thumb = "/api/v1/files/thumb?" + url.Values{"path": {path.Join(dir, e.Name)}, "v": {version(e)}}.Encode()
+		}
+		items = append(items, it)
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].IsDir != items[j].IsDir {
+			return items[i].IsDir
+		}
+		return naturalLess(strings.ToLower(items[i].Name), strings.ToLower(items[j].Name))
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "path": dir, "root": root, "write": l.Write && !cfg.ReadOnly, "items": items})
+}
+
+// filePath 取出并整理请求里的文件路径；不对时写好响应并返回空。
+func filePath(w http.ResponseWriter, r *http.Request, key string) string {
+	p := cleanDir(r.URL.Query().Get(key))
+	if p == "" {
+		writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
+	}
+	return p
+}
+
+// fileThumb 转发一张图片的缩略图。
+func (a *lb) fileThumb(w http.ResponseWriter, r *http.Request) {
+	c := a.client(w)
+	p := cleanDir(r.URL.Query().Get("path"))
+	if c == nil || p == "" {
+		if c != nil {
+			http.NotFound(w, r)
+		}
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	if err := a.acquire(ctx); err != nil {
+		return
+	}
+	defer a.release()
+	res, err := c.Thumb(ctx, p, r.URL.Query().Get("v"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer res.Body.Close()
+	ctype := strings.ToLower(strings.TrimSpace(strings.Split(res.Header.Get("Content-Type"), ";")[0]))
+	if !imageTypes[ctype] || res.ContentLength > maxCover {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "private, max-age=604800, immutable") // 地址里带着大小和修改时间
+	io.Copy(w, io.LimitReader(res.Body, maxCover))
+}
+
+// download 把一个文件作为附件发给浏览器，支持断点续传。
+func (a *lb) download(w http.ResponseWriter, r *http.Request) {
+	p := filePath(w, r, "path")
+	if p == "" {
+		return
+	}
+	a.serveFile(w, r, p, "application/octet-stream", "attachment; filename*=UTF-8''"+url.PathEscape(path.Base(p)))
+}
+
+// rawTypes 是能在 Aleph 里直接预览的类型。类型由 Aleph 按扩展名定，不用 Lumibox 给的，
+// 也不在名单里放 html、svg 这类能带脚本的格式。
+var rawTypes = map[string]string{
+	"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif", "avif": "image/avif", "bmp": "image/bmp",
+	"mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "mov": "video/quicktime", "mkv": "video/x-matroska",
+	"mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4", "aac": "audio/aac", "ogg": "audio/ogg", "oga": "audio/ogg", "opus": "audio/ogg", "wav": "audio/wav",
+	"pdf": "application/pdf",
+}
+
+// plainExt 是按纯文本预览的扩展名：一律发成 text/plain，浏览器不会把它当网页运行。
+var plainExt = set("txt", "md", "log", "csv", "json", "yml", "yaml", "toml", "ini", "conf", "srt", "ass", "vtt", "xml", "sh", "py", "go", "js", "ts", "css", "nfo")
+
+// raw 发出文件本身给页面预览，支持 Range（视频拖动、文本只读开头）。
+// 响应带上 sandbox 的内容安全策略：就算有人直接打开这个地址，里面的内容也不能运行脚本。
+func (a *lb) raw(w http.ResponseWriter, r *http.Request) {
+	p := filePath(w, r, "path")
+	if p == "" {
+		return
+	}
+	_, ext := splitExt(path.Base(p))
+	ctype := rawTypes[ext]
+	if plainExt[ext] {
+		ctype = "text/plain; charset=utf-8"
+	}
+	if ctype == "" {
+		writeErr(w, http.StatusUnsupportedMediaType, "no_preview", "这种文件不能预览，可以下载后打开。")
+		return
+	}
+	if ctype != "application/pdf" {
+		// 浏览器自带的 PDF 阅读器在 sandbox 下不显示，PDF 就不加；它本来也不在 Aleph 的页面里运行。
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'")
+	}
+	a.serveFile(w, r, p, ctype, "inline; filename*=UTF-8''"+url.PathEscape(path.Base(p)))
+}
+
+func (a *lb) serveFile(w http.ResponseWriter, r *http.Request, p, ctype, disposition string) {
+	c := a.client(w)
+	if c == nil {
+		return
+	}
+	res, err := c.Download(r.Context(), p, r.Header.Get("Range"), r.Header.Get("If-Range"))
+	if err != nil {
+		var le *lumibox.Error
+		if errors.As(err, &le) && le.Status == http.StatusRequestedRangeNotSatisfiable {
+			http.Error(w, "超出了文件的范围", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		fail(w, err)
+		return
+	}
+	defer res.Body.Close()
+	h := w.Header()
+	h.Set("Content-Type", ctype)
+	h.Set("Content-Disposition", disposition)
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("Accept-Ranges", "bytes")
+	for _, k := range []string{"Content-Length", "Content-Range", "Last-Modified", "Etag"} {
+		if v := res.Header.Get(k); v != "" {
+			h.Set(k, v)
+		}
+	}
+	w.WriteHeader(res.StatusCode)
+	io.Copy(w, res.Body)
+}
+
+// upload 把请求体流式转给 Lumibox，不落到 Aleph 的磁盘上，也不整个读进内存。
+func (a *lb) upload(w http.ResponseWriter, r *http.Request) {
+	c := a.client(w)
+	if c == nil {
+		return
+	}
+	dir := filePath(w, r, "dir")
+	if dir == "" {
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if !validName(name) || len(name) > 255 {
+		writeErr(w, http.StatusBadRequest, "bad_name", "文件名不对：不能为空，不能带 / 或 \\。")
+		return
+	}
+	if r.ContentLength < 0 {
+		writeErr(w, http.StatusLengthRequired, "length_required", "上传要带上文件的大小。")
+		return
+	}
+	if err := c.Upload(r.Context(), dir, name, io.LimitReader(r.Body, r.ContentLength), r.ContentLength); err != nil {
+		fail(w, err)
+		return
+	}
+	a.cache.reset()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "size": strconv.FormatInt(r.ContentLength, 10)})
+}
+
+func (a *lb) mkdir(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	c := a.client(w)
+	if c == nil {
+		return
+	}
+	dir, name := cleanDir(in.Path), strings.TrimSpace(in.Name)
+	if dir == "" || !validName(name) || len(name) > 255 {
+		writeErr(w, http.StatusBadRequest, "bad_name", "文件名不对：不能为空，不能带 / 或 \\。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := c.Mkdir(ctx, dir, name); err != nil {
+		fail(w, err)
+		return
+	}
+	a.cache.reset()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// libUnder 报告 p 是不是媒体库在用的目录，或者里面有媒体库在用的目录。
+func libUnder(l store.Libraries, p string) bool {
+	for _, kind := range []string{"video", "comic", "novel"} {
+		for _, d := range l.Of(kind) {
+			if d == p || strings.HasPrefix(d, p+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// editable 检查一个要改名或删除的路径：不能是起点（令牌限定的目录）本身，也不能连着媒体库的目录一起动。
+func (a *lb) editable(w http.ResponseWriter, raw string) string {
+	p := cleanDir(raw)
+	if p == "" || p == "/" {
+		writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
+		return ""
+	}
+	cfg := a.o.Store.Lumibox()
+	for _, s := range cfg.Scopes {
+		if s == p || strings.HasPrefix(s, p+"/") {
+			writeErr(w, http.StatusConflict, "file_scope", "这是令牌限定的目录，不能在这里改名或删除。")
+			return ""
+		}
+	}
+	if libUnder(cfg.Libraries, p) {
+		writeErr(w, http.StatusConflict, "file_library", "媒体库正在用这个文件夹（或者它里面的文件夹）。先在设置里把它从媒体库去掉，再改名或删除。")
+		return ""
+	}
+	return p
+}
+
+// rename 给一个文件或文件夹改名。它要是媒体库里的一项，进度、收藏、书签和选好的封面跟着换到新名字上。
+func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	c := a.client(w)
+	if c == nil {
+		return
+	}
+	p := a.editable(w, in.Path)
+	if p == "" {
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	if !validName(name) || len(name) > 255 {
+		writeErr(w, http.StatusBadRequest, "bad_name", "文件名不对：不能为空，不能带 / 或 \\。")
+		return
+	}
+	if name != path.Base(p) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+		defer cancel()
+		if err := c.Rename(ctx, p, name); err != nil {
+			fail(w, err)
+			return
+		}
+		a.cache.reset()
+		if err := a.o.Store.Renamed(path.Dir(p), path.Base(p), name); err != nil {
+			log.Printf("改名后更新进度和收藏：%v", err)
+		}
+		if a.o.Infos != nil {
+			if err := a.o.Infos.Renamed(path.Dir(p), path.Base(p), name); err != nil {
+				log.Printf("改名后更新封面和简介：%v", err)
+			}
+		}
+		if a.news != nil {
+			if err := a.news.Renamed(path.Dir(p), path.Base(p), name); err != nil {
+				log.Printf("改名后更新追更记录：%v", err)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"name": name})
+}
+
+// remove 删除一个文件或文件夹。进度和收藏留着：从网盘的回收站找回来以后还接得上，找不到的项目界面本来就不显示。
+func (a *lb) remove(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Path string `json:"path"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	c := a.client(w)
+	if c == nil {
+		return
+	}
+	p := a.editable(w, in.Path)
+	if p == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	if err := c.Remove(ctx, p); err != nil {
+		fail(w, err)
+		return
+	}
+	a.cache.reset()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

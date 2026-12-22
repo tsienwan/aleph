@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 日食：一圈光，边上一颗最亮的珠子。画法和 design/logos.mjs 里的 B 方案一致。 -->
+  <defs>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset=".5" stop-color="#6d5cff"/>
+      <stop offset="1" stop-color="#ff5fa2"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3.2"/>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#050506"/>
+  <circle cx="32" cy="32" r="17" fill="none" stroke="url(#ring)" stroke-width="9" filter="url(#glow)" opacity=".7"/>
+  <circle cx="32" cy="32" r="17" fill="none" stroke="url(#ring)" stroke-width="6.5"/>
+  <circle cx="45" cy="21" r="7" fill="#fff" filter="url(#glow)" opacity=".9"/>
+  <circle cx="45" cy="21" r="5" fill="#fff"/>
+</svg>

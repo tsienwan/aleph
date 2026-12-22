@@ -1,0 +1,741 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"path"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+const (
+	listTTL    = 30 * time.Second // 目录列表缓存多久
+	coverTTL   = 10 * time.Minute // “封面是哪张图”缓存多久
+	cacheLimit = 2000             // 缓存的条数上限，超过就清空
+	maxCover   = 12 << 20         // 一张封面最多转发多少字节
+	upstreamN  = 6                // 同时发给 Lumibox 的请求数
+)
+
+var (
+	videoExt   = set("mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "flv", "wmv")
+	comicExt   = set("cbz", "zip", "cbr", "rar", "cb7", "7z", "pdf")
+	novelExt   = set("txt", "epub", "mobi", "azw3", "pdf", "md")
+	imageExt   = set("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
+	archiveExt = set("cbz", "zip", "epub")
+	coverStems = []string{"cover", "poster", "folder", "front", "封面"}
+	imageTypes = set("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/bmp")
+)
+
+func set(v ...string) map[string]bool {
+	m := make(map[string]bool, len(v))
+	for _, s := range v {
+		m[s] = true
+	}
+	return m
+}
+
+func splitExt(name string) (stem, ext string) {
+	i := strings.LastIndexByte(name, '.')
+	if i <= 0 {
+		return name, ""
+	}
+	return name[:i], strings.ToLower(name[i+1:])
+}
+
+// ttlCache 是带过期时间的小缓存。
+type ttlCache struct {
+	mu sync.Mutex
+	m  map[string]cached
+}
+
+type cached struct {
+	v   any
+	exp time.Time
+}
+
+func (c *ttlCache) get(k string) (any, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.m[k]
+	if !ok || time.Now().After(e.exp) {
+		return nil, false
+	}
+	return e.v, true
+}
+
+func (c *ttlCache) put(k string, v any, ttl time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil || len(c.m) >= cacheLimit {
+		c.m = map[string]cached{}
+	}
+	c.m[k] = cached{v, time.Now().Add(ttl)}
+}
+
+func (c *ttlCache) reset() {
+	c.mu.Lock()
+	c.m = nil
+	c.mu.Unlock()
+}
+
+// lb 是和 Lumibox 有关的接口。
+type lb struct {
+	o     Options
+	cache ttlCache
+	slots chan struct{}
+	rx    *remuxer
+	news  *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
+
+	onWatch func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
+}
+
+func newLB(o Options) *lb {
+	a := &lb{o: o, slots: make(chan struct{}, upstreamN), rx: newRemuxer(o.Remux)}
+	if o.Store != nil {
+		var err error
+		if a.news, err = store.OpenNews(o.Store.Dir()); err != nil {
+			log.Printf("打开更新记录：%v", err)
+		}
+	}
+	return a
+}
+
+// acquire 限制同时发给 Lumibox 的请求数，免得一屏封面把它压垮。
+func (a *lb) acquire(ctx context.Context) error {
+	select {
+	case a.slots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (a *lb) release() { <-a.slots }
+
+func (a *lb) list(ctx context.Context, c *lumibox.Client, dir string) ([]lumibox.Entry, error) {
+	key := "list\x00" + dir
+	if v, ok := a.cache.get(key); ok {
+		return v.([]lumibox.Entry), nil
+	}
+	if err := a.acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer a.release()
+	items, err := c.List(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	a.cache.put(key, items, listTTL)
+	return items, nil
+}
+
+// fail 把访问 Lumibox 的失败写成响应。
+func fail(w http.ResponseWriter, err error) {
+	var le *lumibox.Error
+	msg, code := err.Error(), "lumibox_unreachable"
+	if errors.As(err, &le) {
+		code = "lumibox_error"
+		switch {
+		case le.Code == "insecure_transport":
+			code, msg = "lumibox_insecure", "Lumibox 拒绝了这个连接：令牌只能在 HTTPS 上使用。如果 Lumibox 在反向代理后面，代理要带上 X-Forwarded-Proto。"
+		case le.Status == http.StatusUnauthorized:
+			code, msg = "lumibox_unauthorized", "Lumibox 不认这个令牌：可能填错了、过期了或已经吊销。"
+		case le.Status == http.StatusTooManyRequests:
+			code, msg = "lumibox_busy", "Lumibox 暂时拒绝了请求（认证失败次数太多），过一会儿再试。"
+		case le.Status == http.StatusForbidden:
+			code, msg = "lumibox_forbidden", "Lumibox 不允许这个操作：令牌可能是只读的，或者没有这个目录的权限。"
+		case le.Status == http.StatusConflict:
+			code, msg = "lumibox_conflict", "这里已经有同名的文件或文件夹了。"
+		case le.Status == http.StatusNotFound:
+			code, msg = "lumibox_not_found", "Lumibox 里没有这个目录或文件。"
+		case le.Message != "":
+			msg = "Lumibox：" + le.Message
+		}
+	}
+	writeErr(w, http.StatusBadGateway, code, msg)
+}
+
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": msg}})
+}
+
+const maxLibDirs = 20 // 每一类媒体最多选多少个目录
+
+// libDir 取出请求里的库目录：必须是这一类媒体选定的目录之一，所以接口读不到库以外的东西；没给时用第一个。
+func libDir(l store.Libraries, kind, dir string) string {
+	if dirs := l.Of(kind); dir == "" && len(dirs) > 0 {
+		return dirs[0]
+	}
+	if l.Has(kind, dir) {
+		return dir
+	}
+	return ""
+}
+
+// settingsView 是设置接口返回的样子。令牌本身永远不返回。
+// scopesView 是给页面看的令牌范围：不限时是 ["/"]，不是空的。
+func scopesView(s []string) []string {
+	if len(s) == 0 {
+		return []string{"/"}
+	}
+	return s
+}
+
+func settingsView(l store.Lumibox) map[string]any {
+	for _, list := range []*[]string{&l.Libraries.Video, &l.Libraries.Comic, &l.Libraries.Novel} {
+		if *list == nil {
+			*list = []string{}
+		}
+	}
+	return map[string]any{"lumibox": map[string]any{
+		"connected": l.URL != "",
+		"url":       l.URL,
+		"user":      l.User,
+		"scopes":    scopesView(l.Scopes),
+		"read_only": l.ReadOnly,
+		"libraries": l.Libraries,
+	}}
+}
+
+func (a *lb) getSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, settingsView(a.o.Store.Lumibox()))
+}
+
+// connect 保存地址和令牌。保存前先用它们访问一次 Lumibox，不对就不保存。
+func (a *lb) connect(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		URL   string `json:"url"`
+		Token string `json:"token"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	base, err := lumibox.CleanURL(in.URL)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_url", err.Error())
+		return
+	}
+	cur := a.o.Store.Lumibox()
+	token := strings.TrimSpace(in.Token)
+	if token == "" {
+		// 不填令牌表示沿用已保存的；但地址变了就必须重填，否则改个地址就能把令牌骗到别处去。
+		if cur.URL != base {
+			writeErr(w, http.StatusBadRequest, "token_required", "地址变了，需要重新填写令牌。")
+			return
+		}
+		token = cur.Token
+	}
+	if len(token) > 512 {
+		writeErr(w, http.StatusBadRequest, "bad_token", "令牌太长了。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	info, err := lumibox.New(base, token).Token(ctx)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	next := store.Lumibox{URL: base, Token: token, User: info.User.Name, Scopes: info.Paths, ReadOnly: info.ReadOnly}
+	if cur.URL == base {
+		next.Libraries = cur.Libraries
+	}
+	if err := a.o.Store.SetLumibox(next); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	a.cache.reset()
+	writeJSON(w, http.StatusOK, settingsView(next))
+}
+
+func (a *lb) disconnect(w http.ResponseWriter, r *http.Request) {
+	if err := a.o.Store.SetLumibox(store.Lumibox{}); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	a.cache.reset()
+	writeJSON(w, http.StatusOK, settingsView(store.Lumibox{}))
+}
+
+// cleanDir 整理一个目录路径；不是以 / 开头的绝对路径时返回空。
+func cleanDir(p string) string {
+	if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\x00\\") {
+		return ""
+	}
+	return path.Clean(p)
+}
+
+func (a *lb) setLibraries(w http.ResponseWriter, r *http.Request) {
+	var in store.Libraries
+	if !readJSON(w, r, &in) {
+		return
+	}
+	cur := a.o.Store.Lumibox()
+	if cur.URL == "" {
+		writeErr(w, http.StatusConflict, "not_connected", "还没有连接 Lumibox。")
+		return
+	}
+	for _, list := range []*[]string{&in.Video, &in.Comic, &in.Novel} {
+		clean := []string{}
+		for _, p := range *list {
+			p = cleanDir(p)
+			if p == "" {
+				writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
+				return
+			}
+			if !slices.Contains(clean, p) {
+				clean = append(clean, p)
+			}
+		}
+		if len(clean) > maxLibDirs {
+			writeErr(w, http.StatusBadRequest, "too_many_dirs", "每一类最多选 20 个目录。")
+			return
+		}
+		*list = clean
+	}
+	cur.Libraries = in
+	if err := a.o.Store.SetLumibox(cur); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, settingsView(cur))
+}
+
+// dirs 列出一个目录下的子目录，给“选择目录”用。
+func (a *lb) dirs(w http.ResponseWriter, r *http.Request) {
+	cfg := a.o.Store.Lumibox()
+	if cfg.URL == "" {
+		writeErr(w, http.StatusConflict, "not_connected", "还没有连接 Lumibox。")
+		return
+	}
+	dir := cleanDir(r.URL.Query().Get("path"))
+	if dir == "" {
+		writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
+		return
+	}
+	items, err := a.list(r.Context(), lumibox.New(cfg.URL, cfg.Token), dir)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	names := []string{}
+	for _, it := range items {
+		if it.IsDir && !strings.HasPrefix(it.Name, ".") {
+			names = append(names, it.Name)
+		}
+	}
+	sort.Strings(names)
+	writeJSON(w, http.StatusOK, map[string]any{"path": dir, "dirs": names})
+}
+
+func humanSize(n int64) string {
+	const units = "KMGT"
+	f, u := float64(n), -1
+	for f >= 1024 && u < len(units)-1 {
+		f /= 1024
+		u++
+	}
+	if u < 0 {
+		return strconv.FormatInt(n, 10) + " B"
+	}
+	return strconv.FormatFloat(f, 'f', 1, 64) + " " + units[u:u+1] + "B"
+}
+
+// media 返回某一类媒体的库：库目录下的每个文件夹和每个认识的文件各算一项。
+func (a *lb) media(w http.ResponseWriter, r *http.Request) {
+	kind := r.URL.Query().Get("kind")
+	if kind != "video" && kind != "comic" && kind != "novel" {
+		writeErr(w, http.StatusBadRequest, "bad_kind", "类型只能是 video、comic 或 novel")
+		return
+	}
+	cfg := a.o.Store.Lumibox()
+	if cfg.URL == "" {
+		items, state := []Item{}, "disconnected"
+		if a.o.Demo {
+			items, state = demoByKind(kind), "ok"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"state": state, "continue": inProgress(items), "items": items, "failed": []string{}})
+		return
+	}
+	dirs := cfg.Libraries.Of(kind)
+	if len(dirs) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"state": "no_library", "continue": []Item{}, "items": []Item{}, "failed": []string{}})
+		return
+	}
+	items, failed, err := a.collect(r.Context(), lumibox.New(cfg.URL, cfg.Token), kind, dirs)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	// “继续看”按最近看的排在前面。
+	byID := map[[2]string]*Item{}
+	for i := range items {
+		byID[[2]string{items[i].Dir, items[i].ID}] = &items[i]
+	}
+	// 看的是被合并掉的那个格式、或者直接打开了并进系列的一话时，算到合并后的那一项上；同一项只留最近的一条
+	cont, groups, seen := []Item{}, map[string]grouping{}, map[[2]string]bool{}
+	client := lumibox.New(cfg.URL, cfg.Token)
+	for _, p := range a.o.Store.Get().Progress {
+		if p.Kind != kind || fraction(p) == 0 {
+			continue
+		}
+		g, ok := groups[p.Dir]
+		if !ok {
+			g = a.groupOf(r.Context(), client, kind, p.Dir)
+			groups[p.Dir] = g
+		}
+		name, part := g.owner(p.Name, p.Part)
+		key := [2]string{p.Dir, name}
+		if it := byID[key]; it != nil && !seen[key] {
+			seen[key] = true
+			if name == p.Name {
+				it.Progress = fraction(p)
+			}
+			c := *it
+			c.Progress = fraction(p)
+			c.Subtitle = partTitle(name, part) // 继续看的那几项写看到哪一集
+			cont = append(cont, c)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "continue": cont, "items": items, "failed": failed})
+}
+
+// collect 读出某一类媒体的所有库目录，合成一个按标题排好的列表。
+// 几个目录同时去读；个别目录读不到（比如那个网盘掉线了）不影响其余的，记在 failed 里。只有一个目录时读不到就返回错误。
+func (a *lb) collect(ctx context.Context, c *lumibox.Client, kind string, dirs []string) ([]Item, []string, error) {
+	exts := map[string]map[string]bool{"video": videoExt, "comic": comicExt, "novel": novelExt}[kind]
+	lists := make([][]lumibox.Entry, len(dirs))
+	errs := make([]error, len(dirs))
+	var wg sync.WaitGroup
+	for i, dir := range dirs {
+		wg.Go(func() { lists[i], errs[i] = a.list(ctx, c, dir) })
+	}
+	wg.Wait()
+	st := a.o.Store.Get()
+	items, failed := []Item{}, []string{}
+	for i, dir := range dirs {
+		if errs[i] != nil {
+			if len(dirs) == 1 {
+				return nil, nil, errs[i]
+			}
+			failed = append(failed, dir)
+			continue
+		}
+		// 和文件同名的图片当作它的封面，例如 电影.mkv 旁边的 电影.jpg。
+		sidecar := map[string]bool{}
+		for _, e := range lists[i] {
+			if stem, ext := splitExt(e.Name); !e.IsDir && imageExt[ext] {
+				sidecar[stem] = true
+			}
+		}
+		// 同名不同格式、分开放的系列合成一项（见 series.go）
+		g := groupEntries(kind, lists[i])
+		for _, e := range lists[i] {
+			if strings.HasPrefix(e.Name, ".") || g.hidden[e.Name] {
+				continue
+			}
+			stem, ext := splitExt(e.Name)
+			it := Item{ID: e.Name, Dir: dir, Kind: kind, Added: e.Mtime, Folder: e.IsDir}
+			hasCover := true
+			if e.IsDir {
+				// 封面墙上只放标题和添加时间（界面按 Added 显示），格式、大小留到详情页
+				it.Title = e.Name
+			} else if exts[ext] {
+				it.Title = stem
+				hasCover = sidecar[stem] || archiveExt[ext] || kind == "video" && a.rx.available() // 视频可以截一帧
+			} else {
+				continue
+			}
+			if hasCover {
+				it.Cover = "/api/v1/cover?" + url.Values{"kind": {kind}, "dir": {dir}, "name": {e.Name}, "v": {strconv.FormatInt(e.Mtime, 10)}}.Encode()
+			}
+			it.Favorite = isFavorite(st, kind, dir, e.Name)
+			a.decorate(&it)
+			items = append(items, it)
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool { return naturalLess(items[i].Title, items[j].Title) })
+	return items, failed, nil
+}
+
+// 首页“最近添加”和“继续看”最多列几项。
+const (
+	maxAdded    = 24
+	maxContinue = 12
+)
+
+// added 把所有库目录里的内容按修改时间从新到旧排，取前 maxAdded 项。读不到的目录跳过，首页不因为它报错。
+func (a *lb) added(ctx context.Context) []Item {
+	cfg := a.o.Store.Lumibox()
+	if cfg.URL == "" {
+		return []Item{}
+	}
+	c := lumibox.New(cfg.URL, cfg.Token)
+	kinds := []string{"video", "comic", "novel"}
+	parts := make([][]Item, len(kinds))
+	var wg sync.WaitGroup
+	for i, kind := range kinds {
+		if dirs := cfg.Libraries.Of(kind); len(dirs) > 0 {
+			wg.Go(func() { parts[i], _, _ = a.collect(ctx, c, kind, dirs) })
+		}
+	}
+	wg.Wait()
+	all := []Item{}
+	for _, p := range parts {
+		all = append(all, p...)
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Added > all[j].Added })
+	if len(all) > maxAdded {
+		all = all[:maxAdded]
+	}
+	return all
+}
+
+// coverRef 说明一项的封面是哪张图：inner 为空时是普通图片（取缩略图），否则是压缩包里的一张图。
+// local 不为空时是 Aleph 自己从视频里截的一帧（见 frames.go），在本机磁盘上。
+type coverRef struct {
+	file, inner, version string
+	local                string
+}
+
+var errNoCover = errors.New("没有封面")
+
+func pickImage(names []string) string {
+	if n := namedImage(names); n != "" {
+		return n
+	}
+	if len(names) > 0 {
+		return names[0]
+	}
+	return ""
+}
+
+// namedImage 找叫 cover、poster、folder、封面这类名字的图片；没有时返回空字符串。
+func namedImage(names []string) string {
+	sort.Strings(names)
+	for _, want := range coverStems {
+		for _, n := range names {
+			if stem, _ := splitExt(path.Base(n)); strings.EqualFold(stem, want) {
+				return n
+			}
+		}
+	}
+	return ""
+}
+
+// besideCover 在 entries 里找 stem 自己的封面：同名的图片（电影.jpg），或者加了 -poster 的（电影-poster.jpg，
+// Aleph 把联网查来的封面写回 Lumibox 时用这个名字，Jellyfin、Kodi、Plex 也认）。同名的优先。
+func besideCover(entries []lumibox.Entry, stem string) (lumibox.Entry, bool) {
+	var poster *lumibox.Entry
+	for i, e := range entries {
+		s, x := splitExt(e.Name)
+		if e.IsDir || !imageExt[x] {
+			continue
+		}
+		if s == stem {
+			return e, true
+		}
+		if poster == nil && s == stem+posterSuffix {
+			poster = &entries[i]
+		}
+	}
+	if poster != nil {
+		return *poster, true
+	}
+	return lumibox.Entry{}, false
+}
+
+func version(e lumibox.Entry) string { return fmt.Sprintf("%d-%d", e.Size, e.Mtime) }
+
+func (a *lb) archiveCover(ctx context.Context, c *lumibox.Client, file string) (coverRef, error) {
+	var entries []lumibox.ArchiveEntry
+	var err error
+	// 远端网盘偶尔一次读不出来，再试一次，免得这一项的封面一直是占位图
+	for try := 0; try < 2; try++ {
+		if err = a.acquire(ctx); err != nil {
+			return coverRef{}, err
+		}
+		entries, err = c.Archive(ctx, file)
+		a.release()
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+	}
+	if err != nil {
+		return coverRef{}, err
+	}
+	var images []string
+	for _, e := range entries {
+		if _, ext := splitExt(e.Path); !e.IsDir && imageExt[ext] {
+			images = append(images, e.Path)
+		}
+	}
+	if inner := pickImage(images); inner != "" {
+		return coverRef{file: file, inner: inner}, nil
+	}
+	return coverRef{}, errNoCover
+}
+
+// resolveCover 找出库里某一项的封面。
+// 文件夹：里面叫 cover、poster、folder、封面的图片；没有就看旁边有没有“文件夹名.jpg”“文件夹名-poster.jpg”；
+// 再没有就用里面的第一张图；还没有就用第一个压缩包里的第一张图。
+// 文件：旁边同名的图片，或者“文件名-poster.jpg”；压缩包（cbz、zip、epub）用包里的第一张图。
+func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, dir string, siblings []lumibox.Entry, target lumibox.Entry) (coverRef, error) {
+	full := path.Join(dir, target.Name)
+	if target.IsDir {
+		inside, err := a.list(ctx, c, full)
+		if err != nil {
+			return coverRef{}, err
+		}
+		byName := map[string]lumibox.Entry{}
+		var images, archives []string
+		for _, e := range inside {
+			if _, ext := splitExt(e.Name); !e.IsDir && imageExt[ext] {
+				images = append(images, e.Name)
+				byName[e.Name] = e
+			} else if !e.IsDir && archiveExt[ext] {
+				archives = append(archives, e.Name)
+			}
+		}
+		if n := namedImage(images); n != "" {
+			return coverRef{file: path.Join(full, n), version: version(byName[n])}, nil
+		}
+		if e, ok := besideCover(siblings, target.Name); ok {
+			return coverRef{file: path.Join(dir, e.Name), version: version(e)}, nil
+		}
+		if n := pickImage(images); n != "" {
+			return coverRef{file: path.Join(full, n), version: version(byName[n])}, nil
+		}
+		if len(archives) > 0 {
+			sort.Strings(archives)
+			return a.archiveCover(ctx, c, path.Join(full, archives[0]))
+		}
+		return coverRef{}, errNoCover
+	}
+	stem, ext := splitExt(target.Name)
+	if e, ok := besideCover(siblings, stem); ok {
+		return coverRef{file: path.Join(dir, e.Name), version: version(e)}, nil
+	}
+	if archiveExt[ext] {
+		return a.archiveCover(ctx, c, full)
+	}
+	return coverRef{}, errNoCover
+}
+
+// cover 转发一项的封面图片。name 只能是库目录下的一个名字，所以这个接口读不到库以外的东西。
+func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	kind, name := q.Get("kind"), q.Get("name")
+	cfg := a.o.Store.Lumibox()
+	dir := libDir(cfg.Libraries, kind, q.Get("dir"))
+	if cfg.URL == "" || dir == "" || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
+		http.NotFound(w, r)
+		return
+	}
+	if a.serveInfoCover(w, kind, dir, name) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	c := lumibox.New(cfg.URL, cfg.Token)
+
+	key := "cover\x00" + kind + "\x00" + dir + "\x00" + name + "\x00" + q.Get("v")
+	var ref coverRef
+	if v, ok := a.cache.get(key); ok {
+		ref = v.(coverRef)
+	} else {
+		siblings, err := a.list(ctx, c, dir)
+		if err != nil {
+			http.Error(w, "读不到库目录", http.StatusBadGateway)
+			return
+		}
+		var target *lumibox.Entry
+		for i := range siblings {
+			if siblings[i].Name == name {
+				target = &siblings[i]
+				break
+			}
+		}
+		if target == nil {
+			http.NotFound(w, r)
+			return
+		}
+		ref, err = a.resolveCover(ctx, c, dir, siblings, *target)
+		if err != nil && !errors.Is(err, errNoCover) {
+			http.Error(w, "找封面时出错", http.StatusBadGateway)
+			return
+		}
+		// 视频没有封面图片：从片子里截一帧
+		if ref.file == "" && kind == "video" && a.rx.available() {
+			ref.local, err = a.frameCover(ctx, c, dir, *target)
+			if err != nil && !errors.Is(err, errNoCover) {
+				http.Error(w, "截封面时出错", http.StatusBadGateway) // 多半是还没截完，下次再来
+				return
+			}
+		}
+		a.cache.put(key, ref, coverTTL) // 没有封面也记下来，免得反复去找
+	}
+	if ref.local != "" {
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "private, max-age=604800, immutable")
+		http.ServeFile(w, r, ref.local)
+		return
+	}
+	if ref.file == "" {
+		http.NotFound(w, r)
+		return
+	}
+
+	if err := a.acquire(ctx); err != nil {
+		return
+	}
+	defer a.release()
+	var res *http.Response
+	var err error
+	if ref.inner != "" {
+		res, err = c.ArchiveFile(ctx, ref.file, ref.inner)
+	} else {
+		res, err = c.Thumb(ctx, ref.file, ref.version)
+	}
+	if err != nil {
+		http.Error(w, "取不到封面", http.StatusBadGateway)
+		return
+	}
+	defer res.Body.Close()
+	ctype := strings.ToLower(strings.TrimSpace(strings.Split(res.Header.Get("Content-Type"), ";")[0]))
+	if !imageTypes[ctype] || res.ContentLength > maxCover {
+		http.Error(w, "封面不是可用的图片", http.StatusUnsupportedMediaType)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", ctype)
+	h.Set("Cache-Control", "private, max-age=604800, immutable") // 地址里带着修改时间，内容变了地址也会变
+	if res.ContentLength >= 0 {
+		h.Set("Content-Length", strconv.FormatInt(res.ContentLength, 10))
+	}
+	io.Copy(w, io.LimitReader(res.Body, maxCover))
+}
+
+// readJSON 读请求体里的 JSON；失败时已经写好响应。
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_request", "请求内容不是合法的 JSON。")
+		return false
+	}
+	return true
+}

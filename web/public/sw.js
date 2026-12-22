@@ -1,0 +1,230 @@
+// Aleph 的 service worker：让装到桌面的 Aleph 在没网的时候也能打开，并播放“存到本机”的内容。
+// 只管同源的 GET 请求：
+// - 存到本机的内容（aleph-saved）直接从本机取，视频按 Range 切出一段（拖动进度条要用）；
+// - 页面本身（index.html）和带哈希的脚本、样式、字体（aleph-shell）有网时照常取并顺手存一份，没网时用存下的；
+// - 启动信息（/api/v1/boot）同上，没网时页面才知道自己是登录着的。
+// 别的接口一律直接走网络，不缓存（在新标签页里打开的 PDF、图片也是接口，不能当成页面存下来）。存到本机由页面自己写进缓存（web/src/offline.ts），这里只负责读。
+
+const SHELL = "aleph-shell-v2";
+const SAVED = "aleph-saved-v1";
+
+self.addEventListener("install", () => self.skipWaiting());
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    (async () => {
+      for (const name of await caches.keys()) if (name !== SHELL && name !== SAVED) await caches.delete(name);
+      await self.clients.claim();
+    })(),
+  );
+});
+
+// ranged 从存下的完整响应里切出浏览器要的那一段。
+async function ranged(res, header) {
+  const blob = await res.blob();
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  const size = blob.size;
+  let start = 0;
+  let end = size - 1;
+  if (m) {
+    if (m[1] === "" && m[2] !== "") {
+      start = Math.max(0, size - Number(m[2]));
+    } else {
+      start = Number(m[1] || 0);
+      if (m[2] !== "") end = Math.min(size - 1, Number(m[2]));
+    }
+  }
+  if (start >= size || start > end) {
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  }
+  return new Response(blob.slice(start, end + 1), {
+    status: 206,
+    headers: {
+      "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
+      "Content-Range": `bytes ${start}-${end}/${size}`,
+      "Content-Length": String(end - start + 1),
+      "Accept-Ranges": "bytes",
+    },
+  });
+}
+
+async function fromSaved(req, url) {
+  const cache = await caches.open(SAVED);
+  const hit = await cache.match(url.pathname + url.search);
+  if (!hit) return null;
+  const range = req.headers.get("Range");
+  return range ? ranged(hit, range) : hit;
+}
+
+// keep 顺手存一份。存不下（离线内容占满了空间）时不管它，取到的内容照样要交给页面。
+const keep = (cache, key, res) => cache.put(key, res).then(() => true, () => false);
+
+// networkFirst：有网时取新的并存一份，没网时用存下的。
+async function networkFirst(req, key) {
+  const cache = await caches.open(SHELL);
+  try {
+    const res = await fetch(req);
+    if (res.ok) await keep(cache, key, res.clone());
+    return res;
+  } catch (err) {
+    const hit = await cache.match(key);
+    if (hit) return hit;
+    throw err;
+  }
+}
+
+// page 是打开页面：和 networkFirst 一样。拿到的 index.html 和存着的不同，说明 Aleph 升级过，顺手清掉旧版的脚本和样式。
+async function page(e) {
+  const req = e.request;
+  const cache = await caches.open(SHELL);
+  const old = await cache.match("/index.html").then((r) => r?.text());
+  const res = await networkFirst(req, "/index.html");
+  if (res.ok && old) {
+    const now = res.clone();
+    e.waitUntil(sweep(cache, old, now).catch(() => null));
+  }
+  return res;
+}
+
+async function sweep(cache, old, res) {
+  if ((await res.text()) === old) return;
+  const list = await fetch("/assets.json").then((r) => (r.ok ? r.json() : null));
+  if (!Array.isArray(list)) return;
+  const live = new Set(list);
+  for (const k of await cache.keys()) {
+    const path = new URL(k.url).pathname;
+    if (path.startsWith("/assets/") && !live.has(path)) await cache.delete(k);
+  }
+}
+
+// cacheFirst：文件名带哈希的，存过就不再取。
+async function cacheFirst(req) {
+  const cache = await caches.open(SHELL);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) await keep(cache, req, res.clone());
+  return res;
+}
+
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (url.pathname === "/api/v1/boot") {
+    e.respondWith(
+      (async () => {
+        const res = await networkFirst(req, "/api/v1/boot");
+        return res;
+      })(),
+    );
+    return;
+  }
+  if (url.pathname.startsWith("/api/")) {
+    e.respondWith(
+      (async () => (await fromSaved(req, url)) || fetch(req))(),
+    );
+    return;
+  }
+  if (url.pathname.startsWith("/agent-files/")) return;
+  if (req.mode === "navigate") {
+    e.respondWith(page(e));
+    return;
+  }
+  if (url.pathname.startsWith("/assets/")) {
+    e.respondWith(cacheFirst(req));
+    return;
+  }
+  // 清单和图标的文件名不带哈希：有网时取新的（改了图标能生效），没网时用存下的
+  if (/^\/(manifest\.webmanifest|icon[\w-]*\.(svg|png)|badge-96\.png)$/.test(url.pathname)) {
+    e.respondWith(networkFirst(req, url.pathname));
+  }
+});
+
+// 页面退出登录时发来 clear：删掉存下的启动信息和所有存到本机的内容。
+self.addEventListener("message", (e) => {
+  if (e.data === "clear") {
+    e.waitUntil(Promise.all([caches.delete(SAVED), caches.open(SHELL).then((c) => c.delete("/api/v1/boot"))]));
+  }
+});
+
+// 推送通知：后端推来的是 {kind, title, body, url, tag}，内容已经由浏览器解密。
+// 同一个 tag 的通知替换旧的；Aleph 的页面正开着并且在前台时不弹（铃铛里已经能看到）。
+self.addEventListener("push", (e) => {
+  let msg = {};
+  try {
+    msg = e.data ? e.data.json() : {};
+  } catch {
+    return;
+  }
+  e.waitUntil(
+    (async () => {
+      const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (msg.kind !== "test" && list.some((c) => c.visibilityState === "visible" && c.focused)) return;
+      await self.registration.showNotification(msg.title || "Aleph", {
+        body: msg.body || "",
+        tag: msg.tag || undefined,
+        icon: "/icon-192.png",
+        badge: "/badge-96.png", // 安卓状态栏里的小图标，只看透明度
+        data: { url: typeof msg.url === "string" ? msg.url : "/" },
+        renotify: !!msg.tag,
+      });
+    })(),
+  );
+});
+
+// 点通知：站内地址就找一个开着的 Aleph 窗口跳过去，没有就新开；Hostower 的审批链接直接新开。
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  let url;
+  try {
+    url = new URL(e.notification.data?.url || "/", self.location.origin);
+  } catch {
+    url = new URL("/", self.location.origin);
+  }
+  if (url.protocol !== "https:" && url.origin !== self.location.origin) return;
+  e.waitUntil(
+    (async () => {
+      if (url.origin === self.location.origin) {
+        const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (const c of list) {
+          if (new URL(c.url).origin === self.location.origin && "focus" in c) {
+            await c.focus();
+            if ("navigate" in c) await c.navigate(url.href).catch(() => null);
+            return;
+          }
+        }
+      }
+      await self.clients.openWindow(url.href);
+    })(),
+  );
+});
+
+// 浏览器换了推送订阅（比如过期重签）：用同样的公钥重新订阅，再告诉后端。
+self.addEventListener("pushsubscriptionchange", (e) => {
+  e.waitUntil(
+    (async () => {
+      const old = e.oldSubscription;
+      const opts = old?.options;
+      if (!opts?.applicationServerKey) return;
+      const sub = e.newSubscription || (await self.registration.pushManager.subscribe(opts));
+      const json = sub.toJSON();
+      await fetch("/api/v1/push/subscribe", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys, lang: self.navigator.language || "" }),
+      }).catch(() => null);
+      if (old && old.endpoint !== sub.endpoint) {
+        await fetch("/api/v1/push/unsubscribe", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: old.endpoint }),
+        }).catch(() => null);
+      }
+    })(),
+  );
+});

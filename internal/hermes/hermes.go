@@ -1,0 +1,368 @@
+// Package hermes 是 Aleph 访问 Hermes Agent 接口服务（API server）用的客户端。
+//
+// 只用这几个接口：POST /v1/runs 发起一轮回答，GET /v1/runs/{id}/events 读它的事件流（SSE），
+// GET /v1/runs/{id} 查状态，POST /v1/runs/{id}/approval 应答 Hermes 自己的危险操作审批，POST /v1/runs/{id}/stop 停下。
+// 接口密钥等于“能让 Hermes 执行命令”，所以只在 Aleph 的后端保存和使用，浏览器拿不到。
+package hermes
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/httpx"
+)
+
+// Client 访问一个 Hermes。
+type Client struct {
+	base string
+	key  string
+	hc   *http.Client // 普通请求，有超时
+	sc   *http.Client // 事件流，没有总超时（靠 context 结束）
+}
+
+// New 返回一个客户端。base 必须已经用 CleanURL 整理过。
+func New(base, key string) *Client {
+	return &Client{base: base, key: key,
+		hc: httpx.Client(20 * time.Second),
+		sc: httpx.Stream(),
+	}
+}
+
+// CleanURL 整理接口地址。要用 https；本机回环和内网地址（比如 WireGuard 隧道里的地址）可以用 http。
+// 结尾的 /v1 会去掉，填 https://hermes.example.com 和 https://hermes.example.com/v1 是一样的。
+func CleanURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return "", errors.New("地址格式不对，应该像 https://hermes.example.com")
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("地址里不要带账号、查询参数或 # 片段")
+	}
+	host := u.Hostname()
+	private := host == "localhost"
+	if ip := net.ParseIP(host); ip != nil {
+		private = ip.IsLoopback() || ip.IsPrivate()
+	}
+	if u.Scheme != "https" && !(u.Scheme == "http" && private) {
+		return "", errors.New("地址必须是 https（只有本机和内网地址可以用 http），否则密钥会在明文连接上发出去")
+	}
+	p := strings.TrimRight(u.EscapedPath(), "/")
+	p = strings.TrimSuffix(p, "/v1")
+	return u.Scheme + "://" + u.Host + p, nil
+}
+
+// Error 是 Hermes 回的错误。
+type Error struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func (c *Client) req(ctx context.Context, method, path string, body any) (*http.Request, error) {
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req, nil
+}
+
+// readErr 把非 2xx 的回应变成 *Error。Hermes 的错误体通常是 {"error":{"message","code"}}。
+func readErr(res *http.Response) error {
+	var body struct {
+		Error any `json:"error"`
+	}
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	json.Unmarshal(b, &body)
+	e := &Error{Status: res.StatusCode}
+	switch v := body.Error.(type) {
+	case string:
+		e.Message = v
+	case map[string]any:
+		e.Message, _ = v["message"].(string)
+		e.Code, _ = v["code"].(string)
+	}
+	switch {
+	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
+		e.Message = "Hermes 不认这个接口密钥"
+	case res.StatusCode == http.StatusTooManyRequests:
+		e.Message = "Hermes 同时在跑的回答太多了，等一会儿再试"
+	case e.Message == "":
+		e.Message = fmt.Sprintf("Hermes 回了 %d", res.StatusCode)
+	}
+	if r := []rune(e.Message); len(r) > 300 {
+		e.Message = string(r[:300]) + "…"
+	}
+	return e
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	req, err := c.req(ctx, method, path, body)
+	if err != nil {
+		return err
+	}
+	res, err := c.hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("连不上 Hermes：%w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode/100 != 2 {
+		return readErr(res)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(out); err != nil {
+		return errors.New("Hermes 的回应看不懂")
+	}
+	return nil
+}
+
+// Check 确认地址和密钥能用：读一次 /v1/models（OpenAI 兼容的模型列表），没有这个接口就试 /health。
+func (c *Client) Check(ctx context.Context) error {
+	err := c.do(ctx, http.MethodGet, "/v1/models", nil, nil)
+	var he *Error
+	if errors.As(err, &he) && he.Status == http.StatusNotFound {
+		return c.do(ctx, http.MethodGet, "/health", nil, nil)
+	}
+	return err
+}
+
+// Image 是随消息发给模型看的一张图片。
+type Image struct {
+	Type string // image/png 这类
+	Data []byte
+}
+
+// Turn 是一轮要发的内容。
+type Turn struct {
+	Text     string
+	Images   []Image
+	Session  string // Hermes 那边的会话编号：同一个编号的几轮共用上下文
+	Provider string // 为空时用 Hermes 的默认
+	Model    string
+	Effort   string // 思考强度，为空时用默认
+}
+
+// Start 发起一轮回答。key 是幂等键：同一个键重发不会开第二轮。
+// 有图片时按 OpenAI 的格式把文字和图片放进一条用户消息里（图片用 data: 地址）。
+func (c *Client) Start(ctx context.Context, t Turn, key string) (string, error) {
+	body := map[string]any{"session_id": t.Session}
+	if len(t.Images) == 0 {
+		body["input"] = t.Text
+	} else {
+		parts := []any{map[string]any{"type": "text", "text": t.Text}}
+		for _, im := range t.Images {
+			url := "data:" + im.Type + ";base64," + base64.StdEncoding.EncodeToString(im.Data)
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": url}})
+		}
+		body["input"] = []any{map[string]any{"role": "user", "content": parts}}
+	}
+	if t.Model != "" {
+		body["model"] = t.Model
+	}
+	if t.Provider != "" {
+		body["provider"] = t.Provider
+	}
+	if t.Effort != "" {
+		body["model_options"] = map[string]any{"reasoning_effort": t.Effort}
+	}
+	req, err := c.req(ctx, http.MethodPost, "/v1/runs", body)
+	if err != nil {
+		return "", err
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
+	}
+	res, err := c.hc.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("连不上 Hermes：%w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode/100 != 2 {
+		return "", readErr(res)
+	}
+	var out struct {
+		RunID string `json:"run_id"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out) != nil || out.RunID == "" {
+		return "", errors.New("Hermes 的回应看不懂")
+	}
+	return out.RunID, nil
+}
+
+// Event 是事件流里的一条。Raw 是整条原文，Type 是其中的 event 字段。
+type Event struct {
+	Type string
+	Raw  map[string]any
+}
+
+// Str 取一个字符串字段。
+func (e Event) Str(k string) string {
+	s, _ := e.Raw[k].(string)
+	return s
+}
+
+// Events 读一轮回答的事件流，每条事件调一次 fn，直到流结束或 ctx 结束。
+// Hermes 的事件流只能读一次，所以只由 Aleph 的后端读，再转给页面。
+func (c *Client) Events(ctx context.Context, runID string, fn func(Event)) error {
+	req, err := c.req(ctx, http.MethodGet, "/v1/runs/"+url.PathEscape(runID)+"/events", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	res, err := c.sc.Do(req)
+	if err != nil {
+		return fmt.Errorf("连不上 Hermes：%w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return readErr(res)
+	}
+	sc := bufio.NewScanner(res.Body)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	var data strings.Builder
+	flush := func() {
+		if data.Len() == 0 {
+			return
+		}
+		var raw map[string]any
+		if json.Unmarshal([]byte(data.String()), &raw) == nil {
+			typ, _ := raw["event"].(string)
+			fn(Event{Type: typ, Raw: raw})
+		}
+		data.Reset()
+	}
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case line == "":
+			flush()
+		case strings.HasPrefix(line, "data:"):
+			if data.Len() > 0 {
+				data.WriteByte('\n')
+			}
+			data.WriteString(strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
+		}
+	}
+	flush()
+	return sc.Err()
+}
+
+// Status 是一轮回答的状态。
+type Status struct {
+	Status string `json:"status"`
+	Output string `json:"output"`
+	Error  string `json:"error"`
+}
+
+// Get 查一轮回答的状态（事件流断了以后用它收尾）。
+func (c *Client) Get(ctx context.Context, runID string) (Status, error) {
+	var s Status
+	err := c.do(ctx, http.MethodGet, "/v1/runs/"+url.PathEscape(runID), nil, &s)
+	return s, err
+}
+
+// Approve 应答 Hermes 正在等的审批。choice 只用 once（允许这一次）或 deny（拒绝）。
+func (c *Client) Approve(ctx context.Context, runID, choice string) error {
+	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/approval", map[string]any{"choice": choice}, nil)
+}
+
+// Stop 让一轮回答停下。
+func (c *Client) Stop(ctx context.Context, runID string) error {
+	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/stop", nil, nil)
+}
+
+// Provider 是 Hermes 能用的一家模型服务和它的模型。
+type Provider struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Models []string `json:"models"`
+}
+
+// Models 读 Hermes 能用的模型（GET /api/model/options）。这个接口的格式没有正式说明，所以宽松地读：
+// 认得出的服务和模型就列出来，认不出就返回空，页面只显示“默认模型”。
+func (c *Client) Models(ctx context.Context) ([]Provider, error) {
+	var raw any
+	if err := c.do(ctx, http.MethodGet, "/api/model/options", nil, &raw); err != nil {
+		return nil, err
+	}
+	return parseProviders(raw), nil
+}
+
+func strOf(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+func parseProviders(raw any) []Provider {
+	var list []any
+	switch v := raw.(type) {
+	case []any:
+		list = v
+	case map[string]any:
+		for _, k := range []string{"providers", "options", "data"} {
+			if l, ok := v[k].([]any); ok {
+				list = l
+				break
+			}
+		}
+	}
+	out := []Provider{}
+	for _, x := range list {
+		m, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		p := Provider{ID: strOf(m, "slug", "id", "provider", "name")}
+		p.Name = strOf(m, "label", "name", "display_name", "title")
+		if p.Name == "" {
+			p.Name = p.ID
+		}
+		models, _ := m["models"].([]any)
+		for _, y := range models {
+			id := ""
+			switch v := y.(type) {
+			case string:
+				id = strings.TrimSpace(v)
+			case map[string]any:
+				id = strOf(v, "id", "model", "name", "slug")
+			}
+			if id != "" && len(id) <= 200 && len(p.Models) < 100 {
+				p.Models = append(p.Models, id)
+			}
+		}
+		if p.ID != "" && len(p.ID) <= 100 && len(p.Models) > 0 && len(out) < 50 {
+			out = append(out, p)
+		}
+	}
+	return out
+}

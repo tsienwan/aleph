@@ -1,0 +1,644 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"log"
+	"math"
+	"net/http"
+	"net/url"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// 播放和阅读。所有接口都只认“库目录下的一个名字”（name）和它里面的“一部分”（part，一集或一话），
+// 两者都不能带路径分隔符；漫画的某一页必须出现在刚列出来的页面清单里。所以这些接口读不到库以外的东西。
+
+const (
+	pagesTTL    = 10 * time.Minute
+	maxPage     = 64 << 20 // 一页漫画最多转发多少字节
+	maxText     = 16 << 20 // 一本小说最多转发多少字节
+	maxProgress = 300      // 最多记多少项的进度
+)
+
+var (
+	// 浏览器能直接播放的只有一部分格式；其余的照样转发，放不了时界面会说明。
+	videoTypes = map[string]string{"mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "mov": "video/quicktime", "mkv": "video/x-matroska"}
+	pageTypes  = map[string]string{"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif", "avif": "image/avif", "bmp": "image/bmp"}
+	pageArcExt = set("cbz", "zip")
+	textExt    = set("txt", "md", "epub")
+	// PDF 在漫画库和小说库里都能打开：原样转发，由浏览器里的 pdf.js 一页一页画出来（见 doc）
+	docExt = set("pdf")
+)
+
+var errNotFound = errors.New("没有这一项")
+
+func validName(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\\\x00")
+}
+
+// naturalLess 按“第 2 话排在第 10 话前面”的顺序比较两个名字。
+func naturalLess(a, b string) bool {
+	for a != "" && b != "" {
+		da, db := digits(a), digits(b)
+		if da > 0 && db > 0 {
+			na, nb := strings.TrimLeft(a[:da], "0"), strings.TrimLeft(b[:db], "0")
+			if len(na) != len(nb) {
+				return len(na) < len(nb)
+			}
+			if na != nb {
+				return na < nb
+			}
+			a, b = a[da:], b[db:]
+			continue
+		}
+		if a[0] != b[0] {
+			return a[0] < b[0]
+		}
+		a, b = a[1:], b[1:]
+	}
+	return len(a) < len(b)
+}
+
+func digits(s string) int {
+	n := 0
+	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	return n
+}
+
+// target 是库里的一项。
+type target struct {
+	c    *lumibox.Client
+	kind string
+	dir  string // 所在的库目录
+	full string // 在 Lumibox 里的完整路径
+	e    lumibox.Entry
+}
+
+// locate 按类型和名字找出库里的一项；找不到或参数不对时已经写好响应。
+func (a *lb) locate(w http.ResponseWriter, r *http.Request, ctx context.Context) (target, bool) {
+	q := r.URL.Query()
+	t, err := a.lookup(ctx, q.Get("kind"), q.Get("dir"), q.Get("name"))
+	if err != nil {
+		a.notFoundOrFail(w, err)
+		return target{}, false
+	}
+	return t, true
+}
+
+// lookup 按类型、目录和名字找出库里的一项；不在选定的库目录里的一律当作没有。
+func (a *lb) lookup(ctx context.Context, kind, dir, name string) (target, error) {
+	cfg := a.o.Store.Lumibox()
+	dir = libDir(cfg.Libraries, kind, dir)
+	if cfg.URL == "" || dir == "" || !validName(name) {
+		return target{}, errNotFound
+	}
+	c := lumibox.New(cfg.URL, cfg.Token)
+	e, err := a.find(ctx, c, dir, name)
+	if err != nil {
+		return target{}, err
+	}
+	return target{c: c, kind: kind, dir: dir, full: path.Join(dir, name), e: e}, nil
+}
+
+func (a *lb) notFoundOrFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNotFound) {
+		writeErr(w, http.StatusNotFound, "not_found", "没有这一项。")
+		return
+	}
+	fail(w, err)
+}
+
+func (a *lb) find(ctx context.Context, c *lumibox.Client, dir, name string) (lumibox.Entry, error) {
+	entries, err := a.list(ctx, c, dir)
+	if err != nil {
+		return lumibox.Entry{}, err
+	}
+	for _, e := range entries {
+		if e.Name == name {
+			return e, nil
+		}
+	}
+	return lumibox.Entry{}, errNotFound
+}
+
+// part 是一项里的一部分：一集、一话或者一卷。ID 为空表示这一项本身就是一个文件（或一个装着图片的文件夹）。
+type part struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// parts 列出一项里能打开的部分。
+func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
+	stem, ext := splitExt(t.e.Name)
+	if !t.e.IsDir {
+		ok := map[string]bool{"video": videoExt[ext], "comic": pageArcExt[ext] || docExt[ext], "novel": textExt[ext] || docExt[ext]}[t.kind]
+		if !ok {
+			return []part{}, nil
+		}
+		return []part{{ID: "", Title: stem}}, nil
+	}
+	inside, err := a.list(ctx, t.c, t.full)
+	if err != nil {
+		return nil, err
+	}
+	out, loose := []part{}, false
+	for _, e := range inside {
+		if strings.HasPrefix(e.Name, ".") || strings.HasPrefix(e.Name, seriesMark) {
+			continue // seriesMark 开头的编号留给并进来的系列（见 series.go）
+		}
+		s, x := splitExt(e.Name)
+		switch {
+		case t.kind == "video" && !e.IsDir && videoExt[x],
+			t.kind == "novel" && !e.IsDir && (textExt[x] || docExt[x]),
+			t.kind == "comic" && !e.IsDir && (pageArcExt[x] || docExt[x]):
+			out = append(out, part{ID: e.Name, Title: s})
+		case t.kind == "comic" && e.IsDir:
+			out = append(out, part{ID: e.Name, Title: e.Name})
+		case t.kind == "comic" && !e.IsDir && imageExt[x]:
+			loose = true
+		}
+	}
+	// 和这个文件夹并排放着、名字以它开头的“第几话”也算它的部分
+	if siblings, err := a.list(ctx, t.c, t.dir); err == nil {
+		out = append(out, seriesParts(t, siblings)...)
+	}
+	// 按去掉系列名之后的标题排：“Pepper&Carrot 第06话”和并进来的“第07话”排在一起
+	key := func(p part) string {
+		return strings.TrimLeft(strings.TrimPrefix(p.Title, t.e.Name), " \t_-·:：.,，")
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if ki, kj := key(out[i]), key(out[j]); ki != kj {
+			return naturalLess(ki, kj)
+		}
+		return naturalLess(out[i].ID, out[j].ID)
+	})
+	if loose {
+		// 文件夹里直接放着图片：它本身就是一话。
+		out = append([]part{{ID: "", Title: t.e.Name}}, out...)
+	}
+	return out, nil
+}
+
+// resolve 找出一部分在 Lumibox 里的路径，以及它是不是文件夹。part 必须是 parts 列出来的其中一个。
+func (a *lb) resolve(ctx context.Context, t target, id string) (full string, isDir bool, err error) {
+	list, err := a.parts(ctx, t)
+	if err != nil {
+		return "", false, err
+	}
+	for _, p := range list {
+		if p.ID != id {
+			continue
+		}
+		if id == "" {
+			return t.full, t.e.IsDir, nil
+		}
+		_, ext := splitExt(id)
+		full := path.Join(t.full, id)
+		if sib, ok := strings.CutPrefix(id, seriesMark); ok {
+			full = path.Join(t.dir, sib)
+		}
+		return full, t.kind == "comic" && !pageArcExt[ext] && !docExt[ext], nil
+	}
+	return "", false, errNotFound
+}
+
+// item 返回一项的标题、里面的各个部分、上次看到哪里，以及详情页用的封面地址和简介。
+func (a *lb) item(w http.ResponseWriter, r *http.Request) {
+	t, ok := a.locate(w, r, r.Context())
+	if !ok {
+		return
+	}
+	list, err := a.parts(r.Context(), t)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	title := t.e.Name
+	if !t.e.IsDir {
+		title, _ = splitExt(t.e.Name)
+	}
+	if a.news != nil {
+		if err := a.news.Opened(a.followed(t, list)); err != nil {
+			log.Printf("记下看过的更新：%v", err)
+		}
+	}
+	var prog *store.Progress
+	for _, p := range a.o.Store.Get().Progress {
+		if p.Kind == t.kind && p.Dir == t.dir && p.Name == t.e.Name {
+			prog = &p
+			break
+		}
+	}
+	st := a.o.Store.Get()
+	it := Item{ID: t.e.Name, Dir: t.dir, Kind: t.kind, Title: title,
+		Cover: "/api/v1/cover?" + url.Values{"kind": {t.kind}, "dir": {t.dir}, "name": {t.e.Name}, "v": {"0"}}.Encode()}
+	a.decorate(&it)
+	desc, from := "", ""
+	var info any
+	if a.o.Infos != nil {
+		if in, ok := a.o.Infos.Get(t.kind, t.dir, t.e.Name); ok {
+			desc, from = in.Overview, in.Source
+			// 照片的地址带上更新时间，重新选过资料之后浏览器不会用旧的缓存
+			people := make([]map[string]string, 0, len(in.People))
+			for n, p := range in.People {
+				photo := ""
+				if p.Photo != "" {
+					photo = "/api/v1/meta/photo?" + url.Values{"kind": {t.kind}, "dir": {t.dir}, "name": {t.e.Name}, "n": {strconv.Itoa(n)}, "v": {strconv.FormatInt(in.Updated, 10)}}.Encode()
+				}
+				people = append(people, map[string]string{"name": p.Name, "role": p.Role, "job": p.Job, "photo": photo})
+			}
+			genres := in.Genres
+			if genres == nil {
+				genres = []string{}
+			}
+			info = map[string]any{"source": in.Source, "title": in.Title, "year": in.Year, "genres": genres, "rating": in.Rating, "tagline": in.Tagline, "people": people}
+		}
+	}
+	if desc == "" {
+		desc, from = a.description(r.Context(), t), ""
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"kind": t.kind, "dir": t.dir, "name": t.e.Name, "title": it.Title, "file_title": title, "parts": list, "progress": prog,
+		"cover": it.Cover, "description": desc, "description_source": from, "info": info, "favorite": isFavorite(st, t.kind, t.dir, t.e.Name),
+		"added": t.e.Mtime, "size": t.e.Size, "is_dir": t.e.IsDir, "alts": a.altFormats(r.Context(), t),
+	})
+}
+
+// pageList 列出一话漫画的每一页，按顺序。
+func (a *lb) pageList(ctx context.Context, t target, id string) (full string, isDir bool, pages []string, err error) {
+	full, isDir, err = a.resolve(ctx, t, id)
+	if err != nil {
+		return
+	}
+	key := "pages\x00" + full
+	if v, ok := a.cache.get(key); ok {
+		return full, isDir, v.([]string), nil
+	}
+	pages = []string{}
+	if isDir {
+		inside, err := a.list(ctx, t.c, full)
+		if err != nil {
+			return "", false, nil, err
+		}
+		for _, e := range inside {
+			if _, ext := splitExt(e.Name); !e.IsDir && pageTypes[ext] != "" {
+				pages = append(pages, e.Name)
+			}
+		}
+	} else {
+		if err := a.acquire(ctx); err != nil {
+			return "", false, nil, err
+		}
+		entries, err := t.c.Archive(ctx, full)
+		a.release()
+		if err != nil {
+			return "", false, nil, err
+		}
+		for _, e := range entries {
+			if _, ext := splitExt(e.Path); !e.IsDir && pageTypes[ext] != "" {
+				pages = append(pages, e.Path)
+			}
+		}
+	}
+	sort.SliceStable(pages, func(i, j int) bool { return naturalLess(pages[i], pages[j]) })
+	a.cache.put(key, pages, pagesTTL)
+	return full, isDir, pages, nil
+}
+
+func (a *lb) pages(w http.ResponseWriter, r *http.Request) {
+	t, ok := a.locate(w, r, r.Context())
+	if !ok {
+		return
+	}
+	if t.kind != "comic" {
+		writeErr(w, http.StatusBadRequest, "bad_kind", "只有漫画能按页读。")
+		return
+	}
+	_, _, pages, err := a.pageList(r.Context(), t, r.URL.Query().Get("part"))
+	if err != nil {
+		a.notFoundOrFail(w, err)
+		return
+	}
+	// version 按页的文件名算：页的地址只带页码，浏览器会把每页缓存一天，文件夹里加了或改名了页，地址就得跟着变，免得显示成别的页。
+	sum := sha256.Sum256([]byte(strings.Join(pages, "\n")))
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(pages), "version": hex.EncodeToString(sum[:6])})
+}
+
+// page 转发一页漫画。n 是页码（从 0 开始），不是路径。
+func (a *lb) page(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	t, ok := a.locate(w, r, ctx)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	full, isDir, pages, err := a.pageList(ctx, t, q.Get("part"))
+	n, perr := strconv.Atoi(q.Get("n"))
+	if err != nil || perr != nil || t.kind != "comic" || n < 0 || n >= len(pages) {
+		http.NotFound(w, r)
+		return
+	}
+	if err := a.acquire(ctx); err != nil {
+		return
+	}
+	defer a.release()
+	res, err := openPage(ctx, t, full, isDir, pages[n])
+	if err != nil {
+		http.Error(w, "取不到这一页", http.StatusBadGateway)
+		return
+	}
+	defer res.Body.Close()
+	if res.ContentLength > maxPage {
+		http.Error(w, "这一页太大了", http.StatusRequestEntityTooLarge)
+		return
+	}
+	_, ext := splitExt(pages[n])
+	h := w.Header()
+	h.Set("Content-Type", pageTypes[ext]) // 类型按扩展名定，不信上游说的
+	h.Set("Cache-Control", "private, max-age=86400")
+	if res.ContentLength >= 0 {
+		h.Set("Content-Length", strconv.FormatInt(res.ContentLength, 10))
+	}
+	io.Copy(w, io.LimitReader(res.Body, maxPage))
+}
+
+// openPage 从 Lumibox 取一页漫画：文件夹里的一张图，或者压缩包里的一张图。
+func openPage(ctx context.Context, t target, full string, isDir bool, name string) (*http.Response, error) {
+	if isDir {
+		return t.c.Download(ctx, path.Join(full, name), "", "")
+	}
+	return t.c.ArchiveFile(ctx, full, name)
+}
+
+// pageBytes 取出漫画某一页（n 从 0 开始）的图片，给小葵看画面用。
+func (a *lb) pageBytes(ctx context.Context, dir, name, part string, n int) (b []byte, mime string, err error) {
+	t, err := a.lookup(ctx, "comic", dir, name)
+	if err != nil {
+		return nil, "", err
+	}
+	full, isDir, pages, err := a.pageList(ctx, t, part)
+	if err != nil {
+		return nil, "", err
+	}
+	if n < 0 || n >= len(pages) {
+		return nil, "", errNotFound
+	}
+	if err := a.acquire(ctx); err != nil {
+		return nil, "", err
+	}
+	defer a.release()
+	res, err := openPage(ctx, t, full, isDir, pages[n])
+	if err != nil {
+		return nil, "", err
+	}
+	defer res.Body.Close()
+	b, err = io.ReadAll(io.LimitReader(res.Body, maxPage+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(b) > maxPage {
+		return nil, "", errors.New("这一页太大了")
+	}
+	_, ext := splitExt(pages[n])
+	return b, pageTypes[ext], nil
+}
+
+// stream 转发一个视频文件，支持拖动（Range）。
+func (a *lb) stream(w http.ResponseWriter, r *http.Request) {
+	t, ok := a.locate(w, r, r.Context())
+	if !ok {
+		return
+	}
+	full, _, err := a.resolve(r.Context(), t, r.URL.Query().Get("part"))
+	if err != nil || t.kind != "video" {
+		http.NotFound(w, r)
+		return
+	}
+	res, err := t.c.Download(r.Context(), full, r.Header.Get("Range"), r.Header.Get("If-Range"))
+	if err != nil {
+		var le *lumibox.Error
+		if errors.As(err, &le) && le.Status == http.StatusRequestedRangeNotSatisfiable {
+			http.Error(w, "超出了文件的范围", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		http.Error(w, "取不到这个视频", http.StatusBadGateway)
+		return
+	}
+	defer res.Body.Close()
+	_, ext := splitExt(full)
+	ctype := videoTypes[ext]
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	h := w.Header()
+	h.Set("Content-Type", ctype)
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("Accept-Ranges", "bytes")
+	for _, k := range []string{"Content-Length", "Content-Range", "Last-Modified", "Etag"} {
+		if v := res.Header.Get(k); v != "" {
+			h.Set(k, v)
+		}
+	}
+	w.WriteHeader(res.StatusCode)
+	io.Copy(w, res.Body)
+}
+
+// doc 转发一个 PDF，支持按范围取（pdf.js 先取文件尾的目录，翻到哪页取哪段，大文件不用整个下完）。
+// 只给 fetch 用：作为附件、带 sandbox，直接在地址栏打开时浏览器不会把它当页面执行。
+func (a *lb) doc(w http.ResponseWriter, r *http.Request) {
+	t, ok := a.locate(w, r, r.Context())
+	if !ok {
+		return
+	}
+	full, _, err := a.resolve(r.Context(), t, r.URL.Query().Get("part"))
+	if _, ext := splitExt(full); err != nil || !docExt[ext] || (t.kind != "comic" && t.kind != "novel") {
+		http.NotFound(w, r)
+		return
+	}
+	res, err := t.c.Download(r.Context(), full, r.Header.Get("Range"), r.Header.Get("If-Range"))
+	if err != nil {
+		var le *lumibox.Error
+		if errors.As(err, &le) && le.Status == http.StatusRequestedRangeNotSatisfiable {
+			http.Error(w, "超出了文件的范围", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		http.Error(w, "取不到这个文件", http.StatusBadGateway)
+		return
+	}
+	defer res.Body.Close()
+	h := w.Header()
+	h.Set("Content-Type", "application/pdf")
+	h.Set("Content-Disposition", "attachment")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("Accept-Ranges", "bytes")
+	for _, k := range []string{"Content-Length", "Content-Range", "Last-Modified", "Etag"} {
+		if v := res.Header.Get(k); v != "" {
+			h.Set(k, v)
+		}
+	}
+	w.WriteHeader(res.StatusCode)
+	io.Copy(w, res.Body)
+}
+
+// text 转发一本小说的正文，原样的字节；编码由界面去认（UTF-8 或 GB18030）。
+func (a *lb) text(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	t, ok := a.locate(w, r, ctx)
+	if !ok {
+		return
+	}
+	full, _, err := a.resolve(ctx, t, r.URL.Query().Get("part"))
+	if err != nil || t.kind != "novel" {
+		writeErr(w, http.StatusNotFound, "not_found", "没有这一项。")
+		return
+	}
+	if _, ext := splitExt(full); ext == "epub" {
+		s, err := a.epubFromLumibox(ctx, t.c, full)
+		if err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, "bad_epub", "这个 epub 读不出文字（可能加了 DRM，或者文件坏了）。")
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Cache-Control", "private, no-store")
+		out, done := gzipBody(w, r)
+		defer done()
+		io.WriteString(out, s)
+		return
+	}
+	res, err := t.c.Download(ctx, full, "", "")
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	defer res.Body.Close()
+	if res.ContentLength > maxText {
+		writeErr(w, http.StatusRequestEntityTooLarge, "too_large", "这本书太大了，暂时打不开。")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "private, no-store")
+	out, done := gzipBody(w, r) // 文本压缩后只有原来的三四成
+	defer done()
+	io.Copy(out, io.LimitReader(res.Body, maxText))
+}
+
+// saveProgress 记下一项看到哪里了。
+func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind  string  `json:"kind"`
+		Dir   string  `json:"dir"`
+		Name  string  `json:"name"`
+		Part  string  `json:"part"`
+		Pos   float64 `json:"pos"`
+		Total float64 `json:"total"`
+		// 小葵这时候在旁边陪着的话，下面几项告诉她在看什么（见 sunny.go）
+		Sunny bool   `json:"sunny"`
+		Title string `json:"title"`
+		Whole bool   `json:"whole"` // 看完这一集就算看完整部
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	bad := func(f float64) bool { return math.IsNaN(f) || math.IsInf(f, 0) || f < 0 }
+	dir := libDir(a.o.Store.Lumibox().Libraries, in.Kind, in.Dir)
+	if dir == "" || !validName(in.Name) || (in.Part != "" && !validName(in.Part)) ||
+		len(in.Name) > 512 || len(in.Part) > 512 || bad(in.Pos) || bad(in.Total) {
+		writeErr(w, http.StatusBadRequest, "bad_request", "进度的内容不对。")
+		return
+	}
+	p := store.Progress{Kind: in.Kind, Dir: dir, Name: in.Name, Part: in.Part, Pos: in.Pos, Total: in.Total, Updated: time.Now().Unix()}
+	err := a.o.Store.Update(func(s *store.State) {
+		next := []store.Progress{p}
+		for _, old := range s.Progress {
+			if (old.Kind != p.Kind || old.Dir != p.Dir || old.Name != p.Name) && len(next) < maxProgress {
+				next = append(next, old)
+			}
+		}
+		s.Progress = next
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	if in.Sunny && a.onWatch != nil {
+		a.onWatch(in.Kind, workKey(in.Kind, dir, in.Name), clean(in.Title, 80), in.Part, in.Pos, in.Total, in.Whole)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// fraction 把进度折成 0 到 1，给封面上的进度条用；看完了（或还没开始）算 0。
+func fraction(p store.Progress) float64 {
+	if p.Total <= 0 {
+		return 0.02
+	}
+	f := p.Pos / p.Total
+	if f >= 0.97 {
+		return 0
+	}
+	return math.Max(f, 0.02)
+}
+
+// partTitle 把一集的文件名去掉扩展名，当作“看到哪里”显示；整部就是一个文件时为空。
+// 并进系列的一集（name 是系列文件夹）去掉系列名，只留“第07话 The Wish”。
+func partTitle(name, id string) string {
+	if sib, ok := strings.CutPrefix(id, seriesMark); ok {
+		_, ext := splitExt(sib)
+		return seriesTitle(name, sib, !videoExt[ext] && !novelExt[ext] && !comicExt[ext])
+	}
+	stem, _ := splitExt(id)
+	return stem
+}
+
+// recents 按最近看的顺序返回最多 n 项还没看完的内容。
+// 同名的几种格式、并进系列的一话算同一项（见 series.go），只留最近看的那一条。
+func (a *lb) recents(ctx context.Context, n int) []Item {
+	st := a.o.Store.Get()
+	out := []Item{}
+	client := lumibox.New(st.Lumibox.URL, st.Lumibox.Token)
+	groups, seen := map[[2]string]grouping{}, map[[3]string]bool{}
+	for _, p := range st.Progress {
+		if len(out) == n {
+			break
+		}
+		f := fraction(p)
+		if f == 0 || !st.Lumibox.Libraries.Has(p.Kind, p.Dir) {
+			continue
+		}
+		gk := [2]string{p.Kind, p.Dir}
+		g, ok := groups[gk]
+		if !ok {
+			g = a.groupOf(ctx, client, p.Kind, p.Dir)
+			groups[gk] = g
+		}
+		owner, _ := g.owner(p.Name, p.Part)
+		if k := [3]string{p.Kind, p.Dir, owner}; seen[k] {
+			continue
+		} else {
+			seen[k] = true
+		}
+		title := p.Name
+		if stem, ext := splitExt(p.Name); videoExt[ext] || comicExt[ext] || novelExt[ext] {
+			title = stem
+		}
+		it := Item{ID: p.Name, Dir: p.Dir, Kind: p.Kind, Title: title, Subtitle: partTitle(p.Name, p.Part), Progress: f, Favorite: isFavorite(st, p.Kind, p.Dir, p.Name),
+			Cover: "/api/v1/cover?" + url.Values{"kind": {p.Kind}, "dir": {p.Dir}, "name": {p.Name}, "v": {"0"}}.Encode()}
+		a.decorate(&it)
+		out = append(out, it)
+	}
+	return out
+}

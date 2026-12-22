@@ -1,0 +1,405 @@
+import { useEffect, useState } from "react";
+import { t, tError } from "./i18n";
+
+export type ServiceKey = "lumibox" | "hostower" | "hermes" | "openclaw" | "codex" | "sunny" | "sunny_eye";
+export type MediaKind = "video" | "comic" | "novel";
+
+// 启动信息。没登录时只有前三项。
+export interface Boot {
+  needs_setup: boolean;
+  authed: boolean;
+  passkey: boolean;
+  version?: string;
+  demo?: boolean;
+  remux?: boolean; // 服务器上有 ffmpeg，浏览器放不了的视频可以转换
+  services?: Record<ServiceKey, boolean>;
+}
+
+// RemuxJob 是把一集视频转成 mp4 的进度。
+export interface RemuxJob {
+  id: string;
+  state: "waiting" | "running" | "done" | "failed";
+  progress: number;
+  mode?: "copy" | "encode";
+  error?: string;
+}
+
+// authChanged 是“登录状态变了”的事件名：会话过期或退出时发出，App 收到后回到登录页。
+export const authChanged = "aleph:auth-changed";
+
+// 媒体库里的一项。cover 为空（或图片加载失败）时界面按标题生成占位封面。
+export interface Item {
+  id: string;
+  dir: string; // 在哪个库目录里
+  kind: MediaKind;
+  title: string;
+  subtitle: string;
+  cover: string;
+  progress: number;
+  added?: number; // Lumibox 给的修改时间，只用来排序
+  folder?: boolean; // 是文件夹（一部剧、一套漫画）
+  favorite?: boolean;
+}
+
+// InboxItem 是铃铛里的一条。title、detail 是来源给的原文（请求的意图、会话标题、文件名、失败原因），按纯文本显示；
+// 这是什么事由界面按 kind 写。
+export interface InboxItem {
+  id: string;
+  kind: "approval" | "agent" | "download" | "update" | "download_done"; // Hostower 上待批准 | Agent 等你确认 | 下载失败 | 追的有更新 | 下载完成
+  title: string;
+  detail?: string;
+  level?: string;
+  at?: number;
+  link?: string; // 站内路径；external 时是 Hostower 网页上这个请求的地址
+  external?: boolean;
+  count?: number; // 更新了几集
+}
+
+export interface HomeData {
+  continue: Item[]; // 按最近看的排
+  added: Item[]; // 按修改时间从新到旧
+  favorites?: Item[]; // 按收藏的先后，新的在前
+}
+
+// 一项的详情：标题、各集（各话、各章）、上次看到哪里、封面和简介。
+export interface ItemData {
+  kind: MediaKind;
+  dir: string;
+  name: string;
+  title: string;
+  parts: Part[];
+  progress: { part: string; pos: number; total: number } | null;
+  cover: string;
+  description: string;
+  description_source: MetaSource | "";
+  info: {
+    source: MetaSource;
+    title: string;
+    year: string;
+    genres: string[];
+    rating: number; // 满分 10，0 表示没有
+    tagline: string;
+    people: Person[];
+  } | null;
+  favorite: boolean;
+  file_title: string;
+  added: number;
+  size: number;
+  is_dir: boolean;
+  alts?: string[]; // 同名、格式不同的文件（媒体库里合成了一项）
+}
+
+export interface Part {
+  id: string;
+  title: string;
+}
+
+export interface InboxData {
+  inbox: InboxItem[];
+  unreachable?: ("hostower" | "lumibox")[]; // 这次没取到的来源
+}
+
+// 离线下载任务。
+export interface Task {
+  id: number;
+  state: "waiting" | "running" | "succeeded" | "failed" | "canceled";
+  title: string;
+  done_bytes: number;
+  total_bytes: number;
+  speed: number;
+  error: string;
+}
+
+export interface DownloadsData {
+  state: "ok" | "disconnected";
+  tasks: Task[];
+}
+
+export interface MediaData {
+  state: "ok" | "disconnected" | "no_library";
+  continue: Item[];
+  items: Item[];
+  failed: string[]; // 这一次没读到的库目录
+}
+
+export type Libraries = Record<MediaKind, string[]>;
+
+// 连接设置。令牌本身不会从后端返回。
+export interface SettingsData {
+  lumibox: {
+    connected: boolean;
+    url: string;
+    user: string;
+    scopes: string[];
+    read_only: boolean;
+    libraries: Libraries;
+  };
+}
+
+export interface DirsData {
+  path: string;
+  dirs: string[];
+}
+
+// 添加、删除 Passkey，修改服务地址和令牌这类操作，后端要求几分钟内当场输过动态码（错误代码 need_verify）。
+// 页面挂上一个“问动态码”的函数：遇到 need_verify 时弹出输入框，验证通过后把原来的请求再发一次。
+let askCode: (() => Promise<boolean>) | null = null;
+let asking: Promise<boolean> | null = null;
+
+export function setCodePrompt(fn: (() => Promise<boolean>) | null) {
+  askCode = fn;
+}
+
+// promptCode 同时有几个请求都要动态码时只弹一次框，大家等同一个结果。
+function promptCode(): Promise<boolean> {
+  if (!askCode) return Promise.resolve(false);
+  asking ??= askCode().finally(() => {
+    asking = null;
+  });
+  return asking;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, retried = false): Promise<T> {
+  const res = await fetch(`/api/v1${path}`, {
+    method,
+    credentials: "same-origin",
+    signal,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event(authChanged));
+    const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+    if (data?.error?.code === "need_verify" && !retried && (await promptCode())) return request<T>(method, path, body, signal, true);
+    const message = data?.error?.message ?? t("请求失败（{status}）", { status: res.status });
+    // code 给需要按原因分别处理的地方用
+    throw Object.assign(new Error(tError(data?.error?.code ?? "", message)), { code: data?.error?.code ?? "" });
+  }
+  return res.json() as Promise<T>;
+}
+
+// get 读一次接口；需要自己控制刷新（比如定时刷新时不想先清空旧数据）时用它。
+export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return request<T>("GET", path, undefined, signal);
+}
+
+export interface HostowerSettings {
+  hostower: { connected: boolean; url: string; metrics: boolean; mcp: boolean };
+}
+
+export interface HostDisk {
+  mount: string;
+  used: number;
+  size: number;
+}
+
+export interface Host {
+  name: string;
+  up: boolean;
+  known: boolean;
+  cpu: number;
+  mem: number;
+  swap: number;
+  load1: number;
+  load5: number;
+  load15: number;
+  rx: number;
+  tx: number;
+  temp?: number;
+  uptime: number;
+  procs: number;
+  ncpu: number;
+  mem_total: number;
+  traffic_used?: number;
+  traffic_limit?: number;
+  disks: HostDisk[];
+  containers: number;
+  os?: string;
+}
+
+export interface HostsData {
+  hosts: Host[];
+  at: number;
+  can_dispatch: boolean;
+  url?: string;
+  demo?: boolean;
+  no_metrics?: boolean;
+}
+
+export interface TaskTarget {
+  host: string;
+  command: string;
+  level: string;
+  state: string;
+  reasons?: string[];
+  exitCode?: number;
+  error?: string;
+  output?: string;
+  truncated?: boolean;
+}
+
+// HostTask 是派到 Hostower 的一个请求。
+export interface HostTask {
+  id: string;
+  state: string;
+  level: string;
+  intent: string;
+  createdAt: string;
+  expiresAt?: string;
+  approvedBy?: string;
+  deniedBy?: string;
+  denyReason?: string;
+  targets: TaskTarget[];
+  approve_url?: string;
+}
+
+export interface Classified {
+  level: string;
+  meaning: string;
+  targets: TaskTarget[];
+}
+
+// ---------- 联网查封面和简介 ----------
+
+// Person 是演职人员里的一位：演员有 role（角色名），主创有 job（职务代号）；photo 为空表示没有照片。
+export type Person = { name: string; role: string; job: string; photo: string };
+
+export type MetaSource = "tmdb" | "bangumi" | "openlibrary";
+
+export interface MetaResult {
+  source: MetaSource;
+  id: string;
+  title: string;
+  original: string;
+  year: string;
+  overview: string;
+  poster: string;
+}
+
+// ---------- 和 Agent 聊天 ----------
+
+export interface HermesSettings {
+  hermes: { connected: boolean; url: string };
+}
+
+export interface ToolUse {
+  id: string;
+  tool: string;
+  preview?: string;
+  result?: string;
+  done: boolean;
+  error?: boolean;
+  duration?: number;
+}
+
+// Attachment 是随消息发的一个图片或文件。
+export interface Attachment {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
+// ModelPick 是发消息时选的模型和思考强度；都为空时用 Agent 自己的默认。
+export interface ModelPick {
+  provider?: string;
+  model?: string;
+  effort?: string;
+}
+
+export interface ModelOptions {
+  providers: { id: string; name: string; models: string[] }[];
+  efforts: string[];
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  text: string;
+  think?: string;
+  tools?: ToolUse[];
+  files?: Attachment[];
+  error?: string;
+  state?: string;
+  draft?: "xiaohongshu" | "douyin" | "other"; // 这一条要 Agent 写成哪个平台的发布草稿
+  at: number;
+}
+
+// AgentKind 是能聊天的 Agent。
+export type AgentKind = "hermes" | "openclaw" | "codex";
+
+export interface OpenClawSettings {
+  openclaw: { connected: boolean; url: string };
+}
+
+// CodexNode 是 Aleph 节点报的样子：Codex 的版本、沙箱、工作目录的名字、默认模型。
+export interface CodexNode {
+  version: string;
+  sandbox: string;
+  workdir: string;
+  model?: string;
+}
+
+export interface CodexSettings {
+  codex: { connected: boolean; url: string; node?: CodexNode; error?: string };
+}
+
+export interface ChatSummary {
+  id: string;
+  agent?: AgentKind;
+  title: string;
+  title_by?: "auto" | "user"; // 标题是谁起的：没有是第一条消息，auto 是 Agent 起的，user 是你改的
+  updated: number;
+  running: boolean;
+}
+
+export interface Chat {
+  id: string;
+  agent?: AgentKind;
+  title: string;
+  title_by?: "auto" | "user";
+  created: number;
+  updated: number;
+  model?: ModelPick;
+  messages: ChatMessage[];
+}
+
+// RunView 是一轮正在进行的回答，事件流每次推来整个的样子。
+export interface RunView {
+  id: string;
+  chat: string;
+  state: "running" | "completed" | "failed" | "cancelled";
+  text: string;
+  think?: string;
+  tools: ToolUse[];
+  approval?: { command?: string; description?: string; detail?: string };
+  error?: string;
+  stopping?: boolean;
+}
+
+// send 发一个写请求；失败时抛出的错误带着后端给的说明。
+export function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+  return request<T>(method, path, body);
+}
+
+// useGet 读取一个接口；路径变化时取消上一次请求，避免旧结果盖掉新结果。
+// rev 变化时重新读取：新结果到之前、或者这一次没读到时，先留着同一个路径的旧内容，页面不会闪空。
+export function useGet<T>(path: string, rev = 0): { data: T | null; error: string | null } {
+  const key = `${path}#${rev}`;
+  const [state, setState] = useState<{ path: string; key: string; data: T | null; error: string | null }>({ path, key, data: null, error: null });
+  useEffect(() => {
+    const ctl = new AbortController();
+    request<T>("GET", path, undefined, ctl.signal).then(
+      (data) => setState({ path, key, data, error: null }),
+      (e: Error) => {
+        if (e.name !== "AbortError") setState((old) => ({ path, key, data: old.path === path ? old.data : null, error: e.message }));
+      },
+    );
+    return () => ctl.abort();
+  }, [path, key]);
+  return { data: state.path === path ? state.data : null, error: state.key === key ? state.error : null };
+}
+
+export const useBoot = (rev = 0) => {
+  const { data, error } = useGet<Boot>("/boot", rev);
+  return { boot: data, error };
+};

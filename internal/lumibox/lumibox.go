@@ -1,0 +1,392 @@
+// Package lumibox 是 Lumibox HTTP 接口的客户端。只用 API 令牌，令牌只放在 Authorization 头里。
+package lumibox
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// 所有请求共用一个连接池。不跟随跳转：带令牌的请求不该被带到别的地址去。
+var httpClient = &http.Client{
+	Timeout: 30 * time.Second,
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   8 * time.Second,
+		ResponseHeaderTimeout: 20 * time.Second,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+const maxJSON = 16 << 20 // 接口响应的上限
+
+// Error 是 Lumibox 返回的失败。
+type Error struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("Lumibox 返回了 %d", e.Status)
+}
+
+// Client 访问一个 Lumibox。
+type Client struct {
+	base  string
+	token string
+}
+
+// New 返回客户端。base 是已经校验过的地址（见 CleanURL）。
+func New(base, token string) *Client { return &Client{base: base, token: token} }
+
+// CleanURL 校验并整理用户填的地址：只接受 https，或者本机回环地址上的 http（Lumibox 自己也只在这两种连接上认令牌）。
+func CleanURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return "", errors.New("地址格式不对，应该像 https://files.example.com")
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("地址里不要带账号、查询参数或 # 片段")
+	}
+	host := u.Hostname()
+	loopback := host == "localhost"
+	if ip := net.ParseIP(host); ip != nil {
+		loopback = ip.IsLoopback()
+	}
+	if u.Scheme != "https" && !(u.Scheme == "http" && loopback) {
+		return "", errors.New("地址必须是 https（只有本机回环地址可以用 http），否则令牌会在明文连接上发出去")
+	}
+	return u.Scheme + "://" + u.Host + strings.TrimRight(u.EscapedPath(), "/"), nil
+}
+
+// TokenInfo 是令牌属于谁、限定在哪些目录（空表示不限）、是不是只读。
+type TokenInfo struct {
+	User struct {
+		Name string `json:"name"`
+	} `json:"user"`
+	Paths    []string `json:"paths"`
+	ReadOnly bool     `json:"read_only"`
+}
+
+// Entry 是目录里的一项。Mtime 是修改时间的 Unix 秒数，不知道时是 0。
+type Entry struct {
+	Name  string
+	Size  int64
+	Mtime int64
+	IsDir bool
+}
+
+// UnmarshalJSON 读 Lumibox 的目录项：修改时间是 RFC 3339 格式的时间（存储给不出时是零值时间）。
+func (e *Entry) UnmarshalJSON(b []byte) error {
+	var r struct {
+		Name  string    `json:"name"`
+		Size  int64     `json:"size"`
+		Mtime time.Time `json:"mtime"`
+		IsDir bool      `json:"is_dir"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return err
+	}
+	*e = Entry{Name: r.Name, Size: r.Size, IsDir: r.IsDir}
+	if !r.Mtime.IsZero() && r.Mtime.Unix() > 0 {
+		e.Mtime = r.Mtime.Unix()
+	}
+	return nil
+}
+
+// MarshalJSON 按 Lumibox 的格式写出目录项（测试里的假 Lumibox 用它）。
+func (e Entry) MarshalJSON() ([]byte, error) {
+	var mt time.Time
+	if e.Mtime > 0 {
+		mt = time.Unix(e.Mtime, 0).UTC()
+	}
+	return json.Marshal(struct {
+		Name  string    `json:"name"`
+		Size  int64     `json:"size"`
+		Mtime time.Time `json:"mtime"`
+		IsDir bool      `json:"is_dir"`
+	}{e.Name, e.Size, mt, e.IsDir})
+}
+
+// ArchiveEntry 是压缩包里的一项。
+type ArchiveEntry struct {
+	Path  string `json:"path"`
+	Size  int64  `json:"size"`
+	IsDir bool   `json:"is_dir"`
+}
+
+// Token 查询令牌本身的信息，也用来检查地址和令牌对不对。
+func (c *Client) Token(ctx context.Context) (TokenInfo, error) {
+	var t TokenInfo
+	return t, c.getJSON(ctx, "/api/v1/token", nil, &t)
+}
+
+// List 列出一个目录。
+func (c *Client) List(ctx context.Context, dir string) ([]Entry, error) {
+	var r struct {
+		Items []Entry `json:"items"`
+	}
+	return r.Items, c.getJSON(ctx, "/api/v1/fs/list", url.Values{"path": {dir}}, &r)
+}
+
+// Archive 列出压缩包里的内容。
+func (c *Client) Archive(ctx context.Context, file string) ([]ArchiveEntry, error) {
+	var r struct {
+		Entries []ArchiveEntry `json:"entries"`
+	}
+	return r.Entries, c.getJSON(ctx, "/api/v1/fs/archive", url.Values{"path": {file}}, &r)
+}
+
+// Thumb 取一张图片的缩略图。调用方负责关闭响应体。
+func (c *Client) Thumb(ctx context.Context, file, version string) (*http.Response, error) {
+	return c.get(ctx, "/t"+escapePath(file), url.Values{"v": {version}})
+}
+
+// ArchiveFile 读出压缩包里的一个文件。调用方负责关闭响应体。
+func (c *Client) ArchiveFile(ctx context.Context, file, inner string) (*http.Response, error) {
+	return c.get(ctx, "/ad"+escapePath(file), url.Values{"inner": {inner}})
+}
+
+// escapePath 把“用户看到的路径”逐段转义。
+func escapePath(p string) string {
+	parts := strings.Split(p, "/")
+	for i, s := range parts {
+		parts[i] = url.PathEscape(s)
+	}
+	return strings.Join(parts, "/")
+}
+
+// streamClient 用来下载文件：和 httpClient 共用连接池，但没有总的时间上限（一部视频可以放很久），由调用方的 ctx 结束。
+var streamClient = &http.Client{Transport: httpClient.Transport, CheckRedirect: httpClient.CheckRedirect}
+
+// Download 读一个文件的内容。rng 不为空时原样作为 Range 头发出，响应可能是 206。调用方负责关闭响应体。
+func (c *Client) Download(ctx context.Context, file, rng, ifRange string) (*http.Response, error) {
+	h := http.Header{}
+	if rng != "" {
+		h.Set("Range", rng)
+		if ifRange != "" {
+			h.Set("If-Range", ifRange)
+		}
+	}
+	return c.do(ctx, streamClient, http.MethodGet, "/d"+escapePath(file), nil, h, nil, 0)
+}
+
+func (c *Client) get(ctx context.Context, path string, q url.Values) (*http.Response, error) {
+	return c.do(ctx, httpClient, http.MethodGet, path, q, nil, nil, 0)
+}
+
+func (c *Client) do(ctx context.Context, hc *http.Client, method, path string, q url.Values, extra http.Header, body io.Reader, size int64) (*http.Response, error) {
+	target := c.base + path
+	if len(q) > 0 {
+		target += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.ContentLength = size
+	}
+	for k, v := range extra {
+		req.Header[k] = v
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	res, err := hc.Do(req)
+	if err != nil {
+		// 不把底层错误原样带出去：里面可能有完整的请求地址。
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("连不上 Lumibox：检查地址，以及 Aleph 所在的机器能不能访问它")
+	}
+	if res.StatusCode == http.StatusOK || res.StatusCode == http.StatusCreated || res.StatusCode == http.StatusNoContent || (res.StatusCode == http.StatusPartialContent && extra.Get("Range") != "") {
+		return res, nil
+	}
+	defer res.Body.Close()
+	e := &Error{Status: res.StatusCode}
+	var reply struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&reply) == nil {
+		e.Code, e.Message = reply.Error.Code, reply.Error.Message
+	}
+	return nil, e
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, q url.Values, out any) error {
+	res, err := c.get(ctx, path, q)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxJSON)).Decode(out); err != nil {
+		return errors.New("Lumibox 的响应读不懂：地址指向的可能不是 Lumibox")
+	}
+	return nil
+}
+
+// Listing 是一个目录的内容，和当前身份能不能往里写。
+type Listing struct {
+	Items []Entry `json:"items"`
+	Write bool    `json:"write"`
+}
+
+// Dir 列出一个目录，连同能不能写。
+func (c *Client) Dir(ctx context.Context, dir string) (Listing, error) {
+	var l Listing
+	return l, c.getJSON(ctx, "/api/v1/fs/list", url.Values{"path": {dir}}, &l)
+}
+
+// Upload 把 body 流式上传成 dir 里的 name；同名文件已经存在时 Lumibox 会拒绝。size 是内容的字节数。
+func (c *Client) Upload(ctx context.Context, dir, name string, body io.Reader, size int64) error {
+	h := http.Header{"Content-Type": {"application/octet-stream"}}
+	res, err := c.do(ctx, streamClient, http.MethodPut, "/api/v1/fs/upload", url.Values{"dir": {dir}, "name": {name}}, h, body, size)
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	return nil
+}
+
+// Mkdir 在 dir 里新建一个文件夹。
+func (c *Client) Mkdir(ctx context.Context, dir, name string) error {
+	b, _ := json.Marshal(map[string]string{"path": dir, "name": name})
+	h := http.Header{"Content-Type": {"application/json"}}
+	res, err := c.do(ctx, httpClient, http.MethodPost, "/api/v1/fs/mkdir", nil, h, bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	return nil
+}
+
+// Rename 把 file 改名成 name，还在原来的目录里。
+func (c *Client) Rename(ctx context.Context, file, name string) error {
+	return c.postJSON(ctx, "/api/v1/fs/rename", map[string]string{"path": file, "name": name}, nil)
+}
+
+// Remove 删除一个文件或整个文件夹。进不进回收站由那个网盘决定。
+func (c *Client) Remove(ctx context.Context, file string) error {
+	var out struct {
+		Failed []struct {
+			Error string `json:"error"`
+		} `json:"failed"`
+	}
+	if err := c.postJSON(ctx, "/api/v1/fs/remove", map[string][]string{"paths": {file}}, &out); err != nil {
+		return err
+	}
+	if len(out.Failed) > 0 {
+		return &Error{Status: http.StatusBadGateway, Message: out.Failed[0].Error}
+	}
+	return nil
+}
+
+// postJSON 发一个 JSON 请求体，把响应解到 out（out 为 nil 时丢弃）。
+func (c *Client) postJSON(ctx context.Context, path string, in, out any) error {
+	b, _ := json.Marshal(in)
+	h := http.Header{"Content-Type": {"application/json"}}
+	res, err := c.do(ctx, httpClient, http.MethodPost, path, nil, h, bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if out == nil {
+		return nil
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxJSON)).Decode(out); err != nil {
+		return errors.New("Lumibox 的响应读不懂：地址指向的可能不是 Lumibox")
+	}
+	return nil
+}
+
+// Hit 是一条搜索结果。
+type Hit struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	IsDir bool   `json:"is_dir"`
+	Size  int64  `json:"size"`
+	Mtime int64  `json:"mtime"`
+}
+
+// SearchResult 是搜索结果；Indexed 是 Lumibox 搜索索引里有多少项，0 表示还没建索引。
+type SearchResult struct {
+	Hits    []Hit `json:"hits"`
+	Indexed int64 `json:"indexed"`
+}
+
+// Search 在 scope 下按名字搜索（用 Lumibox 的索引）。
+func (c *Client) Search(ctx context.Context, q, scope string) (SearchResult, error) {
+	var r SearchResult
+	return r, c.getJSON(ctx, "/api/v1/fs/search", url.Values{"q": {q}, "scope": {scope}}, &r)
+}
+
+// Offline 让 Lumibox 把这些链接离线下载到 dst（用 Lumibox 的默认下载工具），返回任务编号。
+func (c *Client) Offline(ctx context.Context, urls []string, dst string) ([]int64, error) {
+	var out struct {
+		Tasks []int64 `json:"tasks"`
+	}
+	err := c.postJSON(ctx, "/api/v1/fs/offline", map[string]any{"urls": urls, "dst": dst}, &out)
+	return out.Tasks, err
+}
+
+// OfflineTorrent 把一个种子文件交给 Lumibox 离线下载到 dst，返回任务编号。
+func (c *Client) OfflineTorrent(ctx context.Context, torrent []byte, name, dst string) (int64, error) {
+	h := http.Header{"Content-Type": {"application/x-bittorrent"}}
+	res, err := c.do(ctx, httpClient, http.MethodPut, "/api/v1/fs/offline/torrent", url.Values{"dst": {dst}, "name": {name}}, h, bytes.NewReader(torrent), int64(len(torrent)))
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	var out struct {
+		Task int64 `json:"task"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxJSON)).Decode(&out); err != nil {
+		return 0, errors.New("Lumibox 的响应读不懂：地址指向的可能不是 Lumibox")
+	}
+	return out.Task, nil
+}
+
+// Task 是 Lumibox 的一个后台任务。
+type Task struct {
+	ID         int64  `json:"id"`
+	Kind       string `json:"kind"`
+	State      string `json:"state"`
+	Title      string `json:"title"`
+	DoneBytes  int64  `json:"done_bytes"`
+	TotalBytes int64  `json:"total_bytes"`
+	Speed      int64  `json:"speed"`
+	Error      string `json:"error"`
+	CreatedAt  int64  `json:"created_at"`
+	FinishedAt int64  `json:"finished_at"`
+}
+
+// Tasks 列出这个令牌的用户自己的任务。
+func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
+	var ts []Task
+	return ts, c.getJSON(ctx, "/api/v1/tasks", nil, &ts)
+}
+
+// CancelTask 取消一个任务。
+func (c *Client) CancelTask(ctx context.Context, id int64) error {
+	return c.postJSON(ctx, "/api/v1/tasks/"+strconv.FormatInt(id, 10)+"/cancel", struct{}{}, nil)
+}

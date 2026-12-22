@@ -1,0 +1,304 @@
+import { useCallback, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ChevronRight, CloudDownload, Download, Ellipsis, Folder, FolderPlus, LayoutGrid, List, TriangleAlert, Upload } from "lucide-react";
+import { send, useGet } from "../api";
+import { Preview } from "../components/Preview";
+import { Empty, Page } from "../components/ui";
+import { dateOf, downloadURL, filesLink, humanSize, iconOf, join, previewKind } from "../files";
+import { t, tError } from "../i18n";
+import { ItemSheet } from "./files/ItemSheet";
+
+interface Entry {
+  name: string;
+  size: number;
+  mtime: number;
+  is_dir: boolean;
+  thumb?: string;
+}
+
+interface FilesData {
+  state: "ok" | "disconnected";
+  path: string;
+  root: string;
+  write: boolean;
+  items: Entry[];
+}
+
+// 一个正在上传（或已经传完、失败）的文件。
+interface Job {
+  id: number;
+  name: string;
+  done: number; // 0 到 1
+  error?: string;
+}
+
+type View = "auto" | "grid" | "list";
+const viewKey = "aleph.files.view";
+
+// uploadOne 上传一个文件。用 XMLHttpRequest 是因为它能报告进度。
+function uploadOne(dir: string, file: File, onProgress: (f: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", `/api/v1/files/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let err: { code?: string; message?: string } | undefined;
+      try {
+        err = JSON.parse(xhr.responseText).error;
+      } catch {
+        // 不是 JSON 就用下面的通用说明
+      }
+      reject(new Error(tError(err?.code ?? "", err?.message ?? t("请求失败（{status}）", { status: xhr.status }))));
+    };
+    xhr.onerror = () => reject(new Error(t("上传中断了，检查一下网络。")));
+    xhr.send(file);
+  });
+}
+
+// Thumb 是图标或缩略图；缩略图加载失败时退回图标。
+function Thumb({ entry, size }: { entry: Entry; size: number }) {
+  const Icon = iconOf(entry.name, entry.is_dir);
+  const [ok, setOk] = useState(true);
+  return entry.thumb && ok ? <img src={entry.thumb} alt="" loading="lazy" decoding="async" onError={() => setOk(false)} /> : <Icon size={size} strokeWidth={1.6} aria-hidden />;
+}
+
+// Item 是一项：文件夹点进去；能预览的打开预览；其余直接下载。
+function Item({ dir, entry, grid, onOpen }: { dir: string; entry: Entry; grid: boolean; onOpen: (name: string) => void }) {
+  const full = join(dir, entry.name);
+  const cls = grid ? "tile" : "file-row";
+  const body = grid ? (
+    <>
+      <span className={entry.is_dir ? "tile-art tile-dir" : entry.thumb ? "tile-art tile-photo" : "tile-art"}>
+        <Thumb entry={entry} size={30} />
+      </span>
+      <span className="tile-name ellipsis">{entry.name}</span>
+    </>
+  ) : (
+    <>
+      <span className={entry.is_dir ? "file-icon file-icon-dir" : "file-icon"}>
+        <Thumb entry={entry} size={20} />
+      </span>
+      <span className="file-text">
+        <strong className="ellipsis">{entry.name}</strong>
+        <span>
+          {entry.is_dir ? t("文件夹") : humanSize(entry.size)}
+          {entry.mtime > 0 && ` · ${dateOf(entry.mtime)}`}
+        </span>
+      </span>
+    </>
+  );
+  if (entry.is_dir) {
+    return (
+      <Link to={filesLink(full)} className={cls}>
+        {body}
+        {!grid && <ChevronRight className="file-tail" size={18} strokeWidth={1.8} aria-hidden />}
+      </Link>
+    );
+  }
+  if (previewKind(entry.name)) {
+    return (
+      <button type="button" className={cls} onClick={() => onOpen(entry.name)} title={entry.name}>
+        {body}
+      </button>
+    );
+  }
+  return (
+    <a href={downloadURL(full)} download={entry.name} className={cls} title={t("下载 {name}", { name: entry.name })}>
+      {body}
+      {!grid && <Download className="file-tail" size={18} strokeWidth={1.8} aria-hidden />}
+    </a>
+  );
+}
+
+// Row 是一项加上右边的“更多”按钮（能写的时候才有）。
+function Row({ onMore, ...p }: Parameters<typeof Item>[0] & { onMore?: () => void }) {
+  if (!onMore) return <Item {...p} />;
+  const label = t("“{name}”的更多操作", { name: p.entry.name });
+  return (
+    <div className={p.grid ? "tile-item" : "file-item"}>
+      <Item {...p} />
+      <button type="button" className="icon-btn item-more" onClick={onMore} aria-label={label} title={t("更多")} aria-haspopup="dialog">
+        <Ellipsis size={18} strokeWidth={2} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+export default function Files() {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("path") ?? "";
+  const open = params.get("open");
+  const [rev, setRev] = useState(0);
+  const { data, error } = useGet<FilesData>(asked ? `/files?path=${encodeURIComponent(asked)}` : "/files", rev);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [view, setView] = useState<View>(() => (localStorage.getItem(viewKey) as View) || "auto");
+  const [more, setMore] = useState<Entry | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const nextId = useRef(1);
+
+  const dir = data?.path ?? asked ?? "/";
+  // 面包屑从令牌限定的目录开始，上面的目录本来也进不去。
+  const root = data?.root ?? "/";
+  const rest = dir.startsWith(root) ? dir.slice(root.length).split("/").filter(Boolean) : [];
+  const crumbs = rest.map((name, i) => ({ name, path: join(root === "/" ? "" : root, rest.slice(0, i + 1).join("/")).replace(/^\/\//, "/") }));
+
+  const items = data?.items ?? [];
+  const files = items.filter((e) => !e.is_dir);
+  const images = files.filter((e) => previewKind(e.name) === "image");
+  // 自动：一半以上是图片的目录（比如相册）用网格，其余用列表。
+  const grid = view === "grid" || (view === "auto" && images.length >= 4 && images.length * 2 >= files.length);
+  const opened = open ? files.find((e) => e.name === open) : undefined;
+
+  // 预览的状态放在地址里：手机上按返回键就是关掉预览。已经在预览时换一张用 replace，不在历史里堆一长串。
+  const openFile = useCallback(
+    (name: string) => {
+      const n = new URLSearchParams(params);
+      const already = n.has("open");
+      n.set("open", name);
+      setParams(n, { replace: already });
+    },
+    [params, setParams],
+  );
+  const closeFile = useCallback(() => {
+    const n = new URLSearchParams(params);
+    n.delete("open");
+    setParams(n, { replace: true });
+  }, [params, setParams]);
+
+  const toggleView = () => {
+    const v: View = grid ? "list" : "grid";
+    localStorage.setItem(viewKey, v);
+    setView(v);
+  };
+
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const chosen = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    const batch = chosen.map((f) => ({ id: nextId.current++, name: f.name, done: 0 }));
+    setJobs((j) => [...batch, ...j.filter((x) => x.done < 1 || x.error)]);
+    const patch = (id: number, p: Partial<Job>) => setJobs((j) => j.map((x) => (x.id === id ? { ...x, ...p } : x)));
+    // 一个一个传：手机上同时传几个大文件反而更慢，也更容易断。
+    for (const [i, f] of chosen.entries()) {
+      try {
+        await uploadOne(dir, f, (done) => patch(batch[i].id, { done: Math.min(done, 0.99) }));
+        patch(batch[i].id, { done: 1 });
+      } catch (err) {
+        patch(batch[i].id, { error: (err as Error).message });
+      }
+    }
+    setRev((n) => n + 1);
+  };
+
+  const mkdir = async () => {
+    const name = window.prompt(t("新文件夹的名字"))?.trim();
+    if (!name) return;
+    setNotice(null);
+    try {
+      await send("POST", "/files/mkdir", { path: dir, name });
+      setRev((n) => n + 1);
+    } catch (err) {
+      setNotice((err as Error).message);
+    }
+  };
+
+  if (data?.state === "disconnected") {
+    return (
+      <Page title={t("文件")}>
+        <Empty icon={Folder} title={t("还没有连接 Lumibox")} hint={t("在设置里填上 Lumibox 的地址和一个 API 令牌，就能在这里浏览、上传和下载文件。")} />
+      </Page>
+    );
+  }
+  const ViewIcon = grid ? List : LayoutGrid;
+  const viewLabel = grid ? t("列表显示") : t("网格显示");
+  return (
+    <Page
+      title={t("文件")}
+      action={
+        <span className="page-actions">
+          <button type="button" className="icon-btn glass" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
+            <ViewIcon size={19} strokeWidth={1.8} aria-hidden />
+          </button>
+          <Link to="/downloads" className="icon-btn glass" aria-label={t("下载任务")} title={t("下载任务")}>
+            <CloudDownload size={19} strokeWidth={1.8} aria-hidden />
+          </Link>
+          {data?.write && (
+            <>
+              <button type="button" className="icon-btn glass" onClick={mkdir} aria-label={t("新建文件夹")} title={t("新建文件夹")}>
+                <FolderPlus size={19} strokeWidth={1.8} aria-hidden />
+              </button>
+              <button type="button" className="icon-btn icon-btn-primary" onClick={() => picker.current?.click()} aria-label={t("上传")} title={t("上传")}>
+                <Upload size={19} strokeWidth={2} aria-hidden />
+              </button>
+              <input ref={picker} type="file" multiple hidden onChange={pick} />
+            </>
+          )}
+        </span>
+      }
+    >
+      <nav className="crumbs" aria-label={t("所在的目录")}>
+        <Link to={filesLink(root)}>{root === "/" ? t("全部文件") : root.split("/").pop()}</Link>
+        {crumbs.map((c) => (
+          <span key={c.path} className="crumb">
+            <ChevronRight size={14} strokeWidth={1.8} aria-hidden />
+            <Link to={filesLink(c.path)}>{c.name}</Link>
+          </span>
+        ))}
+      </nav>
+
+      {(error || notice) && (
+        <div className="card card-note card-note-icon alert" role="alert">
+          <TriangleAlert size={18} strokeWidth={1.8} aria-hidden />
+          <span>{error ?? notice}</span>
+        </div>
+      )}
+
+      {jobs.length > 0 && (
+        <div className="card list uploads">
+          {jobs.map((j) => (
+            <div key={j.id} className="upload-row">
+              <span className="file-text">
+                <strong className="ellipsis">{j.name}</strong>
+                <span className={j.error ? "upload-error" : undefined}>{j.error ?? (j.done >= 1 ? t("已上传") : t("正在上传 {percent}%", { percent: Math.round(j.done * 100) }))}</span>
+              </span>
+              {!j.error && j.done < 1 && <progress value={j.done} max={1} aria-label={t("上传进度")} />}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {data && items.length === 0 && <div className="card card-note">{data.write ? t("这个文件夹是空的。点右上角的上传按钮放点东西进来。") : t("这个文件夹是空的。")}</div>}
+      {data && items.length > 0 && grid && (
+        <div className="tile-grid">
+          {items.map((e) => (
+            <Row key={e.name} dir={dir} entry={e} grid onOpen={openFile} onMore={data.write ? () => setMore(e) : undefined} />
+          ))}
+        </div>
+      )}
+      {data && items.length > 0 && !grid && (
+        <div className="card list">
+          {items.map((e) => (
+            <Row key={e.name} dir={dir} entry={e} grid={false} onOpen={openFile} onMore={data.write ? () => setMore(e) : undefined} />
+          ))}
+        </div>
+      )}
+      {data && !data.write && <p className="note">{t("现在的令牌是只读的，所以不能上传、改名和删除。要的话，在 Lumibox 里换一个能写的令牌。")}</p>}
+
+      {more && (
+        <ItemSheet
+          dir={dir}
+          entry={more}
+          onClose={() => setMore(null)}
+          onDone={() => {
+            setMore(null);
+            setRev((n) => n + 1);
+          }}
+        />
+      )}
+      {opened && <Preview dir={dir} file={opened} images={images} onOpen={openFile} onClose={closeFile} />}
+    </Page>
+  );
+}

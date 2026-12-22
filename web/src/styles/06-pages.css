@@ -1,0 +1,993 @@
+/* ================= 页面 ================= */
+
+.page {
+  max-width: none;
+  padding: 8px var(--gutter) 8px;
+}
+
+.page-title {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+  margin: 8px 0 12px;
+}
+
+.page-head h1 {
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.section-head h2,
+.shelf-head h2 {
+  font-size: 19px;
+  line-height: 28px;
+  font-weight: 700;
+}
+
+.section-aside {
+  color: var(--dim);
+}
+
+.card {
+  border: 0;
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.link {
+  color: var(--acc-text);
+  font-weight: 600;
+}
+
+/* 主要按钮：反色的药丸；次要按钮：灰色的药丸 */
+.btn {
+  border-radius: 18px;
+  min-height: 36px;
+  padding: 0 16px;
+}
+
+.btn-primary {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+.btn-soft {
+  background: var(--chip);
+  color: var(--text);
+}
+
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 0.15s var(--ease);
+}
+
+.pill-btn:active {
+  transform: scale(0.97);
+}
+
+.pill-white {
+  background: #fff;
+  color: #0f0f0f;
+}
+
+/* 搜索框：YouTube 的样子，一条描边的长框 */
+.search {
+  height: 40px;
+  border-radius: 20px;
+  background: var(--field);
+  border: 1px solid var(--line-2);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.search:focus-within {
+  border-color: var(--acc-fill);
+}
+
+.search kbd {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  font: 12px/18px var(--sans);
+}
+
+/* 页头的圆形按钮、文件页里的“玻璃”按钮，在这套样式里都是灰色的圆 */
+.glass {
+  background: var(--chip);
+  border: 0;
+  box-shadow: none;
+}
+
+.icon-btn-primary {
+  background: var(--acc);
+  color: var(--on-acc);
+  box-shadow: none;
+}
+
+/* 筛选标签：灰底，选中的反色。一排放不下时横向滑动 */
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chips::-webkit-scrollbar {
+  display: none;
+}
+
+.chip-wrap {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--chip);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.15s var(--ease);
+}
+
+.chip[aria-selected="true"] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.chip-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--line-2);
+}
+
+/* 吸顶的一排标签：顶栏在时贴在顶栏下面，顶栏收起时贴到最上面 */
+.chips-sticky {
+  position: sticky;
+  top: calc(var(--topbar) + var(--safe-t));
+  z-index: 10;
+  margin: -8px calc(-1 * var(--gutter)) 8px;
+  padding: 8px var(--gutter) 10px;
+  background: var(--bg);
+  transition: top 0.25s var(--ease);
+}
+
+:root[data-topbar="hidden"] .chips-sticky {
+  top: var(--safe-t);
+}
+
+.chips-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chips-bar .chips {
+  flex: 1;
+}
+
+.demo-note {
+  margin: 0 0 12px;
+}
+
+/* ================= 封面 ================= */
+
+/* 占位封面不再用渐变：深浅两档的实色，上面写着标题 */
+.tone-0 { background: #6b3a3a; }
+.tone-1 { background: #2f4458; }
+.tone-2 { background: #2d5a4e; }
+.tone-3 { background: #4b3f73; }
+.tone-4 { background: #7a5a2c; }
+.tone-5 { background: #2e4d7a; }
+.tone-6 { background: #6a3558; }
+.tone-7 { background: #2f5f6b; }
+
+.cover {
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.cover-fallback {
+  background: none;
+}
+
+.cover-progress,
+.bill-progress {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.cover-progress::-webkit-progress-bar,
+.bill-progress::-webkit-progress-bar {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.cover-progress::-webkit-progress-value,
+.bill-progress::-webkit-progress-value {
+  background: var(--red);
+}
+
+.cover-progress::-moz-progress-bar,
+.bill-progress::-moz-progress-bar {
+  background: var(--red);
+}
+
+.cover-title {
+  font-weight: 500;
+}
+
+/* 横图：16:9，竖的海报放在模糊的底上 */
+.wide {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.wide img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.25s var(--ease);
+}
+
+.wide img.loaded {
+  opacity: 1;
+}
+
+/* 图加载好了就不再显示下面的占位，免得模糊的底透出占位上的字 */
+.wide-ok .cover-fallback {
+  visibility: hidden;
+}
+
+.wide-tall .wide-blur {
+  transform: scale(1.25);
+  filter: blur(24px) brightness(0.62) saturate(1.2);
+}
+
+.wide-tall .wide-img {
+  left: 50%;
+  width: auto;
+  height: 100%;
+  aspect-ratio: 2 / 3;
+  transform: translateX(-50%);
+  object-fit: cover;
+  box-shadow: 0 0 30px rgba(0, 0, 0, 0.5);
+}
+
+.wide .cover-fallback span {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.wide-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wide-card:active .wide {
+  transform: scale(0.98);
+}
+
+.wide-card .wide {
+  transition: transform 0.15s var(--ease);
+}
+
+.wide-meta {
+  display: flex;
+  gap: 10px;
+  padding: 10px 2px 0;
+}
+
+.wide-kind {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--dim);
+}
+
+.wide-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wide-text strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.wide-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 18px;
+  margin-top: 2px;
+}
+
+/* 横向滑动的一排 */
+.row-scroll {
+  display: flex;
+  gap: 12px;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 0 var(--gutter);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding: 0 var(--gutter);
+  scrollbar-width: none;
+}
+
+.row-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.row-scroll > * {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.row-wide > * {
+  width: min(78vw, 300px);
+}
+
+.row-poster > * {
+  width: 128px;
+}
+
+.wide-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px 16px;
+}
+
+/* ================= 首页 ================= */
+
+.shelf {
+  margin-top: 24px;
+}
+
+.shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.shelf-more {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-right: -8px;
+  border-radius: 50%;
+}
+
+/* 大展示（参考 Apple TV）：一幅一部，横向滑动 */
+.bill {
+  position: relative;
+  margin: 0 calc(-1 * var(--gutter) + 12px);
+}
+
+.bill-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border-radius: 16px;
+}
+
+.bill-track::-webkit-scrollbar {
+  display: none;
+}
+
+.bill-slide {
+  position: relative;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 11;
+  overflow: hidden;
+  border-radius: 16px;
+  scroll-snap-align: start;
+  background: #1c1c1c;
+  color: #fff;
+}
+
+.bill-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.3);
+  filter: blur(36px) saturate(1.25) brightness(0.72);
+}
+
+.bill-art {
+  position: absolute;
+  inset: 0;
+  /* 压暗左下角，白字始终看得清 */
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0) 70%);
+}
+
+.bill-poster {
+  position: absolute;
+  top: 14%;
+  right: 16px;
+  height: 56%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.7);
+}
+
+.bill-text {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.bill-text em {
+  font-style: normal;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.bill-text strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 28px;
+  line-height: 36px;
+  letter-spacing: -0.005em; /* 中文字收得太紧会挤，只轻轻收一点 */
+}
+
+.bill-text > span {
+  font-size: 13px;
+  line-height: 20px;
+  opacity: 0.85;
+}
+
+.bill-acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.bill-progress {
+  position: absolute;
+  width: auto;
+  border: 0;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.bill-dots {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  display: flex;
+  gap: 6px;
+}
+
+.bill-dots button {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.5);
+  transition: width 0.25s var(--ease), background 0.25s var(--ease);
+}
+
+.bill-dots button.on {
+  width: 18px;
+  background: #fff;
+}
+
+.bill-arrow {
+  display: none;
+}
+
+/* 每一类占位底色（没有封面时）：一块深色，不用渐变 */
+.tone-art-0,
+.tone-art-1,
+.tone-art-2,
+.tone-art-3 {
+  background-color: transparent;
+}
+
+/* 默认海报：没有封面时首页大展示右边立着的那张。颜色按标题算（和占位封面同一套八种），
+   上沿一道柔光、细的亮边，上面写类别，中间一个淡淡的大图标，下面是标题。 */
+.ptone-0 { --tone-a: #e8835a; --tone-b: #9c2f55; }
+.ptone-1 { --tone-a: #4d6b86; --tone-b: #16202e; }
+.ptone-2 { --tone-a: #4fae8f; --tone-b: #1a5a72; }
+.ptone-3 { --tone-a: #9a7fe6; --tone-b: #46309e; }
+.ptone-4 { --tone-a: #e3ad52; --tone-b: #a84d22; }
+.ptone-5 { --tone-a: #5f92e0; --tone-b: #20366f; }
+.ptone-6 { --tone-a: #dc6f8e; --tone-b: #6e2559; }
+.ptone-7 { --tone-a: #4fa6b8; --tone-b: #1d4163; }
+
+.poster-default {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 9px 11px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 60% at 15% 0%, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 60%),
+    linear-gradient(165deg, var(--tone-a), var(--tone-b));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 18px 40px -12px rgba(0, 0, 0, 0.7);
+  color: #fff;
+}
+
+.poster-default-kind {
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  opacity: 0.78;
+}
+
+.poster-default-icon {
+  align-self: center;
+  width: 42%;
+  height: auto;
+  opacity: 0.32;
+}
+
+.poster-default-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.25);
+}
+
+/* 没有封面时，整幅底上在海报那一侧透出一点同色的光，不至于一片死黑 */
+.bill-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(55% 90% at 84% 45%, color-mix(in srgb, var(--tone-b) 70%, transparent), transparent 72%);
+}
+
+/* 漫画、小说还没取回来时：屏幕中间一个转圈和一行字 */
+.play-opening {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 60vh;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* 手机上一幅太窄，右边的小海报会压住标题，不显示；只留背景 */
+@media (max-width: 599px) {
+  .bill-poster {
+    display: none;
+  }
+}
+
+/* ================= 平板 ================= */
+
+@media (min-width: 600px) {
+  .wide-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bill-slide {
+    aspect-ratio: 16 / 8;
+  }
+
+  .bill-poster {
+    right: 40px;
+    height: 70%;
+    top: 15%;
+  }
+
+  .poster-default {
+    padding: 14px 13px 15px;
+  }
+
+  .poster-default-title {
+    -webkit-line-clamp: 3;
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .bill-text {
+    left: 32px;
+    bottom: 32px;
+    max-width: 55%;
+  }
+
+  .bill-text strong {
+    font-size: 38px;
+    line-height: 46px;
+  }
+}
+
+/* ================= 电脑：顶栏中间是搜索框，左边是侧栏 ================= */
+
+@media (min-width: 900px) {
+  :root {
+    --topbar: 56px;
+    --gutter: 24px;
+  }
+
+  .only-mobile {
+    display: none !important;
+  }
+
+  .only-desk {
+    display: revert !important;
+  }
+
+  .tabbar {
+    display: none;
+  }
+
+  .topbar {
+    padding: 0 16px 0 12px;
+    gap: 4px;
+  }
+
+  :root[data-topbar="hidden"] .topbar {
+    transform: none;
+  }
+
+  /* 搜索框按侧栏右边的内容区居中，和下面页面里居中的东西（空状态、卡片、网格）共用一条中线；
+     --side 是侧栏此刻的宽度，侧栏收起时中线跟着移。宽度留出右边按钮的位置，不会压到它们。 */
+  .top-search.only-desk {
+    display: block !important;
+    position: absolute;
+    left: calc(var(--side) + (100% - var(--side)) / 2);
+    width: min(560px, calc(100% - var(--side) - 232px));
+    transform: translateX(-50%);
+  }
+
+  .shell {
+    --side: var(--guide);
+    display: block;
+  }
+
+  .shell.guide-mini {
+    --side: var(--guide-mini);
+  }
+
+  .guide {
+    position: fixed;
+    top: var(--topbar);
+    left: 0;
+    bottom: 0;
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    width: var(--guide);
+    padding: 8px 12px 16px;
+    overflow-y: auto;
+  }
+
+  .gi {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .gi:hover {
+    background: var(--chip);
+  }
+
+  .gi.active {
+    background: var(--chip);
+    font-weight: 600;
+  }
+
+  .gi.active svg {
+    fill: currentColor;
+    fill-opacity: 0.16;
+  }
+
+  .gi-sub {
+    height: 36px;
+    padding-left: 52px;
+  }
+
+  .gsp {
+    flex: 1;
+  }
+
+  .main {
+    padding: var(--topbar) 0 40px var(--guide);
+  }
+
+  .guide-mini .guide {
+    width: var(--guide-mini);
+    padding: 8px 4px;
+  }
+
+  .guide-mini .gi {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: 72px;
+    padding: 0;
+    font-size: 10.5px;
+  }
+
+  .guide-mini .gi-sub {
+    display: none;
+  }
+
+  .guide-mini .main {
+    padding-left: var(--guide-mini);
+  }
+
+  .page {
+    max-width: 1680px;
+    /* 屏幕比内容宽时，内容列在侧栏右边的空间里居中，不贴左边 */
+    margin: 0 auto;
+    padding: 12px var(--gutter) 8px;
+  }
+
+  .chips-sticky,
+  :root[data-topbar="hidden"] .chips-sticky {
+    top: var(--topbar);
+  }
+
+  .chips-sticky.only-mobile {
+    display: none !important;
+  }
+
+  .wide-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 28px 16px;
+  }
+
+  .row-wide > * {
+    width: 300px;
+  }
+
+  .row-poster > * {
+    width: 148px;
+  }
+
+  .shelf {
+    margin-top: 32px;
+  }
+
+  .bill {
+    margin: 0;
+  }
+
+  .bill-slide {
+    aspect-ratio: auto;
+    height: clamp(340px, 34vw, 460px);
+    border-radius: 20px;
+  }
+
+  .bill-track {
+    border-radius: 20px;
+  }
+
+  .bill-art {
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0.66) 0, rgba(0, 0, 0, 0.25) 50%, rgba(0, 0, 0, 0) 75%);
+  }
+
+  .bill-poster {
+    right: 64px;
+    height: 76%;
+    top: 12%;
+  }
+
+  .poster-default {
+    padding: 20px 18px 22px;
+    border-radius: 12px;
+  }
+
+  .poster-default-kind {
+    font-size: 12px;
+  }
+
+  .poster-default-title {
+    font-size: 19px;
+    line-height: 25px;
+  }
+
+  .bill-text {
+    left: 48px;
+    bottom: 48px;
+    max-width: 520px;
+  }
+
+  .bill-text em {
+    font-size: 13px;
+  }
+
+  .bill-text strong {
+    font-size: 52px;
+    line-height: 60px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .bill-text > span {
+    font-size: 15px;
+    line-height: 24px;
+  }
+
+  .bill-acts .pill-btn {
+    height: 44px;
+    padding: 0 24px;
+  }
+
+  .bill-dots {
+    top: 28px;
+    left: 48px;
+  }
+
+  .bill-arrow {
+    position: absolute;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin-top: -20px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.35);
+    color: #fff;
+  }
+
+  .bill-prev {
+    left: 12px;
+  }
+
+  .bill-next {
+    right: 12px;
+  }
+
+  .wide-card:hover .wide {
+    transform: none;
+    border-radius: 0;
+  }
+
+  .wide .cover-fallback,
+  .wide-card .wide {
+    transition: border-radius 0.2s var(--ease);
+  }
+
+  .popover {
+    right: 0;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1180px) {
+  .shell:not(.guide-mini) {
+    --side: var(--guide-mini);
+  }
+
+  .shell:not(.guide-mini) .guide {
+    width: var(--guide-mini);
+    padding: 8px 4px;
+  }
+
+  .shell:not(.guide-mini) .gi {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: 72px;
+    padding: 0;
+    font-size: 10.5px;
+  }
+
+  .shell:not(.guide-mini) .gi-sub {
+    display: none;
+  }
+
+  .shell:not(.guide-mini) .main {
+    padding-left: var(--guide-mini);
+  }
+}
+
+@media (min-width: 1300px) {
+  .wide-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+
+/* 搜索页：切换“我的文件 / 网上的资源”，下面各块之间留一样的间距 */
+.search-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.search-body > .note {
+  margin: 0 4px;
+}
+
+/* 搜索页：网上的资源。名字往往很长，要能看全，所以换行显示 */
+.res-row .file-text strong {
+  overflow-wrap: anywhere;
+}
+
+.res-get {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--acc-soft);
+  color: var(--acc-text);
+  cursor: pointer;
+}
+
+.res-get:disabled {
+  cursor: default;
+}
+
+.res-got {
+  background: none;
+}

@@ -1,0 +1,53 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: 密钥扫描（完整历史）
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.3 detect --source /repo --redact -v
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - name: 安装前端依赖
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: 排版、vet、测试、仓库卫生、前端构建
+        run: go run ./tools/check
+      - name: 依赖漏洞扫描
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: 前端依赖审计
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: 竞态检查
+        run: go test -race ./...
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建镜像，启动后等健康检查通过
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 30); do
+            docker compose exec -T aleph /aleph -check && exit 0
+            sleep 1
+          done
+          docker compose logs aleph
+          exit 1

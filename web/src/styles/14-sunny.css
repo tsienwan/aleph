@@ -1,0 +1,556 @@
+/* 小葵（Sunny）：站在 Agent 输入框上沿的 3D 角色（src/companion/）。
+   画布是输入框的子元素：输入框自己是一个层叠上下文，画布 z-index 1，压不住它里面向上弹出的菜单（z-index 20）。
+   画布往下伸进输入框 70px（脚下的地面就是输入框上沿，src/companion/sunny.ts 的 GROUND），往上留够举手、跳起来的空间。
+   画布不接收点击：点到她身上由脚本自己判断（戳一下），点到下面的按钮、输入框照常。 */
+.sunny-stage {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% - 70px);
+  left: 0;
+  z-index: 1;
+  height: 210px;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+
+.sunny-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 手机键盘弹起、能看的地方很少，往上翻看历史，或者输入框上的菜单打开时，先让开（脚本加这些类，同时停掉渲染） */
+.sunny-stage.sunny-away,
+.sunny-stage.sunny-hide {
+  opacity: 0;
+}
+
+/* 浅色主题是纯白底：她的白袖子、白袜子会融进背景。画布背景透明，drop-shadow 只勾最外一圈轮廓 */
+:root[data-theme="light"] .sunny-stage canvas {
+  filter: drop-shadow(0 0 1px rgba(90, 46, 30, 0.32)) drop-shadow(0 1px 2px rgba(60, 35, 20, 0.14));
+}
+
+/* 对话最后几行要能滚到她头顶上面，不被她挡住 */
+.agent-sunny .thread {
+  padding-bottom: 132px;
+}
+
+/* 她说话的气泡：在脸侧，站左边时气泡在右，站右边时在左。暖白底、棕字，和她的袖子、衣服同一套颜色，一眼看得出是她在说话。
+   气泡和角上那条弯尾巴是同一种颜色连成的一块，不描边（描边在接缝处会断开）；影子用 drop-shadow，连尾巴一起算。
+   位置和最大宽度由脚本给（companion/voice.ts）。只是陪伴的小话，不接收点击，读屏不念（整个舞台是 aria-hidden）。 */
+.sunny-say {
+  --say-bg: #f6f1ea;
+
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: var(--say-max, 208px);
+  padding: 7px 13px;
+  border-radius: 17px;
+  background: var(--say-bg);
+  color: #3a2a22;
+  filter: drop-shadow(0 2px 7px rgba(0, 0, 0, 0.35));
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: scale(0.9);
+  transform-origin: 0 100%;
+  transition:
+    opacity 0.18s,
+    transform 0.18s ease-out;
+}
+
+.sunny-say[data-side="left"] {
+  transform-origin: 100% 100%;
+}
+
+.sunny-say.on {
+  opacity: 1;
+  transform: none;
+}
+
+.sunny-say-rest {
+  visibility: hidden;
+}
+
+/* 弯尾巴：从靠她那一侧的下角伸出来 */
+.sunny-say::before {
+  position: absolute;
+  bottom: 0;
+  left: -8px;
+  width: 20px;
+  height: 18px;
+  background: var(--say-bg);
+  clip-path: path("M8 0C8 8 5 13 0 16C7 18 14 17 20 13L20 0Z");
+  content: "";
+}
+
+.sunny-say[data-side="left"]::before {
+  right: -8px;
+  left: auto;
+  transform: scaleX(-1);
+}
+
+:root[data-theme="light"] .sunny-say {
+  --say-bg: #fdf0e2;
+
+  filter: drop-shadow(0 0 0.6px rgba(90, 46, 30, 0.45)) drop-shadow(0 2px 6px rgba(60, 35, 20, 0.14));
+}
+
+@media (min-width: 900px) {
+  .sunny-stage {
+    height: 240px;
+  }
+
+  .agent-sunny .thread {
+    padding-bottom: 156px;
+  }
+
+  /* 桌面上的新对话：输入框在页面中间、不是 sticky，她照样站在它上面，问候和建议往上让出位置 */
+  .agent-sunny.agent .agent-fresh .composer {
+    position: relative;
+    bottom: auto;
+  }
+
+  .agent-sunny .agent-fresh .thread {
+    padding-bottom: 140px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sunny-stage,
+  .sunny-say {
+    transition: none;
+  }
+}
+
+/* ---------- 在别的页面：浮动层 ---------- */
+
+/* Agent 输入框里借给她的位置：不占地方，画布直接相对输入框摆 */
+.sunny-slot {
+  display: contents;
+}
+
+/* 盖满屏幕但不接收点击；画布伸到屏幕外的部分在这里裁掉 */
+.sunny-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  overflow: clip;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  pointer-events: none;
+}
+
+.sunny-layer.sunny-gone {
+  visibility: hidden;
+}
+
+/* 自己的小画布：位置由脚本用 transform 给（companion/ctl.ts） */
+.sunny-stage.sunny-free {
+  top: 0;
+  right: auto;
+  bottom: auto;
+  left: 0;
+  width: 220px;
+  height: 210px;
+  will-change: transform;
+}
+
+.sunny-stage.sunny-off {
+  opacity: 0;
+}
+
+@media (min-width: 900px) {
+  .sunny-stage.sunny-free {
+    width: 260px;
+    height: 240px;
+  }
+}
+
+/* 她身上那块透明的按钮：点一下说话，按住拎起来。只盖住身体 */
+.sunny-hit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sunny-hit[data-mode="held"] {
+  cursor: grabbing;
+}
+
+.sunny-hit:focus-visible {
+  outline: 2px solid var(--acc-fill);
+}
+
+/* 收起来时只剩这个小把手：一朵小向日葵贴在屏幕边上。点按区比看得见的大，往屏幕里伸，躲开系统的侧滑返回 */
+.sunny-hit i {
+  position: absolute;
+  top: 6px;
+  right: 0;
+  display: none;
+  width: 16px;
+  height: 48px;
+  border-radius: 12px 0 0 12px;
+  background: #e58d5b;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  opacity: 0.62;
+  transition: opacity 0.2s;
+}
+
+.sunny-hit i::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -2px;
+  border-radius: 50%;
+  background: #5b3420;
+  box-shadow: 0 0 0 2.5px #ffd23e;
+  content: "";
+}
+
+.sunny-hit[data-mode="tucked"] {
+  cursor: pointer;
+}
+
+.sunny-hit[data-mode="tucked"] i {
+  display: block;
+}
+
+.sunny-hit[data-mode="tucked"]:is(:hover, :focus-visible, :active) i {
+  opacity: 1;
+}
+
+.sunny-hit[data-side="left"] i {
+  right: auto;
+  left: 0;
+  border-radius: 0 12px 12px 0;
+}
+
+/* 拖到边上时那一侧亮一下：细的是会扒上去，粗的是会收起来 */
+.sunny-layer::before,
+.sunny-layer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(transparent 5%, #ffb27e, transparent 95%);
+  content: "";
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    width 0.15s;
+}
+
+.sunny-layer::before {
+  left: 0;
+}
+
+.sunny-layer::after {
+  right: 0;
+}
+
+.sunny-layer:is([data-hint="edge-left"], [data-hint="tucked-left"])::before,
+.sunny-layer:is([data-hint="edge-right"], [data-hint="tucked-right"])::after {
+  opacity: 1;
+}
+
+.sunny-layer[data-hint="tucked-left"]::before,
+.sunny-layer[data-hint="tucked-right"]::after {
+  width: 12px;
+}
+
+/* ---------- 聊天 ---------- */
+
+.sunny-chat {
+  position: absolute;
+  right: 12px;
+  bottom: calc(12px + max(var(--sunny-up, 0px), var(--safe-b)));
+  left: 12px;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+  --her: 100px; /* 留给她站的宽度 */
+}
+
+.sunny-chat > * {
+  pointer-events: auto;
+}
+
+/* 回答：和她说话的气泡同一套颜色，尾巴朝着她 */
+.sunny-card {
+  --say-bg: #f6f1ea;
+
+  position: absolute;
+  right: var(--her);
+  bottom: calc(100% + 26px);
+  max-width: calc(100% - var(--her));
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: var(--say-bg);
+  color: #3a2a22;
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.35));
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.sunny-chat[data-side="left"] .sunny-card {
+  right: auto;
+  left: var(--her);
+}
+
+.sunny-card::before {
+  position: absolute;
+  right: -8px;
+  bottom: 0;
+  width: 20px;
+  height: 18px;
+  background: var(--say-bg);
+  clip-path: path("M8 0C8 8 5 13 0 16C7 18 14 17 20 13L20 0Z");
+  content: "";
+  transform: scaleX(-1);
+}
+
+.sunny-chat[data-side="left"] .sunny-card::before {
+  right: auto;
+  left: -8px;
+  transform: none;
+}
+
+:root[data-theme="light"] .sunny-card {
+  --say-bg: #fdf0e2;
+
+  filter: drop-shadow(0 0 0.6px rgba(90, 46, 30, 0.45)) drop-shadow(0 3px 10px rgba(60, 35, 20, 0.16));
+}
+
+.sunny-lines {
+  display: grid;
+  gap: 6px;
+  max-height: min(38vh, 300px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sunny-card p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sunny-card p.sunny-you {
+  color: #8d7466;
+  font-size: 13px;
+}
+
+.sunny-card p.sunny-err {
+  color: #b3261e;
+  font-size: 13px;
+}
+
+/* 刚记住了什么、要不要忘掉：程序说的，不是她说的，所以字小一点 */
+.sunny-card p.sunny-note {
+  padding-top: 6px;
+  border-top: 1px solid rgba(58, 42, 34, 0.14);
+  color: #7a5c4c;
+  font-size: 13px;
+}
+
+.sunny-note button {
+  min-height: 28px;
+  margin-left: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #a0532d;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.sunny-dots {
+  animation: sunny-breathe 1.2s ease-in-out infinite;
+}
+
+@keyframes sunny-breathe {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.sunny-card-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 4px;
+}
+
+.sunny-card-acts button {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #a0532d;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sunny-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sunny-chat[data-side="left"] .sunny-row {
+  justify-content: flex-end;
+}
+
+.sunny-chip {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--pop);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 12px rgba(0, 0, 0, 0.2);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+/* 她现在看不看得到内容：实心绿点是在看，空心圈是没在看 */
+.sunny-eye {
+  margin-left: auto;
+  color: var(--dim);
+}
+
+.sunny-chat[data-side="left"] .sunny-eye {
+  order: -1;
+  margin: 0 auto 0 0;
+}
+
+.sunny-eye::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border: 1.5px solid var(--dim);
+  border-radius: 50%;
+  content: "";
+}
+
+.sunny-eye-on::before {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.sunny-cap {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 24px;
+  background: var(--pop);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.sunny-cap textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 88px;
+  padding: 8px 2px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  field-sizing: content;
+  font: inherit;
+  font-size: 16px; /* 小于 16px 时 iPhone 聚焦会放大页面 */
+  line-height: 24px;
+  outline: none;
+  resize: none;
+}
+
+.sunny-cap textarea::placeholder {
+  color: var(--dim);
+}
+
+.sunny-btn,
+.sunny-go {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.sunny-go {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+.sunny-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 2;
+  display: grid;
+  min-width: 190px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--pop);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 16px 40px -12px rgba(0, 0, 0, 0.5);
+}
+
+@media (min-width: 900px) {
+  .sunny-chat {
+    --her: 118px;
+
+    right: 24px;
+    bottom: 20px;
+    left: auto;
+    width: 440px;
+  }
+
+  .sunny-chat[data-side="left"] {
+    right: auto;
+    left: 24px;
+  }
+
+  .sunny-cap textarea {
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sunny-dots {
+    animation: none;
+  }
+}

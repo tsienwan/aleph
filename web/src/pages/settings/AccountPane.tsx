@@ -1,0 +1,195 @@
+import { ChevronRight, Monitor, Plus, Smartphone } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { authChanged, send, useGet } from "../../api";
+import { ago, t } from "../../i18n";
+import { clearAll } from "../../offline";
+import { passkeyAdd, passkeySupported } from "../../passkey";
+import type { PasskeyList } from "../../passkey";
+import { ErrorLine, Label, Tile } from "./parts";
+
+export interface SessionInfo {
+  id: string;
+  device?: string;
+  method?: "password" | "passkey";
+  created_at?: number;
+  last_used?: number;
+  current?: boolean;
+}
+
+export function deviceIcon(device = ""): LucideIcon {
+  return /iPhone|iPad|Android|Mobile/i.test(device) ? Smartphone : Monitor;
+}
+
+// AccountPane 管 Passkey、登录过的设备和退出登录。删 Passkey、让别的设备退出之前后端会要求先输动态码。
+export function AccountPane({ onSaved }: { onSaved: () => void }) {
+  const me = useGet<PasskeyList>("/auth/me");
+  const [keys, setKeys] = useState<PasskeyList | null>(null);
+  const sess = useGet<{ sessions: SessionInfo[] }>("/auth/sessions");
+  const [devices, setDevices] = useState<SessionInfo[] | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const passkeys = keys ?? me.data;
+  const list = devices ?? sess.data?.sessions;
+
+  const runKeys = async (p: Promise<PasskeyList>) => {
+    setError(null);
+    try {
+      setKeys(await p);
+      setName("");
+      onSaved();
+    } catch (err) {
+      if ((err as Error).name !== "NotAllowedError") setError((err as Error).message);
+    }
+  };
+  const runDevices = async (method: "DELETE" | "POST", path: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setDevices((await send<{ sessions: SessionInfo[] }>(method, path)).sessions);
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const logout = async () => {
+    await send("POST", "/auth/logout", {}).catch(() => null);
+    await clearAll().catch(() => null); // 存到本机的内容和存下的启动信息一起删掉
+    window.dispatchEvent(new Event(authChanged));
+  };
+  const line = (s: SessionInfo) => {
+    const parts: string[] = [];
+    if (s.method) parts.push(s.method === "passkey" ? "Passkey" : t("密码加动态码"));
+    if (s.created_at)
+      parts.push(
+        t("登录于 {date}", { date: new Date(s.created_at * 1000).toLocaleDateString() }),
+      );
+    if (s.current) parts.push(t("正在使用"));
+    else if (ago(s.last_used)) parts.push(t("最近使用：{when}", { when: ago(s.last_used) }));
+    return parts.join(" · ");
+  };
+
+  return (
+    <>
+      <Label>Passkey</Label>
+      <div className="set-group">
+        {passkeys?.passkeys.map((p) => (
+          <div key={p.id} className="set-row">
+            <span className="row-text">
+              <strong className="ellipsis">{p.name}</strong>
+              <span>
+                {t("添加于 {date}", {
+                  date: new Date(p.created_at * 1000).toLocaleDateString(),
+                })}
+              </span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              onClick={() =>
+                window.confirm(t("删掉这个 Passkey？之后不能再用它登录。")) &&
+                runKeys(send<PasskeyList>("DELETE", `/auth/passkeys/${encodeURIComponent(p.id)}`))
+              }
+            >
+              {t("删除")}
+            </button>
+          </div>
+        ))}
+        {passkeySupported() ? (
+          <form
+            className="set-row set-row-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              runKeys(passkeyAdd(name));
+            }}
+          >
+            <label className="field field-inline">
+              <span className="sr-only">{t("给这个 Passkey 起个名字")}</span>
+              <input
+                maxLength={64}
+                placeholder={t("给这个 Passkey 起个名字")}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <button type="submit" className="btn btn-soft btn-sm">
+              <Plus size={16} strokeWidth={2.2} aria-hidden />
+              {t("添加 Passkey")}
+            </button>
+          </form>
+        ) : (
+          <div className="set-row">
+            <span className="row-text">
+              <span>{t("Passkey 要用 https 的域名（或 localhost）打开 Aleph 才能添加和使用。")}</span>
+            </span>
+          </div>
+        )}
+      </div>
+      <p className="set-foot">
+        {t("用指纹、面容或设备密码登录，不用再输密码和动态码。添加和删除之前要先输一次动态码。")}
+      </p>
+
+      <Label>{t("登录过的设备")}</Label>
+      <div className="set-group">
+        {list?.map((s) => (
+          <div key={s.id} className="set-row">
+            <Tile icon={deviceIcon(s.device)} />
+            <span className="row-text">
+              <strong className="ellipsis">
+                {s.device || t("未知设备")}
+                {s.current && <span className="tag tag-after">{t("这台设备")}</span>}
+              </strong>
+              <span>{line(s)}</span>
+            </span>
+            {!s.current && (
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                disabled={busy}
+                onClick={() =>
+                  window.confirm(
+                    t("让“{device}”退出登录？那台设备要重新登录才能再用。", {
+                      device: s.device || t("未知设备"),
+                    }),
+                  ) && runDevices("DELETE", `/auth/sessions/${encodeURIComponent(s.id)}`)
+                }
+              >
+                {t("退出")}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <ErrorLine error={error} />
+      <div className="set-group set-gap">
+        {list && list.length > 1 && (
+          <button
+            type="button"
+            className="set-row set-row-btn"
+            disabled={busy}
+            onClick={() =>
+              window.confirm(t("让除了这台以外的所有设备都退出登录？")) &&
+              runDevices("POST", "/auth/sessions/revoke-others")
+            }
+          >
+            <span className="row-text">
+              <strong>{t("退出其他所有设备")}</strong>
+              <span>{t("要先输一次动态码")}</span>
+            </span>
+            <ChevronRight size={18} aria-hidden className="set-chev" />
+          </button>
+        )}
+        <button type="button" className="set-row set-row-btn set-danger" onClick={logout}>
+          <span className="row-text">
+            <strong>{t("退出登录")}</strong>
+          </span>
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- 目录 ----------

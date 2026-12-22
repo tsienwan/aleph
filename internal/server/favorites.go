@@ -1,0 +1,107 @@
+package server
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+const maxFavorites = 1000 // 最多收藏多少项
+
+// setFavorite 收藏或取消收藏一项。只认库目录里的名字，和播放接口一样读不到库以外的东西。
+func (a *lb) setFavorite(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind string `json:"kind"`
+		Dir  string `json:"dir"`
+		Name string `json:"name"`
+		On   bool   `json:"on"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	dir := libDir(a.o.Store.Lumibox().Libraries, in.Kind, in.Dir)
+	if dir == "" || !validName(in.Name) || len(in.Name) > 512 {
+		writeErr(w, http.StatusBadRequest, "bad_request", "没有这一项。")
+		return
+	}
+	full := false
+	err := a.o.Store.Update(func(s *store.State) {
+		next := []store.Favorite{}
+		if in.On {
+			next = append(next, store.Favorite{Kind: in.Kind, Dir: dir, Name: in.Name, Added: time.Now().Unix()})
+		}
+		for _, f := range s.Favorites {
+			if f.Kind == in.Kind && f.Dir == dir && f.Name == in.Name {
+				continue
+			}
+			next = append(next, f)
+		}
+		if len(next) > maxFavorites {
+			full = true
+			return
+		}
+		s.Favorites = next
+	})
+	if full {
+		writeErr(w, http.StatusConflict, "too_many_favorites", "收藏最多 1000 项，先取消一些再收藏。")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"favorite": in.On})
+}
+
+// isFavorite 判断一项有没有收藏。
+func isFavorite(st store.State, kind, dir, name string) bool {
+	for _, f := range st.Favorites {
+		if f.Kind == kind && f.Dir == dir && f.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// favorites 按收藏的先后（新的在前）返回最多 n 项收藏，只列还在库目录里的。
+func (a *lb) favorites(n int) []Item {
+	st := a.o.Store.Get()
+	out := []Item{}
+	for _, f := range st.Favorites {
+		if len(out) == n {
+			break
+		}
+		if !st.Lumibox.Libraries.Has(f.Kind, f.Dir) {
+			continue
+		}
+		title := f.Name
+		if stem, ext := splitExt(f.Name); videoExt[ext] || comicExt[ext] || novelExt[ext] {
+			title = stem
+		}
+		it := Item{ID: f.Name, Dir: f.Dir, Kind: f.Kind, Title: title, Favorite: true,
+			Cover: "/api/v1/cover?" + url.Values{"kind": {f.Kind}, "dir": {f.Dir}, "name": {f.Name}, "v": {"0"}}.Encode()}
+		a.decorate(&it)
+		out = append(out, it)
+	}
+	return out
+}
+
+// decorate 给一项加上收藏标记，以及联网查来的标题和封面（有的话优先用）。
+func (a *lb) decorate(it *Item) {
+	if a.o.Infos == nil {
+		return
+	}
+	info, ok := a.o.Infos.Get(it.Kind, it.Dir, it.ID)
+	if !ok {
+		return
+	}
+	if info.Title != "" {
+		it.Title = info.Title
+	}
+	if info.Cover != "" {
+		it.Cover = "/api/v1/cover?" + url.Values{"kind": {it.Kind}, "dir": {it.Dir}, "name": {it.ID}, "v": {"m" + strconv.FormatInt(info.Updated, 10)}}.Encode()
+	}
+}

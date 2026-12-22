@@ -1,0 +1,148 @@
+/* 定稿样式：深色是中性的近黑底、实色卡片；浅色是淡蓝白底、白色卡片。蓝色只用在能点的东西上。
+   间距只用 4 的倍数，所有可点的东西至少 40px 高，文字行高固定，保证各处对得齐。 */
+
+/* 配色以 YouTube 为底：深色是 #0f0f0f 的近黑底、浅色是纯白底；面板和标签是半透明的灰。
+   主要按钮是反色的药丸（深色下白底黑字、浅色下黑底白字），蓝色只用在链接和“添加”这类文字按钮上；
+   进度条用红色，一眼能看出看到哪了。不铺任何渐变和光晕。 */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f0f0f;
+  --card: #212121;
+  --card-press: #2c2c2c;
+  --field: #121212;
+  --bar: rgba(15, 15, 15, 0.94);
+  --text: #f1f1f1;
+  --dim: #aaaaaa;
+  --acc: #f1f1f1;
+  --acc-text: #3ea6ff;
+  --acc-fill: #3ea6ff;
+  --acc-soft: rgba(62, 166, 255, 0.16);
+  --on-acc: #0f0f0f;
+  --chip: rgba(255, 255, 255, 0.1);
+  --chip-2: rgba(255, 255, 255, 0.2);
+  --line: rgba(255, 255, 255, 0.1);
+  --line-2: rgba(255, 255, 255, 0.2);
+  --edge: transparent;
+  --red: #ff0033;
+  --ok: #4ade80;
+  --ok-soft: rgba(74, 222, 128, 0.14);
+  --warn: #ffd28a;
+  --warn-soft: rgba(255, 170, 60, 0.22);
+  --shadow: none;
+  --glow: none;
+  --pop: #282828;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --card: #f2f2f2;
+  --card-press: #e5e5e5;
+  --field: #ffffff;
+  --bar: rgba(255, 255, 255, 0.96);
+  --text: #0f0f0f;
+  --dim: #606060;
+  --acc: #0f0f0f;
+  --acc-text: #065fd4;
+  --acc-fill: #065fd4;
+  --acc-soft: rgba(6, 95, 212, 0.1);
+  --on-acc: #ffffff;
+  --chip: rgba(0, 0, 0, 0.05);
+  --chip-2: rgba(0, 0, 0, 0.1);
+  --line: rgba(0, 0, 0, 0.1);
+  --line-2: rgba(0, 0, 0, 0.2);
+  --edge: transparent;
+  --red: #e60023;
+  --ok: #1e8e3e;
+  --ok-soft: rgba(30, 142, 62, 0.12);
+  --warn: #9a5200;
+  --warn-soft: rgba(255, 159, 10, 0.18);
+  --shadow: none;
+  --glow: none;
+  --pop: #ffffff;
+}
+
+:root {
+  /* 字体和 Hostower 一致：苹果设备用系统自带的 SF 和苹方，其余设备用随程序自带的 Inter（英文、数字）和思源黑体（中文）；等宽字体是 Geist Mono。 */
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC Variable", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --mono: "Geist Mono Variable", "Noto Sans SC Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --r: 20px;
+  --r-sm: 12px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --tabbar: 58px;
+  --gutter: 16px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.55;
+  font-weight: 400;
+  /* 和 Hostower 一样：字距略收一点，Inter 用单层的 a 和不带斜线的 0；数字默认等宽，列表里才对得齐 */
+  letter-spacing: -0.006em;
+  font-feature-settings: "cv11", "ss01";
+  font-variant-numeric: tabular-nums;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* 浅色的背景光固定在视口上，不跟着内容滚动，也不参与重绘 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--glow);
+  pointer-events: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+svg {
+  flex: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--acc-fill);
+  outline-offset: 2px;
+}
+

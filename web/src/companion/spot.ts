@@ -1,0 +1,53 @@
+// 小葵在别的页面待在哪：每一类页面各记一个位置，只存在这台设备上。
+
+export type Mode = "stand" | "edge" | "tucked"; // 站着 | 扒在屏幕边 | 收起来只剩小把手
+export type Side = "left" | "right";
+export type Cat = "video" | "comic" | "novel" | "page";
+
+/** x、y 是脚底在屏幕里的位置（比例）；扒边和收起时只看 side 和 y（身体中间的高度）。 */
+export interface Spot {
+  mode: Mode;
+  side: Side;
+  x: number;
+  y: number;
+}
+
+const KEY = "aleph.sunny.spot";
+type Saved = { v: 1; at: Record<string, Spot> };
+
+function load(): Saved {
+  try {
+    const m = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
+    if (m && m.v === 1 && m.at) return m;
+  } catch {
+    // 读不出来就当没存过
+  }
+  return { v: 1, at: {} };
+}
+
+// 手机横过来时高度很小，单独记（默认收起），不影响竖着时的位置
+const slot = (cat: Cat) => (window.innerHeight < 500 ? `${cat}-low` : cat);
+const wide = () => window.innerWidth >= 900;
+
+export function defaultSpot(cat: Cat): Spot {
+  if (window.innerHeight < 500) return { mode: "tucked", side: "right", x: 1, y: 0.5 };
+  // 系统开了省流量：先收着，不下载她的模型，点小把手才出来
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return { mode: "tucked", side: "right", x: 1, y: 0.62 };
+  if (cat === "video") return { mode: "stand", side: "right", x: 1, y: 1 };
+  if (wide()) return cat === "page" ? { mode: "stand", side: "right", x: 1, y: 1 } : { mode: "edge", side: "right", x: 1, y: 0.6 };
+  // 手机上看漫画、小说时屏幕几乎被占满：默认收起来
+  return cat === "page" ? { mode: "edge", side: "right", x: 1, y: 0.62 } : { mode: "tucked", side: "right", x: 1, y: 0.45 };
+}
+
+export const spotOf = (cat: Cat): Spot => load().at[slot(cat)] ?? defaultSpot(cat);
+
+export function saveSpot(cat: Cat, s: Spot | null) {
+  const m = load();
+  if (s) m.at[slot(cat)] = s;
+  else delete m.at[slot(cat)];
+  try {
+    localStorage.setItem(KEY, JSON.stringify(m));
+  } catch {
+    // 存不下就只在这一次有效
+  }
+}
