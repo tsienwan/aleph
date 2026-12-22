@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.6.0 (2026-12-23)
+
+- New **Hosts** switch in **Settings → General**. While it's off, the Hosts tab, the Hostower settings, alerts and approval reminders are hidden, and Aleph stops contacting Hostower. New installs start with it off; if you're already connected to Hostower, nothing changes after the update.
+- Setting up a separate Aleph for someone who doesn't manage servers? Start it with `-no-hosts`: the switch itself is gone and Aleph can't connect to Hostower.
+- Turning on Hermes or OpenClaw through Hostower no longer requires connecting Hostower first. Enter its address and approve there; no host data comes back.
+
 ## v0.5.0 (2026-12-23)
 
 - Backups: export an encrypted file, or have one sent to Lumibox every day. Aleph also keeps a daily copy of its own. Before restoring, it shows what the backup contains and saves a copy of what you have now.

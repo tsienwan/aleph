@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.5.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.6.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 ## Features
 
@@ -23,7 +23,7 @@ Current version: **v0.5.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had a
 | Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover next to the original file. |
 | Offline | Save a title to the device and open it without a connection. |
 | Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Review drafts before an agent publishes them. Search past chats and save them as Markdown. |
-| Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up, and tasks dispatched through Hostower. Approval always happens in Hostower. |
+| Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up, and tasks dispatched through Hostower. Approval always happens in Hostower. Off until you turn it on in **Settings → General**. |
 | Sunny | Talks about the scene or page you are on, remembers what you tell her and knows the weather. She uses any OpenAI-compatible model you choose, has a daily spending limit and has no tools, so she can't touch your things. |
 | History | How long you watched and read each day, and what you finished, kept only in your own Aleph. When you can't decide, it picks something for you. |
 | Notices | A bell and push notifications for things that need you, new episodes, finished downloads and new sign-ins. |
@@ -91,6 +91,7 @@ Passkeys, installing to the home screen, offline copies and push notifications a
 | `-public-url` | Public address, for example `https://aleph.example.com` |
 | `-alt-urls` | Other addresses that also open Aleph, separated by spaces or commas, up to 10. For example `https://cn.aleph.example.com`, relayed through a faster machine. Each must use https and be a subdomain of the public address. Passkeys work on all of them; you sign in on each one separately. |
 | `-remux-cache-gb` | Disk space for converted videos (default 20 GB, 0 turns conversion off) |
+| `-no-hosts` | Rules out hosts entirely: no switch, tab or settings for them, and Aleph refuses to connect to Hostower. For an Aleph you set up for someone who doesn't manage servers. |
 | `-reset-login` | Clears the password, authenticator and passkeys, then starts setup again |
 | `ALEPH_KEY` | Environment variable: the passphrase that encrypts tokens on disk. Set it for real use; otherwise the key sits in the data directory. |
 | `ALEPH_MANAGED_BY` | Environment variable: the tool that installed Aleph and handles its updates, for example `hostower`. Aleph then only checks for new versions. |

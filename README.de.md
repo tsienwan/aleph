@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.5.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.6.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 ## Funktionen
 
@@ -23,7 +23,7 @@ Aktuelle Version: **v0.5.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe 
 | Werkdetails | Cover, Inhalt, Besetzung und Bewertungen von TMDB, Bangumi oder Open Library; das Cover lässt sich neben der Originaldatei speichern. |
 | Offline | Werke auf dem Gerät speichern und ohne Verbindung öffnen. |
 | Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. Chats lassen sich durchsuchen und als Markdown speichern. |
-| Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server, mit Warnung bei Ausfall oder wenig Platz, sowie Aufgaben über Hostower. Freigaben erfolgen immer in Hostower. |
+| Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server, mit Warnung bei Ausfall oder wenig Platz, sowie Aufgaben über Hostower. Freigaben erfolgen immer in Hostower. Ausgeblendet, bis du es unter **Einstellungen → Allgemein** einschaltest. |
 | Sunny | Spricht über die aktuelle Szene oder Seite, merkt sich, was du ihr erzählst, und kennt das Wetter. Du wählst ein beliebiges OpenAI-kompatibles Modell, die täglichen Kosten sind begrenzt, und sie hat keine Werkzeuge, kann also nichts anrühren. |
 | Verlauf | Wie lange du jeden Tag schaust und liest und was du beendet hast, nur in deinem eigenen Aleph gespeichert. Wenn du dich nicht entscheiden kannst, wählt er etwas aus. |
 | Hinweise | Glocke und Push-Mitteilungen für alles, was dich braucht, neue Folgen, fertige Downloads und neue Anmeldungen. |
@@ -91,6 +91,7 @@ Passkeys, die Installation auf dem Startbildschirm, Offline-Kopien und Push-Mitt
 | `-public-url` | Öffentliche Adresse, zum Beispiel `https://aleph.example.com` |
 | `-alt-urls` | Weitere Adressen, unter denen sich Aleph öffnen lässt, durch Leerzeichen oder Kommas getrennt, höchstens 10. Zum Beispiel `https://cn.aleph.example.com`, weitergeleitet über einen schnelleren Rechner. Jede muss https verwenden und eine Subdomain der öffentlichen Adresse sein. Passkeys funktionieren auf allen; angemeldet wird auf jeder einzeln. |
 | `-remux-cache-gb` | Speicherplatz für umgewandelte Videos (Standard 20 GB, 0 schaltet die Umwandlung ab) |
+| `-no-hosts` | Schließt Hosts ganz aus: kein Schalter, kein Tab, keine Einstellungen, und Aleph verbindet sich nicht mit Hostower. Für ein Aleph, das du für jemanden einrichtest, der keine Server verwaltet. |
 | `-reset-login` | Löscht Passwort, Authenticator und Passkeys und beginnt die Einrichtung neu |
 | `ALEPH_KEY` | Umgebungsvariable: die Passphrase, mit der Tokens verschlüsselt werden. Im echten Betrieb setzen, sonst liegt der Schlüssel im Datenverzeichnis. |
 | `ALEPH_MANAGED_BY` | Umgebungsvariable: das Werkzeug, das Aleph installiert hat und aktualisiert, zum Beispiel `hostower`. Aleph sucht dann nur nach neuen Versionen. |

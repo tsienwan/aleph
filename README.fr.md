@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.5.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.6.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 ## Fonctionnalités
 
@@ -23,7 +23,7 @@ Version actuelle : **v0.5.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit d
 | Fiches des œuvres | Affiches, résumés, distribution et notes depuis TMDB, Bangumi ou Open Library ; l'affiche peut être enregistrée à côté du fichier d'origine. |
 | Hors ligne | Enregistrez une œuvre sur l'appareil et ouvrez-la sans connexion. |
 | Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés, répondez à leurs questions et approuvez vous-même les étapes risquées. Vous relisez les brouillons avant qu'un agent ne les publie. Les discussions se recherchent et s'enregistrent en Markdown. |
-| Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein, et tâches envoyées par Hostower. L'approbation se fait toujours dans Hostower. |
+| Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein, et tâches envoyées par Hostower. L'approbation se fait toujours dans Hostower. Masqué tant que vous ne l'activez pas dans **Réglages → Général**. |
 | Sunny | Elle parle de la scène ou de la page en cours, se souvient de ce que vous lui dites et connaît la météo. Vous choisissez son modèle (compatible OpenAI), ses dépenses quotidiennes sont plafonnées et elle n'a aucun outil : elle ne peut rien toucher. |
 | Historique | Votre temps de visionnage et de lecture par jour, et ce que vous avez terminé, conservés uniquement dans votre Aleph. En cas d'hésitation, il choisit pour vous. |
 | Alertes | Une cloche et des notifications push pour ce qui vous attend, les nouveaux épisodes, les téléchargements terminés et les nouvelles connexions. |
@@ -91,6 +91,7 @@ Les passkeys, l'installation sur l'écran d'accueil, les copies hors ligne et le
 | `-public-url` | Adresse publique, par exemple `https://aleph.example.com` |
 | `-alt-urls` | Autres adresses qui ouvrent aussi Aleph, séparées par des espaces ou des virgules, 10 au maximum. Par exemple `https://cn.aleph.example.com`, relayée par une machine plus rapide. Chacune doit être en https et être un sous-domaine de l'adresse publique. Les passkeys fonctionnent sur toutes ; la connexion se fait séparément sur chacune. |
 | `-remux-cache-gb` | Espace disque pour les vidéos converties (20 Go par défaut, 0 désactive la conversion) |
+| `-no-hosts` | Exclut totalement les hôtes : ni interrupteur, ni onglet, ni réglages, et Aleph refuse de se connecter à Hostower. Pour un Aleph installé pour quelqu'un qui ne gère pas de serveurs. |
 | `-reset-login` | Efface le mot de passe, l'authentification et les passkeys, puis relance la configuration |
 | `ALEPH_KEY` | Variable d'environnement : la phrase secrète qui chiffre les jetons. À définir pour un usage réel ; sinon la clé reste dans le dossier de données. |
 | `ALEPH_MANAGED_BY` | Variable d'environnement : l'outil qui a installé Aleph et gère ses mises à jour, par exemple `hostower`. Aleph se contente alors de vérifier s'il existe une nouvelle version. |
