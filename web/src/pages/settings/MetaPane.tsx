@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { send, useGet } from "../../api";
+import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { Danger, ErrorLine, FormActions, Status } from "./parts";
 
@@ -12,7 +13,7 @@ export function MetaPane({ onSaved }: { onSaved: () => void }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const put = async (value: string) => {
+  const put = async (value: string, fail: (msg: string) => void = setError) => {
     setBusy(true);
     setError(null);
     try {
@@ -24,7 +25,7 @@ export function MetaPane({ onSaved }: { onSaved: () => void }) {
       setKey("");
       onSaved();
     } catch (err) {
-      setError((err as Error).message);
+      fail((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -39,15 +40,9 @@ export function MetaPane({ onSaved }: { onSaved: () => void }) {
             <span>{t("电影和剧集")}</span>
           </span>
           <Status ok={has}>{has ? t("已填密钥") : t("没填密钥")}</Status>
-          {!editing && (
-            <button
-              type="button"
-              className="btn btn-soft btn-sm"
-              onClick={() => setEditing(true)}
-            >
-              {has ? t("换密钥") : t("填密钥")}
-            </button>
-          )}
+          <button type="button" className="btn btn-soft btn-sm" onClick={() => (setKey(""), setError(null), setEditing(true))}>
+            {has ? t("换密钥") : t("填密钥")}
+          </button>
         </div>
         <div className="set-row">
           <span className="row-text">
@@ -64,9 +59,22 @@ export function MetaPane({ onSaved }: { onSaved: () => void }) {
           <Status ok>{t("不用密钥")}</Status>
         </div>
       </div>
+      <p className="set-foot">
+        {t(
+          "选定的封面和简介存在 Aleph 这边；令牌能写时，封面还会存一份到 Lumibox 里作品旁边（视频文件旁边叫“文件名-poster.jpg”，剧集文件夹里叫“poster.jpg”），以后不用再联网下载，别的播放器也认。已有的图不会被覆盖。",
+        )}
+      </p>
+      {has && (
+        <Danger
+          title={t("删掉 TMDB 密钥")}
+          disabled={busy}
+          onClick={async () => (await ask(t("删掉 TMDB 密钥？已经查好的封面和简介还在。"), t("删除"), { danger: true })) && put("", toast.error)}
+        />
+      )}
       {editing && (
+        <Sheet title={t("TMDB 密钥")} keep onClose={() => setEditing(false)}>
         <form
-          className="set-form set-form-gap"
+          className="set-form"
           onSubmit={(e) => {
             e.preventDefault();
             put(key);
@@ -97,19 +105,7 @@ export function MetaPane({ onSaved }: { onSaved: () => void }) {
             onCancel={() => setEditing(false)}
           />
         </form>
-      )}
-      {!editing && <ErrorLine error={error} />}
-      <p className="set-foot">
-        {t(
-          "选定的封面和简介存在 Aleph 这边；令牌能写时，封面还会存一份到 Lumibox 里作品旁边（视频文件旁边叫“文件名-poster.jpg”，剧集文件夹里叫“poster.jpg”），以后不用再联网下载，别的播放器也认。已有的图不会被覆盖。",
-        )}
-      </p>
-      {has && !editing && (
-        <Danger
-          title={t("删掉 TMDB 密钥")}
-          disabled={busy}
-          onClick={() => put("")}
-        />
+        </Sheet>
       )}
     </>
   );

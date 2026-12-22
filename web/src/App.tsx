@@ -5,6 +5,7 @@ import { Broken } from "./components/Broken";
 import { useLang } from "./i18n";
 import { Shell } from "./components/Shell";
 import { CodePrompt } from "./components/CodePrompt";
+import { Dialogs } from "./components/Sheet";
 import { Login, Setup } from "./pages/Auth";
 import Home from "./pages/Home";
 import { SunnyLayer } from "./companion/SunnyLayer";
@@ -88,6 +89,7 @@ export default function App() {
     <PlayerProvider key={lang}>
       <Prefetch />
       <CodePrompt />
+      <Dialogs />
       <Broken quiet>
         <SunnyLayer chat={!!boot.services?.sunny} eye={!!boot.services?.sunny_eye} />
       </Broken>

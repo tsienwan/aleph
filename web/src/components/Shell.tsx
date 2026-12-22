@@ -213,21 +213,26 @@ function BellButton() {
 function Guide() {
   const { pathname, search } = useLocation();
   const kind = new URLSearchParams(search).get("kind") ?? "video";
+  const inMedia = pathname === "/media";
   return (
     <nav className="guide" aria-label={t("主导航")}>
       {tabs.map(({ to, label, icon: Icon, end }) => (
-        <div key={to}>
+        // 底色只给最具体的那一项：选中“视频”时，“媒体”只加粗
+        <div key={to} className={to === "/media" && inMedia ? "gi-box gi-open" : "gi-box"}>
           <NavLink to={to} end={end} className="gi" title={t(label)}>
             <Icon size={20} strokeWidth={1.8} aria-hidden />
             <span>{t(label)}</span>
           </NavLink>
-          {to === "/media" &&
-            mediaKinds.map((m) => (
-              <Link key={m.key} to={`/media?kind=${m.key}`} className={`gi gi-sub${pathname === "/media" && kind === m.key ? " active" : ""}`}>
-                <m.icon size={18} strokeWidth={1.8} aria-hidden />
-                <span>{t(m.label)}</span>
-              </Link>
-            ))}
+          {to === "/media" && (
+            <div className="gi-subs">
+              {mediaKinds.map((m) => (
+                <Link key={m.key} to={`/media?kind=${m.key}`} aria-current={inMedia && kind === m.key ? "page" : undefined} className={`gi gi-sub${inMedia && kind === m.key ? " active" : ""}`}>
+                  <m.icon size={18} strokeWidth={1.8} aria-hidden />
+                  <span>{t(m.label)}</span>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       ))}
       <div className="gsp" />

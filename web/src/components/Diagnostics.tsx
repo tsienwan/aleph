@@ -3,6 +3,7 @@ import { CircleCheck, CircleMinus, CircleX, LoaderCircle, TriangleAlert } from "
 import { get } from "../api";
 import { humanSize } from "../files";
 import { t, tError } from "../i18n";
+import { toast } from "./Sheet";
 
 // 连接诊断：一键检查连着的服务、ffmpeg 和数据目录。不自动跑，因为检查 Hostower 的 MCP 令牌会在 Hostower 留一条审计。
 
@@ -111,14 +112,12 @@ function detail(c: Check): string {
 export function DiagnosticsCard() {
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const run = async () => {
     setBusy(true);
-    setError(null);
     try {
       setResult(await get<Result>("/diagnostics"));
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -126,6 +125,17 @@ export function DiagnosticsCard() {
 
   return (
     <>
+      <div className="set-group diag-run">
+        <div className="set-row">
+          <span className="row-text">
+            <strong>{t("检查连着的服务和数据目录")}</strong>
+            <span>{t("只读，不改设置；查 Hostower 的 MCP 令牌会在 Hostower 留一条审计记录。")}</span>
+          </span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={run} disabled={busy}>
+            {busy && <LoaderCircle size={16} className="spin" aria-hidden />} {result ? t("再查一次") : t("开始检查")}
+          </button>
+        </div>
+      </div>
       {result && (
         <div className="card list diag">
           {result.checks.map((c) => {
@@ -174,19 +184,6 @@ export function DiagnosticsCard() {
           )}
         </div>
       )}
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="diag-actions">
-        <button type="button" className="btn btn-soft" onClick={run} disabled={busy}>
-          {busy && <LoaderCircle size={16} className="spin" aria-hidden />} {result ? t("再查一次") : t("开始检查")}
-        </button>
-      </div>
-      <p className="form-hint">
-        {t("检查连着的服务能不能连上、令牌能不能用、要多久，视频转换能不能用，以及数据目录占了多少地方。检查只读，不改设置；查 Hostower 的 MCP 令牌会在 Hostower 留一条审计记录。")}
-      </p>
     </>
   );
 }

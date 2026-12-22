@@ -1,6 +1,7 @@
 import { ChevronRight, KeyRound, PackageSearch } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
+import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { Danger, ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Tile } from "./parts";
 
@@ -22,7 +23,7 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (p: Promise<IndexerConf>) => {
+  const run = async (p: Promise<IndexerConf>, fail: (msg: string) => void = setError) => {
     setBusy(true);
     setError(null);
     try {
@@ -31,16 +32,16 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
       setKey("");
       onSaved();
     } catch (err) {
-      setError((err as Error).message);
+      fail((err as Error).message);
     } finally {
       setBusy(false);
     }
   };
   if (loaded.error) return <ErrorLine error={loaded.error} />;
   if (!conf) return null;
-  if (editing) {
-    const same = conf.connected && url === conf.url;
-    return (
+  const same = conf.connected && url === conf.url;
+  const sheet = editing && (
+    <Sheet title={t("连接资源索引")} keep onClose={() => setEditing(false)}>
       <form
         className="set-form"
         onSubmit={(e) => {
@@ -60,10 +61,11 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
         <ErrorLine error={error} />
         <FormActions busy={busy} busyLabel={t("正在连接…")} label={t("连接")} onCancel={() => setEditing(false)} />
       </form>
-    );
-  }
+    </Sheet>
+  );
   const edit = () => {
     setUrl(conf.url);
+    setKey("");
     setError(null);
     setEditing(true);
   };
@@ -82,6 +84,7 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
           </button>
         </div>
         <p className="set-foot">{t("Aleph 自己不带任何资源站。找哪些站由你在 Prowlarr 或 Jackett 里加；没有的话，先在自己的服务器上装一个。")}</p>
+        {sheet}
       </>
     );
   }
@@ -98,13 +101,13 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
           </>
         }
       />
-      <ErrorLine error={error} />
       <Danger
         title={t("断开连接")}
         hint={t("删掉 Aleph 里保存的地址和密钥")}
         disabled={busy}
-        onClick={() => window.confirm(t("断开资源搜索？")) && run(send<IndexerConf>("DELETE", "/settings/indexer"))}
+        onClick={async () => (await ask(t("断开资源搜索？"), t("断开"), { danger: true })) && run(send<IndexerConf>("DELETE", "/settings/indexer"), toast.error)}
       />
+      {sheet}
     </>
   );
 }

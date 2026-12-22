@@ -7,6 +7,9 @@ import { PLATFORMS, platformName } from "../../draft";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
 import { takeHandoff } from "../../companion/talk";
+import { FilePick } from "../../components/FilePick";
+import { useFit } from "../../components/fit";
+import { toast } from "../../components/Sheet";
 import { k, t, tError } from "../../i18n";
 import { EFFORTS, MAX_FILE, MAX_FILES, fileURL, isImage, size } from "./Messages";
 
@@ -45,6 +48,8 @@ function uploadOne(file: File, onProgress: (f: number) => void): Promise<Attachm
 function Menu({ label, icon, value, className = "", children }: { label: string; icon: React.ReactNode; value: string; className?: string; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  useFit(pop, open);
   useEffect(() => {
     if (!open) return;
     const off = (e: PointerEvent) => {
@@ -66,7 +71,7 @@ function Menu({ label, icon, value, className = "", children }: { label: string;
         <ChevronDown size={14} aria-hidden />
       </button>
       {open && (
-        <div className="mpick-menu" role="menu" aria-label={label}>
+        <div className="mpick-menu" ref={pop} role="menu" aria-label={label}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -167,9 +172,7 @@ export function Composer({
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [drag, setDrag] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -187,10 +190,9 @@ export function Composer({
   }, [seed]);
 
   const add = (list: FileList | File[]) => {
-    setNote(null);
     const files = Array.from(list);
     const room = MAX_FILES - uploads.length;
-    if (files.length > room) setNote(t("一条消息最多带 10 个文件。"));
+    if (files.length > room) toast.error(t("一条消息最多带 10 个文件。"));
     for (const f of files.slice(0, Math.max(room, 0))) {
       const key = `${Date.now()}-${Math.random()}`;
       if (f.size > MAX_FILE) {
@@ -217,7 +219,6 @@ export function Composer({
     if (await onSend(text.trim(), ready)) {
       setText("");
       setUploads([]);
-      setNote(null);
     }
     setBusy(false);
   };
@@ -292,21 +293,17 @@ export function Composer({
           }
         }}
       />
-      {note && <p className="composer-note">{note}</p>}
       <div className="composer-bar">
-        <input
-          ref={input}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
+        <FilePick
+          className="composer-tool"
+          label={t("添加图片或文件")}
+          onPick={(e) => {
             if (e.target.files) add(e.target.files);
             e.target.value = "";
           }}
-        />
-        <button type="button" className="composer-tool" aria-label={t("添加图片或文件")} title={t("添加图片或文件")} onClick={() => input.current?.click()}>
+        >
           <Paperclip size={18} aria-hidden />
-        </button>
+        </FilePick>
         {agents.length > 1 && (
           <Menu label={t("选择 Agent")} icon={<Bot size={14} aria-hidden />} value={AGENT_NAMES[agent]}>
             {(close) =>

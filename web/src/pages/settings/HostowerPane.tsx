@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { send, useGet } from "../../api";
 import type { HostowerSettings } from "../../api";
+import { Sheet, ask, toast } from "../../components/Sheet";
 import { Pill } from "../../components/ui";
 import { t } from "../../i18n";
 import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
@@ -22,7 +23,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (p: Promise<HostowerSettings>) => {
+  const run = async (p: Promise<HostowerSettings>, fail: (msg: string) => void = setError) => {
     setBusy(true);
     setError(null);
     try {
@@ -32,42 +33,22 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
       setMcp("");
       onSaved();
     } catch (err) {
-      setError((err as Error).message);
+      fail((err as Error).message);
     } finally {
       setBusy(false);
     }
   };
   if (!conf) return null;
-  if (!conf.connected && !editing) {
-    return (
-      <>
-        <div className="set-group">
-          <div className="set-row set-state">
-            <Tile icon={Server} />
-            <span className="row-text">
-              <strong>Hostower</strong>
-              <span>{t("连上之后能看主机、派任务")}</span>
-            </span>
-            <Status ok={false}>{t("未连接")}</Status>
-          </div>
-        </div>
-        <Label>{t("连接方式")}</Label>
-        <div className="set-group">
-          <button type="button" className="set-row set-row-btn" onClick={() => setEditing(true)}>
-            <Tile icon={KeyRound} />
-            <span className="row-text">
-              <strong>{t("填地址和令牌")}</strong>
-              <span>{t("要用到两个令牌，都在 Hostower 的网页上签发")}</span>
-            </span>
-            <ChevronRight size={18} aria-hidden className="set-chev" />
-          </button>
-        </div>
-      </>
-    );
-  }
-  if (editing) {
-    const same = conf.connected && url === conf.url;
-    return (
+  const edit = () => {
+    setUrl(conf.url);
+    setMetrics("");
+    setMcp("");
+    setError(null);
+    setEditing(true);
+  };
+  const same = conf.connected && url === conf.url;
+  const sheet = editing && (
+    <Sheet title={t("连接 Hostower")} keep onClose={() => setEditing(false)}>
       <form
         className="set-form"
         onSubmit={(e) => {
@@ -132,6 +113,34 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
           onCancel={() => setEditing(false)}
         />
       </form>
+    </Sheet>
+  );
+  if (!conf.connected) {
+    return (
+      <>
+        <div className="set-group">
+          <div className="set-row set-state">
+            <Tile icon={Server} />
+            <span className="row-text">
+              <strong>Hostower</strong>
+              <span>{t("连上之后能看主机、派任务")}</span>
+            </span>
+            <Status ok={false}>{t("未连接")}</Status>
+          </div>
+        </div>
+        <Label>{t("连接方式")}</Label>
+        <div className="set-group">
+          <button type="button" className="set-row set-row-btn" onClick={edit}>
+            <Tile icon={KeyRound} />
+            <span className="row-text">
+              <strong>{t("填地址和令牌")}</strong>
+              <span>{t("要用到两个令牌，都在 Hostower 的网页上签发")}</span>
+            </span>
+            <ChevronRight size={18} aria-hidden className="set-chev" />
+          </button>
+        </div>
+        {sheet}
+      </>
     );
   }
   return (
@@ -139,10 +148,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
       <ServiceHead
         icon={Server}
         title={conf.url}
-        onEdit={() => {
-          setUrl(conf.url);
-          setEditing(true);
-        }}
+        onEdit={edit}
         facts={<Status ok>{t("已连接")}</Status>}
       />
       <Label>{t("令牌")}</Label>
@@ -162,19 +168,16 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
           <Pill ok={conf.mcp}>{conf.mcp ? t("已填") : t("没填")}</Pill>
         </div>
       </div>
-      <ErrorLine error={error} />
       <Danger
         title={t("断开连接")}
         hint={t("删掉 Aleph 里保存的 Hostower 令牌")}
         disabled={busy}
-        onClick={() =>
-          window.confirm(
-            t(
-              "断开后，Aleph 会删掉保存的 Hostower 令牌。Hostower 里的令牌要你自己去停用或吊销。",
-            ),
-          ) && run(send<HostowerSettings>("DELETE", "/settings/hostower"))
+        onClick={async () =>
+          (await ask(t("断开后，Aleph 会删掉保存的 Hostower 令牌。Hostower 里的令牌要你自己去停用或吊销。"), t("断开"), { danger: true })) &&
+          run(send<HostowerSettings>("DELETE", "/settings/hostower"), toast.error)
         }
       />
+      {sheet}
     </>
   );
 }
@@ -265,7 +268,7 @@ export function HostowerRow({
 }: {
   kind: string;
   onDone: (key: string, r: LinkResult) => void;
-  onError: (error: string | null) => void;
+  onError: (error: string) => void;
 }) {
   const ho = useGet<HostowerSettings>("/settings/hostower");
   const [state, setState] = useState<"idle" | "open" | "wait">("idle");
@@ -295,7 +298,6 @@ export function HostowerRow({
     );
   }
   const start = async () => {
-    onError(null);
     setState("open");
     const key = randomKey(); // 64 位十六进制，符合 Hostower 对密钥格式的要求
     const r = await linkAgent(h.url, kind, key, () => setState("wait"));

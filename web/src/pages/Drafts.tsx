@@ -6,6 +6,7 @@ import { CopyButton } from "../components/Markdown";
 import { SheetHead, useSheet } from "../components/Reader";
 import { Empty, Segments } from "../components/ui";
 import { LIMITS, PLATFORMS, platformName, plainText, splitTags, type Draft, type DraftContent, type DraftStatus, type Platform } from "../draft";
+import { ask, toast } from "../components/Sheet";
 import { ago, t } from "../i18n";
 
 // 发布草稿页：列表和编辑。草稿由 Agent 写、你来改；点“确认发布”之后，Aleph 才把这一版原样交回给写它的 Agent，
@@ -152,13 +153,12 @@ function Editor({ id }: { id: string }) {
 
   const save = async (): Promise<Draft | null> => {
     setBusy("save");
-    setError(null);
     try {
       const r = await send<{ draft: Draft }>("PUT", `/drafts/${encodeURIComponent(id)}`, content);
       load(r.draft);
       return r.draft;
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
       return null;
     } finally {
       setBusy(null);
@@ -169,37 +169,35 @@ function Editor({ id }: { id: string }) {
     const d = dirty ? await save() : draft;
     if (!d) return;
     setBusy("confirm");
-    setError(null);
     try {
       const r = await send<{ draft: Draft; chat: string }>("POST", `/drafts/${encodeURIComponent(id)}/confirm`, { ver: d.ver });
       setAsking(false);
       navigate(`/agent?c=${encodeURIComponent(r.chat)}`);
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
       setBusy(null);
     }
   };
 
   const markDone = async () => {
     setBusy("done");
-    setError(null);
     try {
       const r = await send<{ draft: Draft }>("POST", `/drafts/${encodeURIComponent(id)}/published`, { link: link.trim() });
       load(r.draft);
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     }
     setBusy(null);
   };
 
   const remove = async () => {
-    if (!window.confirm(t("删掉这份草稿？"))) return;
+    if (!(await ask(t("删掉这份草稿？"), t("删除"), { danger: true }))) return;
     setBusy("delete");
     try {
       await send("DELETE", `/drafts/${encodeURIComponent(id)}`);
       navigate("/drafts", { replace: true });
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
       setBusy(null);
     }
   };
@@ -277,11 +275,6 @@ function Editor({ id }: { id: string }) {
             <small className="form-hint">{t("一行一个，发布时由 Agent 下载后上传。")}</small>
           </label>
         </fieldset>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
         <div className="draft-bar">
           {!locked && (
             <button type="submit" className="btn btn-soft" disabled={!dirty || busy !== null}>
@@ -302,7 +295,7 @@ function Editor({ id }: { id: string }) {
         {draft.status === "confirmed" && dirty && <p className="form-hint">{t("已经交给 Agent 的那一版不会跟着变；改完要重新确认，Agent 才会收到新的一版。")}</p>}
       </form>
 
-      {asking && <ConfirmSheet platform={form.platform} dirty={dirty} busy={busy === "confirm" || busy === "save"} error={error} onConfirm={confirm} onClose={() => setAsking(false)} />}
+      {asking && <ConfirmSheet platform={form.platform} dirty={dirty} busy={busy === "confirm" || busy === "save"} onConfirm={confirm} onClose={() => setAsking(false)} />}
     </div>
   );
 }
@@ -319,7 +312,7 @@ function Count({ n, max }: { n: number; max?: number }) {
   return <small className={max && n > max ? "draft-count draft-over" : "draft-count"}>{max ? `${n} / ${max}` : n}</small>;
 }
 
-function ConfirmSheet({ platform, dirty, busy, error, onConfirm, onClose }: { platform: Platform; dirty: boolean; busy: boolean; error: string | null; onConfirm: () => void; onClose: () => void }) {
+function ConfirmSheet({ platform, dirty, busy, onConfirm, onClose }: { platform: Platform; dirty: boolean; busy: boolean; onConfirm: () => void; onClose: () => void }) {
   const ref = useSheet();
   return (
     <dialog ref={ref} className="sheet confirm-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
@@ -327,11 +320,6 @@ function ConfirmSheet({ platform, dirty, busy, error, onConfirm, onClose }: { pl
         <SheetHead title={t("确认发布到{p}？", { p: platformName(platform) })} onClose={onClose} />
         <p className="confirm-text">{t("确认之后，Aleph 会把这一版原样发给写它的 Agent，由它用自己的工具发布。发出去之后要撤回，得你自己到平台上删。")}</p>
         {dirty && <p className="form-hint">{t("还有没保存的修改，会先保存再发。")}</p>}
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
         <div className="sheet-actions">
           <button type="button" className="btn btn-soft" onClick={onClose} disabled={busy}>
             {t("再看看")}

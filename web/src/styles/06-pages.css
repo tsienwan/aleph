@@ -678,7 +678,7 @@
   }
 
   .topbar {
-    padding: 0 16px 0 12px;
+    padding: var(--safe-t) 16px 0 12px;
     gap: 4px;
   }
 
@@ -707,34 +707,45 @@
 
   .guide {
     position: fixed;
-    top: var(--topbar);
+    top: calc(var(--topbar) + var(--safe-t));
     left: 0;
     bottom: 0;
     z-index: 15;
     display: flex;
     flex-direction: column;
+    gap: 4px;
     width: var(--guide);
     padding: 8px 12px 16px;
     overflow-y: auto;
   }
 
+  .gi-box,
+  .gi-subs {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
   .gi {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: 18px;
     height: 40px;
     padding: 0 12px;
-    border-radius: 10px;
+    border-radius: 12px;
+    color: var(--dim);
     font-size: 14px;
     white-space: nowrap;
   }
 
   .gi:hover {
-    background: var(--chip);
+    background: color-mix(in srgb, var(--chip) 55%, transparent);
+    color: var(--text);
   }
 
   .gi.active {
-    background: var(--chip);
+    background: var(--chip-2);
+    color: var(--text);
     font-weight: 600;
   }
 
@@ -743,9 +754,23 @@
     fill-opacity: 0.16;
   }
 
+  /* 展开着下一级时，上一级只加粗，不铺底色 */
+  .shell:not(.guide-mini) .gi-open > .gi.active:not(:hover) {
+    background: none;
+  }
+
+  /* 下一级往里缩，左边一条细线对着上一级的图标 */
+  .gi-subs {
+    margin-left: 21px;
+    padding-left: 10px;
+    border-left: 1px solid var(--line);
+  }
+
   .gi-sub {
+    gap: 12px;
     height: 36px;
-    padding-left: 52px;
+    padding: 0 12px;
+    font-size: 13.5px;
   }
 
   .gsp {
@@ -753,7 +778,7 @@
   }
 
   .main {
-    padding: var(--topbar) 0 40px var(--guide);
+    padding: calc(var(--topbar) + var(--safe-t)) 0 40px var(--guide);
   }
 
   .guide-mini .guide {
@@ -770,7 +795,7 @@
     font-size: 10.5px;
   }
 
-  .guide-mini .gi-sub {
+  .guide-mini .gi-subs {
     display: none;
   }
 
@@ -787,7 +812,7 @@
 
   .chips-sticky,
   :root[data-topbar="hidden"] .chips-sticky {
-    top: var(--topbar);
+    top: calc(var(--topbar) + var(--safe-t));
   }
 
   .chips-sticky.only-mobile {
@@ -938,8 +963,12 @@
     font-size: 10.5px;
   }
 
-  .shell:not(.guide-mini) .gi-sub {
+  .shell:not(.guide-mini) .gi-subs {
     display: none;
+  }
+
+  .shell:not(.guide-mini) .gi-open > .gi.active:not(:hover) {
+    background: var(--chip-2);
   }
 
   .shell:not(.guide-mini) .main {

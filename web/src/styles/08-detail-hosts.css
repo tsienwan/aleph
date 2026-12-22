@@ -221,12 +221,19 @@ a.shelf-head:active {
 @media (max-width: 899px) {
   :root {
     --tabbar: 72px;
+    /* 让开屏幕底部的横条就行，不用整段安全区再加边距 */
+    --bar-gap: max(10px, calc(var(--safe-b) - 10px));
+    --dock: calc(62px + var(--bar-gap));
+  }
+
+  :root[data-short] {
+    --bar-gap: 2px;
   }
 
   .tabbar {
     left: 16px;
     right: 16px;
-    bottom: calc(var(--safe-b) + 10px);
+    bottom: var(--bar-gap);
     gap: 2px;
     height: 62px;
     padding: 5px;
@@ -264,14 +271,14 @@ a.shelf-head:active {
   }
 
   .main {
-    padding-bottom: calc(var(--tabbar) + 24px + var(--safe-b));
+    padding-bottom: calc(var(--dock) + 24px);
   }
 
   /* 小窗：浮在页签栏上面的圆角卡片 */
   .mini {
     left: 10px;
     right: 10px;
-    bottom: calc(var(--tabbar) + var(--safe-b) + 6px);
+    bottom: calc(var(--dock) + 6px);
     height: 64px;
     padding: 0 6px 0 8px;
     overflow: hidden;
@@ -288,7 +295,7 @@ a.shelf-head:active {
   }
 
   .has-mini .main {
-    padding-bottom: calc(var(--tabbar) + 70px + 24px + var(--safe-b));
+    padding-bottom: calc(var(--dock) + 70px + 24px);
   }
 
   /* 分类：纯文字，选中的用药丸框起来 */

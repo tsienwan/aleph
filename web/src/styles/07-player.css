@@ -431,7 +431,7 @@
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--tabbar) + var(--safe-b));
+  bottom: var(--dock);
   z-index: 19;
   display: flex;
   align-items: center;
@@ -519,7 +519,7 @@
 }
 
 .has-mini .main {
-  padding-bottom: calc(var(--tabbar) + 60px + 24px + var(--safe-b));
+  padding-bottom: calc(var(--dock) + 60px + 24px);
 }
 
 @media (min-width: 900px) {

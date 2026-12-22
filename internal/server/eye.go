@@ -193,7 +193,7 @@ func (s *sunny) setEye(w http.ResponseWriter, r *http.Request) {
 	}
 	cur := s.o.Store.Sunny()
 	if cur.URL == "" {
-		writeErr(w, http.StatusConflict, "sunny_off", "还没有给小葵接上聊天用的模型。")
+		writeErr(w, http.StatusConflict, "sunny_off", "还没有接上聊天用的模型。")
 		return
 	}
 	next := store.Eye{URL: cur.URL, Key: cur.Key, Model: strings.TrimSpace(in.Model), InPrice: in.InPrice, OutPrice: in.OutPrice}

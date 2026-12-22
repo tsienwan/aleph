@@ -177,6 +177,9 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
             <button type="button" onClick={() => navigate("/settings/sunny")}>
               {t("去设置")}
             </button>
+            <button type="button" onClick={() => ctl.closeChat()}>
+              {t("知道了")}
+            </button>
           </div>
         </div>
       ) : (
@@ -250,6 +253,8 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
           </button>
         )}
       </div>
+      {/* 没接模型时聊不了，不摆输入框 */}
+      {ready && (
       <form
         className="sunny-cap"
         onSubmit={(e) => {
@@ -267,7 +272,6 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
           placeholder={t("跟小葵说点什么…")}
           aria-label={t("跟小葵说点什么…")}
           value={text}
-          disabled={!ready}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation(); // 播放器和漫画的快捷键别跟着动
@@ -319,17 +323,16 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
                 {t("清空这次聊天")}
               </button>
             )}
-            {ready && (
-              <button type="button" role="menuitem" className="menu-item" onClick={() => navigate("/settings/memory")}>
-                {t("她记得的事")}
-              </button>
-            )}
+            <button type="button" role="menuitem" className="menu-item" onClick={() => navigate("/settings/memory")}>
+              {t("记忆")}
+            </button>
             <button type="button" role="menuitem" className="menu-item" onClick={() => navigate("/settings/sunny")}>
-              {t("小葵的设置")}
+              {t("角色设置")}
             </button>
           </div>
         )}
       </form>
+      )}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { Empty } from "../components/ui";
 import { parseDraft } from "../draft";
 import type { Platform } from "../draft";
 import { haptic } from "../haptics";
+import { ask } from "../components/Sheet";
 import { t } from "../i18n";
 import { ChatList, ChatTitle } from "./agent/ChatList";
 import { AGENT_NAMES, Composer, Welcome } from "./agent/Composer";
@@ -218,7 +219,7 @@ export default function Agent() {
   };
 
   const remove = async () => {
-    if (!chat || !window.confirm(t("删掉这个对话？只删 Aleph 里的记录，Agent 那边的会话不动。"))) return;
+    if (!chat || !(await ask(t("删掉这个对话？只删 Aleph 里的记录，Agent 那边的会话不动。"), t("删除"), { danger: true }))) return;
     try {
       await send("DELETE", `/chats/${encodeURIComponent(chat.id)}`);
       setParams({});

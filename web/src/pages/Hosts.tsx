@@ -6,6 +6,7 @@ import type { Classified, Host, HostTask, HostsData } from "../api";
 import { HostHead, HostRow, Summary, sortHosts } from "../components/HostRow";
 import { Empty, Page, Section } from "../components/ui";
 import { haptic } from "../haptics";
+import { ask, toast } from "../components/Sheet";
 import { ago, k, t } from "../i18n";
 
 // 主机页：上半部分是只读的主机状态（Hostower 的指标令牌），下半部分是派到 Hostower 的任务（MCP 令牌）。
@@ -196,13 +197,17 @@ function Dispatch({ hosts, onDone, onClose }: { hosts: Host[]; onDone: (task: Ho
         <span>{t("为什么要执行")}</span>
         <input maxLength={500} required placeholder={t("批准的人会看到这句话")} value={intent} onChange={(e) => setIntent(e.target.value)} />
       </label>
-      {checked && (
-        <div className="check" role="status">
+      {/* 等级显示在原来那句说明的位置上，检查完按钮不会被顶下去 */}
+      <div className="dispatch-say" role="status">
+      {checked ? (
+        <div className="check">
           <span className={`lv lv-${checked.level}`}>{checked.level}</span>
           <span>{t(levelHint[checked.level] ?? checked.meaning)}</span>
         </div>
-      )}
+      ) : (
       <p className="form-hint">{t("Hostower 会给每条命令判级：只读的直接执行，其余的要在 Hostower 的网页上批准。Aleph 不能批准任何请求。")}</p>
+      )}
+      </div>
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -233,7 +238,6 @@ export default function Hosts() {
   const [taskError, setTaskError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [dispatching, setDispatching] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   // 打开过 Hostower 批准页的任务：回到 Aleph 时查一次结果。存在 sessionStorage 里，
   // 这样批准页在同一个标签页里打开、回来时页面重新加载了也还记得。
   const away = useRef(new Set<string>(readAway()));
@@ -289,7 +293,7 @@ export default function Hosts() {
     checking.current = true;
     const ids = [...away.current];
     away.current.clear();
-    setNotice(t("回到了 Aleph，正在查结果…"));
+    toast.ok(t("回到了 Aleph，正在查结果…"));
     for (const id of ids) {
       try {
         const { task } = await get<{ task: HostTask }>(`/hosts/tasks/${encodeURIComponent(id)}`);
@@ -302,7 +306,6 @@ export default function Hosts() {
       }
     }
     saveAway(away.current);
-    setNotice(null);
     checking.current = false;
   }, [follow]);
 
@@ -395,11 +398,6 @@ export default function Hosts() {
             </button>
           }
         >
-          {notice && (
-            <p className="dim" role="status">
-              {notice}
-            </p>
-          )}
           {taskError && <p className="form-error">{taskError}</p>}
           {tasks && tasks.length === 0 && <p className="dim">{t("还没有派过任务。")}</p>}
           {tasks && tasks.length > 0 && (
@@ -415,11 +413,11 @@ export default function Hosts() {
                     saveAway(away.current);
                   }}
                   onCancel={async () => {
-                    if (!window.confirm(t("取消这个还在等批准的任务？"))) return;
+                    if (!(await ask(t("取消这个还在等批准的任务？"), t("取消任务"), { danger: true, no: t("再看看") }))) return;
                     try {
                       replace((await send<{ task: HostTask }>("POST", `/hosts/tasks/${encodeURIComponent(task.id)}/cancel`)).task);
                     } catch (err) {
-                      setTaskError((err as Error).message);
+                      toast.error((err as Error).message);
                     }
                   }}
                 />

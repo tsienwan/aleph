@@ -323,14 +323,6 @@
 
 /* 侧栏“媒体”下的三项：比上一级缩进一点，图标小一号 */
 @media (min-width: 900px) {
-  .gi-sub {
-    gap: 14px;
-    padding-left: 32px;
-  }
-
-  .gi-sub svg {
-    opacity: 0.85;
-  }
 }
 
 /* Agent 回答里能下载的链接后面的“存到 Lumibox” */

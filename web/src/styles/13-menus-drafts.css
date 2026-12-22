@@ -668,15 +668,6 @@
   opacity: 0.4;
 }
 
-.set-ok {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 10px 4px 0;
-  color: var(--ok);
-  font-size: 14px;
-}
-
 /* 对话标题：点一下就能改，铅笔平时淡一些 */
 .chat-title {
   display: flex;

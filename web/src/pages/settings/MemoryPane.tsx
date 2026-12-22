@@ -2,6 +2,7 @@ import { BookOpen, Ellipsis, FileText, Film, Star } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
 import { CopyButton } from "../../components/Markdown";
+import { Sheet, ask, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { ago, day, k, t } from "../../i18n";
 import { Danger, ErrorLine, Label, Switch, Tile } from "./parts";
@@ -53,7 +54,7 @@ const kindName: Record<Item["kind"], string> = {
   thought: k("看的时候说的"),
   moment: k("时刻"),
 };
-const sourceName: Record<Item["source"], string> = { said: k("你让她记住的"), auto: k("从聊天里记下的"), hand: k("你写的"), event: k("她自己记的") };
+const sourceName: Record<Item["source"], string> = { said: k("你要求记住的"), auto: k("从聊天里记下的"), hand: k("你写的"), event: k("角色自己记的") };
 const about = ["name", "like", "dislike", "recent", "habit"];
 
 // 程序记的时刻按类型写，好跟着界面语言走；别的是当时的原话
@@ -68,16 +69,14 @@ export function MemoryPane() {
   const [open, setOpen] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [key, setKey] = useState(""); // 只在打开那一次拿得到
 
   const run = async (p: Promise<Memory>) => {
-    setError(null);
     try {
       setSaved(await p);
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
       return false;
     }
   };
@@ -86,18 +85,17 @@ export function MemoryPane() {
 
   const list = mem.items.filter((m) => (tab === "pinned" ? m.pinned : tab === "you" ? about.includes(m.kind) : tab === "diary" ? !about.includes(m.kind) : false));
   const put = (id: string, body: object) => run(send<Memory>("PUT", `/sunny/memory/${id}`, body));
-  const forget = (id: string, text: string) => {
-    if (window.confirm(t("让她忘掉“{text}”？", { text }))) run(send<Memory>("DELETE", `/sunny/memory/${id}`));
+  const forget = async (id: string, text: string) => {
+    if (await ask(t("忘掉“{text}”？", { text }), t("忘掉"), { danger: true })) run(send<Memory>("DELETE", `/sunny/memory/${id}`));
   };
   // Agent 不会每次都带着这些记忆：用得上时它自己来查，每次只给几条
   const share = async (on: boolean) => {
-    setError(null);
     try {
       const got = await send<{ key?: string }>(on ? "POST" : "DELETE", "/sunny/memory/agent");
       setKey(got.key ?? "");
       setSaved({ ...mem, agent: on });
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     }
   };
   const config = `mcp_servers:
@@ -118,19 +116,18 @@ export function MemoryPane() {
   return (
     <>
       <p className="mem-sum">
-        {mem.met ? t("认识于 {date}，一起看过 {works} 部，记着 {n} 件事。", { date: day(mem.met), works: mem.works.length, n: mem.items.length }) : t("你们还没聊过天。和她说说话，这里就会慢慢有东西。")}
+        {mem.met ? t("认识于 {date}，一起看过 {works} 部，记着 {n} 件事。", { date: day(mem.met), works: mem.works.length, n: mem.items.length }) : t("你们还没聊过天。和角色说说话，这里就会慢慢有东西。")}
       </p>
-      <div className="mem-tabs" role="tablist" aria-label={t("她记得的事")}>
+      <div className="mem-tabs" role="tablist" aria-label={t("记忆")}>
         {tabs.map((x) => (
           <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} className="mem-tab" onClick={() => (setTab(x.id), setOpen(null), setEdit(null))}>
             {t(x.label)}
           </button>
         ))}
       </div>
-      <ErrorLine error={error} />
       {tab === "works" ? (
         mem.works.length === 0 ? (
-          <p className="mem-none">{t("还没有。她陪着你看一会儿，就会记在这里。")}</p>
+          <p className="mem-none">{t("还没有。角色陪着你看一会儿，就会记在这里。")}</p>
         ) : (
           <div className="set-group">
             {mem.works.map((w) => (
@@ -150,7 +147,7 @@ export function MemoryPane() {
           </div>
         )
       ) : list.length === 0 && tab !== "you" ? (
-        <p className="mem-none">{tab === "pinned" ? t("还没有珍藏。对她说“记住……”，或者点一条记忆的星星。") : t("还没有。你们聊过的事会慢慢出现在这里。")}</p>
+        <p className="mem-none">{tab === "pinned" ? t("还没有珍藏。对角色说“记住……”，或者点一条记忆的星星。") : t("还没有。你们聊过的事会慢慢出现在这里。")}</p>
       ) : (
         <div className="set-group">
           {list.map((m) => (
@@ -242,7 +239,7 @@ export function MemoryPane() {
         <div className="set-row">
           <span className="row-text">
             <strong>{t("记住新的事")}</strong>
-            <span>{t("关掉以后她不记新的，聊天时也不用以前的记忆。以前的还留着，随时可以再打开")}</span>
+            <span>{t("关掉以后不记新的，聊天时也不用以前的记忆。以前的还留着，随时可以再打开")}</span>
           </span>
           <Switch on={!mem.paused} label={t("记住新的事")} onChange={(v) => run(send<Memory>("PUT", "/sunny/memory", { paused: !v }))} />
         </div>
@@ -253,13 +250,6 @@ export function MemoryPane() {
           </span>
           <Switch on={mem.agent} label={t("让 Agent 查得到")} onChange={share} />
         </div>
-        {key && (
-          <div className="mem-key">
-            <p>{t("把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。")}</p>
-            <pre>{config}</pre>
-            <CopyButton text={config} />
-          </div>
-        )}
         <button type="button" className="set-row set-row-btn" onClick={save}>
           <span className="row-text">
             <strong>{t("导出")}</strong>
@@ -268,11 +258,30 @@ export function MemoryPane() {
         </button>
       </div>
       <div className="set-gap">
-        <Danger title={t("全部忘掉")} hint={t("她会忘掉你们之间的一切，从头认识你。看到哪里了、收藏和书签不受影响")} onClick={() => window.confirm(t("让小葵忘掉你们之间的一切？忘了就找不回来了。")) && run(send<Memory>("DELETE", "/sunny/memory"))} />
+        <Danger title={t("全部忘掉")} hint={t("角色会忘掉你们之间的一切，从头认识你。看到哪里了、收藏和书签不受影响")} onClick={async () => (await ask(t("忘掉你们之间的一切？忘了就找不回来了。"), t("全部忘掉"), { danger: true })) && run(send<Memory>("DELETE", "/sunny/memory"))} />
       </div>
       <p className="set-foot">
-        {t("她只记你和她聊天时你自己说的事，还有她陪着你一起看过的作品；不看你和 Agent 的对话，不从字幕和正文里记，也不记密码、密钥、地址和电话。记忆加密存在你的服务器上。聊天时，和话题有关的几条会发给你给她接的模型；聊完以后，你说过的话会发给它整理一次。")}
+        {t("只记你和角色聊天时你自己说的事，还有一起看过的作品；不看你和 Agent 的对话，不从字幕和正文里记，也不记密码、密钥、地址和电话。记忆加密存在你的服务器上。聊天时，和话题有关的几条会发给聊天用的模型；聊完以后，你说过的话会发给它整理一次。")}
       </p>
+      {key && (
+        <Sheet title={t("让 Agent 查得到")} keep onClose={() => setKey("")}>
+          <p className="set-note">{t("把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。")}</p>
+          <figure className="md-code">
+            <figcaption className="md-code-head">
+              <span>config.yaml</span>
+              <CopyButton text={config} />
+            </figcaption>
+            <pre>
+              <code>{config}</code>
+            </pre>
+          </figure>
+          <div className="sheet-actions">
+            <button type="button" className="btn btn-soft" onClick={() => setKey("")}>
+              {t("我记下了")}
+            </button>
+          </div>
+        </Sheet>
+      )}
     </>
   );
 }

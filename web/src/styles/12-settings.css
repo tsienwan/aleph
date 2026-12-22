@@ -214,15 +214,6 @@
   background: var(--card);
 }
 
-.set-form-gap,
-.set-fresh {
-  margin-top: 14px;
-}
-
-.set-fresh {
-  margin: 0 0 14px;
-}
-
 .set-form .field input {
   background: var(--field);
 }
@@ -249,7 +240,7 @@
 }
 
 .set-snippet .md-code,
-.set-fresh .md-code {
+.pop-sheet .md-code {
   margin: 0;
 }
 
@@ -450,7 +441,7 @@
 
 .set-nav {
   position: sticky;
-  top: calc(var(--topbar) + 8px);
+  top: calc(var(--topbar) + var(--safe-t) + 8px);
   flex: none;
   width: 248px;
 }
@@ -466,6 +457,11 @@
 .set-nav .set-label {
   margin: 16px 10px 6px;
   font-size: 12px;
+}
+
+.set-nav-group {
+  display: grid;
+  gap: 3px;
 }
 
 .set-nav-item {
@@ -952,28 +948,3 @@
   font-size: 16px;
 }
 
-.mem-key {
-  position: relative;
-  padding: 4px 14px 14px;
-}
-
-.mem-key p {
-  margin: 0 0 8px;
-  color: var(--dim);
-  font-size: 13px;
-}
-
-.mem-key pre {
-  margin: 0;
-  padding: 12px 44px 12px 12px;
-  border-radius: 10px;
-  background: var(--chip);
-  font-size: 12px;
-  overflow-x: auto;
-}
-
-.mem-key .copy-btn {
-  position: absolute;
-  right: 20px;
-  bottom: 20px;
-}

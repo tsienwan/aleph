@@ -5,6 +5,7 @@ import { send, useGet } from "../../api";
 import type { CodexNode } from "../../api";
 import { sandboxName } from "../../components/Diagnostics";
 import { CopyButton } from "../../components/Markdown";
+import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { HostowerRow } from "./HostowerPane";
 import type { LinkResult } from "./HostowerPane";
@@ -255,7 +256,7 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
     setMode("form");
   };
 
-  const run = async (p: Promise<AgentConf>) => {
+  const run = async (p: Promise<AgentConf>, fail: (msg: string) => void = setError) => {
     setBusy(true);
     setError(null);
     try {
@@ -265,14 +266,14 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
       setSnippet("");
       onSaved();
     } catch (err) {
-      setError((err as Error).message);
+      fail((err as Error).message);
     } finally {
       setBusy(false);
     }
   };
 
   const freshBox = fresh && (
-    <div className="set-form set-fresh">
+    <div className="set-form">
       <p className="set-note">
         {t(
           "这是 {name} 的新令牌。它的控制界面和别的客户端要用它重新登录。它只显示这一次，离开这个页面就看不到了。",
@@ -300,11 +301,16 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
   if (!conf) return null;
   const Icon = spec.icon;
 
-  if (mode === "form") {
-    const same = conf.connected && url === conf.url;
-    return (
-      <>
-        {freshBox}
+  const same = conf.connected && url === conf.url;
+  const cancel = () => {
+    setMode(null);
+    setSnippet("");
+    setNote(null);
+    setError(null);
+  };
+  const sheet =
+    mode === "form" ? (
+      <Sheet title={t("连接 {name}", { name: spec.name })} keep onClose={cancel}>
         <form
           className="set-form"
           onSubmit={(e) => {
@@ -361,12 +367,7 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
             busy={busy}
             busyLabel={t("正在连接…")}
             label={t("连接")}
-            onCancel={() => {
-              setMode(null);
-              setSnippet("");
-              setNote(null);
-              setError(null);
-            }}
+            onCancel={cancel}
             extra={
               !same &&
               !snippet && (
@@ -377,14 +378,19 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
             }
           />
         </form>
-      </>
+        {freshBox}
+      </Sheet>
+    ) : (
+      fresh && (
+        <Sheet title={t("{name} 的新令牌", { name: spec.name })} keep onClose={() => setFresh(null)}>
+          {freshBox}
+        </Sheet>
+      )
     );
-  }
 
   if (!conf.connected) {
     return (
       <>
-        {freshBox}
         {/* 上面一块写清现在的状态，下面一组是三种连接方式，和设置页别处的列表一个样子 */}
         <div className="set-group">
           <div className="set-row set-state">
@@ -398,12 +404,13 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
         </div>
         <Label>{t("选一种方式连接")}</Label>
         <div className="set-group">
-          {spec.hostower && <HostowerRow kind={spec.kind} onDone={linked} onError={setError} />}
+          {spec.hostower && <HostowerRow kind={spec.kind} onDone={linked} onError={toast.error} />}
           <button
             type="button"
             className="set-row set-row-btn"
             onClick={() => {
               setUrl("");
+              setKey("");
               setMode("form");
             }}
           >
@@ -427,20 +434,20 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
             <ChevronRight size={18} aria-hidden className="set-chev" />
           </button>
         </div>
-        <ErrorLine error={error} />
         <p className="set-foot">{spec.linkHint}</p>
+        {sheet}
       </>
     );
   }
 
   return (
     <>
-      {freshBox}
       <ServiceHead
         icon={Icon}
         title={conf.url}
         onEdit={() => {
           setUrl(conf.url);
+          setKey("");
           setMode("form");
         }}
         facts={
@@ -470,16 +477,16 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
         </div>
       )}
       {conf.error && <ErrorLine error={conf.error} />}
-      <ErrorLine error={error} />
       <Danger
         title={t("断开连接")}
         hint={t("聊天记录留着，重新连上还能看")}
         disabled={busy}
-        onClick={() =>
-          window.confirm(spec.disconnectAsk) &&
-          run(send<Record<string, AgentConf>>("DELETE", path).then((r) => r[spec.kind]))
+        onClick={async () =>
+          (await ask(spec.disconnectAsk, t("断开"), { danger: true })) &&
+          run(send<Record<string, AgentConf>>("DELETE", path).then((r) => r[spec.kind]), toast.error)
         }
       />
+      {sheet}
     </>
   );
 }

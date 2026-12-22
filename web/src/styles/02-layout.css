@@ -895,10 +895,6 @@
   color: var(--dim);
 }
 
-.uploads {
-  margin-bottom: 12px;
-}
-
 .upload-row progress {
   flex: none;
   width: 96px;

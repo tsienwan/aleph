@@ -1,0 +1,291 @@
+/* 弹窗、确认框和底部的提示（components/Sheet.tsx） */
+
+.pop-sheet[open] {
+  animation: sheet-up 0.24s var(--ease);
+}
+
+/* 电脑上弹窗的顶边固定：里面多出几行时往下长，不往上顶。确认框没有会变的内容，照旧居中 */
+@media (min-width: 900px) {
+  .pop-sheet:not(.ask-sheet) {
+    margin-top: 10vh;
+  }
+}
+
+.pop-sheet .sheet-body {
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.pop-sheet .set-form {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+/* 弹窗的底比卡片亮，里面的列表和输入框用半透明的灰 */
+.pop-sheet .set-group,
+.pop-sheet .field input {
+  background: var(--chip);
+}
+
+.pop-sheet .set-fields {
+  grid-template-columns: 1fr;
+}
+
+.pop-sheet .set-actions .btn,
+.pop-sheet .sheet-actions .btn {
+  min-height: 40px;
+  min-width: 84px;
+}
+
+.pop-sheet pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.ask-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.toast {
+  position: fixed;
+  inset: auto 12px calc(var(--dock) + 14px);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(480px, calc(100vw - 24px));
+  margin: 0 auto;
+  padding: 12px 8px 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--pop);
+  color: var(--text);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.3),
+    0 0 0 1px var(--line);
+  font-size: 14px;
+  line-height: 20px;
+  animation: sheet-up 0.24s var(--ease);
+}
+
+.toast > span {
+  flex: 1;
+  max-height: 40dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.toast > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.toast-ok {
+  color: var(--ok);
+}
+
+.toast-bad {
+  color: var(--warn);
+}
+
+.toast-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+body:has(.has-mini) .toast {
+  bottom: calc(var(--dock) + 84px);
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@media (min-width: 600px) {
+  .pop-sheet .sheet-body {
+    padding: 22px 24px 24px;
+  }
+
+  .pop-sheet.pop-wide {
+    width: 600px;
+  }
+
+  .pop-wide .set-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ask-sheet {
+    width: 400px;
+  }
+}
+
+@media (min-width: 900px) {
+  .toast,
+  body:has(.has-mini) .toast {
+    bottom: 24px;
+  }
+}
+
+/* 上传进度：排在文件列表后面；列表很长时粘在屏幕底部 */
+.uploads-dock {
+  position: sticky;
+  bottom: calc(var(--dock) + 14px);
+  z-index: 6;
+  max-height: 40dvh;
+  margin-top: 12px;
+  overflow-y: auto;
+  background: var(--pop);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.25),
+    0 0 0 1px var(--line);
+}
+
+.has-mini .uploads-dock {
+  bottom: calc(var(--dock) + 84px);
+}
+
+.uploads-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 8px 0 16px;
+  background: var(--pop);
+  font-size: 14px;
+}
+
+@media (min-width: 900px) {
+  .uploads-dock {
+    bottom: 16px;
+    width: 400px;
+  }
+
+  .has-mini .uploads-dock {
+    bottom: 16px;
+  }
+}
+
+/* 更新页：上半块是现在这一版和“检查更新”，下半块总在，只换里面的字 */
+.up-card {
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.up-now,
+.up-new {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+}
+
+.up-new {
+  min-height: 72px;
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.up-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.up-text strong {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.up-now .up-text strong {
+  font-size: 18px;
+  line-height: 26px;
+}
+
+.up-text > span {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.up-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+}
+
+.up-mark-ok {
+  color: var(--ok);
+}
+
+.up-mark-none {
+  color: var(--dim);
+}
+
+.up-mark-new {
+  color: var(--acc-text);
+}
+
+.up-card .btn {
+  flex: none;
+}
+
+.up-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: fit-content;
+  color: var(--acc-text);
+  font-size: 13px;
+  line-height: 19px;
+  text-decoration: none;
+}
+
+.up-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 420px) {
+  .up-now,
+  .up-new {
+    gap: 12px;
+    padding-inline: 14px;
+  }
+
+  .up-mark {
+    width: 40px;
+  }
+}
+
+/* 连接诊断：按钮在上面，结果在下面展开 */
+.diag-run {
+  margin-bottom: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop-sheet[open],
+  .toast {
+    animation: none;
+  }
+}

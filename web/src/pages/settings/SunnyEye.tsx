@@ -1,6 +1,7 @@
 import { ChevronRight, Eye, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { send } from "../../api";
+import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Tile } from "./parts";
 import type { SunnyConf } from "./SunnyPane";
@@ -15,14 +16,14 @@ export function SunnyEye({ conf, onChange, children }: { conf: SunnyConf; onChan
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = async (p: Promise<SunnyConf>) => {
+  const run = async (p: Promise<SunnyConf>, fail: (msg: string) => void = setError) => {
     setBusy(true);
     setError(null);
     try {
       onChange(await p);
       setForm(null);
     } catch (e) {
-      setError((e as Error).message);
+      fail((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -49,11 +50,51 @@ export function SunnyEye({ conf, onChange, children }: { conf: SunnyConf; onChan
       <ChevronRight size={18} aria-hidden className="set-chev" />
     </button>
   );
+  const close = () => {
+    setForm(null);
+    setPick(false);
+  };
   const kept = eye.connected && f.url === eye.url;
   return (
     <>
       <Label>{t("看漫画")}</Label>
-      {form ? (
+      {eye.connected ? (
+        <>
+          <ServiceHead
+            icon={Eye}
+            title={eye.model}
+            onEdit={() => open(eye.url === conf.url ? "same" : "other", { url: eye.url, model: eye.model, in: eye.in_price ? String(eye.in_price) : "", out: eye.out_price ? String(eye.out_price) : "" })}
+            facts={
+              <>
+                <Status ok>{t("已连接")}</Status>
+                <Fact>{eye.url === conf.url ? t("和聊天用同一个接口") : t("单独的接口")}</Fact>
+              </>
+            }
+          />
+          <div className="set-group set-gap">
+            {children}
+            <button type="button" className="set-row set-row-btn set-danger" disabled={busy} onClick={async () => (await ask(t("断开看图的模型？"), t("断开"), { danger: true })) && run(send<SunnyConf>("DELETE", "/settings/sunny/eye"), toast.error)}>
+              <span className="row-text">
+                <strong>{t("断开看图的模型")}</strong>
+              </span>
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="set-group">
+            <button type="button" className="set-row set-row-btn" onClick={() => (setForm(null), setPick(true))}>
+              <Tile icon={Eye} />
+              <span className="row-text">
+                <strong>{t("接一个能看图的模型")}</strong>
+                <span>{t("漫画没有字幕，要先有模型看懂画面，才能聊这一页")}</span>
+              </span>
+              <ChevronRight size={18} aria-hidden className="set-chev" />
+            </button>
+        </div>
+      )}
+      {(pick || form) && (
+        <Sheet key={form ?? "pick"} title={t("能看图的模型")} keep={!!form} onClose={close}>
+          {form ? (
         <form
           className="set-form"
           onSubmit={(e) => {
@@ -70,50 +111,16 @@ export function SunnyEye({ conf, onChange, children }: { conf: SunnyConf; onChan
           </div>
           <p className="set-note">{t("保存前会先给它看一张红色的图，确认它真的看得见。花的钱和聊天算在一起，到每天的上限就停。")}</p>
           <ErrorLine error={error} />
-          <FormActions busy={busy} busyLabel={t("正在连接…")} label={t("连接")} onCancel={() => setForm(null)} />
+          <FormActions busy={busy} busyLabel={t("正在连接…")} label={t("连接")} onCancel={close} />
         </form>
-      ) : eye.connected ? (
-        <>
-          <ServiceHead
-            icon={Eye}
-            title={eye.model}
-            onEdit={() => open(eye.url === conf.url ? "same" : "other", { url: eye.url, model: eye.model, in: eye.in_price ? String(eye.in_price) : "", out: eye.out_price ? String(eye.out_price) : "" })}
-            facts={
-              <>
-                <Status ok>{t("已连接")}</Status>
-                <Fact>{eye.url === conf.url ? t("和聊天用同一个接口") : t("单独的接口")}</Fact>
-              </>
-            }
-          />
-          <div className="set-group set-gap">
-            {children}
-            <button type="button" className="set-row set-row-btn set-danger" disabled={busy} onClick={() => window.confirm(t("断开看图的模型？")) && run(send<SunnyConf>("DELETE", "/settings/sunny/eye"))}>
-              <span className="row-text">
-                <strong>{t("断开看图的模型")}</strong>
-              </span>
-            </button>
-          </div>
-          <ErrorLine error={error} />
-        </>
-      ) : (
-        <div className="set-group">
-          {!pick ? (
-            <button type="button" className="set-row set-row-btn" onClick={() => setPick(true)}>
-              <Tile icon={Eye} />
-              <span className="row-text">
-                <strong>{t("给她接一个能看图的模型")}</strong>
-                <span>{t("漫画没有字幕，要先有模型看懂画面，她才能陪你聊这一页")}</span>
-              </span>
-              <ChevronRight size={18} aria-hidden className="set-chev" />
-            </button>
           ) : (
-            <>
+            <div className="set-group">
               {row(t("和聊天用同一个接口"), t("地址和密钥都不用再填，只要填一个能看图的模型名"), () => open("same"))}
               {row(t("智谱 · 免费模型"), t("glm-4.6v-flash 不花钱，忙的时候会慢一点。要在智谱的开放平台申请密钥"), () => open("other", { url: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4.6v-flash" }))}
               {row(t("别的接口"), t("任何兼容 OpenAI、能收图片的接口"), () => open("other"))}
-            </>
+            </div>
           )}
-        </div>
+        </Sheet>
       )}
     </>
   );

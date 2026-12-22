@@ -140,7 +140,7 @@
   inset: 0;
   z-index: 26;
   overflow: clip;
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) var(--safe-b) env(safe-area-inset-left, 0px);
   pointer-events: none;
 }
 

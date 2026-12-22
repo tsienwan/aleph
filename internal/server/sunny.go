@@ -184,7 +184,7 @@ func (s *sunny) disconnect(w http.ResponseWriter, r *http.Request) {
 func sunnyFail(err error) (code, msg string) {
 	var e *brain.Error
 	if !errors.As(err, &e) || e.Status == 0 {
-		return "sunny_unreachable", "连不上小葵的模型：" + err.Error()
+		return "sunny_unreachable", "连不上聊天用的模型：" + err.Error()
 	}
 	switch e.Status {
 	case http.StatusUnauthorized, http.StatusForbidden:
@@ -192,7 +192,7 @@ func sunnyFail(err error) (code, msg string) {
 	case http.StatusTooManyRequests:
 		return "sunny_busy", e.Message + "。"
 	}
-	return "sunny_error", "小葵的模型：" + e.Message
+	return "sunny_error", "聊天用的模型：" + e.Message
 }
 
 // history 返回最近的对话（换一台设备、刷新页面后还能接着看）。
@@ -424,7 +424,7 @@ func (s *sunny) say(w http.ResponseWriter, r *http.Request) {
 		conf = conf.Light()
 	}
 	if conf.URL == "" || s.spends == nil {
-		writeErr(w, http.StatusConflict, "sunny_off", "还没有给小葵接上聊天用的模型。")
+		writeErr(w, http.StatusConflict, "sunny_off", "还没有接上聊天用的模型。")
 		return
 	}
 	if !s.left(conf, in.Auto) {
@@ -724,7 +724,7 @@ func clauseOf(text, quote string) string {
 
 func (s *sunny) memories(w http.ResponseWriter, r *http.Request) {
 	if s.book == nil {
-		writeErr(w, http.StatusInternalServerError, "sunny_no_memory", "小葵的记忆打不开，看一下 Aleph 的日志。")
+		writeErr(w, http.StatusInternalServerError, "sunny_no_memory", "角色的记忆打不开，看一下 Aleph 的日志。")
 		return
 	}
 	v := s.book.View()

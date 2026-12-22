@@ -6,6 +6,7 @@ import type { Item, MediaKind } from "../api";
 import { playPath } from "../components/Cover";
 import { Empty, Page, SearchBar, Section, Segments } from "../components/ui";
 import { dateOf, filesLink, humanSize, iconOf } from "../files";
+import { toast } from "../components/Sheet";
 import { t } from "../i18n";
 import { Resources } from "./search/Resources";
 import { DstRow, useDst } from "./search/dst";
@@ -47,17 +48,15 @@ function OfflineCard({ links }: { links: string[] }) {
   const navigate = useNavigate();
   const [dst, setDst, keepDst] = useDst();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const start = async () => {
     setBusy(true);
-    setError(null);
     try {
       await send("POST", "/offline", { urls: links, dst });
       keepDst();
       navigate("/downloads");
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message);
       setBusy(false);
     }
   };
@@ -78,12 +77,6 @@ function OfflineCard({ links }: { links: string[] }) {
         ))}
         <DstRow dst={dst} onChange={setDst} />
       </div>
-      {error && (
-        <div className="card card-note card-note-icon alert" role="alert">
-          <TriangleAlert size={18} strokeWidth={1.8} aria-hidden />
-          <span>{error}</span>
-        </div>
-      )}
       <button type="button" className="btn btn-primary btn-block offline-go" disabled={busy} onClick={start}>
         <CloudDownload size={18} strokeWidth={1.8} aria-hidden />
         {busy ? t("正在提交…") : t("让 Lumibox 下载")}

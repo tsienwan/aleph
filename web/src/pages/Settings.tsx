@@ -1,4 +1,4 @@
-import { Activity, Bell, BookHeart, Bot, ChevronLeft, ChevronRight, CircleArrowUp, Flower2, Globe, HardDrive, PackageSearch, Server, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
+import { Activity, Bell, BookHeart, Bot, ChevronLeft, ChevronRight, CircleArrowUp, Globe, HardDrive, PackageSearch, Server, ShieldCheck, SlidersHorizontal, Smile, Sparkles, SquareTerminal } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -63,16 +63,16 @@ const sections: SectionDef[] = [
   { id: "general", icon: SlidersHorizontal, group: () => null, label: () => t("通用") },
   {
     id: "sunny",
-    icon: Flower2,
+    icon: Smile,
     group: () => null,
-    label: () => t("小葵"),
-    lead: () => t("陪你看片、看书、聊天的小伙伴。点她一下就能说话，按住能把她拎起来，拖到屏幕边上只探出半个头，再往外就收起来。"),
+    label: () => t("角色"),
+    lead: () => t("陪你看片、看书、聊天的小伙伴。点一下就能说话，按住能拎起来，拖到屏幕边上只探出半个头，再往外就收起来。"),
   },
   {
     id: "memory",
     icon: BookHeart,
     group: () => null,
-    label: () => t("她记得的事"),
+    label: () => t("记忆"),
     lead: () => t("你们一起看过的、聊过的点点滴滴。小事会慢慢淡忘，珍藏的一直都在。"),
   },
   {

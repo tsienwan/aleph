@@ -6,6 +6,7 @@ import type { DownloadsData, Task } from "../api";
 import { Empty, Page, Pill, Section } from "../components/ui";
 import { detailPath } from "../components/Cover";
 import { humanSize } from "../files";
+import { toast } from "../components/Sheet";
 import { k, t } from "../i18n";
 import { offlineSupported, remove, useSaved } from "../offline";
 
@@ -60,7 +61,6 @@ function SavedList() {
 export default function Downloads() {
   const [rev, setRev] = useState(0);
   const { data, error } = useGet<DownloadsData>("/offline", rev);
-  const [notice, setNotice] = useState<string | null>(null);
   const active = data?.tasks.some((x) => x.state === "waiting" || x.state === "running") ?? false;
   const saved = useSaved();
 
@@ -76,21 +76,20 @@ export default function Downloads() {
   }, [active]);
 
   const cancel = async (id: number) => {
-    setNotice(null);
     try {
       await send("POST", `/offline/${id}/cancel`);
       setRev((n) => n + 1);
     } catch (err) {
-      setNotice((err as Error).message);
+      toast.error((err as Error).message);
     }
   };
 
   const tasks = (
     <>
-      {(error || notice) && (
+      {error && (
         <div className="card card-note card-note-icon alert" role="alert">
           <TriangleAlert size={18} strokeWidth={1.8} aria-hidden />
-          <span>{error ?? notice}</span>
+          <span>{error}</span>
         </div>
       )}
       {data?.state === "disconnected" && <Empty icon={CloudDownload} title={t("还没有连接 Lumibox")} hint={t("在设置里填上 Lumibox 的地址和一个 API 令牌，就能让它离线下载。")} />}

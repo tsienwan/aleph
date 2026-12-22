@@ -10,6 +10,7 @@ import { Section } from "../components/ui";
 import { useCoverColor, useTint } from "../color";
 import { humanSize } from "../files";
 import { haptic } from "../haptics";
+import { toast } from "../components/Sheet";
 import { day, k, t } from "../i18n";
 import { usePlayer } from "../player";
 import { Desc } from "./play/parts";
@@ -56,12 +57,9 @@ export default function Title() {
   const navigate = useNavigate();
   const player = usePlayer();
   const [rev, setRev] = useState(0);
-  // 刚选定资料时，说一声封面有没有存进 Lumibox。
-  const [coverNote, setCoverNote] = useState<string | null>(null);
   const { data, error } = useGet<ItemData>(`/item?kind=${encodeURIComponent(kind)}&dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`, rev);
   const [fav, setFav] = useState<{ key: string; on: boolean } | null>(null);
   const [meta, setMeta] = useState(false);
-  const [favError, setFavError] = useState<string | null>(null);
   const hero = useRef<HTMLElement>(null);
   useTint(hero, useCoverColor(data?.cover));
 
@@ -99,13 +97,12 @@ export default function Title() {
   const toggleFav = async () => {
     const on = !isFav;
     setFav({ key: favKey, on });
-    setFavError(null);
     haptic("tap");
     try {
       await send("PUT", "/favorites", { kind: k2, dir: data.dir, name: data.name, on });
     } catch (err) {
       setFav({ key: favKey, on: !on });
-      setFavError((err as Error).message);
+      toast.error((err as Error).message);
     }
   };
 
@@ -166,16 +163,6 @@ export default function Title() {
               <span>{t("换封面和简介")}</span>
             </button>
           </div>
-          {favError && (
-            <p className="form-error" role="alert">
-              {favError}
-            </p>
-          )}
-          {coverNote && (
-            <p className="form-hint" role="status">
-              {coverNote}
-            </p>
-          )}
         </div>
       </section>
       {data.description && (
@@ -212,7 +199,7 @@ export default function Title() {
           onClose={() => setMeta(false)}
           onDone={(note) => {
             setMeta(false);
-            setCoverNote(note ?? null);
+            if (note) toast.ok(note); // 说一声封面有没有存进 Lumibox
             setRev((r) => r + 1);
           }}
         />

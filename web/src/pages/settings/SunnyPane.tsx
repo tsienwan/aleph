@@ -1,8 +1,9 @@
-import { ChevronRight, KeyRound, MessageCircle } from "lucide-react";
+import { ChevronRight, Flower2, KeyRound, MessageCircle } from "lucide-react";
 import { useState } from "react";
 import { authChanged, send, useGet } from "../../api";
 import { setPref, usePref } from "../../companion/prefs";
 import type { Pref } from "../../companion/prefs";
+import { Sheet, ask, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { SunnyEye } from "./SunnyEye";
@@ -120,17 +121,17 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
   };
   const done = (c: SunnyConf) => {
     setSaved(c);
-    setForm(null);
+    close();
     onSaved();
     window.dispatchEvent(new Event(authChanged)); // 重新读一次启动信息，她马上就会聊天
   };
-  const run = async (p: Promise<SunnyConf>) => {
+  const run = async (p: Promise<SunnyConf>, fail: (msg: string) => void = setError) => {
     setBusy(true);
     setError(null);
     try {
       done(await p);
     } catch (e) {
-      setError((e as Error).message);
+      fail((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -142,18 +143,73 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
       <input autoComplete="off" spellCheck={false} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} {...more} />
     </label>
   );
+  const close = () => {
+    setForm(null);
+    setPick(false);
+  };
   const same = !!conf?.connected && f.url === conf.url;
 
   return (
     <>
+      <Label>{t("现在的角色")}</Label>
+      <div className="set-group">
+        <div className="set-row">
+          <Tile icon={Flower2} />
+          <span className="row-text">
+            <strong>{t("小葵")}</strong>
+            <span>{t("头上别着向日葵的女孩")}</span>
+          </span>
+        </div>
+      </div>
       <Label>{t("这台设备")}</Label>
       <div className="set-group">
-        <Row p="show" title={t("显示小葵")} hint={t("和 Agent 对话时，小葵站在输入框上，跟着 Agent 的进度做动作；点她一下她会有反应")} />
-        <Row p="everywhere" title={t("在别的页面也陪着我")} hint={t("看片、看书、逛别的页面时她也在，各个页面记得她待在哪")} disabled={!show} />
-        <Row p="talk" title={t("让小葵说话")} hint={t("她会偶尔打招呼、自言自语，或者在你点她时回应")} disabled={!show} />
+        <Row p="show" title={t("显示角色")} hint={t("和 Agent 对话时站在输入框上，跟着 Agent 的进度做动作；点一下会有反应")} />
+        <Row p="everywhere" title={t("在别的页面也陪着我")} hint={t("看片、看书、逛别的页面时也在，各个页面记得待在哪")} disabled={!show} />
+        <Row p="talk" title={t("让角色说话")} hint={t("偶尔打招呼、自言自语，点一下也会回应")} disabled={!show} />
       </div>
       <Label>{t("聊天")}</Label>
-      {form ? (
+      {conf?.connected ? (
+        <>
+          <ServiceHead
+            icon={MessageCircle}
+            title={conf.light_model ? t("{a}，看片时 {b}", { a: conf.model, b: conf.light_model }) : conf.model}
+            onEdit={edit}
+            facts={
+              <>
+                <Status ok>{t("已连接")}</Status>
+                <Fact>{conf.in_price || conf.out_price ? t("今天 {n} 次，{y} / {max} 元", { n: conf.calls ?? 0, y: (conf.spent ?? 0).toFixed(3), max: conf.daily }) : t("今天 {n} 次", { n: conf.calls ?? 0 })}</Fact>
+              </>
+            }
+          />
+          <div className="set-group set-gap">
+            <Row p="react" title={t("主动找话说")} hint={t("看剧时放到没台词的空档、看书看到一半，或者很久没说话时，偶尔自己说一句；最多花掉每天上限的两成")} disabled={!show} />
+            <Row p="context" title={t("一起看正在看的内容")} hint={t("聊天时把刚放过的字幕、刚读过的正文发给这个模型。后面的情节不会发")} disabled={!show} />
+          </div>
+          <div className="set-gap">
+            <Danger title={t("断开")} hint={t("Aleph 会删掉保存的密钥。角色还会说固定的那些话，只是不能聊天了")} disabled={busy} onClick={async () => (await ask(t("断开聊天用的模型？"), t("断开"), { danger: true })) && run(send<SunnyConf>("DELETE", "/settings/sunny"), toast.error)} />
+          </div>
+          <SunnyEye conf={conf} onChange={done}>
+            <Row p="pages" title={t("一起看正在看的漫画")} hint={t("聊天和主动找话说时，把你翻到的这一页发给上面这个模型。后面的页不会发")} disabled={!show} />
+          </SunnyEye>
+        </>
+      ) : (
+        <>
+          <div className="set-group">
+              <button type="button" className="set-row set-row-btn" onClick={() => setPick(true)}>
+                <Tile icon={MessageCircle} />
+                <span className="row-text">
+                  <strong>{t("接一个聊天用的模型")}</strong>
+                  <span>{t("接上以后就能陪你聊天、聊剧情。这个模型没有任何工具，动不了你的东西")}</span>
+                </span>
+                <ChevronRight size={18} aria-hidden className="set-chev" />
+              </button>
+          </div>
+        </>
+      )}
+      <SunnySky />
+      {(pick || form) && (
+        <Sheet key={form?.id ?? "pick"} title={form?.name || (form ? t("聊天用的模型") : t("选一个模型"))} wide={!!form} keep={!!form} onClose={close}>
+          {form ? (
         <form
           className="set-form"
           onSubmit={(e) => {
@@ -162,7 +218,6 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
             run(send<SunnyConf>("PUT", "/settings/sunny", { url, key: f.key, model: f.model, in_price: Number(f.in) || 0, out_price: Number(f.out) || 0, daily: Number(f.daily) || 0, ...(two && { light_model: f.light, light_in_price: Number(f.lin) || 0, light_out_price: Number(f.lout) || 0 }) }));
           }}
         >
-          {form.name && <p className="set-note set-note-strong">{form.name}</p>}
           {form.note && <p className="set-note">{form.note}</p>}
           <div className="set-fields">
             {form.space ? (
@@ -177,64 +232,30 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
             {field("model", t("模型"), { required: true, placeholder: "qwen-flash-character" })}
             {field("in", t("输入价格（元 / 百万 token）"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
             {field("out", t("输出价格（元 / 百万 token）"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
-            {two && field("light", t("看片、看书时用的模型"), { required: true })}
-            {two && field("lin", t("它的输入价格"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
-            {two && field("lout", t("它的输出价格"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
             {field("daily", t("每天最多花多少（元）"), { inputMode: "decimal", required: true })}
           </div>
+          <button type="button" className="set-text-btn" onClick={() => setTwo(!two)}>
+            {two ? t("都用同一个模型") : t("看片时换一个更便宜的模型")}
+          </button>
+          {two && (
+            <div className="set-fields">
+              {field("light", t("看片、看书时用的模型"), { required: true })}
+              {field("lin", t("它的输入价格"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
+              {field("lout", t("它的输出价格"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
+            </div>
+          )}
           <p className="set-note">{t("密钥加密保存在 Aleph 的后端，浏览器之后拿不到它。价格只用来算花了多少、到上限就停；免费或者不知道价格时，按每天 20 万 token 封顶。")}</p>
           <ErrorLine error={error} />
           <FormActions
             busy={busy}
             busyLabel={t("正在连接…")}
             label={t("连接")}
-            onCancel={() => setForm(null)}
-            extra={
-              <button type="button" className="set-text-btn" onClick={() => setTwo(!two)}>
-                {two ? t("都用同一个模型") : t("看片时换一个更便宜的模型")}
-              </button>
-            }
+            onCancel={close}
           />
         </form>
-      ) : conf?.connected ? (
-        <>
-          <ServiceHead
-            icon={MessageCircle}
-            title={conf.light_model ? t("{a}，看片时 {b}", { a: conf.model, b: conf.light_model }) : conf.model}
-            onEdit={edit}
-            facts={
-              <>
-                <Status ok>{t("已连接")}</Status>
-                <Fact>{conf.in_price || conf.out_price ? t("今天 {n} 次，{y} / {max} 元", { n: conf.calls ?? 0, y: (conf.spent ?? 0).toFixed(3), max: conf.daily }) : t("今天 {n} 次", { n: conf.calls ?? 0 })}</Fact>
-              </>
-            }
-          />
-          <div className="set-group set-gap">
-            <Row p="react" title={t("让她自己找话说")} hint={t("看剧时放到没台词的空档、看书看到一半，或者很久没说话时，她偶尔自己说一句；最多花掉每天上限的两成")} disabled={!show} />
-            <Row p="context" title={t("让她看正在看的内容")} hint={t("聊天时把刚放过的字幕、刚读过的正文发给这个模型。后面的情节不会发")} disabled={!show} />
-          </div>
-          <div className="set-gap">
-            <Danger title={t("断开")} hint={t("Aleph 会删掉保存的密钥。她还会说固定的那些话，只是不能聊天了")} disabled={busy} onClick={() => window.confirm(t("断开小葵的聊天模型？")) && run(send<SunnyConf>("DELETE", "/settings/sunny"))} />
-          </div>
-          <ErrorLine error={error} />
-          <SunnyEye conf={conf} onChange={done}>
-            <Row p="pages" title={t("让她看正在看的漫画")} hint={t("聊天、她自己找话说时，把你翻到的这一页发给上面这个模型。后面的页不会发")} disabled={!show} />
-          </SunnyEye>
-        </>
-      ) : (
-        <>
-          <div className="set-group">
-            {!pick ? (
-              <button type="button" className="set-row set-row-btn" onClick={() => setPick(true)}>
-                <Tile icon={MessageCircle} />
-                <span className="row-text">
-                  <strong>{t("给她接一个聊天用的模型")}</strong>
-                  <span>{t("接上以后她就能陪你聊天、聊剧情。这个模型没有任何工具，动不了你的东西")}</span>
-                </span>
-                <ChevronRight size={18} aria-hidden className="set-chev" />
-              </button>
-            ) : (
-              presets().map((p) => (
+          ) : (
+            <div className="set-group">
+              {presets().map((p) => (
                 <button key={p.id} type="button" className="set-row set-row-btn" onClick={() => open(p)}>
                   <Tile icon={KeyRound} />
                   <span className="row-text">
@@ -243,12 +264,11 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
                   </span>
                   <ChevronRight size={18} aria-hidden className="set-chev" />
                 </button>
-              ))
-            )}
-          </div>
-        </>
+              ))}
+            </div>
+          )}
+        </Sheet>
       )}
-      <SunnySky />
     </>
   );
 }

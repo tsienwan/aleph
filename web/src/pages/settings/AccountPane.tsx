@@ -2,11 +2,12 @@ import { ChevronRight, Monitor, Plus, Smartphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { authChanged, send, useGet } from "../../api";
+import { ask, toast } from "../../components/Sheet";
 import { ago, t } from "../../i18n";
 import { clearAll } from "../../offline";
 import { passkeyAdd, passkeySupported } from "../../passkey";
 import type { PasskeyList } from "../../passkey";
-import { ErrorLine, Label, Tile } from "./parts";
+import { Label, Tile } from "./parts";
 
 export interface SessionInfo {
   id: string;
@@ -29,28 +30,25 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
   const [devices, setDevices] = useState<SessionInfo[] | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const passkeys = keys ?? me.data;
   const list = devices ?? sess.data?.sessions;
 
   const runKeys = async (p: Promise<PasskeyList>) => {
-    setError(null);
     try {
       setKeys(await p);
       setName("");
       onSaved();
     } catch (err) {
-      if ((err as Error).name !== "NotAllowedError") setError((err as Error).message);
+      if ((err as Error).name !== "NotAllowedError") toast.error((err as Error).message);
     }
   };
   const runDevices = async (method: "DELETE" | "POST", path: string) => {
     setBusy(true);
-    setError(null);
     try {
       setDevices((await send<{ sessions: SessionInfo[] }>(method, path)).sessions);
       onSaved();
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -89,8 +87,8 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
             <button
               type="button"
               className="btn btn-soft btn-sm"
-              onClick={() =>
-                window.confirm(t("删掉这个 Passkey？之后不能再用它登录。")) &&
+              onClick={async () =>
+                (await ask(t("删掉这个 Passkey？之后不能再用它登录。"), t("删除"), { danger: true })) &&
                 runKeys(send<PasskeyList>("DELETE", `/auth/passkeys/${encodeURIComponent(p.id)}`))
               }
             >
@@ -149,12 +147,9 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
                 type="button"
                 className="btn btn-soft btn-sm"
                 disabled={busy}
-                onClick={() =>
-                  window.confirm(
-                    t("让“{device}”退出登录？那台设备要重新登录才能再用。", {
-                      device: s.device || t("未知设备"),
-                    }),
-                  ) && runDevices("DELETE", `/auth/sessions/${encodeURIComponent(s.id)}`)
+                onClick={async () =>
+                  (await ask(t("让“{device}”退出登录？那台设备要重新登录才能再用。", { device: s.device || t("未知设备") }), t("退出"), { danger: true })) &&
+                  runDevices("DELETE", `/auth/sessions/${encodeURIComponent(s.id)}`)
                 }
               >
                 {t("退出")}
@@ -163,15 +158,14 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
           </div>
         ))}
       </div>
-      <ErrorLine error={error} />
       <div className="set-group set-gap">
         {list && list.length > 1 && (
           <button
             type="button"
             className="set-row set-row-btn"
             disabled={busy}
-            onClick={() =>
-              window.confirm(t("让除了这台以外的所有设备都退出登录？")) &&
+            onClick={async () =>
+              (await ask(t("让除了这台以外的所有设备都退出登录？"), t("退出"), { danger: true })) &&
               runDevices("POST", "/auth/sessions/revoke-others")
             }
           >

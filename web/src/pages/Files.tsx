@@ -1,11 +1,13 @@
 import { useCallback, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronRight, CloudDownload, Download, Ellipsis, Folder, FolderPlus, LayoutGrid, List, TriangleAlert, Upload } from "lucide-react";
+import { ChevronRight, CloudDownload, Download, Ellipsis, Folder, FolderPlus, LayoutGrid, List, TriangleAlert, Upload, X } from "lucide-react";
 import { send, useGet } from "../api";
+import { FilePick } from "../components/FilePick";
 import { Preview } from "../components/Preview";
 import { Empty, Page } from "../components/ui";
 import { dateOf, downloadURL, filesLink, humanSize, iconOf, join, previewKind } from "../files";
+import { askText, toast } from "../components/Sheet";
 import { t, tError } from "../i18n";
 import { ItemSheet } from "./files/ItemSheet";
 
@@ -134,10 +136,10 @@ export default function Files() {
   const [rev, setRev] = useState(0);
   const { data, error } = useGet<FilesData>(asked ? `/files?path=${encodeURIComponent(asked)}` : "/files", rev);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<View>(() => (localStorage.getItem(viewKey) as View) || "auto");
   const [more, setMore] = useState<Entry | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const uploading = jobs.some((j) => !j.error && j.done < 1);
+  const failed = jobs.filter((j) => j.error).length;
   const nextId = useRef(1);
 
   const dir = data?.path ?? asked ?? "/";
@@ -194,14 +196,13 @@ export default function Files() {
   };
 
   const mkdir = async () => {
-    const name = window.prompt(t("新文件夹的名字"))?.trim();
+    const name = await askText(t("新文件夹的名字"), t("新建"));
     if (!name) return;
-    setNotice(null);
     try {
       await send("POST", "/files/mkdir", { path: dir, name });
       setRev((n) => n + 1);
     } catch (err) {
-      setNotice((err as Error).message);
+      toast.error((err as Error).message);
     }
   };
 
@@ -230,10 +231,9 @@ export default function Files() {
               <button type="button" className="icon-btn glass" onClick={mkdir} aria-label={t("新建文件夹")} title={t("新建文件夹")}>
                 <FolderPlus size={19} strokeWidth={1.8} aria-hidden />
               </button>
-              <button type="button" className="icon-btn icon-btn-primary" onClick={() => picker.current?.click()} aria-label={t("上传")} title={t("上传")}>
+              <FilePick className="icon-btn icon-btn-primary" label={t("上传")} onPick={pick}>
                 <Upload size={19} strokeWidth={2} aria-hidden />
-              </button>
-              <input ref={picker} type="file" multiple hidden onChange={pick} />
+              </FilePick>
             </>
           )}
         </span>
@@ -249,24 +249,10 @@ export default function Files() {
         ))}
       </nav>
 
-      {(error || notice) && (
+      {error && (
         <div className="card card-note card-note-icon alert" role="alert">
           <TriangleAlert size={18} strokeWidth={1.8} aria-hidden />
-          <span>{error ?? notice}</span>
-        </div>
-      )}
-
-      {jobs.length > 0 && (
-        <div className="card list uploads">
-          {jobs.map((j) => (
-            <div key={j.id} className="upload-row">
-              <span className="file-text">
-                <strong className="ellipsis">{j.name}</strong>
-                <span className={j.error ? "upload-error" : undefined}>{j.error ?? (j.done >= 1 ? t("已上传") : t("正在上传 {percent}%", { percent: Math.round(j.done * 100) }))}</span>
-              </span>
-              {!j.error && j.done < 1 && <progress value={j.done} max={1} aria-label={t("上传进度")} />}
-            </div>
-          ))}
+          <span>{error}</span>
         </div>
       )}
 
@@ -287,6 +273,27 @@ export default function Files() {
       )}
       {data && !data.write && <p className="note">{t("现在的令牌是只读的，所以不能上传、改名和删除。要的话，在 Lumibox 里换一个能写的令牌。")}</p>}
 
+      {jobs.length > 0 && (
+        <div className="card list uploads-dock">
+          <div className="uploads-head">
+            <strong>{uploading ? t("正在上传") : failed ? t("{n} 个没有传上去", { n: failed }) : t("上传完了")}</strong>
+            {!uploading && (
+              <button type="button" className="icon-btn" onClick={() => setJobs([])} aria-label={t("关闭")} title={t("关闭")}>
+                <X size={18} aria-hidden />
+              </button>
+            )}
+          </div>
+          {jobs.map((j) => (
+            <div key={j.id} className="upload-row">
+              <span className="file-text">
+                <strong className="ellipsis">{j.name}</strong>
+                <span className={j.error ? "upload-error" : undefined}>{j.error ?? (j.done >= 1 ? t("已上传") : t("正在上传 {percent}%", { percent: Math.round(j.done * 100) }))}</span>
+              </span>
+              {!j.error && j.done < 1 && <progress value={j.done} max={1} aria-label={t("上传进度")} />}
+            </div>
+          ))}
+        </div>
+      )}
       {more && (
         <ItemSheet
           dir={dir}

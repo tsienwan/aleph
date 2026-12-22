@@ -161,7 +161,7 @@ var errSource = note("update_source", "更新来源必须是 https 地址。", n
 // ManagedReason 是由部署工具管理时页面上的说明。
 func ManagedReason(by string) *Note {
 	if strings.EqualFold(strings.TrimSpace(by), "hostower") {
-		return note("update_hostower", "这个 Aleph 由 Hostower 管理：在 Hostower 的“应用 → 已安装”里更新，这里只看有没有新版本。", nil)
+		return note("update_hostower", "这个 Aleph 由 Hostower 管理，不在这里升级。Hostower 的应用目录收进新版本以后，到“应用 → 已安装”里更新。", nil)
 	}
 	return note("update_managed", "这个 Aleph 由部署工具管理：请在部署它的地方更新，这里只看有没有新版本。", nil)
 }

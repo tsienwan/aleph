@@ -277,7 +277,7 @@
 
 .main {
   padding-top: calc(var(--topbar) + var(--safe-t));
-  padding-bottom: calc(var(--tabbar) + 24px + var(--safe-b));
+  padding-bottom: calc(var(--dock) + 24px);
 }
 
 .only-desk {

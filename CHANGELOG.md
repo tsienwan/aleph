@@ -2,6 +2,17 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.3.2 (2026-12-22)
+
+- Tapping a button no longer inserts a box above and pushes the page down. Forms, choices and confirmations open in a dialog, results and errors float at the bottom, and upload progress sits below the file list.
+- Redesigned Settings → Updates: the version and the check result share one card. When Hostower manages Aleph, a button takes you to its Apps page.
+- Desktop sidebar: only the most specific item is highlighted, and items are spaced apart so highlights no longer merge.
+- The phone tab bar sits lower. Fixed extra empty space below it on short pages when opened from the iPhone Home Screen.
+- Fixed menus in the Agent message box running off the phone screen. The attach and upload buttons now open the system file picker directly, without a second tap.
+- Tapping Sunny no longer shows an unusable message box when no model is connected.
+- In Settings, "Sunny" is now "Character" and "What she remembers" is now "Memories". Sunny is the current character.
+- On iPad in landscape, opened from the Home Screen, the sidebar and content are no longer hidden behind the status bar.
+
 ## v0.3.1 (2026-12-22)
 
 - Fixed the Agent page failing to open when no agent is connected. It now shows how to connect one.

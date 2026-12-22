@@ -1,12 +1,13 @@
-import { Bell, BellOff, Check, ChevronRight, LoaderCircle } from "lucide-react";
+import { Bell, BellOff, ChevronRight, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { send, useGet } from "../../api";
+import { toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { ago, k, t, useLang } from "../../i18n";
 import { PushDenied, currentSub, isIOS, permission, pushSupported, standalone, subscribe, unsubscribe } from "../../push";
 import type { PushConf } from "../../push";
 import { deviceIcon } from "./AccountPane";
-import { ErrorLine, Label, Switch, Tile } from "./parts";
+import { Label, Switch, Tile } from "./parts";
 
 // pushEvents 是能推送的几类事，和后端的 pushEvents 一样。
 const pushEvents = [
@@ -25,8 +26,6 @@ export function NotifyPane({ onSaved }: { onSaved: () => void }) {
   const { data: conf, error: loadError } = useGet<PushConf>("/push", rev);
   const [mine, setMine] = useState<string | null | undefined>(undefined); // 这台设备的推送地址；undefined 是还没查
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   const [events, setEvents] = useState<string[] | null>(null);
 
   useEffect(() => {
@@ -43,14 +42,12 @@ export function NotifyPane({ onSaved }: { onSaved: () => void }) {
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
-    setError(null);
-    setNote(null);
     try {
       await fn();
       setRev((r) => r + 1);
       onSaved();
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof PushDenied
           ? t("浏览器没给通知权限。到浏览器的网站设置里允许 Aleph 发通知，再回来打开。")
           : (err as Error).message,
@@ -82,7 +79,7 @@ export function NotifyPane({ onSaved }: { onSaved: () => void }) {
       );
       const bad = res.results.filter((r) => !r.ok);
       if (bad.length) throw new Error(bad.map((r) => `${r.name || t("未知设备")}：${r.error}`).join("；"));
-      setNote(t("发出去了，几秒内应该能收到。"));
+      toast.ok(t("发出去了，几秒内应该能收到。"));
     });
 
   const setEvent = (key: string, v: boolean) => {
@@ -136,13 +133,6 @@ export function NotifyPane({ onSaved }: { onSaved: () => void }) {
           </button>
         )}
       </div>
-      {note && (
-        <p className="set-ok" role="status">
-          <Check size={16} strokeWidth={2.4} aria-hidden />
-          {note}
-        </p>
-      )}
-      <ErrorLine error={error} />
       {needHome && (
         <p className="set-foot">
           {t("iPhone 和 iPad 上：在 Safari 里点“分享”→“添加到主屏幕”，然后从主屏幕上的 Aleph 图标打开，回到这里打开通知。需要 iOS 16.4 以上。")}

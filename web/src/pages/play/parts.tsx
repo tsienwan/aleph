@@ -1,6 +1,7 @@
 import { Check, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MutableRefObject, ReactNode } from "react";
+import { useFit } from "../../components/fit";
 import type { Here, ReadPrefs } from "../../components/Reader";
 import { t } from "../../i18n";
 import { langName } from "../../subs";
@@ -112,6 +113,8 @@ export function Menu({
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  useFit(pop, open);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
@@ -137,7 +140,7 @@ export function Menu({
         {trigger}
       </button>
       {open && (
-        <div className="menu-pop" role="menu" aria-label={label}>
+        <div className="menu-pop" ref={pop} role="menu" aria-label={label}>
           {options.map((o) => (
             <button
               key={o.value}

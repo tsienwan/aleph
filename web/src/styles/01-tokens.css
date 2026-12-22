@@ -74,6 +74,13 @@
   --gutter: 16px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  /* 底栏的上沿离屏幕底边多高：浮在底部的东西都从这里往上排 */
+  --dock: calc(var(--tabbar) + var(--safe-b));
+}
+
+/* 从主屏幕打开、iOS 还是少给了一截高度时（见 viewport.ts）：网页的底边已经在横条上面，不用再让一次 */
+:root[data-short] {
+  --safe-b: 0px;
 }
 
 * {
@@ -84,6 +91,14 @@ html,
 body,
 #root {
   min-height: 100%;
+}
+
+/* 装到 iPhone 主屏幕以后，iOS 竖着打开时会少算一截状态栏的高度，底下空出一条。
+   根元素用 100vh 时 iOS 会自己撑满；浏览器标签页里 100vh 比看得见的高，所以只在这种方式下用。 */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html {
+    height: 100vh;
+  }
 }
 
 body {

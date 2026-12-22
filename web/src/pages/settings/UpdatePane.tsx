@@ -1,6 +1,9 @@
-import { CircleArrowUp } from "lucide-react";
+import { ArrowUpRight, CircleArrowUp, CircleCheck, CircleDashed } from "lucide-react";
 import { useEffect, useState } from "react";
 import { get, send, useGet } from "../../api";
+import type { HostowerSettings } from "../../api";
+import { BrandMark } from "../../components/BrandMark";
+import { ask, toast } from "../../components/Sheet";
 import { ago, t, tError } from "../../i18n";
 import { ErrorLine, Label, Switch } from "./parts";
 
@@ -29,11 +32,11 @@ const say = (n: Note) => tError(n.code, n.message);
 // UpdatePane 看有没有新版本，选自动还是手动升级。由 Hostower 装的只看，不在这里升级。
 export function UpdatePane({ onSaved }: { onSaved: () => void }) {
   const loaded = useGet<UpdateState>("/update");
+  const ho = useGet<HostowerSettings>("/settings/hostower");
   const [fresh, setFresh] = useState<UpdateState | null>(null);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lost, setLost] = useState(false); // 切换时服务会断一下
-  const [error, setError] = useState<string | null>(null);
   const st = fresh ?? loaded.data;
   const working = st?.state === "downloading" || st?.state === "restarting";
   const from = st?.current;
@@ -57,12 +60,11 @@ export function UpdatePane({ onSaved }: { onSaved: () => void }) {
   if (!st) return <ErrorLine error={loaded.error} />;
 
   const run = async (job: () => Promise<UpdateState>) => {
-    setError(null);
     try {
       setFresh(await job());
       onSaved();
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     }
   };
   const check = async () => {
@@ -70,8 +72,8 @@ export function UpdatePane({ onSaved }: { onSaved: () => void }) {
     await run(() => send<UpdateState>("POST", "/update/check"));
     setChecking(false);
   };
-  const apply = () => {
-    if (window.confirm(t("升级到 {v}？会重启一下，正在放的视频、上传和回答会断开。", { v: st.latest ?? "" }))) run(() => send<UpdateState>("POST", "/update/apply"));
+  const apply = async () => {
+    if (await ask(t("升级到 {v}？会重启一下，正在放的视频、上传和回答会断开。", { v: st.latest ?? "" }), t("现在升级"))) run(() => send<UpdateState>("POST", "/update/apply"));
   };
   const auto = async (on: boolean) => {
     setSaving(true);
@@ -79,18 +81,33 @@ export function UpdatePane({ onSaved }: { onSaved: () => void }) {
     setSaving(false);
   };
   const crashed = !!st.failed && st.failed === st.latest;
-  const problem = error ?? (st.error && !working ? say(st.error) : null);
+  const problem = st.error && !working ? say(st.error) : null;
+  const when = st.checked_at ? t("{when}检查过", { when: ago(st.checked_at / 1000) }) : t("还没有检查过");
+  const host = st.managed ? ho.data?.hostower : undefined;
 
   return (
     <>
-      {st.newer && (
-        <div className="set-group set-gap">
-          <div className="set-row">
-            <span className="set-tile" aria-hidden>
-              <CircleArrowUp size={18} strokeWidth={1.8} />
-            </span>
-            <span className="row-text" role="status">
-              <strong>{t("有新版本 {v}", { v: st.latest ?? "" })}</strong>
+      {/* 下半块一直都在，检查完只换里面的字，页面不会跳 */}
+      <div className="up-card">
+        <div className="up-now">
+          <span className="up-mark" aria-hidden>
+            <BrandMark size={40} live={checking || working} />
+          </span>
+          <span className="up-text">
+            <strong>Aleph {st.current}</strong>
+            <span>{when}</span>
+          </span>
+          <button type="button" className="btn btn-soft btn-sm" disabled={checking || working} onClick={check}>
+            {checking ? t("正在检查…") : t("检查更新")}
+          </button>
+        </div>
+        <div className="up-new" role="status">
+          <span className={st.newer ? "up-mark up-mark-new" : st.latest ? "up-mark up-mark-ok" : "up-mark up-mark-none"} aria-hidden>
+            {st.newer ? <CircleArrowUp size={24} strokeWidth={1.8} /> : st.latest ? <CircleCheck size={24} strokeWidth={1.8} /> : <CircleDashed size={24} strokeWidth={1.8} />}
+          </span>
+          <span className="up-text">
+            <strong>{st.newer ? t("有新版本 {v}", { v: st.latest ?? "" }) : st.latest ? t("已经是最新版本") : t("点“检查更新”看看有没有新版本")}</strong>
+            {st.newer && (working || crashed || (st.can_apply && st.auto)) && (
               <span>
                 {st.state === "restarting" || lost
                   ? t("正在切换到新版本，马上回来…")
@@ -98,35 +115,26 @@ export function UpdatePane({ onSaved }: { onSaved: () => void }) {
                     ? t("正在下载并校验…")
                     : crashed
                       ? t("上次换过去没能启动，已经退回现在这一版。")
-                      : st.can_apply && st.auto
-                        ? t("没人在用的时候会自己升级。")
-                        : st.url && (
-                            <a href={st.url} target="_blank" rel="noopener noreferrer" className="set-link">
-                              {t("看看改了什么")}
-                            </a>
-                          )}
+                      : t("没人在用的时候会自己升级。")}
               </span>
-            </span>
-            {st.can_apply && (
-              <button type="button" className="btn btn-primary btn-sm" disabled={working} onClick={apply}>
-                {t("现在升级")}
-              </button>
             )}
-          </div>
-        </div>
-      )}
-      <div className="set-group set-gap">
-        <div className="set-row">
-          <span className="row-text">
-            <strong>{t("当前版本")}</strong>
-            <span>
-              {!st.checked_at ? t("还没有检查过") : st.newer || !st.latest ? t("{when}检查过", { when: ago(st.checked_at / 1000) }) : t("已经是最新版本 · {when}检查过", { when: ago(st.checked_at / 1000) })}
-            </span>
+            {st.newer && st.url && !working && (
+              <a href={st.url} target="_blank" rel="noopener noreferrer" className="up-link">
+                {t("看看改了什么")}
+                <ArrowUpRight size={14} aria-hidden />
+              </a>
+            )}
           </span>
-          <span className="mono set-val">{st.current}</span>
-          <button type="button" className="btn btn-soft btn-sm" disabled={checking || working} onClick={check}>
-            {checking ? t("正在检查…") : t("检查更新")}
-          </button>
+          {st.newer && st.can_apply && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={working} onClick={apply}>
+              {t("现在升级")}
+            </button>
+          )}
+          {st.newer && host?.connected && host.url && (
+            <a className="btn btn-primary btn-sm" href={`${host.url.replace(/\/+$/, "")}/apps`} target="_blank" rel="noopener noreferrer">
+              {t("去 Hostower")}
+            </a>
+          )}
         </div>
       </div>
       <ErrorLine error={problem} />

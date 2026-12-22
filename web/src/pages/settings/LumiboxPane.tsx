@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { send } from "../../api";
 import type { MediaKind, SettingsData } from "../../api";
 import { DirPicker } from "../../components/DirPicker";
+import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { Danger, ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Tile, dirCount, libraries } from "./parts";
 
@@ -91,29 +92,15 @@ export function LumiboxPane({
 }) {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState<MediaKind | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
   const run = async (p: Promise<SettingsData>) => {
-    setError(null);
     try {
       onChange(await p);
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message);
     }
   };
 
-  if (!lb.connected || editing) {
-    return (
-      <ConnectForm
-        current={lb}
-        onCancel={editing ? () => setEditing(false) : undefined}
-        onDone={(s) => {
-          setEditing(false);
-          onChange(s);
-        }}
-      />
-    );
-  }
+  if (!lb.connected) return <ConnectForm current={lb} onDone={onChange} />;
   // 每一类可以选好几个目录（比如分散在几个网盘里），合在一起算一个库。
   const saveDirs = (kind: MediaKind, dirs: string[]) =>
     run(
@@ -193,18 +180,26 @@ export function LumiboxPane({
         })}
       </div>
       <p className="set-foot">{t("一类可以选好几个目录，比如分散在几个网盘里，合在一起显示。")}</p>
-      <ErrorLine error={error} />
       <Danger
         title={t("断开连接")}
         hint={t("删掉 Aleph 里保存的令牌和选好的目录")}
-        onClick={() =>
-          window.confirm(
-            t(
-              "断开后，Aleph 会删掉保存的令牌和选好的目录。Lumibox 里的令牌要你自己去吊销。",
-            ),
-          ) && run(send<SettingsData>("DELETE", "/settings/lumibox"))
+        onClick={async () =>
+          (await ask(t("断开后，Aleph 会删掉保存的令牌和选好的目录。Lumibox 里的令牌要你自己去吊销。"), t("断开"), { danger: true })) &&
+          run(send<SettingsData>("DELETE", "/settings/lumibox"))
         }
       />
+      {editing && (
+        <Sheet title={t("连接 Lumibox")} keep onClose={() => setEditing(false)}>
+          <ConnectForm
+            current={lb}
+            onCancel={() => setEditing(false)}
+            onDone={(s) => {
+              setEditing(false);
+              onChange(s);
+            }}
+          />
+        </Sheet>
+      )}
       {picked && (
         <DirPicker
           title={t(picked.pick)}

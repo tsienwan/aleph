@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { send } from "../api";
 import { platformName, plainText, type Draft, type DraftContent } from "../draft";
+import { toast } from "./Sheet";
 import { t } from "../i18n";
 import { CopyButton } from "./Markdown";
 
@@ -10,19 +11,17 @@ import { CopyButton } from "./Markdown";
 export function DraftCard({ draft, chat, live }: { draft: DraftContent; chat: string | null; live: boolean }) {
   const [saved, setSaved] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const long = draft.body.length > 240 || draft.body.split("\n").length > 8;
 
   const save = async () => {
     if (!chat) return;
     setBusy(true);
-    setError(null);
     try {
       const r = await send<{ draft: Draft }>("POST", "/drafts", { chat, ...draft });
       setSaved(r.draft);
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     }
     setBusy(false);
   };
@@ -59,11 +58,6 @@ export function DraftCard({ draft, chat, live }: { draft: DraftContent; chat: st
             </li>
           ))}
         </ul>
-      )}
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
       )}
       <footer className="draft-acts">
         {saved ? (
