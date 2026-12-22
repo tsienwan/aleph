@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,7 @@ import (
 )
 
 // 推送通知（Web Push）：手机或电脑上的浏览器订阅之后，Aleph 在有事要你处理时直接推过去，页面没开着也收得到。
-// 推什么：铃铛里新出现的事（Hostower 待批准、Agent 等你确认、下载失败或完成、追的有更新），以及跑得久的 Agent 回答完了。
+// 推什么：铃铛里新出现的事（Hostower 待批准、Agent 等你确认、下载失败或完成、追的有更新、主机告警、新的登录），以及跑得久的 Agent 回答完了。
 // 推送内容用浏览器给的公钥加密，推送服务（Google、Mozilla、Apple、Microsoft）看不到；推送地址只认这几家。
 
 const (
@@ -28,20 +29,20 @@ const (
 	pushSeenKeep    = 48 * time.Hour
 )
 
-var pushEvents = []string{"approval", "agent", "agent_done", "update", "download", "download_done"}
+var pushEvents = []string{"approval", "agent", "agent_done", "update", "download", "download_done", "host", "login"}
 
 // pushClient 发通知用（测试里换成假的推送服务）。
 var pushClient = &http.Client{Timeout: pushSendTimeout}
 
 // pushText 是通知的标题，按订阅时界面的语言写。服务端没有词典，这几句直接写在这里。
 var pushText = map[string]map[string]string{
-	"zh":    {"approval": "Hostower 有请求等你批准", "agent": "Agent 在等你确认", "agent_done": "Agent 回答完了", "agent_failed": "Agent 这一轮没答完", "download": "下载失败", "update": "追的有更新", "download_done": "下载完成", "test": "Aleph 的通知已经开好了", "test_body": "以后有事要你处理时会这样提醒你。"},
-	"zh-TW": {"approval": "Hostower 有請求等你核准", "agent": "Agent 在等你確認", "agent_done": "Agent 回答完了", "agent_failed": "Agent 這一輪沒答完", "download": "下載失敗", "update": "追的有更新", "download_done": "下載完成", "test": "Aleph 的通知已經開好了", "test_body": "以後有事要你處理時會這樣提醒你。"},
-	"en":    {"approval": "A Hostower request needs your approval", "agent": "The Agent is waiting for you", "agent_done": "The Agent has replied", "agent_failed": "The Agent didn't finish", "download": "Download failed", "update": "Something you follow has a new part", "download_done": "Download finished", "test": "Aleph notifications are on", "test_body": "You'll get a notification like this when something needs you."},
-	"ja":    {"approval": "Hostower のリクエストが承認待ちです", "agent": "Agent が確認を待っています", "agent_done": "Agent が回答しました", "agent_failed": "Agent の回答が途中で終わりました", "download": "ダウンロードに失敗しました", "update": "追っている作品が更新されました", "download_done": "ダウンロードが完了しました", "test": "Aleph の通知がオンになりました", "test_body": "対応が必要なことがあると、このようにお知らせします。"},
-	"ko":    {"approval": "Hostower 요청이 승인을 기다리고 있어요", "agent": "Agent가 확인을 기다리고 있어요", "agent_done": "Agent가 답변했어요", "agent_failed": "Agent가 이번 답변을 끝내지 못했어요", "download": "다운로드 실패", "update": "보고 있는 작품이 업데이트됐어요", "download_done": "다운로드 완료", "test": "Aleph 알림이 켜졌어요", "test_body": "처리할 일이 생기면 이렇게 알려 드려요."},
-	"fr":    {"approval": "Une demande Hostower attend votre approbation", "agent": "L'Agent attend votre confirmation", "agent_done": "L'Agent a répondu", "agent_failed": "L'Agent n'a pas terminé", "download": "Échec du téléchargement", "update": "Du nouveau dans ce que vous suivez", "download_done": "Téléchargement terminé", "test": "Les notifications Aleph sont activées", "test_body": "Vous recevrez une notification comme celle-ci quand quelque chose vous attend."},
-	"de":    {"approval": "Eine Hostower-Anfrage wartet auf deine Freigabe", "agent": "Der Agent wartet auf dich", "agent_done": "Der Agent hat geantwortet", "agent_failed": "Der Agent ist nicht fertig geworden", "download": "Download fehlgeschlagen", "update": "Neues bei etwas, dem du folgst", "download_done": "Download abgeschlossen", "test": "Aleph-Benachrichtigungen sind an", "test_body": "So wirst du benachrichtigt, wenn etwas auf dich wartet."},
+	"zh":    {"approval": "Hostower 有请求等你批准", "agent": "Agent 在等你确认", "agent_done": "Agent 回答完了", "agent_failed": "Agent 这一轮没答完", "download": "下载失败", "update": "追的有更新", "download_done": "下载完成", "test": "Aleph 的通知已经开好了", "test_body": "以后有事要你处理时会这样提醒你。", "host_offline": "主机离线了", "host_disk": "磁盘快满了", "host_mem": "内存一直很高", "host_traffic": "流量快用完了", "login": "有新设备登录了 Aleph", "login_failed": "有人在试着登录 Aleph"},
+	"zh-TW": {"approval": "Hostower 有請求等你核准", "agent": "Agent 在等你確認", "agent_done": "Agent 回答完了", "agent_failed": "Agent 這一輪沒答完", "download": "下載失敗", "update": "追的有更新", "download_done": "下載完成", "test": "Aleph 的通知已經開好了", "test_body": "以後有事要你處理時會這樣提醒你。", "host_offline": "主機離線了", "host_disk": "磁碟快滿了", "host_mem": "記憶體一直很高", "host_traffic": "流量快用完了", "login": "有新裝置登入了 Aleph", "login_failed": "有人在試著登入 Aleph"},
+	"en":    {"approval": "A Hostower request needs your approval", "agent": "The Agent is waiting for you", "agent_done": "The Agent has replied", "agent_failed": "The Agent didn't finish", "download": "Download failed", "update": "Something you follow has a new part", "download_done": "Download finished", "test": "Aleph notifications are on", "test_body": "You'll get a notification like this when something needs you.", "host_offline": "Host is offline", "host_disk": "Disk is almost full", "host_mem": "Memory has stayed high", "host_traffic": "Traffic quota is almost used up", "login": "New sign-in to Aleph", "login_failed": "Someone is trying to sign in to Aleph"},
+	"ja":    {"approval": "Hostower のリクエストが承認待ちです", "agent": "Agent が確認を待っています", "agent_done": "Agent が回答しました", "agent_failed": "Agent の回答が途中で終わりました", "download": "ダウンロードに失敗しました", "update": "追っている作品が更新されました", "download_done": "ダウンロードが完了しました", "test": "Aleph の通知がオンになりました", "test_body": "対応が必要なことがあると、このようにお知らせします。", "host_offline": "ホストがオフラインです", "host_disk": "ディスクの空きが残りわずかです", "host_mem": "メモリ使用率が高い状態が続いています", "host_traffic": "通信量の上限に近づいています", "login": "Aleph に新しいログインがありました", "login_failed": "Aleph へのログインが繰り返し失敗しています"},
+	"ko":    {"approval": "Hostower 요청이 승인을 기다리고 있어요", "agent": "Agent가 확인을 기다리고 있어요", "agent_done": "Agent가 답변했어요", "agent_failed": "Agent가 이번 답변을 끝내지 못했어요", "download": "다운로드 실패", "update": "보고 있는 작품이 업데이트됐어요", "download_done": "다운로드 완료", "test": "Aleph 알림이 켜졌어요", "test_body": "처리할 일이 생기면 이렇게 알려 드려요.", "host_offline": "호스트가 오프라인이에요", "host_disk": "디스크가 거의 찼어요", "host_mem": "메모리 사용률이 계속 높아요", "host_traffic": "트래픽 한도가 거의 찼어요", "login": "Aleph에 새 기기가 로그인했어요", "login_failed": "누군가 Aleph 로그인을 시도하고 있어요"},
+	"fr":    {"approval": "Une demande Hostower attend votre approbation", "agent": "L'Agent attend votre confirmation", "agent_done": "L'Agent a répondu", "agent_failed": "L'Agent n'a pas terminé", "download": "Échec du téléchargement", "update": "Du nouveau dans ce que vous suivez", "download_done": "Téléchargement terminé", "test": "Les notifications Aleph sont activées", "test_body": "Vous recevrez une notification comme celle-ci quand quelque chose vous attend.", "host_offline": "Hôte hors ligne", "host_disk": "Disque presque plein", "host_mem": "Mémoire élevée en continu", "host_traffic": "Quota de trafic presque épuisé", "login": "Nouvelle connexion à Aleph", "login_failed": "Quelqu'un essaie de se connecter à Aleph"},
+	"de":    {"approval": "Eine Hostower-Anfrage wartet auf deine Freigabe", "agent": "Der Agent wartet auf dich", "agent_done": "Der Agent hat geantwortet", "agent_failed": "Der Agent ist nicht fertig geworden", "download": "Download fehlgeschlagen", "update": "Neues bei etwas, dem du folgst", "download_done": "Download abgeschlossen", "test": "Aleph-Benachrichtigungen sind an", "test_body": "So wirst du benachrichtigt, wenn etwas auf dich wartet.", "host_offline": "Host ist offline", "host_disk": "Festplatte fast voll", "host_mem": "Speicherauslastung dauerhaft hoch", "host_traffic": "Datenvolumen fast aufgebraucht", "login": "Neue Anmeldung bei Aleph", "login_failed": "Jemand versucht, sich bei Aleph anzumelden"},
 }
 
 func pushWord(lang, key string) string {
@@ -389,10 +390,14 @@ func (p *pusher) check(ctx context.Context) {
 	p.mu.Lock()
 	var fresh []InboxItem
 	for _, it := range items {
-		if _, ok := p.seen[it.ID]; !ok && p.ready[inboxSource(it.Kind)] {
+		id := it.ID
+		if it.Kind == "host" { // 同一台好了又出事，要再说一次
+			id += "@" + strconv.FormatInt(it.At, 10)
+		}
+		if _, ok := p.seen[id]; !ok && p.ready[inboxSource(it.Kind)] {
 			fresh = append(fresh, it)
 		}
-		p.seen[it.ID] = now
+		p.seen[id] = now
 	}
 	for id, at := range p.seen {
 		if now.Sub(at) > pushSeenKeep {
@@ -410,7 +415,14 @@ func (p *pusher) check(ctx context.Context) {
 			if it.Detail != "" {
 				body += " · " + it.Detail
 			}
-			return pushMsg{Kind: it.Kind, Title: pushWord(lang, it.Kind), Body: clip(body, 160), URL: link, Tag: it.ID}
+			if it.Value > 0 {
+				body += " · " + strconv.Itoa(it.Value) + "%"
+			}
+			word := it.Kind
+			if it.What != "" {
+				word += "_" + it.What
+			}
+			return pushMsg{Kind: it.Kind, Title: pushWord(lang, word), Body: clip(body, 160), URL: link, Tag: it.ID}
 		})
 	}
 }

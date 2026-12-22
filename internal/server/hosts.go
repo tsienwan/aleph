@@ -156,7 +156,7 @@ func (h *ho) list(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"hosts": demoHosts(), "at": time.Now().Unix(), "can_dispatch": true, "demo": true})
 		return
 	}
-	c, conf := h.client()
+	_, conf := h.client()
 	if conf.URL == "" {
 		writeErr(w, http.StatusConflict, "hostower_not_connected", "还没有连接 Hostower。")
 		return
@@ -168,20 +168,37 @@ func (h *ho) list(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
+	hosts, at, err := h.metrics(r.Context())
+	if err != nil {
+		hoFail(w, err)
+		return
+	}
+	out["hosts"], out["at"] = hosts, at.Unix()
+	writeJSON(w, http.StatusOK, out)
+}
+
+// forget 丢掉记着的主机状态：换了连接设置以后用。
+func (h *ho) forget() {
+	h.mu.Lock()
+	h.hosts = nil
+	h.mu.Unlock()
+}
+
+// metrics 读各台主机的状态，hostsTTL 内直接用上一次的。
+func (h *ho) metrics(ctx context.Context) ([]hostower.Host, time.Time, error) {
+	c, _ := h.client()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.hosts == nil || time.Since(h.at) > hostsTTL {
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		hosts, err := c.Metrics(ctx)
 		if err != nil {
-			hoFail(w, err)
-			return
+			return nil, time.Time{}, err
 		}
 		h.hosts, h.at = hosts, time.Now()
 	}
-	out["hosts"], out["at"] = h.hosts, h.at.Unix()
-	writeJSON(w, http.StatusOK, out)
+	return h.hosts, h.at, nil
 }
 
 // ---------- 派任务 ----------

@@ -389,14 +389,7 @@ type chatSummary struct {
 }
 
 func (c *chat) list(w http.ResponseWriter, r *http.Request) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := []chatSummary{}
-	for _, ch := range c.o.Chats.List() {
-		_, running := c.busy[ch.ID]
-		out = append(out, chatSummary{ID: ch.ID, Agent: ch.Agent, Title: ch.Title, TitleBy: ch.TitleBy, Updated: ch.Updated, Running: running})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"chats": out})
+	writeJSON(w, http.StatusOK, map[string]any{"chats": c.summaries()})
 }
 
 func (c *chat) get(w http.ResponseWriter, r *http.Request) {

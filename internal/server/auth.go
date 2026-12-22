@@ -42,6 +42,7 @@ type authn struct {
 	// 首次设置要用的设置码：只在还没有账号时存在，打印在启动日志里，证明来设置的人能看到服务器的日志。
 	setupCode string
 	pending   *pendingSetup
+	rebind    *pendingSetup // 正在换的验证器；password 里放的是哪个会话在换
 	ceremony  map[string]ceremony
 	// 失败的次数和锁定到什么时候。只有一个账号，所以不分来源。
 	// 登录和“登录以后再输一次动态码”分开算：不然外人在登录页上乱试，就能让已经登录的所有者改不了设置。
@@ -185,13 +186,13 @@ func (a *authn) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	au := a.o.Store.Get().Auth
-	step, ok := auth.CheckTOTP(au.TOTPSecret, in.Code, time.Now(), au.TOTPLast)
+	use, _, ok := second(au, in.Code, time.Now())
 	a.attempt(&a.steps, ok)
 	if !ok {
 		writeErr(w, http.StatusForbidden, "bad_code", "动态码不对。")
 		return
 	}
-	if err := a.o.Store.Update(func(st *store.State) { st.Auth.TOTPLast = step }); err != nil {
+	if err := a.o.Store.Update(func(st *store.State) { use(&st.Auth) }); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
@@ -221,8 +222,13 @@ func (a *authn) startSession(w http.ResponseWriter, r *http.Request, method stri
 			oldest := slices.MinFunc(list, func(x, y store.Session) int { return cmp.Compare(lastSeen(x), lastSeen(y)) })
 			list = slices.DeleteFunc(list, func(s store.Session) bool { return s.Hash == oldest.Hash })
 		}
+		id := store.NewID()
+		addLogin(&st.Auth, store.Login{At: now.Unix(), OK: true, Device: deviceOf(r.UserAgent()), From: clientAddr(r), Method: method, Session: id})
+		if method == "recovery" {
+			method = "password" // 会话只分密码和 Passkey，用了恢复码写在登录记录里
+		}
 		st.Auth.Sessions = append(list, store.Session{
-			ID: store.NewID(), Hash: hashToken(token), Expires: now.Add(sessionTTL).Unix(),
+			ID: id, Hash: hashToken(token), Expires: now.Add(sessionTTL).Unix(),
 			Created: now.Unix(), LastUsed: now.Unix(), Device: deviceOf(r.UserAgent()), Method: method,
 		})
 	})
@@ -331,7 +337,7 @@ func (a *authn) setupFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.startSession(w, r, "password", func(au *store.Auth) {
-		*au = store.Auth{Password: p.password, TOTPSecret: p.secret, TOTPLast: step, UserHandle: auth.B64.EncodeToString(auth.Random(16))}
+		*au = store.Auth{Password: p.password, TOTPSecret: p.secret, TOTPLast: step, UserHandle: auth.B64.EncodeToString(auth.Random(16)), LogSeen: time.Now().Unix() + 1} // 设置的这一次登录是你自己，不用提醒
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
@@ -359,14 +365,19 @@ func (a *authn) login(w http.ResponseWriter, r *http.Request) {
 	au := a.o.Store.Get().Auth
 	// 密码和动态码一起核对，失败时不说是哪一个不对。
 	okPassword := au.Password != "" && len(in.Password) <= 256 && auth.CheckPassword(au.Password, in.Password)
-	step, okCode := auth.CheckTOTP(au.TOTPSecret, in.Code, time.Now(), au.TOTPLast)
+	use, recovery, okCode := second(au, in.Code, time.Now())
 	ok := okPassword && okCode
 	a.attempt(&a.logins, ok)
 	if !ok {
+		a.failed(r)
 		writeErr(w, http.StatusForbidden, "bad_login", "密码或动态码不对。")
 		return
 	}
-	if err := a.startSession(w, r, "password", func(x *store.Auth) { x.TOTPLast = step }); err != nil {
+	method := "password"
+	if recovery {
+		method = "recovery"
+	}
+	if err := a.startSession(w, r, method, use); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
@@ -507,7 +518,7 @@ func passkeyList(au store.Auth) map[string]any {
 	for _, p := range au.Passkeys {
 		out = append(out, passkeyView{p.ID, p.Name, p.CreatedAt})
 	}
-	return map[string]any{"passkeys": out}
+	return map[string]any{"passkeys": out, "recovery": len(au.Recovery)}
 }
 
 func (a *authn) me(w http.ResponseWriter, r *http.Request) {

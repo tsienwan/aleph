@@ -69,17 +69,35 @@ func OpenInfos(data string) (*Infos, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读资料索引：%w", err)
 	}
-	var f struct {
-		Version int    `json:"version"`
-		Items   []Info `json:"items"`
+	if s.m, err = parseInfos(b); err != nil {
+		return nil, err
 	}
+	return s, nil
+}
+
+type infoFile struct {
+	Version int    `json:"version"`
+	Items   []Info `json:"items"`
+}
+
+func parseInfos(b []byte) (map[string]Info, error) {
+	var f infoFile
 	if err := json.Unmarshal(b, &f); err != nil || f.Version != 1 {
 		return nil, errors.New("资料索引损坏或版本不对")
 	}
+	m := make(map[string]Info, len(f.Items))
 	for _, it := range f.Items {
-		s.m[infoKey(it.Kind, it.Dir, it.Name)] = it
+		m[infoKey(it.Kind, it.Dir, it.Name)] = it
 	}
-	return s, nil
+	return m, nil
+}
+
+func (s *Infos) file(m map[string]Info) infoFile {
+	items := make([]Info, 0, len(m))
+	for _, v := range m {
+		items = append(items, v)
+	}
+	return infoFile{Version: 1, Items: items}
 }
 
 // Get 返回一项的资料。
@@ -189,11 +207,7 @@ func (s *Infos) Renamed(dir, old, name string) error {
 }
 
 func (s *Infos) save(m map[string]Info) error {
-	items := make([]Info, 0, len(m))
-	for _, v := range m {
-		items = append(items, v)
-	}
-	b, err := json.MarshalIndent(map[string]any{"version": 1, "items": items}, "", "  ")
+	b, err := json.MarshalIndent(s.file(m), "", "  ")
 	if err != nil {
 		return err
 	}

@@ -62,22 +62,8 @@ func OpenDrafts(dir string) (*Drafts, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读草稿：%w", err)
 	}
-	var raw map[string]any
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("草稿文件损坏：%w", err)
-	}
-	v, _ := raw["version"].(float64)
-	from := int(v)
-	if from < 1 || from > draftVersion {
-		return nil, fmt.Errorf("草稿文件的版本是 %d，这个程序只认识到 %d", from, draftVersion)
-	}
-	for i := from; i < draftVersion; i++ {
-		draftMigrations[i-1](raw)
-	}
-	raw["version"] = draftVersion
-	b, _ = json.Marshal(raw)
-	if err := json.Unmarshal(b, &d.f); err != nil {
-		return nil, fmt.Errorf("草稿文件损坏：%w", err)
+	if _, err := upgrade(b, "草稿文件", draftMigrations, &d.f); err != nil {
+		return nil, err
 	}
 	if d.f.Drafts == nil {
 		d.f.Drafts = []Draft{}

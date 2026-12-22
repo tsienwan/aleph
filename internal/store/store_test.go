@@ -87,7 +87,7 @@ func TestChatsKeepRecent(t *testing.T) {
 	}
 }
 
-// 15 → 16：已有的通知设置加上两类新的，推送以外的东西不动。
+// 15 → 16：已有的通知设置加上后来新添的几类，推送以外的东西不动。
 func TestMigratePushEvents(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"version":15,"push":{"events":["agent"]},"progress":[{"kind":"video","dir":"/v","name":"a"}]}`), 0o600)
@@ -96,7 +96,7 @@ func TestMigratePushEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := s.Get()
-	if len(st.Push.Events) != 3 || st.Push.Events[1] != "update" || len(st.Progress) != 1 {
+	if len(st.Push.Events) != 5 || st.Push.Events[1] != "update" || len(st.Progress) != 1 {
 		t.Fatalf("迁移不对：%+v", st)
 	}
 	st.Indexer.Key, st.Sunny.Eye.Key = "plain-a", "plain-b"

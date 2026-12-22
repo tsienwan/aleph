@@ -98,22 +98,8 @@ func OpenChats(dir string) (*Chats, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读聊天记录：%w", err)
 	}
-	var raw map[string]any
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("聊天记录损坏：%w", err)
-	}
-	v, _ := raw["version"].(float64)
-	from := int(v)
-	if from < 1 || from > chatVersion {
-		return nil, fmt.Errorf("聊天记录的版本是 %d，这个程序只认识到 %d", from, chatVersion)
-	}
-	for i := from; i < chatVersion; i++ {
-		chatMigrations[i-1](raw)
-	}
-	raw["version"] = chatVersion
-	b, _ = json.Marshal(raw)
-	if err := json.Unmarshal(b, &c.f); err != nil {
-		return nil, fmt.Errorf("聊天记录损坏：%w", err)
+	if _, err := upgrade(b, "聊天记录", chatMigrations, &c.f); err != nil {
+		return nil, err
 	}
 	if c.f.Chats == nil {
 		c.f.Chats = []Chat{}

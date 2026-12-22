@@ -324,6 +324,9 @@ func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if a.news != nil {
+			if a.foot != nil && a.foot.h != nil {
+				a.foot.h.Renamed(path.Dir(p), path.Base(p), name)
+			}
 			if err := a.news.Renamed(path.Dir(p), path.Base(p), name); err != nil {
 				log.Printf("改名后更新追更记录：%v", err)
 			}

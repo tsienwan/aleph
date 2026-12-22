@@ -46,6 +46,8 @@ type newsState struct {
 	DownloadsSeen int64 `json:"downloads_seen"`
 	// Names 是从资源搜索里加的下载任务叫什么（Lumibox 那边只有一串磁力链）
 	Names map[string]string `json:"names"`
+	// Gone 是点过“知道了”的铃铛条目和什么时候点的
+	Gone map[string]int64 `json:"gone,omitempty"`
 }
 
 // News 是打开的 news.json。可以并发使用。
@@ -63,31 +65,21 @@ func OpenNews(dir string) (*News, error) {
 		return nil, fmt.Errorf("读更新记录：%w", err)
 	}
 	if err == nil {
-		var raw map[string]any
-		if err := json.Unmarshal(b, &raw); err != nil {
-			return nil, fmt.Errorf("更新记录损坏：%w", err)
-		}
-		v, _ := raw["version"].(float64)
-		from := int(v)
-		if from < 1 || from > newsVersion {
-			return nil, fmt.Errorf("更新记录的版本是 %d，这个程序只认识到 %d", from, newsVersion)
-		}
-		for i := from; i < newsVersion; i++ {
-			newsMigrations[i-1](raw)
-		}
-		raw["version"] = newsVersion
-		b, _ = json.Marshal(raw)
-		if err := json.Unmarshal(b, &n.s); err != nil {
-			return nil, fmt.Errorf("更新记录损坏：%w", err)
+		if _, err := upgrade(b, "更新记录", newsMigrations, &n.s); err != nil {
+			return nil, err
 		}
 	}
-	if n.s.Known == nil {
-		n.s.Known = map[string][]string{}
-	}
-	if n.s.Names == nil {
-		n.s.Names = map[string]string{}
-	}
+	n.s.fill()
 	return n, nil
+}
+
+func (s *newsState) fill() {
+	if s.Known == nil {
+		s.Known = map[string][]string{}
+	}
+	if s.Names == nil {
+		s.Names = map[string]string{}
+	}
 }
 
 func (n *News) save() error {
@@ -228,6 +220,35 @@ func (n *News) Read(downloads bool) error {
 	}
 	n.s.DownloadsSeen = time.Now().Unix()
 	return n.save()
+}
+
+// Dismiss 记下铃铛里的一条点过“知道了”；一个月以前的顺手清掉。
+func (n *News) Dismiss(id string, now time.Time) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.s.Gone == nil {
+		n.s.Gone = map[string]int64{}
+	}
+	maps.DeleteFunc(n.s.Gone, func(_ string, at int64) bool { return now.Unix()-at > 30*24*3600 })
+	n.s.Gone[id] = now.Unix()
+	return n.save()
+}
+
+// Dismissed 报告一条是不是点过“知道了”。
+func (n *News) Dismissed(id string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.s.Gone[id] > 0
+}
+
+// Recall 收回“知道了”：同一件事好了以后又出，要重新提醒。
+func (n *News) Recall(id string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.s.Gone[id] > 0 {
+		delete(n.s.Gone, id)
+		n.save()
+	}
 }
 
 // DownloadsSeen 是上次看下载任务的时间。

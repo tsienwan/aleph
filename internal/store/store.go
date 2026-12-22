@@ -109,6 +109,16 @@ var migrations = []func(raw map[string]any){
 	func(raw map[string]any) { raw["hermes_providers"] = map[string]any{} },
 	// 18 → 19：加上每部剧的片头片尾和字幕偏移。进度里的 hidden 没有时就是 false，不用补。
 	func(raw map[string]any) { raw["tweaks"] = []any{} },
+	// 19 → 20：加上主机告警和自动备份到 Lumibox 的设置；通知多了“主机告警”和“新登录”两类，已有的设置默认也推。
+	// 登录记录和恢复码在 auth 里，没有就是空的，不用补。
+	func(raw map[string]any) {
+		raw["alerts"] = map[string]any{"offline": true, "disk": 90, "mem": 95, "traffic": 90}
+		raw["backup"] = map[string]any{}
+		if p, _ := raw["push"].(map[string]any); p != nil {
+			events, _ := p["events"].([]any)
+			p["events"] = append(events, "host", "login")
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -251,6 +261,18 @@ func NewID() string {
 	return fmt.Sprintf("%x", b)
 }
 
+// Login 是一条登录记录：成功的一条一次；连着输错的合成一条，N 是错了几次。
+type Login struct {
+	ID      string `json:"id"`
+	At      int64  `json:"at"`
+	OK      bool   `json:"ok"`
+	N       int    `json:"n,omitempty"`
+	Device  string `json:"device"`            // 和 Session 的 Device 一样，归纳出来的
+	From    string `json:"from,omitempty"`    // 从哪个地址来的
+	Method  string `json:"method,omitempty"`  // password | passkey | recovery
+	Session string `json:"session,omitempty"` // 成功的那次开出来的会话编号
+}
+
 // Auth 是登录用的东西。Password 为空表示还没有做首次设置。TOTPSecret 落盘时是密文。
 type Auth struct {
 	Password   string    `json:"password"`    // 密码的哈希
@@ -259,6 +281,25 @@ type Auth struct {
 	UserHandle string    `json:"user_handle"` // Passkey 里代表所有者的随机编号
 	Passkeys   []Passkey `json:"passkeys"`
 	Sessions   []Session `json:"sessions"`
+	Recovery   []string  `json:"recovery,omitempty"` // 还没用掉的恢复码，只存 SHA-256
+	Log        []Login   `json:"log,omitempty"`      // 登录记录，新的在前
+	LogSeen    int64     `json:"log_seen,omitempty"` // 这之前的登录已经看过了，铃铛里不再提
+}
+
+// Alerts 是主机告警：离线提不提醒，磁盘、内存、流量用到百分之几提醒（0 是不提醒）。
+type Alerts struct {
+	Offline bool `json:"offline"`
+	Disk    int  `json:"disk"`
+	Mem     int  `json:"mem"`
+	Traffic int  `json:"traffic"`
+}
+
+// CloudBackup 是每天自动存一份加密备份到 Lumibox。Dir 为空表示没开；Password 是备份口令，落盘时是密文。
+type CloudBackup struct {
+	Dir      string `json:"dir"`
+	Password string `json:"password"`
+	Last     int64  `json:"last"`            // 上次成功的时间
+	Error    string `json:"error,omitempty"` // 上次失败的原因；成功后清掉
 }
 
 // Progress 是一项媒体看到哪里了。Lumibox 自己的进度接口不认令牌，所以进度存在 Aleph 这边。
@@ -352,6 +393,47 @@ type State struct {
 	Weather   Weather         `json:"weather"` // 小葵看哪里的天气
 	Update    Upgrade         `json:"update"`
 	Tweaks    []Tweak         `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
+	Alerts    Alerts          `json:"alerts"` // 主机告警
+	Backup    CloudBackup     `json:"backup"` // 自动备份到 Lumibox
+}
+
+// fresh 是新装的设置：推送默认每类事都推，主机告警都开着（和迁移里给旧设置补的一样）。
+func fresh() State {
+	return State{
+		Version: formatVersion,
+		Push:    Push{Events: []string{"approval", "agent", "agent_done", "download", "update", "download_done", "host", "login"}},
+		Alerts:  Alerts{Offline: true, Disk: 90, Mem: 95, Traffic: 90},
+	}
+}
+
+// secrets 是设置里落盘时要加密的那几项。
+func (s *State) secrets() []*string {
+	return []*string{&s.Lumibox.Token, &s.Auth.TOTPSecret, &s.Hostower.MetricsToken, &s.Hostower.MCPToken, &s.Hermes.Key, &s.OpenClaw.Key,
+		&s.Meta.TMDBKey, &s.Push.Key, &s.Codex.Key, &s.Sunny.Key, &s.Sunny.Eye.Key, &s.Indexer.Key, &s.Backup.Password}
+}
+
+// upgrade 读一份带版本号的 JSON：旧格式按 steps 一步步改成当前格式，再解到 into 里。what 是它叫什么，写在出错的说明里。
+// 返回它原来的版本。
+func upgrade(b []byte, what string, steps []func(map[string]any), into any) (int, error) {
+	current := len(steps) + 1
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return 0, fmt.Errorf("%s损坏：%w", what, err)
+	}
+	v, _ := raw["version"].(float64)
+	from := int(v)
+	if from < 1 || from > current {
+		return 0, fmt.Errorf("%s的版本是 %d，这个程序只认识到 %d", what, from, current)
+	}
+	for i := from; i < current; i++ {
+		steps[i-1](raw)
+	}
+	raw["version"] = current
+	b, _ = json.Marshal(raw)
+	if err := json.Unmarshal(b, into); err != nil {
+		return 0, fmt.Errorf("%s损坏：%w", what, err)
+	}
+	return from, nil
 }
 
 // Upgrade 是升级方式。
@@ -364,6 +446,7 @@ type Store struct {
 	path string
 	aead cipher.AEAD
 	mem  cipher.AEAD // 小葵的记忆另用一把钥匙
+	snap cipher.AEAD // 本机快照也另用一把
 	mu   sync.RWMutex
 	s    State
 }
@@ -408,8 +491,11 @@ func Open(dir, secret string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 新装的：推送默认每类事都推（和迁移里给旧设置补的一样）
-	s := &Store{path: filepath.Join(dir, "config.json"), aead: aead, mem: mem, s: State{Version: formatVersion, Push: Push{Events: []string{"approval", "agent", "agent_done", "download", "update", "download_done"}}}}
+	snap, err := derive("aleph snapshot v1")
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{path: filepath.Join(dir, "config.json"), aead: aead, mem: mem, snap: snap, s: fresh()}
 
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -418,24 +504,12 @@ func Open(dir, secret string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读设置：%w", err)
 	}
-	var raw map[string]any
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("设置文件损坏：%w", err)
+	s.s = State{}
+	from, err := upgrade(b, "设置文件", migrations, &s.s)
+	if err != nil {
+		return nil, err
 	}
-	v, _ := raw["version"].(float64)
-	from := int(v)
-	if from < 1 || from > formatVersion {
-		return nil, fmt.Errorf("设置文件的版本是 %d，这个程序只认识到 %d", from, formatVersion)
-	}
-	for i := from; i < formatVersion; i++ {
-		migrations[i-1](raw)
-	}
-	raw["version"] = formatVersion
-	b, _ = json.Marshal(raw)
-	if err := json.Unmarshal(b, &s.s); err != nil {
-		return nil, fmt.Errorf("设置文件损坏：%w", err)
-	}
-	for _, f := range []*string{&s.s.Lumibox.Token, &s.s.Auth.TOTPSecret, &s.s.Hostower.MetricsToken, &s.s.Hostower.MCPToken, &s.s.Hermes.Key, &s.s.OpenClaw.Key, &s.s.Meta.TMDBKey, &s.s.Push.Key, &s.s.Codex.Key, &s.s.Sunny.Key, &s.s.Sunny.Eye.Key, &s.s.Indexer.Key} {
+	for _, f := range s.s.secrets() {
 		if *f, err = s.open(*f); err != nil {
 			break
 		}
@@ -454,6 +528,8 @@ func Open(dir, secret string) (*Store, error) {
 func clone(s State) State {
 	s.Auth.Passkeys = slices.Clone(s.Auth.Passkeys)
 	s.Auth.Sessions = slices.Clone(s.Auth.Sessions)
+	s.Auth.Recovery = slices.Clone(s.Auth.Recovery)
+	s.Auth.Log = slices.Clone(s.Auth.Log)
 	s.Progress = slices.Clone(s.Progress)
 	s.Favorites = slices.Clone(s.Favorites)
 	s.Bookmarks = slices.Clone(s.Bookmarks)
@@ -540,6 +616,18 @@ func (s *Store) CheckSession(hash string, now int64) (lastUsed int64, ok bool) {
 		}
 	}
 	return 0, false
+}
+
+// SessionID 返回哈希为 hash 的会话的对外编号。
+func (s *Store) SessionID(hash string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, x := range s.s.Auth.Sessions {
+		if x.Hash == hash {
+			return x.ID, true
+		}
+	}
+	return "", false
 }
 
 // Lumibox 返回到 Lumibox 的连接设置。
@@ -654,18 +742,9 @@ func (s *Store) SetRecall(v Recall) error {
 
 // save 把设置写到盘上（见 writeAtomic），断电也不会留下半个文件。
 func (s *Store) save(st State) error {
-	st.Lumibox.Token = s.seal(st.Lumibox.Token)
-	st.Auth.TOTPSecret = s.seal(st.Auth.TOTPSecret)
-	st.Hostower.MetricsToken = s.seal(st.Hostower.MetricsToken)
-	st.Hostower.MCPToken = s.seal(st.Hostower.MCPToken)
-	st.Hermes.Key = s.seal(st.Hermes.Key)
-	st.OpenClaw.Key = s.seal(st.OpenClaw.Key)
-	st.Meta.TMDBKey = s.seal(st.Meta.TMDBKey)
-	st.Push.Key = s.seal(st.Push.Key)
-	st.Codex.Key = s.seal(st.Codex.Key)
-	st.Sunny.Key = s.seal(st.Sunny.Key)
-	st.Sunny.Eye.Key = s.seal(st.Sunny.Eye.Key)
-	st.Indexer.Key = s.seal(st.Indexer.Key)
+	for _, f := range st.secrets() {
+		*f = s.seal(*f)
+	}
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err

@@ -54,7 +54,7 @@ func TestPush(t *testing.T) {
 		Subs   []pushSubView
 	}
 	json.Unmarshal(h.do("GET", "/api/v1/push", "").Body.Bytes(), &conf)
-	if len(conf.Key) < 80 || len(conf.Events) != 6 || len(conf.Subs) != 0 {
+	if len(conf.Key) < 80 || len(conf.Events) != 8 || len(conf.Subs) != 0 {
 		t.Fatalf("推送设置不对：%+v", conf)
 	}
 	if priv := h.st.Get().Push.Key; priv == "" || strings.Contains(h.do("GET", "/api/v1/push", "").Body.String(), priv) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,7 +50,11 @@ type InboxItem struct {
 	At       int64  `json:"at,omitempty"`    // Unix 秒
 	Link     string `json:"link,omitempty"`  // 站内路径，或 External 时是 Hostower 网页上这个请求的地址
 	External bool   `json:"external,omitempty"`
-	Count    int    `json:"count,omitempty"` // 更新了几集
+	Count    int    `json:"count,omitempty"` // 更新了几集；登录连着错了几次
+	What     string `json:"what,omitempty"`  // host：offline、disk、mem、traffic；login：failed（有人连着输错），空的是有新登录
+	Value    int    `json:"value,omitempty"` // host：用到百分之几
+
+	session string // login：是哪个会话登录的，给它自己看时不列
 }
 
 type inboxCache struct {
@@ -68,6 +73,8 @@ type inbox struct {
 	ho *ho
 	ch *chat
 	lb *lb
+	al *alarms  // 主机告警；测试里可以没有
+	bk *backups // 自动备份；测试里可以没有
 
 	mu   sync.Mutex // 同一时间只有一个请求去取，别的等它的结果
 	host inboxCache
@@ -82,6 +89,9 @@ func (b *inbox) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, unreachable := b.collect(r.Context())
+	if me, ok := b.o.Store.SessionID(sessionHash(r)); ok {
+		items = slices.DeleteFunc(items, func(it InboxItem) bool { return it.session == me })
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"inbox": items, "unreachable": unreachable})
 }
 
@@ -141,9 +151,22 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 		items = append(items, b.lb.updateItems()...)
 	}
 	b.mu.Unlock()
+	st := b.o.Store.Get()
+	items = append(items, loginItems(st.Auth)...)
+	if b.al != nil {
+		items = append(items, b.al.items()...)
+	}
+	if b.bk != nil {
+		if c, late := b.bk.late(time.Now()); late {
+			items = append(items, InboxItem{ID: "backup:" + strconv.FormatInt(c.Last, 10), Kind: "backup", Title: c.Dir, Detail: clipInbox(c.Error), At: c.Last, Link: "/settings/backup"})
+		}
+	}
+	if b.lb.news != nil { // 点过“知道了”的
+		items = slices.DeleteFunc(items, func(it InboxItem) bool { return b.lb.news.Dismissed(it.ID) })
+	}
 
 	// 先是要你拿主意的（审批、Agent 等确认），再是失败的下载，最后是只告诉你一声的；同一类里新的在前。
-	rank := map[string]int{"approval": 0, "agent": 1, "download": 2, "update": 3, "download_done": 4}
+	rank := map[string]int{"approval": 0, "agent": 1, "host": 2, "backup": 3, "download": 4, "login": 5, "update": 6, "download_done": 7}
 	sort.SliceStable(items, func(i, j int) bool {
 		if rank[items[i].Kind] != rank[items[j].Kind] {
 			return rank[items[i].Kind] < rank[items[j].Kind]
@@ -241,23 +264,40 @@ func (b *inbox) lumiItems(ctx context.Context, conf store.Lumibox) ([]InboxItem,
 	return items, nil
 }
 
-// read 把只告诉一声的那几条标成看过了。what 是 downloads 时只标下载（打开下载任务页时），all 是全部。
+// read 把只告诉一声的那几条标成看过了。what 是 downloads 时只标下载（打开下载任务页时），logins 只标登录，all 是全部；
+// one 是对要处理的某一条（主机告警、失败的下载、备份没成功）说“知道了”，不再提它。
 func (b *inbox) read(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		What string `json:"what"`
+		ID   string `json:"id"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.What != "downloads" && in.What != "all" {
+	var err error
+	switch kind, _, _ := strings.Cut(in.ID, ":"); in.What {
+	case "downloads", "all":
+		if b.lb.news != nil {
+			err = b.lb.news.Read(in.What == "downloads")
+		}
+	case "logins":
+	case "one":
+		// 待批准的和 Agent 的问题不能当没看见
+		if (kind == "host" || kind == "download" || kind == "backup") && len(in.ID) < 300 && b.lb.news != nil {
+			err = b.lb.news.Dismiss(in.ID, time.Now())
+			break
+		}
+		fallthrough
+	default:
 		writeErr(w, http.StatusBadRequest, "bad_request", "没有这一项。")
 		return
 	}
-	if b.lb.news != nil {
-		if err := b.lb.news.Read(in.What == "downloads"); err != nil {
-			writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
-			return
-		}
+	if err == nil && (in.What == "all" || in.What == "logins") && len(loginItems(b.o.Store.Get().Auth)) > 0 {
+		err = b.o.Store.Update(func(s *store.State) { s.Auth.LogSeen = time.Now().Unix() })
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

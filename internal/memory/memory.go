@@ -118,24 +118,44 @@ type seen struct {
 func Open(b []byte, save func([]byte) error) (*Book, error) {
 	k := &Book{s: State{Version: Version}, save: save, now: time.Now, seen: map[string]*seen{}}
 	if len(b) > 0 {
-		var raw map[string]any
-		if err := json.Unmarshal(b, &raw); err != nil {
+		s, err := parse(b)
+		if err != nil {
 			return nil, err
 		}
-		v, _ := raw["version"].(float64)
-		if int(v) < 1 || int(v) > Version {
-			return nil, errVersion
-		}
-		for i := int(v); i < Version; i++ {
-			migrations[i-1](raw)
-		}
-		raw["version"] = Version
-		b, _ = json.Marshal(raw)
-		if err := json.Unmarshal(b, &k.s); err != nil {
-			return nil, err
-		}
+		k.s = s
 	}
 	return k, nil
+}
+
+func parse(b []byte) (s State, err error) {
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return s, err
+	}
+	v, _ := raw["version"].(float64)
+	if int(v) < 1 || int(v) > Version {
+		return s, errVersion
+	}
+	for i := int(v); i < Version; i++ {
+		migrations[i-1](raw)
+	}
+	raw["version"] = Version
+	b, _ = json.Marshal(raw)
+	return s, json.Unmarshal(b, &s)
+}
+
+// Replace 换成备份里的记忆。
+func (k *Book) Replace(b []byte) error {
+	s, err := parse(b)
+	if err != nil {
+		return err
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.change(func() error {
+		k.s = s
+		return nil
+	})
 }
 
 type strErr string

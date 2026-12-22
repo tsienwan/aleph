@@ -125,5 +125,8 @@ func (a *lb) markProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
+	if in.State == "done" && a.foot != nil && a.foot.h != nil {
+		a.foot.h.Add(in.Kind, dir, in.Name, "", 0, true, time.Now())
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

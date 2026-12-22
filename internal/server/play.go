@@ -556,6 +556,7 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 		Sunny bool   `json:"sunny"`
 		Title string `json:"title"`
 		Whole bool   `json:"whole"` // 看完这一集就算看完整部
+		Day   string `json:"day"`   // 看的人那边是哪一天，记足迹用
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -581,6 +582,7 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
+	a.foot.step(in.Kind, dir, in.Name, in.Part, in.Day, in.Pos, in.Whole && finished(p), time.Now())
 	if in.Sunny && a.onWatch != nil {
 		a.onWatch(in.Kind, workKey(in.Kind, dir, in.Name), clean(in.Title, 80), in.Part, in.Pos, in.Total, in.Whole)
 	}

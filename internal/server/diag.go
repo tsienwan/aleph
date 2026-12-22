@@ -35,7 +35,7 @@ type diagCheck struct {
 }
 
 type diagUsage struct {
-	ID    string `json:"id"` // remux、attachments、meta、other
+	ID    string `json:"id"` // remux、covers、attachments、meta、backups、other
 	Bytes int64  `json:"bytes"`
 	Files int    `json:"files"`
 }
@@ -225,7 +225,7 @@ func (a *lb) checkFFmpeg(ctx context.Context) diagCheck {
 // usage 按用途统计数据目录占了多少地方。不跟着符号链接走。
 func usage(dir string) ([]diagUsage, int64) {
 	parts := map[string]*diagUsage{}
-	order := []string{"remux", "attachments", "meta", "other"}
+	order := []string{"remux", "covers", "attachments", "meta", "backups", "other"}
 	for _, id := range order {
 		parts[id] = &diagUsage{ID: id}
 	}

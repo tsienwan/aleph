@@ -106,6 +106,7 @@ type lb struct {
 	rx    *remuxer
 	art   *coverStore
 	news  *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
+	foot  *footprints // 足迹；打不开时里面是空的，不影响别的
 
 	onWatch func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 }
@@ -118,6 +119,11 @@ func newLB(o Options) *lb {
 		if a.news, err = store.OpenNews(o.Store.Dir()); err != nil {
 			log.Printf("打开更新记录：%v", err)
 		}
+		h, err := store.OpenHistory(o.Store.Dir())
+		if err != nil {
+			log.Printf("打开足迹：%v", err)
+		}
+		a.foot = &footprints{h: h, last: map[string]footstep{}}
 	}
 	return a
 }
@@ -499,24 +505,10 @@ const (
 
 // added 把所有库目录里的内容按修改时间从新到旧排，取前 maxAdded 项。读不到的目录跳过，首页不因为它报错。
 func (a *lb) added(ctx context.Context) []Item {
-	cfg := a.o.Store.Lumibox()
-	if cfg.URL == "" {
+	if a.o.Store.Lumibox().URL == "" {
 		return []Item{}
 	}
-	c := lumibox.New(cfg.URL, cfg.Token)
-	kinds := []string{"video", "comic", "novel"}
-	parts := make([][]Item, len(kinds))
-	var wg sync.WaitGroup
-	for i, kind := range kinds {
-		if dirs := cfg.Libraries.Of(kind); len(dirs) > 0 {
-			wg.Go(func() { parts[i], _, _ = a.collect(ctx, c, kind, dirs) })
-		}
-	}
-	wg.Wait()
-	all := []Item{}
-	for _, p := range parts {
-		all = append(all, p...)
-	}
+	all := a.library(ctx, "video", "comic", "novel")
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Added > all[j].Added })
 	if len(all) > maxAdded {
 		all = all[:maxAdded]

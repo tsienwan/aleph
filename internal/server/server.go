@@ -31,11 +31,25 @@ type Options struct {
 	AltURLs []*url.URL
 	// Updater 检查和安装新版本；为 nil 时（测试里）没有更新的接口。
 	Updater *update.Updater
+
+	// loops 收下要在后台一直跑的事（检查更新、推送、告警、备份）。只有 New 会真的跑起来，测试里不跑。
+	loops *[]func(context.Context)
+}
+
+func (o Options) loop(f func(context.Context)) {
+	if o.loops != nil {
+		*o.loops = append(*o.loops, f)
+	}
 }
 
 // New 返回完整的 HTTP 处理器。
 func New(o Options) http.Handler {
+	var loops []func(context.Context)
+	o.loops = &loops
 	_, _, h := build(o)
+	for _, f := range loops {
+		go f(context.Background())
+	}
 	return h
 }
 
@@ -79,6 +93,12 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/auth/sessions", au.sessions)
 	api.HandleFunc("DELETE /api/v1/auth/sessions/{id}", au.fresh(au.sessionRevoke))
 	api.HandleFunc("POST /api/v1/auth/sessions/revoke-others", au.fresh(au.sessionsRevokeOthers))
+	// 登录记录、改密码、换验证器、恢复码，见 account.go。
+	api.HandleFunc("GET /api/v1/auth/logins", au.loginLog)
+	api.HandleFunc("POST /api/v1/auth/password", au.fresh(au.setPassword))
+	api.HandleFunc("POST /api/v1/auth/totp/begin", au.fresh(au.totpBegin))
+	api.HandleFunc("POST /api/v1/auth/totp/finish", au.totpFinish)
+	api.HandleFunc("POST /api/v1/auth/recovery", au.fresh(au.newRecovery))
 	// 首页：在看的（按最近看的排）和最近添加的（按修改时间排）。
 	api.HandleFunc("GET /api/v1/home", func(w http.ResponseWriter, r *http.Request) {
 		cont, added := a.recents(r.Context(), maxContinue), a.added(r.Context())
@@ -93,20 +113,52 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	})
 	// 等你处理的事（顶栏的铃铛），见 inbox.go。
 	ib := newInbox(o, hw, ch, a)
+	// 主机告警，见 alerts.go。
+	ib.al = newAlarms(o, hw)
+	if a.news != nil {
+		ib.al.calm = a.news.Recall
+	}
+	o.loop(ib.al.loop)
+	api.HandleFunc("GET /api/v1/settings/alerts", ib.al.get)
+	api.HandleFunc("PUT /api/v1/settings/alerts", ib.al.set)
+	// 备份和恢复，见 backup.go。
+	data := store.Data{Store: o.Store, Chats: o.Chats, Drafts: ch.o.Drafts, News: a.news, Infos: o.Infos, History: a.foot.h}
+	if su.book != nil {
+		data.SetMemory = su.book.Replace
+	}
+	ib.bk = newBackups(o, data, func() {
+		a.cache.reset()
+		hw.forget()
+	})
+	o.loop(ib.bk.loop)
+	api.HandleFunc("GET /api/v1/backup", ib.bk.get)
+	api.HandleFunc("POST /api/v1/backup/export", au.fresh(ib.bk.export))
+	api.HandleFunc("POST /api/v1/backup/inspect", au.fresh(ib.bk.inspect))
+	api.HandleFunc("POST /api/v1/backup/restore", au.fresh(ib.bk.restore))
+	api.HandleFunc("PUT /api/v1/backup/cloud", au.fresh(ib.bk.setCloud))
+	api.HandleFunc("POST /api/v1/backup/cloud/run", ib.bk.cloudNow)
+	api.HandleFunc("POST /api/v1/backup/snapshots", ib.bk.snapNow)
+	api.HandleFunc("DELETE /api/v1/backup/snapshots/{id}", au.fresh(ib.bk.deleteSnap))
 	api.HandleFunc("GET /api/v1/inbox", ib.handle)
 	api.HandleFunc("POST /api/v1/inbox/read", ib.read)
-	go a.followLoop(context.Background())
+	o.loop(a.followLoop)
 
 	// 推送通知，见 push.go。
 	pu := newPusher(o, ib)
 	ch.onDone = pu.agentDone
-	go pu.watch(context.Background())
+	o.loop(pu.watch)
 	api.HandleFunc("GET /api/v1/push", pu.get)
 	api.HandleFunc("POST /api/v1/push/subscribe", pu.subscribe)
 	api.HandleFunc("POST /api/v1/push/unsubscribe", pu.unsubscribe)
 	api.HandleFunc("PUT /api/v1/push/events", pu.setEvents)
 	api.HandleFunc("POST /api/v1/push/test", pu.test)
 	api.HandleFunc("GET /api/v1/diagnostics", diag{a, hw, ch}.handle)
+	api.HandleFunc("POST /api/v1/storage/clear", a.clearStore)
+	// 快速打开、随便挑一部，见 jump.go；足迹见 history.go。
+	api.HandleFunc("GET /api/v1/jump", jumper{a, hw, ch}.handle)
+	api.HandleFunc("GET /api/v1/random", a.random)
+	api.HandleFunc("GET /api/v1/history", a.history)
+	api.HandleFunc("POST /api/v1/history", a.setHistory)
 	api.HandleFunc("GET /api/v1/media", a.media)
 	api.HandleFunc("GET /api/v1/cover", a.cover)
 	api.HandleFunc("GET /api/v1/item", a.item)
@@ -170,6 +222,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("PUT /api/v1/settings/codex", au.fresh(ch.connectCodex))
 	api.HandleFunc("DELETE /api/v1/settings/codex", au.fresh(ch.disconnectCodex))
 	api.HandleFunc("GET /api/v1/chats", ch.list)
+	api.HandleFunc("GET /api/v1/chats/search", ch.find)
 	api.HandleFunc("POST /api/v1/chats/send", ch.send)
 	api.HandleFunc("GET /api/v1/drafts", ch.listDrafts)
 	api.HandleFunc("POST /api/v1/drafts", ch.createDraft)
