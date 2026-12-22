@@ -46,8 +46,8 @@
 /* 弹窗里成列的选项和操作（模型、目录、选集、更多）：标题不动，只有这一列滚；一直铺到弹窗的边，选中块离边 8px */
 .sheet :is(.acts, .mpick-sheet, .toc, .eplist) {
   min-height: 0;
-  margin: 0 calc(-1 * var(--sheet-pad)) calc(-1 * var(--sheet-pad));
-  padding: 0 8px 8px;
+  margin: 0 calc(-1 * var(--sheet-pad)) calc(-1 * var(--sheet-end));
+  padding: 0 8px var(--list-end);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

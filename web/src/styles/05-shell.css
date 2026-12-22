@@ -57,6 +57,11 @@
   background: var(--chip-2);
 }
 
+/* 顶栏图标指向的就是当前页 */
+.ib[aria-current="page"] {
+  background: var(--chip);
+}
+
 .badge {
   position: absolute;
   top: 3px;

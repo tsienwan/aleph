@@ -77,22 +77,34 @@ func newFakeHermes(t *testing.T) *fakeHermes {
 			fmt.Fprint(w, ": keepalive\n\n")
 			emit(map[string]any{"event": "tool.started", "tool": "terminal", "preview": "ls /tmp", "tool_call_id": "t1"})
 			emit(map[string]any{"event": "tool.completed", "tool": "terminal", "tool_call_id": "t1", "duration": 0.5, "error": false, "preview": "a b"})
-			emit(map[string]any{"event": "approval.request", "command": "rm -rf /tmp/x", "description": "删掉临时文件", "choices": []string{"once", "session", "always", "deny"}})
+			emit(map[string]any{"event": "approval.request", "kind": "approval", "prompt_id": "p-1", "execution_generation": 3, "command": "rm -rf /tmp/x", "description": "删掉临时文件", "choices": []string{"once", "session", "always", "deny"}})
+			emit(map[string]any{"event": "approval.request", "kind": "approval", "prompt_id": "p-2", "execution_generation": 3, "command": "rm -rf /tmp/y", "description": "再删一个"})
 			close(f.asked)
 			select {
 			case <-f.answer:
 			case <-time.After(5 * time.Second):
 			}
-			emit(map[string]any{"event": "approval.responded", "choice": "once"})
+			emit(map[string]any{"event": "approval.settled", "prompt_id": "p-1", "execution_generation": 3})
+			emit(map[string]any{"event": "approval.settled", "prompt_id": "p-2", "execution_generation": 3})
 			emit(map[string]any{"event": "message.delta", "delta": "，删好了。"})
 			emit(map[string]any{"event": "run.completed", "output": "你好，删好了。"})
 		case r.Method == "POST" && r.URL.Path == "/v1/runs/run-1/approval":
-			var in struct{ Choice string }
+			var in map[string]any
 			json.NewDecoder(r.Body).Decode(&in)
+			if len(in) != 3 || in["execution_generation"] != 3.0 || in["choice"] == nil {
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, `{"error":{"message":"invalid_params","code":"invalid_params"}}`)
+				return
+			}
+			if in["request_id"] == "p-2" {
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprint(w, `{"error":{"message":"approval_not_pending","code":"approval_not_pending"}}`)
+				close(f.answer)
+				return
+			}
 			f.mu.Lock()
-			f.choice = in.Choice
+			f.choice, _ = in["choice"].(string)
 			f.mu.Unlock()
-			close(f.answer)
 			fmt.Fprint(w, `{"ok":true}`)
 		default:
 			http.NotFound(w, r)
@@ -173,8 +185,15 @@ func TestChat(t *testing.T) {
 	if rec := h.do("POST", "/api/v1/chats/runs/"+sent.Run+"/approval", `{"choice":"always"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("只能选允许这一次或拒绝，得到 %d", rec.Code)
 	}
-	if rec := h.do("POST", "/api/v1/chats/runs/"+sent.Run+"/approval", `{"choice":"once"}`); rec.Code != http.StatusOK {
-		t.Fatalf("应答审批失败：%d %s", rec.Code, rec.Body)
+	// 两件事一起问：只能应答正看着的那一件，批完换下一件；Hermes 已经不等的那件收起来并说明
+	for _, x := range []struct {
+		id, code string
+		status   int
+	}{{"p-2", "no_approval", 409}, {"p-1", "", 200}, {"p-1", "no_approval", 409}, {"p-2", "approval_gone", 409}} {
+		rec := h.do("POST", "/api/v1/chats/runs/"+sent.Run+"/approval", `{"choice":"once","id":"`+x.id+`"}`)
+		if rec.Code != x.status || !strings.Contains(rec.Body.String(), x.code) {
+			t.Fatalf("应答 %s：%d %s，应该是 %d %s", x.id, rec.Code, rec.Body, x.status, x.code)
+		}
 	}
 	for _, it := range getInbox(t, h).Inbox {
 		if it.Kind == "agent" {
@@ -230,6 +249,19 @@ func TestChat(t *testing.T) {
 	}
 
 	// 模型列表：认得出的服务和模型列出来，没有模型的服务不列。
+	// 选模型时列不列某一家：关掉再打开
+	for _, x := range []struct {
+		body string
+		code int
+		hid  bool
+	}{{`{"id":"openrouter","show":false}`, 200, true}, {`{"id":"openrouter","show":true}`, 200, false}, {`{"id":"","show":true}`, 400, false}} {
+		if rec := h.do("PUT", "/api/v1/settings/hermes/providers", x.body); rec.Code != x.code {
+			t.Fatalf("%s 返回 %d：%s", x.body, rec.Code, rec.Body)
+		}
+		if l := h.do("GET", "/api/v1/chats/models", "").Body.String(); strings.Contains(l, `"hidden":true`) != x.hid {
+			t.Fatalf("%s 之后：%s", x.body, l)
+		}
+	}
 	if l := h.do("GET", "/api/v1/chats/models", "").Body.String(); !strings.Contains(l, `"id":"openrouter","name":"OpenRouter","models":["vendor/model-a","vendor/model-b"]`) || strings.Contains(l, "empty") || !strings.Contains(l, `"xhigh"`) {
 		t.Fatalf("模型列表不对：%s", l)
 	}

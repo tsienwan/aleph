@@ -238,7 +238,8 @@ export function Composer({
     setBusy(false);
   };
 
-  const providers = options?.providers ?? [];
+  const all = options?.providers ?? [];
+  const providers = all.filter((p) => !p.hidden);
   const claw = agent === "openclaw";
   const cx = agent === "codex";
   const modelName = pick.model ? shortModel(pick.model) : claw ? t("默认助手") : t("默认模型");
@@ -366,6 +367,7 @@ export function Composer({
                 </div>
               ))}
               {options && providers.length === 0 && <p className="mpick-hint">{claw ? t("OpenClaw 只有默认助手。") : cx ? t("Codex 的模型在节点上设定（启动节点时的 -model）。") : t("Hermes 没有给出别的模型可选。")}</p>}
+              {providers.length < all.length && <p className="mpick-hint">{t("别的服务商没有列出来，要用可以在“设置 → Hermes”里打开。")}</p>}
             </>
           )}
         </Menu>

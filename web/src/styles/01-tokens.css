@@ -76,6 +76,8 @@
   --safe-t: env(safe-area-inset-top, 0px);
   /* 底栏的上沿离屏幕底边多高：浮在底部的东西都从这里往上排 */
   --dock: calc(var(--tabbar) + var(--safe-b));
+  /* 看得见的一整屏有多高 */
+  --vh: 100dvh;
 }
 
 * {
@@ -92,6 +94,7 @@ body,
    根元素用 100vh 时 iOS 会自己撑满；浏览器标签页里 100vh 比看得见的高，所以只在这种方式下用。 */
 @media (display-mode: standalone), (display-mode: fullscreen) {
   html {
+    --vh: 100vh;
     height: 100vh;
   }
 }
@@ -154,5 +157,10 @@ svg {
 :focus-visible {
   outline: 2px solid var(--acc-fill);
   outline-offset: 2px;
+}
+
+/* 弹窗打开时焦点在弹窗本身上，不画框 */
+dialog:focus-visible {
+  outline: none;
 }
 

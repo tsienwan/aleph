@@ -160,6 +160,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/settings/hermes", ch.getSettings)
 	api.HandleFunc("PUT /api/v1/settings/hermes", au.fresh(ch.connect))
 	api.HandleFunc("DELETE /api/v1/settings/hermes", au.fresh(ch.disconnect))
+	api.HandleFunc("PUT /api/v1/settings/hermes/providers", ch.setProvider)
 	api.HandleFunc("GET /api/v1/settings/openclaw", ch.getClaw)
 	api.HandleFunc("PUT /api/v1/settings/openclaw", au.fresh(ch.connectClaw))
 	api.HandleFunc("DELETE /api/v1/settings/openclaw", au.fresh(ch.disconnectClaw))

@@ -9,6 +9,7 @@ import { Empty, Page, Section } from "../components/ui";
 import { haptic } from "../haptics";
 import { ask, toast } from "../components/Sheet";
 import { ago, k, t } from "../i18n";
+import { openDialog } from "../components/dialog";
 
 // 主机页：上半部分是只读的主机状态（Hostower 的指标令牌），下半部分是派到 Hostower 的任务（MCP 令牌）。
 // Aleph 在 Hostower 眼里是 AI 助手，不能批准任何请求：要批准就打开 Hostower 的网页，回来时这里再查一次结果。
@@ -154,7 +155,7 @@ function Dispatch({ hosts, onDone, onClose }: { hosts: Host[]; onDone: (task: Ho
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
-    el?.showModal();
+    openDialog(el);
     return () => el?.close();
   }, []);
   return (

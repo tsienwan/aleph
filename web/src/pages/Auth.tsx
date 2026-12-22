@@ -1,23 +1,66 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { KeyRound } from "lucide-react";
+import { ChevronsUpDown, Fingerprint, KeyRound, Languages, Monitor, Moon, Sun } from "lucide-react";
 import { send } from "../api";
-import { t } from "../i18n";
-import { BrandMark } from "../components/BrandMark";
+import { PickMenu } from "../components/PickMenu";
+import { getLangChoice, languages, setLangChoice, t, useLang } from "../i18n";
 import { passkeyLogin, passkeySupported } from "../passkey";
+import { getTheme, setTheme } from "../theme";
+import type { ThemeChoice } from "../theme";
+import { langOptions } from "./settings/LangRow";
+import { themes } from "./settings/parts";
 
-// AuthFrame 是登录和首次设置共用的外框：居中的一张卡片。
-function AuthFrame({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+const themeIcons = { system: Monitor, light: Sun, dark: Moon };
+
+// AuthFrame 是登录和首次设置共用的外框，和 Hostower 的登录页同一种布局：电脑上左边欢迎区、右边表单，手机上欢迎区在上面。
+// 没登录的人也看得到这一页，所以只有中性的欢迎语，不写这是什么、里面有什么。
+function AuthFrame({ big, sub, note, title, hint, slim = false, children }: { big: string; sub: string; note: string; title: string; hint: string; slim?: boolean; children: ReactNode }) {
+  const lang = useLang();
+  const [theme, setChoice] = useState<ThemeChoice>(getTheme);
+  const Icon = themeIcons[theme];
   return (
-    <div className="auth">
-      <div className="auth-card card">
-        <div className="auth-brand">
-          <BrandMark size={44} />
-          <h1>{title}</h1>
-          <p>{hint}</p>
+    <div className={slim ? "auth auth-slim" : "auth"}>
+      <aside className="auth-art">
+        <span className="auth-orb auth-orb-1" aria-hidden />
+        <span className="auth-orb auth-orb-2" aria-hidden />
+        <span className="auth-orb auth-orb-3" aria-hidden />
+        <div className="auth-hello">
+          <p className="auth-big">
+            {big}
+            <span>{sub}</span>
+          </p>
+          <p className="auth-note">{note}</p>
         </div>
-        {children}
-      </div>
+      </aside>
+      <main className="auth-pane">
+        <div className="auth-card">
+          <header className="auth-head">
+            <h1>{title}</h1>
+            <p>{hint}</p>
+          </header>
+          {children}
+          <footer className="auth-foot">
+            <PickMenu title={t("语言")} className="auth-lang" value={getLangChoice()} options={langOptions()} onPick={setLangChoice}>
+              <Languages size={16} aria-hidden />
+              {languages.find((l) => l.code === lang)?.name}
+              <ChevronsUpDown size={14} aria-hidden />
+            </PickMenu>
+          </footer>
+        </div>
+      </main>
+      <PickMenu
+        title={t("外观")}
+        label={t("外观")}
+        className="icon-btn auth-theme"
+        value={theme}
+        options={themes.map((x) => ({ key: x.key, label: t(x.label) }))}
+        onPick={(v) => {
+          setTheme(v);
+          setChoice(v);
+        }}
+      >
+        <Icon size={20} strokeWidth={1.8} aria-hidden />
+      </PickMenu>
     </div>
   );
 }
@@ -50,49 +93,75 @@ function CodeField({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
+// Login 一次只显示一种登录方式：添加过 Passkey 的设备先用 Passkey，密码放在“其他登录方式”里。
 export function Login({ passkey, onDone }: { passkey: boolean; onDone: () => void }) {
+  const canPasskey = passkey && passkeySupported();
+  const [way, setWay] = useState<"passkey" | "password">(canPasskey ? "passkey" : "password");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const form = useSubmit(async () => {
     await send("POST", "/auth/login", { password, code });
     onDone();
   });
-  const usePasskey = async () => {
-    form.setError(null);
+  const byPasskey = useSubmit(async () => {
     try {
       await passkeyLogin();
       onDone();
     } catch (err) {
       // 用户自己取消时浏览器抛的是 NotAllowedError，不用当成错误显示。
-      if ((err as Error).name !== "NotAllowedError") form.setError((err as Error).message);
+      if ((err as Error).name !== "NotAllowedError") throw err;
     }
+  });
+  const choose = (w: typeof way) => {
+    form.setError(null);
+    byPasskey.setError(null);
+    setWay(w);
   };
+  const error = way === "passkey" ? byPasskey.error : form.error;
+  const errorLine = error && (
+    <p className="form-error" role="alert">
+      {error}
+    </p>
+  );
   return (
-    <AuthFrame title="Aleph" hint={t("登录后继续。")}>
-      {passkey && passkeySupported() && (
-        <>
-          <button type="button" className="btn btn-primary btn-block" onClick={usePasskey}>
-            <KeyRound size={17} strokeWidth={1.8} aria-hidden />
+    <AuthFrame
+      big={t("欢迎回来")}
+      sub={t("请先验证身份")}
+      note={t("继续之前，需要确认是你本人。")}
+      title={t("登录")}
+      hint={way === "passkey" ? t("用面容、指纹或设备密码确认是你。") : t("输入密码，和验证器里现在显示的 6 位数字。")}
+    >
+      {way === "passkey" ? (
+        <div className="form">
+          <button type="button" className="btn btn-primary btn-block" disabled={byPasskey.busy} onClick={() => byPasskey.run()}>
+            <Fingerprint size={18} strokeWidth={1.8} aria-hidden />
             {t("用 Passkey 登录")}
           </button>
-          <p className="auth-or">{t("或者用密码和动态码")}</p>
+          {errorLine}
+        </div>
+      ) : (
+        <form className="form" onSubmit={form.run}>
+          <label className="field">
+            <span>{t("密码")}</span>
+            {/* 自己点进来的，直接开始输入；一打开就是这个表单时，只在有鼠标的设备上自动选中，手机上不弹键盘 */}
+            <input type="password" required autoFocus={canPasskey || matchMedia("(hover: hover)").matches} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <CodeField value={code} onChange={setCode} />
+          {errorLine}
+          <button type="submit" className="btn btn-primary btn-block" disabled={form.busy}>
+            {form.busy ? t("正在登录…") : t("登录")}
+          </button>
+        </form>
+      )}
+      {canPasskey && (
+        <>
+          <p className="auth-or">{t("其他登录方式")}</p>
+          <button type="button" className="btn btn-soft btn-block" onClick={() => choose(way === "passkey" ? "password" : "passkey")}>
+            {way === "passkey" ? <KeyRound size={17} strokeWidth={1.8} aria-hidden /> : <Fingerprint size={18} strokeWidth={1.8} aria-hidden />}
+            {way === "passkey" ? t("用密码和动态码登录") : t("用 Passkey 登录")}
+          </button>
         </>
       )}
-      <form className="form" onSubmit={form.run}>
-        <label className="field">
-          <span>{t("密码")}</span>
-          <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        <CodeField value={code} onChange={setCode} />
-        {form.error && (
-          <p className="form-error" role="alert">
-            {form.error}
-          </p>
-        )}
-        <button type="submit" className={passkey && passkeySupported() ? "btn btn-soft btn-block" : "btn btn-primary btn-block"} disabled={form.busy}>
-          {form.busy ? t("正在登录…") : t("登录")}
-        </button>
-      </form>
     </AuthFrame>
   );
 }
@@ -115,7 +184,7 @@ export function Setup({ onDone }: { onDone: () => void }) {
 
   if (!totp) {
     return (
-      <AuthFrame title={t("首次设置")} hint={t("给 Aleph 设一个密码。之后登录要用密码加动态码，也可以再添加 Passkey。")}>
+      <AuthFrame slim big={t("欢迎使用")} sub={t("先设好怎么登录")} note={t("设好之后，只有你能进来。")} title={t("首次设置")} hint={t("给 Aleph 设一个密码。之后登录要用密码加动态码，也可以再添加 Passkey。")}>
         <form className="form" onSubmit={begin.run}>
           <label className="field">
             <span>{t("设置码")}</span>
@@ -143,7 +212,7 @@ export function Setup({ onDone }: { onDone: () => void }) {
     );
   }
   return (
-    <AuthFrame title={t("绑定动态码")} hint={t("把下面的密钥录进验证器应用，再填上它显示的 6 位数字。")}>
+    <AuthFrame slim big={t("欢迎使用")} sub={t("先设好怎么登录")} note={t("设好之后，只有你能进来。")} title={t("绑定动态码")} hint={t("把下面的密钥录进验证器应用，再填上它显示的 6 位数字。")}>
       <form className="form" onSubmit={finish.run}>
         <div className="secret mono">{totp.secret.replace(/(.{4})/g, "$1 ").trim()}</div>
         <a className="btn btn-soft btn-block" href={totp.uri}>

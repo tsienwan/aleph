@@ -3,6 +3,7 @@ import { ChevronRight, CornerLeftUp, Folder } from "lucide-react";
 import { useGet } from "../api";
 import type { DirsData } from "../api";
 import { t } from "../i18n";
+import { openDialog } from "./dialog";
 
 // DirPicker 是选 Lumibox 目录的对话框：一层一层点进去，停在哪一层就选哪一层。
 export function DirPicker({ title, initial, onPick, onClose }: { title: string; initial: string; onPick: (path: string) => void; onClose: () => void }) {
@@ -12,7 +13,7 @@ export function DirPicker({ title, initial, onPick, onClose }: { title: string; 
 
   useEffect(() => {
     const el = ref.current;
-    el?.showModal();
+    openDialog(el);
     return () => el?.close();
   }, []);
 

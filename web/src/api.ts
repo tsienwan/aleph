@@ -308,7 +308,7 @@ export interface ModelPick {
 }
 
 export interface ModelOptions {
-  providers: { id: string; name: string; models: string[] }[];
+  providers: { id: string; name: string; models: string[]; current?: boolean; hidden?: boolean }[]; // hidden：选模型时不列
   efforts: string[];
 }
 
@@ -371,7 +371,7 @@ export interface RunView {
   text: string;
   think?: string;
   tools: ToolUse[];
-  approval?: { command?: string; description?: string; detail?: string };
+  approval?: { id?: string; command?: string; description?: string; detail?: string };
   error?: string;
   stopping?: boolean;
 }

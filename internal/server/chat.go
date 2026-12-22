@@ -45,9 +45,12 @@ var efforts = []string{"none", "low", "medium", "high", "xhigh", "max"}
 
 // Approval 是 Agent 正在等的审批：它想做一件危险的事，问你行不行。内容来自 Agent，按纯文本显示。
 type Approval struct {
+	ID          string `json:"id,omitempty"` // Hermes 给这一次审批的编号；页面应答时带回来，免得批到别的事上
 	Command     string `json:"command,omitempty"`
 	Description string `json:"description,omitempty"`
 	Detail      string `json:"detail,omitempty"`
+
+	prompt hermes.Prompt
 }
 
 // RunView 是一轮回答当前的样子，页面拿它整个重画。
@@ -61,6 +64,36 @@ type RunView struct {
 	Approval *Approval       `json:"approval,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Stopping bool            `json:"stopping,omitempty"`
+
+	queue []Approval // 排在 Approval 后面的：Agent 同时做几件事时会一起来问，一件一件给你看
+}
+
+// ask 记下一次审批；前面还有没应答的就排队。
+func (v *RunView) ask(a Approval) {
+	if v.Approval == nil {
+		v.Approval = &a
+		return
+	}
+	if a.ID != "" && (v.Approval.ID == a.ID || slices.ContainsFunc(v.queue, func(x Approval) bool { return x.ID == a.ID })) {
+		return
+	}
+	v.queue = append(slices.Clone(v.queue), a)
+}
+
+// settle 去掉已经有结果的审批，换下一件上来；没有编号时全部去掉。
+func (v *RunView) settle(id string) {
+	if id == "" {
+		v.Approval, v.queue = nil, nil
+		return
+	}
+	v.queue = slices.DeleteFunc(slices.Clone(v.queue), func(x Approval) bool { return x.ID == id })
+	if v.Approval != nil && v.Approval.ID == id {
+		v.Approval = nil
+		if len(v.queue) > 0 {
+			next := v.queue[0]
+			v.Approval, v.queue = &next, v.queue[1:]
+		}
+	}
 }
 
 type run struct {
@@ -667,7 +700,8 @@ func apply(ru *run, e hermes.Event) {
 				}
 			}
 		case "approval.request":
-			a := &Approval{Command: clip(e.Str("command"), maxApprovalTx), Description: clip(firstOf(e, "description", "reason", "title"), maxApprovalTx)}
+			p := hermes.PromptOf(e)
+			a := Approval{ID: p.ID, prompt: p, Command: clip(e.Str("command"), maxApprovalTx), Description: clip(firstOf(e, "description", "reason", "title"), maxApprovalTx)}
 			if a.Command == "" && a.Description == "" {
 				rest := map[string]any{}
 				for k, x := range e.Raw {
@@ -678,22 +712,25 @@ func apply(ru *run, e hermes.Event) {
 				b, _ := json.MarshalIndent(rest, "", "  ")
 				a.Detail = clip(string(b), maxApprovalTx)
 			}
-			v.Approval = a
-		case "approval.responded":
-			v.Approval = nil
+			v.ask(a)
+		case "approval.responded", "approval.settled":
+			v.settle(hermes.PromptOf(e).ID)
 		case "run.completed":
 			if out := e.Str("output"); out != "" {
 				v.Text = out
 			}
-			v.State, v.Approval = "completed", nil
+			v.State = "completed"
+			v.settle("")
 		case "run.failed", "run.interrupted":
-			v.State, v.Approval = "failed", nil
+			v.State = "failed"
+			v.settle("")
 			v.Error = clip(e.Str("error"), 500)
 			if v.Error == "" {
 				v.Error = "Hermes 没能完成这一轮。"
 			}
 		case "run.cancelled":
-			v.State, v.Approval = "cancelled", nil
+			v.State = "cancelled"
+			v.settle("")
 		}
 		// 没收尾的工具在这一轮结束时一律算结束。
 		if v.State != "running" {
@@ -776,6 +813,7 @@ func (c *chat) stream(w http.ResponseWriter, r *http.Request) {
 func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Choice string `json:"choice"`
+		ID     string `json:"id"` // 页面上看到的是哪一次
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -799,11 +837,27 @@ func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	if err := cl.Approve(ctx, ru.remote, in.Choice); err != nil {
-		chatFail(w, err)
+	v, _ := ru.snapshot()
+	if v.Approval == nil || v.Approval.ID != in.ID {
+		// 已经应答过，或者页面上看到的和现在等的不是同一件
+		writeErr(w, http.StatusConflict, "no_approval", "这一轮没有在等审批。")
 		return
 	}
-	ru.update(func(v *RunView) { v.Approval = nil })
+	if err := cl.Approve(ctx, ru.remote, v.Approval.prompt, in.Choice); err != nil {
+		var he *hermes.Error
+		switch {
+		case errors.As(err, &he) && he.Status == http.StatusConflict:
+			// Hermes 已经不等了：别处应答过，或者等太久过期了
+			ru.update(func(v *RunView) { v.settle(in.ID) })
+			writeErr(w, http.StatusConflict, "approval_gone", "这件事 Hermes 已经不等了：可能在别处应答过，或者等太久过期了。")
+		case errors.As(err, &he) && he.Status == http.StatusBadRequest:
+			writeErr(w, http.StatusBadGateway, "approval_refused", "Hermes 没接受这次应答，可能是它的版本和 Aleph 合不上。可以先点停止，再重新发一次。")
+		default:
+			chatFail(w, err)
+		}
+		return
+	}
+	ru.update(func(v *RunView) { v.settle(in.ID) })
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -948,5 +1002,26 @@ func (c *chat) modelList(w http.ResponseWriter, r *http.Request) {
 		c.models, c.modelsAt, c.modelsOf = got, time.Now(), base
 		c.mu.Unlock()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"providers": list, "efforts": efforts})
+	writeJSON(w, http.StatusOK, map[string]any{"providers": hermes.Mark(list, c.o.Store.HermesProviders()), "efforts": efforts})
+}
+
+// setProvider 设定选模型时列不列 Hermes 的某一家服务。只影响菜单里显示什么，不改 Hermes。
+func (c *chat) setProvider(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID   string `json:"id"`
+		Show bool   `json:"show"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	set := c.o.Store.HermesProviders()
+	if _, ok := set[in.ID]; in.ID == "" || len(in.ID) > 100 || (!ok && len(set) >= 200) {
+		writeErr(w, http.StatusBadRequest, "bad_request", "请求内容不是合法的 JSON。")
+		return
+	}
+	if err := c.o.Store.SetHermesProvider(in.ID, in.Show); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

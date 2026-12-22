@@ -5,6 +5,7 @@ import { get, send } from "../api";
 import { haptic } from "../haptics";
 import { ago, t } from "../i18n";
 import { Segments } from "./ui";
+import { openDialog } from "./dialog";
 
 // 阅读设置只存在这台设备上（手机和电脑的屏幕不一样，各用各的）；书签存在 Aleph 后端，换台设备也在。
 
@@ -64,7 +65,7 @@ export function useSheet() {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
-    el?.showModal();
+    openDialog(el);
     return () => el?.close();
   }, []);
   return ref;

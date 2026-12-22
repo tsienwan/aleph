@@ -2,6 +2,16 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.3.5 (2026-12-22)
+
+- The sign-in and first-time setup pages have a new design. They show one way to sign in at a time, with the others below, and you can change the language and appearance before signing in.
+- The model menu now lists only the provider Hermes is using and the ones you added to Hermes yourself. Other providers that Hermes happens to report are no longer listed; turn them on in Settings → Hermes if you need them.
+- Fixed a blue ring around the close button when a dialog opens on iPhone.
+- Fixed approvals with newer Hermes versions: tapping Allow once or Deny failed with `invalid_params` and left the chat stuck. When the agent asks about several things at once, they are now shown one at a time.
+- On phones, the settings icon is now in the top bar of every page, so you no longer have to go back to Home first.
+- On phones, dialogs now fill the width and sit flush with the bottom of the screen, with only the top corners rounded, matching the sign-in page.
+- The message box in a chat now stays in one place and no longer jumps up when you scroll to the bottom. On phones it sits above the mini player when something is playing.
+
 ## v0.3.4 (2026-12-22)
 
 - Sunny appears sooner: the first visit downloads half as much data, the model and its script load at the same time, and a still image holds her place until she is ready.

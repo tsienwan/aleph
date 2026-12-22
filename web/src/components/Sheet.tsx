@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { t } from "../i18n";
 import { SheetHead } from "./Reader";
+import { openDialog } from "./dialog";
 
 // 点一下才出现的东西放哪里：要填、要选、要看清楚的用弹窗（Sheet），要确认的用 ask，说一声结果的用 toast。
 // 它们都浮在页面上面，不往页面里插内容，原来看着的地方不会被顶走。
@@ -23,9 +24,7 @@ export function Sheet({ title, sub, icon, onClose, keep, wide, narrow, children 
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
-    el?.showModal();
-    // showModal 会把焦点放在第一个能点的东西（关闭按钮）上；有输入框时放到输入框里
-    el?.querySelector<HTMLElement>("input, textarea")?.focus();
+    openDialog(el, true);
     return () => el?.close();
   }, []);
   return (

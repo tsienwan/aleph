@@ -201,15 +201,16 @@ export function Bubble({ m }: { m: ChatMessage }) {
   return <Answer m={m} />;
 }
 
-export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: string) => void }) {
+export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: string | null) => void }) {
   const [busy, setBusy] = useState(false);
   const a = run.approval;
   if (!a) return null;
   const answer = async (choice: "once" | "deny") => {
     haptic("tap");
     setBusy(true);
+    onError(null);
     try {
-      await send("POST", `/chats/runs/${encodeURIComponent(run.id)}/approval`, { choice });
+      await send("POST", `/chats/runs/${encodeURIComponent(run.id)}/approval`, { choice, id: a.id ?? "" });
     } catch (e) {
       onError((e as Error).message);
     } finally {

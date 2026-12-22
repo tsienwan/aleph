@@ -277,7 +277,7 @@ function BackButton({ only }: { only: "all" | "mobile" }) {
 }
 
 // Shell 是带导航的那一层：手机上是顶栏 + 底部页签，电脑上是顶栏 + 左侧栏。
-// 一件事只有一个入口：搜索在顶栏（手机是放大镜，电脑是中间的搜索框）；设置在手机首页顶栏、电脑侧栏底部。
+// 一件事只有一个入口：搜索在顶栏（手机是放大镜，电脑是中间的搜索框）；设置在手机顶栏最右边（每一页都有，位置不变）、电脑侧栏底部。
 export function Shell({ children }: { children: ReactNode }) {
   useHideOnScroll();
   const { pathname } = useLocation();
@@ -309,11 +309,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <Link to="/search" className="ib only-mobile" aria-label={t("搜索")} title={t("搜索")}>
           <Search size={20} strokeWidth={1.8} aria-hidden />
         </Link>
-        {pathname === "/" && (
-          <Link to="/settings" className="ib only-mobile" aria-label={t("设置")} title={t("设置")}>
-            <SettingsIcon size={20} strokeWidth={1.8} aria-hidden />
-          </Link>
-        )}
+        <NavLink to="/settings" className="ib only-mobile" aria-label={t("设置")} title={t("设置")}>
+          <SettingsIcon size={20} strokeWidth={1.8} aria-hidden />
+        </NavLink>
       </header>
       <Guide />
       <main className="main">{children}</main>

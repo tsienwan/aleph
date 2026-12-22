@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -104,6 +105,8 @@ var migrations = []func(raw map[string]any){
 	},
 	// 16 → 17：加上升级方式；默认手动。
 	func(raw map[string]any) { raw["update"] = map[string]any{} },
+	// 17 → 18：加上选模型时列不列某一家服务；默认由 Aleph 判断。
+	func(raw map[string]any) { raw["hermes_providers"] = map[string]any{} },
 }
 
 var formatVersion = len(migrations) + 1
@@ -318,23 +321,24 @@ type PushSub struct {
 
 // State 是全部设置。Progress 按最近看的排在前面，Favorites 按收藏的先后、新的在前。
 type State struct {
-	Version   int        `json:"version"`
-	Lumibox   Lumibox    `json:"lumibox"`
-	Hostower  Hostower   `json:"hostower"`
-	Hermes    Hermes     `json:"hermes"`
-	OpenClaw  AgentConn  `json:"openclaw"` // 到 OpenClaw 网关的连接，Key 是网关令牌
-	Codex     AgentConn  `json:"codex"`    // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
-	Sunny     Sunny      `json:"sunny"`    // 小葵聊天用的模型
-	Recall    Recall     `json:"recall"`   // 让 Agent 查小葵的记忆
-	Auth      Auth       `json:"auth"`
-	Progress  []Progress `json:"progress"`
-	Favorites []Favorite `json:"favorites"`
-	Meta      MetaConf   `json:"meta"`
-	Bookmarks []Bookmark `json:"bookmarks"` // 新加的在前
-	Push      Push       `json:"push"`
-	Indexer   Indexer    `json:"indexer"` // 找外部资源用的索引
-	Weather   Weather    `json:"weather"` // 小葵看哪里的天气
-	Update    Upgrade    `json:"update"`
+	Version   int             `json:"version"`
+	Lumibox   Lumibox         `json:"lumibox"`
+	Hostower  Hostower        `json:"hostower"`
+	Hermes    Hermes          `json:"hermes"`
+	Providers map[string]bool `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
+	OpenClaw  AgentConn       `json:"openclaw"`         // 到 OpenClaw 网关的连接，Key 是网关令牌
+	Codex     AgentConn       `json:"codex"`            // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
+	Sunny     Sunny           `json:"sunny"`            // 小葵聊天用的模型
+	Recall    Recall          `json:"recall"`           // 让 Agent 查小葵的记忆
+	Auth      Auth            `json:"auth"`
+	Progress  []Progress      `json:"progress"`
+	Favorites []Favorite      `json:"favorites"`
+	Meta      MetaConf        `json:"meta"`
+	Bookmarks []Bookmark      `json:"bookmarks"` // 新加的在前
+	Push      Push            `json:"push"`
+	Indexer   Indexer         `json:"indexer"` // 找外部资源用的索引
+	Weather   Weather         `json:"weather"` // 小葵看哪里的天气
+	Update    Upgrade         `json:"update"`
 }
 
 // Upgrade 是升级方式。
@@ -442,6 +446,7 @@ func clone(s State) State {
 	s.Bookmarks = slices.Clone(s.Bookmarks)
 	s.Push.Events = slices.Clone(s.Push.Events)
 	s.Push.Subs = slices.Clone(s.Push.Subs)
+	s.Providers = maps.Clone(s.Providers)
 	s.Lumibox.Scopes = slices.Clone(s.Lumibox.Scopes)
 	s.Lumibox.Libraries = Libraries{slices.Clone(s.Lumibox.Libraries.Video), slices.Clone(s.Lumibox.Libraries.Comic), slices.Clone(s.Lumibox.Libraries.Novel)}
 	return s
@@ -551,9 +556,31 @@ func (s *Store) Hermes() Hermes {
 	return s.s.Hermes
 }
 
-// SetHermes 保存到 Hermes 的连接设置。
+// SetHermes 保存到 Hermes 的连接设置。换了一个 Hermes 时，列哪几家服务也重新来。
 func (s *Store) SetHermes(h Hermes) error {
-	return s.Update(func(st *State) { st.Hermes = h })
+	return s.Update(func(st *State) {
+		if st.Hermes.URL != h.URL {
+			st.Providers = nil
+		}
+		st.Hermes = h
+	})
+}
+
+// HermesProviders 返回选模型时列不列某一家服务的设置。
+func (s *Store) HermesProviders() map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return maps.Clone(s.s.Providers)
+}
+
+// SetHermesProvider 设定选模型时列不列某一家服务。
+func (s *Store) SetHermesProvider(id string, show bool) error {
+	return s.Update(func(st *State) {
+		if st.Providers == nil {
+			st.Providers = map[string]bool{}
+		}
+		st.Providers[id] = show
+	})
 }
 
 // OpenClaw 返回到 OpenClaw 的连接设置。

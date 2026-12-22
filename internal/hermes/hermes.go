@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -287,9 +288,35 @@ func (c *Client) Get(ctx context.Context, runID string) (Status, error) {
 	return s, err
 }
 
+// Prompt 说明应答的是哪一次审批，两个值都来自 approval.request 事件。
+type Prompt struct {
+	ID         string // 这一次审批的编号
+	Generation int64  // 这是第几轮执行；0 表示 Hermes 没给
+}
+
+// PromptOf 从 approval.request 事件里取出审批的编号。
+func PromptOf(e Event) Prompt {
+	p := Prompt{ID: e.Str("prompt_id")}
+	if p.ID == "" {
+		p.ID = e.Str("request_id")
+	}
+	if n, ok := e.Raw["execution_generation"].(float64); ok {
+		p.Generation = int64(n)
+	}
+	return p
+}
+
 // Approve 应答 Hermes 正在等的审批。choice 只用 once（允许这一次）或 deny（拒绝）。
-func (c *Client) Approve(ctx context.Context, runID, choice string) error {
-	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/approval", map[string]any{"choice": choice}, nil)
+// Hermes 的事件里给了编号和轮次时必须原样带回去，少一个、多一个它都不认；没给的就不带。
+func (c *Client) Approve(ctx context.Context, runID string, p Prompt, choice string) error {
+	body := map[string]any{"choice": choice}
+	if p.ID != "" {
+		body["request_id"] = p.ID
+	}
+	if p.Generation != 0 {
+		body["execution_generation"] = p.Generation
+	}
+	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/approval", body, nil)
 }
 
 // Stop 让一轮回答停下。
@@ -302,6 +329,27 @@ type Provider struct {
 	ID     string   `json:"id"`
 	Name   string   `json:"name"`
 	Models []string `json:"models"`
+	// Current 是 Hermes 现在默认用的那家；Own 是用户在 Hermes 里自己加的接口或本机跑的模型。
+	Current bool `json:"current,omitempty"`
+	Own     bool `json:"-"`
+	Hidden  bool `json:"hidden,omitempty"` // 选模型时不列
+}
+
+// Mark 标出选模型时不列的服务，返回新的一份。Hermes 会把机器上碰巧找到登录信息的服务也报上来，
+// 接口里又没说哪些是用户真配置过的，所以没设过（set 里没有）的只列正在用的和用户自己加的。
+// 正在用的总是列；认不出哪家正在用时，没设过的全列。
+func Mark(list []Provider, set map[string]bool) []Provider {
+	out := slices.Clone(list)
+	known := slices.ContainsFunc(out, func(p Provider) bool { return p.Current })
+	for i := range out {
+		p := &out[i]
+		show, ok := set[p.ID]
+		if !ok {
+			show = p.Own || !known
+		}
+		p.Hidden = !p.Current && !show
+	}
+	return out
 }
 
 // Models 读 Hermes 能用的模型（GET /api/model/options）。这个接口的格式没有正式说明，所以宽松地读：
@@ -376,8 +424,12 @@ func parseProviders(raw any) []Provider {
 			}
 		}
 		if p.ID != "" && len(p.ID) <= 100 && len(p.Models) > 0 && len(out) < 50 {
+			own, _ := m["is_user_defined"].(bool)
+			p.Own = own || strOf(m, "source") == "local-runtime"
+			on, _ := m["is_current"].(bool)
+			p.Current = on || (current != "" && strings.EqualFold(p.ID, current))
 			out = append(out, p)
-			if on, _ := m["is_current"].(bool); on || (current != "" && strings.EqualFold(p.ID, current)) {
+			if p.Current && first < 0 {
 				first = len(out) - 1
 			}
 		}

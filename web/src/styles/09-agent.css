@@ -16,10 +16,39 @@
   display: none;
 }
 
+/* 输入框离屏幕底边多高。页面最下面的留白也用这个数，这样消息多还是少、翻到哪里，输入框都停在同一个地方 */
+.shell {
+  --composer-b: calc(var(--dock) + 10px);
+}
+
+.main:has(> .agent-in) {
+  display: flex;
+  flex-direction: column;
+  min-height: var(--vh);
+  padding-bottom: var(--composer-b);
+}
+
+.agent-in {
+  flex: 1;
+  width: 100%;
+  padding-bottom: 0;
+}
+
+.agent-in,
 .agent-in .agent-main {
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - var(--topbar) - var(--safe-t) - var(--dock) - 40px);
+}
+
+.agent-in .agent-main {
+  flex: 1;
+}
+
+/* 手机上有正在播放的小窗时，输入框停在小窗上面 */
+@media (max-width: 899px) {
+  .shell.has-mini {
+    --composer-b: calc(var(--dock) + 80px);
+  }
 }
 
 .agent-pick {
@@ -776,7 +805,7 @@
 /* 输入框：一张圆角卡片——上面是附件，中间写字，下面一排是添加附件、选模型、选思考强度和发送 */
 .composer {
   position: sticky;
-  bottom: calc(var(--dock) + 10px);
+  bottom: var(--composer-b);
   z-index: 5;
   display: grid;
   gap: 4px;
@@ -1141,6 +1170,10 @@
 
 /* 电脑：左右两栏 */
 @media (min-width: 900px) {
+  .shell {
+    --composer-b: 20px;
+  }
+
   .agent {
     display: grid;
     grid-template-columns: 280px minmax(0, 1fr);
@@ -1163,6 +1196,11 @@
     flex-direction: column;
     max-width: 800px;
     min-height: calc(100dvh - var(--topbar) - var(--safe-t) - 60px);
+  }
+
+  .agent-in .agent-main {
+    align-self: stretch;
+    min-height: 0;
   }
 
   .agent-pick {
@@ -1230,7 +1268,6 @@
 
   /* 电脑上输入框是实色的，外面一圈页面底色，滚动的内容不会从它后面透出来 */
   .composer {
-    bottom: 20px;
     background: var(--pop);
     box-shadow:
       0 0 0 20px var(--bg),

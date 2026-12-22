@@ -317,7 +317,7 @@ export default function Agent() {
                   <Answer m={run} live waiting={!!run.approval} />
                 </DraftSlot.Provider>
               )}
-              {run && run.state === "running" && <ApprovalCard run={run} onError={setError} />}
+              {run && run.state === "running" && <ApprovalCard key={run.approval?.id} run={run} onError={setError} />}
               {error && (
                 <p className="form-error" role="alert">
                   {error}

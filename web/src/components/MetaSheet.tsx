@@ -8,6 +8,7 @@ import { SheetHead } from "./Reader";
 import { Segments } from "./ui";
 import { k, t, useLang } from "../i18n";
 import { haptic } from "../haptics";
+import { openDialog } from "./dialog";
 
 export const sourceName: Record<MetaSource, string> = { tmdb: "TMDB", bangumi: "Bangumi", openlibrary: "Open Library" };
 
@@ -76,7 +77,7 @@ export function MetaSheet({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
-    el?.showModal();
+    openDialog(el);
     return () => el?.close();
   }, []);
 

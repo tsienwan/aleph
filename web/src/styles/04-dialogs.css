@@ -1,41 +1,256 @@
 /* ---------- 登录和首次设置 ---------- */
 
+/* 和 Hostower 的登录页同一种布局：欢迎区一直是深色，表单跟着浅色、深色走。
+   手机上欢迎区在上面，表单是压在它上面的一张圆角卡片；电脑上左右两栏。
+   整个应用只有这里用光晕，颜色取自标志。 */
 .auth {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: calc(var(--safe-t) + 24px) 16px calc(var(--safe-b) + 24px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--vh);
+}
+
+.auth-art {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  min-height: calc(var(--safe-t) + max(240px, 36dvh));
+  padding: calc(var(--safe-t) + 64px) 24px 60px;
+  background: #0a0e1a;
+  color: #fff;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.auth-slim .auth-art {
+  min-height: 0;
+}
+
+.auth-orb {
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.auth-orb-1 {
+  top: -150px;
+  right: -130px;
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, rgba(109, 92, 255, 0.85), rgba(109, 92, 255, 0.28) 45%, transparent 70%);
+}
+
+.auth-orb-2 {
+  bottom: -190px;
+  left: -140px;
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.6), rgba(56, 189, 248, 0.18) 45%, transparent 70%);
+}
+
+.auth-orb-3 {
+  top: 30%;
+  left: 48%;
+  width: 240px;
+  height: 240px;
+  background: radial-gradient(circle, rgba(255, 95, 162, 0.42), transparent 70%);
+}
+
+.auth-big {
+  font-size: 32px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.auth-big span {
+  display: block;
+  background: linear-gradient(90deg, #8fd8ff, #c3b9ff 50%, #ffb3d3);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.auth-note {
+  max-width: 380px;
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+}
+
+.auth-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  margin-top: -28px;
+  padding: 28px 24px calc(var(--safe-b) + 16px);
+  border-radius: 28px 28px 0 0;
+  background: var(--bg);
 }
 
 .auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
   width: 100%;
   max-width: 380px;
-  display: grid;
-  gap: 16px;
-  padding: 28px 20px 20px;
 }
 
-.auth-brand {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  text-align: center;
-}
-
-.auth-brand h1 {
+.auth-head h1 {
   font-size: 24px;
   line-height: 32px;
   font-weight: 700;
 }
 
-.auth-brand p,
-.auth-or {
+.auth-head p {
+  margin-top: 4px;
   color: var(--dim);
   font-size: 14px;
 }
 
+.auth-card .btn-block {
+  min-height: 48px;
+  font-size: 15px;
+}
+
+.auth-card .field input {
+  height: 48px;
+}
+
+/* 两边各一条线，中间一句话 */
 .auth-or {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.auth-or::before,
+.auth-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.auth-foot {
+  display: flex;
+  justify-content: center;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.auth-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.auth-lang:active {
+  background: var(--chip);
+}
+
+.auth > .auth-theme {
+  position: absolute;
+  top: calc(var(--safe-t) + 8px);
+  right: 12px;
+  color: #fff;
+}
+
+@media (min-width: 900px) {
+  .auth {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  }
+
+  .auth-art,
+  .auth-slim .auth-art {
+    align-items: center;
+    min-height: 100dvh;
+    padding: 48px 52px;
+  }
+
+  /* 光斑模糊成色团，各自缓慢漂移，只动 transform */
+  .auth-orb {
+    filter: blur(30px);
+    animation: auth-drift 28s ease-in-out infinite alternate;
+  }
+
+  .auth-orb-1 {
+    top: -12vw;
+    right: -13vw;
+    width: 44vw;
+    height: 44vw;
+  }
+
+  .auth-orb-2 {
+    bottom: -14vw;
+    left: -11vw;
+    width: 40vw;
+    height: 40vw;
+    animation-duration: 34s;
+    animation-direction: alternate-reverse;
+  }
+
+  .auth-orb-3 {
+    width: 20vw;
+    height: 20vw;
+    animation-duration: 22s;
+  }
+
+  .auth-big {
+    font-size: clamp(32px, 3.4vw, 46px);
+  }
+
+  .auth-note {
+    margin-top: 16px;
+    font-size: 15px;
+  }
+
+  .auth-pane {
+    align-items: center;
+    margin: 0;
+    padding: 72px 24px 48px;
+    border-radius: 0;
+  }
+
+  .auth-head h1 {
+    font-size: 26px;
+  }
+
+  .auth-foot {
+    margin-top: 0;
+  }
+
+  .auth-lang:hover {
+    background: var(--chip);
+  }
+
+  .auth > .auth-theme {
+    top: 16px;
+    right: 16px;
+    color: var(--text);
+  }
+}
+
+@keyframes auth-drift {
+  to {
+    transform: translate3d(-8%, 9%, 0) scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-orb {
+    animation: none;
+  }
 }
 
 .secret {
@@ -52,24 +267,27 @@
 
 /* ---------- 对话框：手机上从底部升起，宽屏上居中 ---------- */
 
-/* 手机上是浮在屏幕底部的一张卡片：四角都圆，两边和底部留边，底边和页签栏对齐。
-   里面的选中块离边 8px，圆角跟着外框算（--row-r），两条弧线才平行；行里的字和标题左边对齐 */
+/* 手机上贴着屏幕底边、占满宽度，只圆上面两个角，和登录页的表单框一个样子。
+   里面的选中块离边 8px，圆角跟着外框算（--row-r），两条弧线才平行；行里的字和标题左边对齐。
+   --sheet-end 是内容离弹窗底边多远，手机上要让开屏幕底部的横条。 */
 .sheet,
 .lang-pop {
   --sheet-r: 28px;
   --sheet-pad: 20px;
+  --sheet-end: calc(var(--safe-b) + 16px);
+  --list-end: calc(var(--safe-b) + 8px);
   --row-r: calc(var(--sheet-r) - 8px);
   --row-pad: calc(var(--sheet-pad) - 8px);
 }
 
 .sheet {
-  width: calc(100% - 24px);
+  width: 100%;
   max-width: 100%;
   max-height: 80dvh;
-  margin: auto 12px var(--bar-gap, 12px);
+  margin: auto 0 0;
   padding: 0;
-  border: 1px solid var(--edge);
-  border-radius: var(--sheet-r);
+  border: 0;
+  border-radius: var(--sheet-r) var(--sheet-r) 0 0;
   color: var(--text);
 }
 
@@ -82,7 +300,7 @@
   flex-direction: column;
   gap: 12px;
   max-height: 80dvh;
-  padding: 16px var(--sheet-pad) var(--sheet-pad);
+  padding: 16px var(--sheet-pad) var(--sheet-end);
 }
 
 .sheet-body h2 {
@@ -141,9 +359,12 @@
 @media (min-width: 600px) {
   .sheet {
     --sheet-r: 24px;
+    --sheet-end: var(--sheet-pad);
+    --list-end: 8px;
     width: 460px;
     margin: auto;
     border: 1px solid var(--edge);
+    border-radius: var(--sheet-r);
   }
 }
 

@@ -7,6 +7,7 @@ import { sandboxName } from "../../components/Diagnostics";
 import { CopyButton } from "../../components/Markdown";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
+import { HermesModels } from "./HermesModels";
 import { HostowerRow } from "./HostowerPane";
 import type { LinkResult } from "./HostowerPane";
 import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
@@ -477,6 +478,7 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
         </div>
       )}
       {conf.error && <ErrorLine error={conf.error} />}
+      {spec.kind === "hermes" && <HermesModels />}
       <Danger
         title={t("断开连接")}
         hint={t("聊天记录留着，重新连上还能看")}
