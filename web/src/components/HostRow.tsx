@@ -1,10 +1,10 @@
+import { ServerOff } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { Host } from "../api";
 import { humanSize } from "../files";
 import { t } from "../i18n";
 
-// 主机列表（分层行）：手机上一台主机三层——名字和系统、CPU / 内存 / 磁盘三列、网速和流量；
-// 电脑上同样的格子排成一行，所有数字成列对齐（表头是 HostHead）。
+// 一台主机一张卡片：名字和系统、三个用量圆环、网速和流量。卡片窄的时候上下排，宽的时候圆环在左、网速流量在右。
 // 只放基本信息；挂载点、负载、内核这些细节在 Hostower 里看。
 // 颜色只是辅助：数字总是写出来，离线用空心圈和文字表示。
 
@@ -57,99 +57,89 @@ export function sortHosts(hosts: Host[]): Host[] {
 function Meter({ value, className = "" }: { value: number; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    ref.current?.style.setProperty("--v", `${Math.max(0, Math.min(100, value))}%`);
+    ref.current?.style.setProperty("--v", `${value > 0 ? Math.max(1.5, Math.min(100, value)) : 0}%`);
   }, [value]);
   return <span ref={ref} className={`meter meter-${tone(value)} ${className}`} aria-hidden />;
 }
 
-function Metric({ label, value }: { label: string; value: number }) {
+// Gauge 是一项用量：圆环里写百分比，下面是名字和总量。
+function Gauge({ label, value, total }: { label: string; value: number; total: string }) {
   const v = Math.round(value);
   return (
-    <span className={`hm hm-${tone(value)}`} role="img" aria-label={`${label} ${v}%`}>
-      <span className="hm-top">
-        <span className="hm-k">{label}</span>
-        <strong className="num">{v}%</strong>
+    <div className={`gauge gauge-${tone(value)}`} role="img" aria-label={`${label} ${v}%${total ? ` · ${total}` : ""}`}>
+      <span className="gauge-dial">
+        <svg viewBox="0 0 64 64" aria-hidden>
+          <circle className="gauge-track" cx="32" cy="32" r="28.5" />
+          {v > 0 && <circle className="gauge-arc" cx="32" cy="32" r="28.5" pathLength="100" strokeDasharray={`${Math.min(100, v)} 100`} />}
+        </svg>
+        <strong className="num">
+          {v}
+          <small>%</small>
+        </strong>
       </span>
-      <Meter value={value} />
-    </span>
-  );
-}
-
-// HostHead 是电脑上的表头；手机上不显示。
-export function HostHead() {
-  return (
-    <div className="hhead" aria-hidden>
-      <span>{t("主机")}</span>
-      <span>{t("CPU")}</span>
-      <span>{t("内存")}</span>
-      <span>{t("磁盘")}</span>
-      <span>{t("网速")}</span>
-      <span>{t("本期流量")}</span>
-      <span className="hhead-end">{t("运行")}</span>
+      <span className="gauge-name">{label}</span>
+      <span className="gauge-total num">{total || "—"}</span>
     </div>
   );
 }
 
-export function HostRow({ host }: { host: Host }) {
+export function HostCard({ host }: { host: Host }) {
   const live = host.up && host.known;
   const disk = diskOf(host);
-  const spec = [host.os ? shortOS(host.os) : "", host.ncpu ? t("{n} 核", { n: host.ncpu }) : "", host.mem_total ? humanSize(host.mem_total) : ""].filter(Boolean).join(" · ");
   return (
-    <article className={`hr ${live ? "" : "hr-idle"}`}>
-      <div className="hr-main">
-        <span className="hr-name">
-          <span className={`hdot ${host.up ? "hdot-ok" : "hdot-off"}`} aria-hidden />
-          <strong className="ellipsis">{host.name}</strong>
-        </span>
-        {live ? (
-          <>
-            <span className="hr-meta ellipsis">{spec}</span>
-            <span className="hr-up num">
-              <span className="hr-up-k">{t("运行")} </span>
-              {uptimeShort(host.uptime)}
-            </span>
-            <span className="hr-cpu">
-              <Metric label={t("CPU")} value={host.cpu} />
-            </span>
-            <span className="hr-mem">
-              <Metric label={t("内存")} value={host.mem} />
-            </span>
-            <span className="hr-disk">
-              {disk ? <Metric label={t("磁盘")} value={disk.used} /> : <span className="dim">—</span>}
-            </span>
-            <span className="hr-net num" aria-label={t("下行 {a}，上行 {b}", { a: rate(host.rx), b: rate(host.tx) })}>
-              <span>
-                <span className="net-down" aria-hidden>
-                  ↓
-                </span>
-                {rate(host.rx)}
-              </span>
-              <span>
-                <span className="net-up" aria-hidden>
-                  ↑
-                </span>
-                {rate(host.tx)}
-              </span>
-            </span>
-            <span className={`hr-quota ${host.traffic_limit ? "" : "hr-quota-none"}`}>
-              {host.traffic_limit ? (
-                <>
-                  <span className="hr-quota-text num">
-                    <span className="hr-quota-k">{t("流量")} </span>
-                    <strong>{size(host.traffic_used ?? 0)}</strong>
-                    <span className="dim"> / {size(host.traffic_limit)}</span>
+    <article className={`card hc ${live ? "" : "hc-idle"}`}>
+      <header className="hc-head">
+        <span className={`hdot ${host.up ? "hdot-ok" : "hdot-off"}`} aria-hidden />
+        <strong className="ellipsis">{host.name}</strong>
+        <span className="hc-sub ellipsis num">{live ? [host.os ? shortOS(host.os) : "", t("运行 {when}", { when: uptimeShort(host.uptime) })].filter(Boolean).join(" · ") : host.up ? t("在线") : t("离线")}</span>
+      </header>
+      {live ? (
+        <div className="hc-body">
+          <div className="hc-gauges">
+            <Gauge label={t("CPU")} value={host.cpu} total={host.ncpu ? t("{n} 核", { n: host.ncpu }) : ""} />
+            <Gauge label={t("内存")} value={host.mem} total={host.mem_total ? size(host.mem_total) : ""} />
+            <Gauge label={t("磁盘")} value={disk?.used ?? 0} total={disk ? size(disk.size) : ""} />
+          </div>
+          <dl className="hc-stats num">
+            <div>
+              <dt>{t("网速")}</dt>
+              <dd className="hc-net" aria-label={t("下行 {a}，上行 {b}", { a: rate(host.rx), b: rate(host.tx) })}>
+                <span>
+                  <span className="net-down" aria-hidden>
+                    ↓
                   </span>
-                  <Meter value={trafficOf(host)} />
-                </>
-              ) : (
-                <span className="dim">{t("不限")}</span>
-              )}
-            </span>
-          </>
-        ) : (
-          <span className="hr-state">{!host.up ? t("离线 · Hostower 连不上这台主机") : t("在线 · 还没有采样数据")}</span>
-        )}
-      </div>
+                  {rate(host.rx)}
+                </span>
+                <span>
+                  <span className="net-up" aria-hidden>
+                    ↑
+                  </span>
+                  {rate(host.tx)}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>{t("本期流量")}</dt>
+              <dd>
+                {host.traffic_limit ? (
+                  <>
+                    {size(host.traffic_used ?? 0)}
+                    <span className="hc-of"> / {size(host.traffic_limit)}</span>
+                  </>
+                ) : (
+                  <span className="hc-of">{t("不限")}</span>
+                )}
+              </dd>
+              {!!host.traffic_limit && <Meter value={trafficOf(host)} />}
+            </div>
+          </dl>
+        </div>
+      ) : (
+        <p className="hc-state">
+          <ServerOff size={22} strokeWidth={1.6} aria-hidden />
+          {host.up ? t("还没有采样数据") : t("Hostower 连不上这台主机")}
+        </p>
+      )}
     </article>
   );
 }

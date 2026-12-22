@@ -78,11 +78,6 @@
   --dock: calc(var(--tabbar) + var(--safe-b));
 }
 
-/* 从主屏幕打开、iOS 还是少给了一截高度时（见 viewport.ts）：网页的底边已经在横条上面，不用再让一次 */
-:root[data-short] {
-  --safe-b: 0px;
-}
-
 * {
   box-sizing: border-box;
 }

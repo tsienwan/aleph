@@ -226,10 +226,6 @@ a.shelf-head:active {
     --dock: calc(62px + var(--bar-gap));
   }
 
-  :root[data-short] {
-    --bar-gap: 2px;
-  }
-
   .tabbar {
     left: 16px;
     right: 16px;
@@ -324,7 +320,7 @@ a.shelf-head:active {
   /* 分区标题大一号 */
   .shelf-head h2,
   .section-head h2 {
-    font-size: 21px;
+    font-size: 19px;
     line-height: 28px;
   }
 
@@ -685,17 +681,20 @@ a.shelf-head:active {
   }
 }
 
-/* ---------- 主机页：分层行 ----------
-   手机上一台主机三层（名字和系统 → 三项用量 → 网速和流量），电脑上同样的格子排成一行，数字成列对齐。 */
+/* ---------- 主机页：一台主机一张卡片 ---------- */
 
 .num {
   font-variant-numeric: tabular-nums;
 }
 
 .hsum {
-  margin: -4px 0 14px;
+  margin: -4px 0 16px;
   color: var(--dim);
   font-size: 14px;
+}
+
+.form-hint + .hsum {
+  margin-top: 4px;
 }
 
 .hsum strong {
@@ -712,160 +711,174 @@ a.shelf-head:active {
   display: none;
 }
 
-/* 主机表放进卡片：和下面的任务卡片同宽、左边距一样（16px），最后一行不再画底线 */
-.hlist {
-  overflow: hidden;
-}
-
-.hlist .hr:last-child {
-  border-bottom: 0;
-}
-
-.hhead {
-  display: none;
-}
-
-.hr {
-  border-bottom: 1px solid var(--line);
-}
-
-.hr-main {
+.hgrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-areas:
-    "name name up"
-    "meta meta meta"
-    "cpu mem disk"
-    "net net net"
-    "quota quota quota";
-  gap: 2px 16px;
-  width: 100%;
-  padding: 16px 16px 14px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
+  gap: 12px;
 }
 
-.hr-name {
-  grid-area: name;
+.hc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 16px;
+  container-type: inline-size;
+}
+
+.hc-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 
-.hr-name strong {
+.hc-head strong {
+  flex: 0 1 auto;
+  min-width: 72px;
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 650;
+  line-height: 24px;
 }
 
-.hr-meta {
-  grid-area: meta;
-  padding-left: 17px;
-  color: var(--dim);
-  font-size: 12px;
-}
-
-.hr-up {
-  grid-area: up;
-  align-self: center;
-  color: var(--dim);
-  font-size: 12px;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.hr-cpu {
-  grid-area: cpu;
-}
-
-.hr-mem {
-  grid-area: mem;
-}
-
-.hr-disk {
-  grid-area: disk;
-}
-
-.hr-cpu,
-.hr-mem,
-.hr-disk {
+.hc-sub {
+  flex: 0 1 auto;
   min-width: 0;
-  margin-top: 12px;
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 13px;
+  text-align: right;
 }
 
-.hr-cpu {
-  padding-left: 17px;
-}
-
-/* 一项用量：名字和数字一行，下面一条细线 */
-.hm {
+.hc-body {
   display: grid;
-  gap: 6px;
+  gap: 16px;
+  margin-top: 16px;
 }
 
-.hm-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
+.hc-gauges {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.hm-k {
+.gauge {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.gauge-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  margin-bottom: 8px;
+}
+
+.gauge-dial svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.gauge-dial circle {
+  fill: none;
+  stroke-width: 6;
+}
+
+.gauge-track {
+  stroke: var(--chip);
+}
+
+.gauge-arc {
+  stroke: var(--ok);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.5s var(--ease);
+}
+
+.gauge-warn .gauge-arc {
+  stroke: #f5c400;
+}
+
+.gauge-bad .gauge-arc {
+  stroke: var(--red);
+}
+
+.gauge-dial strong {
+  position: relative;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.gauge-dial small {
+  margin-left: 1px;
   color: var(--dim);
   font-size: 11px;
+  font-weight: 500;
 }
 
-.hm-top strong {
-  font-size: 15px;
-  font-weight: 650;
-}
-
-.hm-bad .hm-top strong {
+.gauge-bad .gauge-dial strong {
   color: var(--red);
 }
 
-.meter {
-  position: relative;
-  display: block;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--chip-2);
-  overflow: hidden;
+.gauge-name {
+  font-size: 13px;
+  line-height: 18px;
 }
 
-.meter::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--v, 0%);
-  border-radius: 2px;
-  background: var(--text);
+.gauge-total {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 16px;
 }
 
-.meter-warn::after {
-  background: #f5c400;
+.hc-stats {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 20px;
 }
 
-.meter-bad::after {
-  background: var(--red);
+.hc-stats > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 12px;
 }
 
-.hr-net {
-  grid-area: net;
+.hc-stats dt {
+  color: var(--dim);
+}
+
+.hc-stats dd {
+  margin: 0;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.hc-stats .meter {
+  flex: 0 0 100%;
+}
+
+.hc-net {
   display: flex;
   gap: 14px;
-  margin-top: 12px;
-  padding-left: 17px;
-  font-size: 13px;
-  white-space: nowrap;
+}
+
+.hc-of {
+  color: var(--dim);
+  font-weight: 400;
 }
 
 .net-down,
 .net-up {
-  margin-right: 3px;
+  margin-right: 4px;
   font-weight: 700;
 }
 
@@ -877,59 +890,82 @@ a.shelf-head:active {
   color: #a678f0;
 }
 
-/* 手机上流量单独一行：文字在左，进度条占满剩下的宽度 */
-.hr-quota {
-  grid-area: quota;
+.meter {
+  position: relative;
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--chip);
+  overflow: hidden;
+}
+
+.meter::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--v, 0%);
+  border-radius: 3px;
+  background: var(--ok);
+}
+
+.meter-warn::after {
+  background: #f5c400;
+}
+
+.meter-bad::after {
+  background: var(--red);
+}
+
+/* 卡片够宽：圆环在左，网速和流量在右 */
+@container (min-width: 460px) {
+  .hc-body {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .hc-stats {
+    padding: 0 0 0 20px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    gap: 16px;
+  }
+}
+
+/* 离线、还没采样 */
+.hc-idle .hc-head strong {
+  color: var(--dim);
+}
+
+.hc-state {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 8px;
-  padding-left: 17px;
-  min-width: 0;
-  font-size: 12px;
-}
-
-.hr-quota .meter {
   flex: 1;
+  margin: 12px 0 0;
+  color: var(--dim);
+  font-size: 13px;
 }
 
-.hr-quota-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: right;
+/* 刷新图标和卡片右边对齐 */
+.tasks-refresh {
+  margin-right: -11px;
 }
 
-.hr-quota-text strong {
+.tasks-none {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 28px 16px;
+  color: var(--dim);
+  font-size: 13px;
+  text-align: center;
+}
+
+.tasks-none strong {
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 15px;
   font-weight: 600;
-}
-
-.hr-quota-k {
-  color: var(--dim);
-}
-
-/* 没有流量限额时手机上不占地方，电脑上那一列写“不限” */
-.hr-quota-none {
-  display: none;
-}
-
-/* 离线、还没采样：只有名字和一句状态 */
-.hr-idle .hr-main {
-  grid-template-areas: "name state state";
-  align-items: center;
-  padding: 14px 16px;
-}
-
-.hr-idle .hr-name strong {
-  color: var(--dim);
-  font-weight: 600;
-}
-
-.hr-state {
-  grid-area: state;
-  color: var(--dim);
-  font-size: 12px;
-  text-align: right;
 }
 
 .dispatch-sheet .dispatch {
@@ -938,90 +974,33 @@ a.shelf-head:active {
   padding: 20px 16px calc(16px + var(--safe-b));
 }
 
-/* 电脑：一台一行，表头和每一列对齐 */
 @media (min-width: 900px) {
   .hsum-wide {
     display: inline;
   }
 
-  .hhead,
-  .hr-main {
-    grid-template-columns: minmax(220px, 1.6fr) repeat(3, minmax(0, 1fr)) minmax(0, 1fr) minmax(0, 1.1fr) 64px;
-    column-gap: 24px;
+  .hgrid {
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 16px;
   }
 
-  .hhead {
-    display: grid;
-    padding: 12px 16px 10px;
-    border-bottom: 1px solid var(--line);
-    color: var(--dim);
-    font-size: 12px;
+  .hgrid-1 {
+    grid-template-columns: minmax(0, 640px);
   }
 
-
-  .hhead-end {
-    text-align: right;
+  .hgrid-2,
+  .hgrid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .hr-main {
-    grid-template-areas:
-      "name cpu mem disk net quota up"
-      "meta cpu mem disk net quota up";
-    align-items: center;
-    padding: 14px 16px;
+  .hc {
+    padding: 20px;
   }
 
-  .hr-cpu,
-  .hr-mem,
-  .hr-disk,
-  .hr-net,
-  .hr-quota {
-    margin-top: 0;
-    padding-left: 0;
-  }
-
-  .hm-k,
-  .hr-up-k,
-  .hr-quota-k {
-    display: none;
-  }
-
-  .hr-net {
-    display: grid;
-    gap: 2px;
-    font-size: 14px;
-  }
-
-  .hr-quota {
-    grid-area: quota;
-    justify-self: stretch;
-    display: grid;
-    gap: 5px;
-    font-size: 13px;
-  }
-
-  .hr-quota .meter {
-    width: auto;
-  }
-
-  .hr-quota-none {
-    display: grid;
-  }
-
-  .hr-quota-text {
-    text-align: left;
-  }
-
-  .hr-up {
-    font-size: 13px;
-  }
-
-  .hr-idle .hr-main {
-    grid-template-areas: "name state state state state state state";
-  }
-
-  .hr-state {
-    text-align: left;
+  .hc-state {
+    flex-direction: column;
+    justify-content: center;
+    padding-bottom: 12px;
   }
 
   .dispatch-sheet {
@@ -1034,4 +1013,3 @@ a.shelf-head:active {
     padding: 24px;
   }
 }
-

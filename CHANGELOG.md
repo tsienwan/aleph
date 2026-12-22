@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.3.3 (2026-12-22)
+
+- Redesigned the Hosts page: one card per host, rings for CPU, memory and disk, and aligned network and traffic figures. Cards sit side by side on desktop.
+- Tapping a tab or a conversation responds right away. While a page is still downloading, a loading indicator shows instead of the old page, with a notice and a refresh button if it takes long.
+- The conversation list on the Agent page no longer scrolls by itself, and it says why when conversations can't be loaded.
+- Chat connections no longer go through the offline cache, and slow cache writes no longer hold up the page.
+- Fixed the tab bar sitting right against the bottom edge of the screen, and Sunny's chat box covering it, when opened from the iPhone Home Screen.
+
 ## v0.3.2 (2026-12-22)
 
 - Tapping a button no longer inserts a box above and pushes the page down. Forms, choices and confirmations open in a dialog, results and errors float at the bottom, and upload progress sits below the file list.

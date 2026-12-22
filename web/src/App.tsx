@@ -2,6 +2,7 @@ import { Route, Routes, useLocation } from "react-router-dom";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { authChanged, useBoot } from "./api";
 import { Broken } from "./components/Broken";
+import { Loading } from "./components/Loading";
 import { useLang } from "./i18n";
 import { Shell } from "./components/Shell";
 import { CodePrompt } from "./components/CodePrompt";
@@ -115,7 +116,7 @@ function PlayPage() {
   const { pathname } = useLocation();
   return (
     <Broken at={pathname}>
-      <Suspense fallback={null}>
+      <Suspense fallback={<Loading />}>
         <Play />
       </Suspense>
     </Broken>
@@ -123,13 +124,14 @@ function PlayPage() {
 }
 
 // Pages 是带导航的那些页面；播放和阅读的页面不在里面，它们占满整个屏幕。
-// 页面脚本还没下载完时导航栏照常显示，内容区先空着。
+// 页面脚本还没下载完时导航栏照常显示，内容区先转圈。Suspense 按页面分 key：不分的话 React 会一直留着旧页面，
+// 等新页面的脚本下完才换，网慢的时候看起来就像点了没反应。
 function Pages() {
   const { pathname } = useLocation();
   return (
     <Shell>
       <Broken at={pathname}>
-        <Suspense fallback={null}>
+        <Suspense key={pathname.split("/")[1]} fallback={<Loading />}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/media" element={<Media />} />

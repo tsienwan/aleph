@@ -60,9 +60,11 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
     const vv = window.visualViewport;
     const el = box.current;
     if (!el) return;
-    const kb = vv ? Math.max(0, window.innerHeight - vv.offsetTop - vv.height) : 0;
+    // 从 iPhone 主屏幕打开时 innerHeight 会少一截状态栏，量她自己这一层的底边才准
+    const end = (el.offsetParent ?? document.documentElement).getBoundingClientRect().bottom;
+    const kb = vv ? Math.max(0, end - vv.offsetTop - vv.height) : 0;
     const bar = document.querySelector(".tabbar")?.getBoundingClientRect();
-    const floor = bar && bar.height ? window.innerHeight - bar.top : 0;
+    const floor = bar && bar.height ? end - bar.top : 0;
     el.style.setProperty("--sunny-up", `${Math.round(Math.max(kb, floor))}px`);
     ctl.capsule(row.current?.getBoundingClientRect().top ?? 0);
   }, []);

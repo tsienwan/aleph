@@ -7,6 +7,7 @@ import { Companion } from "../companion/Companion";
 import { usePref } from "../companion/prefs";
 import type { Cue, Mood } from "../companion/sunny";
 import { DraftCard } from "../components/DraftCard";
+import { Loading } from "../components/Loading";
 import { DraftSlot } from "../components/Markdown";
 import { Empty } from "../components/ui";
 import { parseDraft } from "../draft";
@@ -166,13 +167,14 @@ export default function Agent() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   useEffect(() => {
-    if (near.current) window.scrollTo({ top: document.documentElement.scrollHeight });
+    // 会话列表不滚；iPhone 从主屏幕打开时页面总比 innerHeight 高一截，没有内容也硬滚会让画面和点按的位置错开
+    if (near.current && (chat || pending || run)) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, pending]);
 
   const go = (id: string) => {
     haptic("tap");
     setParams(id ? { c: id } : {});
-    window.scrollTo({ top: 0 });
+    if (window.scrollY > 0) window.scrollTo({ top: 0 });
   };
 
   const sendText = async (text: string, files: Attachment[]) => {
@@ -270,7 +272,8 @@ export default function Agent() {
   const inChat = !!current;
   const running = !!runID && (!run || run.state === "running");
   const messages = chat?.messages ?? [];
-  const fresh = inChat && messages.length === 0 && !pending && !run;
+  const opening = inChat && current !== "new" && chat?.id !== current && !pending; // 点开了一个会话，内容还没取回来
+  const fresh = inChat && !opening && messages.length === 0 && !pending && !run;
   // 小葵的持续状态：等你批准 > 工具在跑 > 在出字 > 在想（刚发出、还没有任何输出）
   const live = run && run.state === "running" ? run : null;
   const mood: Mood = live && linkDown ? "wait" : live?.approval ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : "idle";
@@ -291,7 +294,13 @@ export default function Agent() {
             <FilePenLine size={16} aria-hidden /> {t("草稿")}
           </Link>
         </div>
-        <ChatList list={list} current={current} onPick={go} />
+        {error && !list ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : (
+          <ChatList list={list} current={current} onPick={go} />
+        )}
       </aside>
       <section className={fresh ? "agent-main agent-fresh" : "agent-main"} aria-label={t("对话")}>
         {inChat ? (
@@ -308,6 +317,7 @@ export default function Agent() {
               )}
             </header>
             <div className="thread">
+              {opening && !error && <Loading />}
               {fresh && <Welcome agent={AGENT_NAMES[agent]} onPick={(text) => setSeed({ text, n: Date.now() })} />}
               <DraftSlot.Provider value={slotFor(false)}>
                 {messages.map((m, i) => (

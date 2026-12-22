@@ -71,6 +71,10 @@
   cursor: pointer;
 }
 
+.chats-item:active {
+  background: var(--chip);
+}
+
 .chats-item > .ellipsis {
   flex: 1;
   min-width: 0;
@@ -97,6 +101,23 @@
 
 .spin {
   animation: spin 0.9s linear infinite;
+}
+
+/* 页面或会话还没取回来：过一小会儿才显出来，很快就好的不闪 */
+.loading {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 22vh 24px 0;
+  color: var(--dim);
+  font-size: 13px;
+  animation: fade-in 0.2s 0.12s both;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes spin {

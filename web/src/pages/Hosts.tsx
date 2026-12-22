@@ -1,9 +1,9 @@
-import { ChevronDown, ExternalLink, Plus, RefreshCw, Send, Server, X } from "lucide-react";
+import { ChevronDown, ClipboardList, ExternalLink, Plus, RefreshCw, Send, Server, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { get, send, useBoot } from "../api";
 import type { Classified, Host, HostTask, HostsData } from "../api";
-import { HostHead, HostRow, Summary, sortHosts } from "../components/HostRow";
+import { HostCard, Summary, sortHosts } from "../components/HostRow";
 import { Empty, Page, Section } from "../components/ui";
 import { haptic } from "../haptics";
 import { ask, toast } from "../components/Sheet";
@@ -375,10 +375,9 @@ export default function Hosts() {
       ) : (
         <>
           <Summary hosts={hosts} when={ago(data.at) || t("刚刚")} />
-          <div className="card hlist">
-            <HostHead />
+          <div className={`hgrid ${hosts.length < 3 || hosts.length === 4 ? `hgrid-${hosts.length}` : ""}`}>
             {hosts.map((h) => (
-              <HostRow key={h.name} host={h} />
+              <HostCard key={h.name} host={h} />
             ))}
           </div>
         </>
@@ -393,13 +392,19 @@ export default function Hosts() {
         <Section
           title={t("派出的任务")}
           aside={
-            <button type="button" className="icon-btn" onClick={() => loadTasks()} aria-label={t("刷新")} title={t("刷新")}>
+            <button type="button" className="icon-btn tasks-refresh" onClick={() => loadTasks()} aria-label={t("刷新")} title={t("刷新")}>
               <RefreshCw size={18} aria-hidden />
             </button>
           }
         >
           {taskError && <p className="form-error">{taskError}</p>}
-          {tasks && tasks.length === 0 && <p className="dim">{t("还没有派过任务。")}</p>}
+          {tasks && tasks.length === 0 && (
+            <div className="card tasks-none">
+              <ClipboardList size={24} strokeWidth={1.6} aria-hidden />
+              <strong>{t("还没有派过任务")}</strong>
+              <span>{t("派出去的命令和结果会显示在这里")}</span>
+            </div>
+          )}
           {tasks && tasks.length > 0 && (
             <div className="card tasks">
               {tasks.map((task) => (

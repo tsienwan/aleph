@@ -60,11 +60,11 @@ async function fromSaved(req, url) {
 const keep = (cache, key, res) => cache.put(key, res).then(() => true, () => false);
 
 // networkFirst：有网时取新的并存一份，没网时用存下的。
-async function networkFirst(req, key) {
+async function networkFirst(e, req, key) {
   const cache = await caches.open(SHELL);
   try {
     const res = await fetch(req);
-    if (res.ok) await keep(cache, key, res.clone());
+    if (res.ok) e.waitUntil(keep(cache, key, res.clone())); // 边存边交给页面：存得慢不能拖住页面
     return res;
   } catch (err) {
     const hit = await cache.match(key);
@@ -78,7 +78,7 @@ async function page(e) {
   const req = e.request;
   const cache = await caches.open(SHELL);
   const old = await cache.match("/index.html").then((r) => r?.text());
-  const res = await networkFirst(req, "/index.html");
+  const res = await networkFirst(e, req, "/index.html");
   if (res.ok && old) {
     const now = res.clone();
     e.waitUntil(sweep(cache, old, now).catch(() => null));
@@ -98,12 +98,12 @@ async function sweep(cache, old, res) {
 }
 
 // cacheFirst：文件名带哈希的，存过就不再取。
-async function cacheFirst(req) {
+async function cacheFirst(e, req) {
   const cache = await caches.open(SHELL);
   const hit = await cache.match(req);
   if (hit) return hit;
   const res = await fetch(req);
-  if (res.ok) await keep(cache, req, res.clone());
+  if (res.ok) e.waitUntil(keep(cache, req, res.clone()));
   return res;
 }
 
@@ -116,12 +116,14 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname === "/api/v1/boot") {
     e.respondWith(
       (async () => {
-        const res = await networkFirst(req, "/api/v1/boot");
+        const res = await networkFirst(e, req, "/api/v1/boot");
         return res;
       })(),
     );
     return;
   }
+  // 聊天、主机、设置这些从来不存到本机，不经过这里：聊天的事件流是一直开着的连接，iOS 上经过 service worker 转一道不一定关得掉
+  if (/^\/api\/v1\/(chats|hosts|settings|inbox|sunny|weather|update|auth|offline)\b/.test(url.pathname)) return;
   if (url.pathname.startsWith("/api/")) {
     e.respondWith(
       (async () => (await fromSaved(req, url)) || fetch(req))(),
@@ -134,12 +136,12 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.pathname.startsWith("/assets/")) {
-    e.respondWith(cacheFirst(req));
+    e.respondWith(cacheFirst(e, req));
     return;
   }
   // 清单和图标的文件名不带哈希：有网时取新的（改了图标能生效），没网时用存下的
   if (/^\/(manifest\.webmanifest|icon[\w-]*\.(svg|png)|badge-96\.png)$/.test(url.pathname)) {
-    e.respondWith(networkFirst(req, url.pathname));
+    e.respondWith(networkFirst(e, req, url.pathname));
   }
 });
 
