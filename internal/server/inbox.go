@@ -153,7 +153,7 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 	return items, unreachable
 }
 
-// agentItems：正在等你确认的回答，链接到那个会话。
+// agentItems：正在等你确认、等你回答问题的会话，链接到那个会话。
 func (b *inbox) agentItems() []InboxItem {
 	b.ch.mu.Lock()
 	runs := make([]*run, 0, len(b.ch.runs))
@@ -164,15 +164,17 @@ func (b *inbox) agentItems() []InboxItem {
 	out := []InboxItem{}
 	for _, ru := range runs {
 		v, _ := ru.snapshot()
-		if v.State != "running" || v.Approval == nil {
+		if v.State != "running" || (v.Approval == nil && v.Question == nil) {
 			continue
 		}
 		title := ""
 		if c, ok := b.o.Chats.Get(v.Chat); ok {
 			title = c.Title
 		}
-		detail := v.Approval.Description
-		if detail == "" {
+		detail := ""
+		if v.Approval == nil {
+			detail = v.Question.Text
+		} else if detail = v.Approval.Description; detail == "" {
 			detail = v.Approval.Command
 		}
 		out = append(out, InboxItem{ID: "agent:" + v.ID, Kind: "agent", Title: clipInbox(title), Detail: clipInbox(detail),

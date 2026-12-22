@@ -791,6 +791,97 @@
   overflow-wrap: anywhere;
 }
 
+/* Agent 来问你：选项一行一个，下面可以自己写 */
+.question .approval-icon {
+  background: var(--acc-soft);
+  color: var(--acc-text);
+}
+
+.question-text {
+  color: var(--text);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.question-list {
+  display: grid;
+  gap: 8px;
+}
+
+.question-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.question-opt > span:not(.question-box) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.question-opt > svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.question-opt[aria-checked="true"] {
+  border-color: var(--acc);
+}
+
+.question-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 6px;
+}
+
+[aria-checked="true"] > .question-box {
+  border-color: var(--acc);
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+.question-own {
+  display: flex;
+  gap: 8px;
+}
+
+.question-own input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.question-own .btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+
 .approval-actions {
   display: flex;
   justify-content: flex-end;

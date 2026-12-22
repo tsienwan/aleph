@@ -35,6 +35,9 @@ const (
 	maxInput      = 16 << 10         // 一条消息最多多少字节
 	maxToolText   = 500              // 工具的预览和结果最多留多少字
 	maxApprovalTx = 2000
+	maxAnswer     = 4 << 10 // 回答 Agent 的问题最多写多少字节
+	maxChoice     = 1000    // 一个选项最长多少字节
+	maxChoices    = 20
 	maxThink      = 20000       // 思考过程最多留多少字
 	maxInlineImg  = 6 << 20     // 一条消息里直接发给模型的图片一共多大；再多的改成发链接
 	modelsTTL     = time.Minute // 模型列表缓存多久；Hermes 刚启动时会先把没核对完的模型标成用不了，别记太久
@@ -53,6 +56,16 @@ type Approval struct {
 	prompt hermes.Prompt
 }
 
+// Question 是 Agent 做到一半问你的一个问题。Choices 是它给的选项，可能没有；也可以不选，自己写。
+type Question struct {
+	ID      string   `json:"id"`
+	Text    string   `json:"text"`
+	Choices []string `json:"choices"`
+	Multi   bool     `json:"multi,omitempty"` // 可以选好几项
+
+	prompt hermes.Prompt
+}
+
 // RunView 是一轮回答当前的样子，页面拿它整个重画。
 type RunView struct {
 	ID       string          `json:"id"`
@@ -62,10 +75,12 @@ type RunView struct {
 	Think    string          `json:"think,omitempty"`
 	Tools    []store.ToolUse `json:"tools"`
 	Approval *Approval       `json:"approval,omitempty"`
+	Question *Question       `json:"question,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Stopping bool            `json:"stopping,omitempty"`
 
 	queue []Approval // 排在 Approval 后面的：Agent 同时做几件事时会一起来问，一件一件给你看
+	asks  []Question // 排在 Question 后面的
 }
 
 // ask 记下一次审批；前面还有没应答的就排队。
@@ -80,10 +95,37 @@ func (v *RunView) ask(a Approval) {
 	v.queue = append(slices.Clone(v.queue), a)
 }
 
-// settle 去掉已经有结果的审批，换下一件上来；没有编号时全部去掉。
+// wonder 记下一个问题；前面还有没回答的就排队。
+func (v *RunView) wonder(q Question) {
+	if v.Question == nil {
+		v.Question = &q
+		return
+	}
+	if v.Question.ID == q.ID || slices.ContainsFunc(v.asks, func(x Question) bool { return x.ID == q.ID }) {
+		return
+	}
+	v.asks = append(slices.Clone(v.asks), q)
+}
+
+// answered 去掉已经有答案的问题，换下一个上来。
+func (v *RunView) answered(id string) {
+	v.asks = slices.DeleteFunc(slices.Clone(v.asks), func(x Question) bool { return x.ID == id })
+	if v.Question != nil && v.Question.ID == id {
+		v.Question = nil
+		if len(v.asks) > 0 {
+			next := v.asks[0]
+			v.Question, v.asks = &next, v.asks[1:]
+		}
+	}
+}
+
+// settle 去掉已经有结果的审批，换下一件上来；没有编号时全部去掉（这一轮结束时问题也一起去掉）。
 func (v *RunView) settle(id string) {
 	if id == "" {
 		v.Approval, v.queue = nil, nil
+		if v.State != "running" {
+			v.Question, v.asks = nil, nil
+		}
 		return
 	}
 	v.queue = slices.DeleteFunc(slices.Clone(v.queue), func(x Approval) bool { return x.ID == id })
@@ -113,6 +155,10 @@ func (r *run) snapshot() (RunView, chan struct{}) {
 	if v.Approval != nil {
 		a := *v.Approval
 		v.Approval = &a
+	}
+	if v.Question != nil {
+		q := *v.Question
+		v.Question = &q
 	}
 	return v, r.changed
 }
@@ -715,6 +761,22 @@ func apply(ru *run, e hermes.Event) {
 			v.ask(a)
 		case "approval.responded", "approval.settled":
 			v.settle(hermes.PromptOf(e).ID)
+		case "clarify.request":
+			p := hermes.PromptOf(e)
+			if p.ID == "" {
+				break
+			}
+			q := Question{ID: p.ID, prompt: p, Text: clip(e.Str("question"), maxApprovalTx), Choices: []string{}}
+			q.Multi, _ = e.Raw["multi_select"].(bool)
+			list, _ := e.Raw["choices"].([]any)
+			for _, x := range list {
+				if s, ok := x.(string); ok && s != "" && len(s) <= maxChoice && len(q.Choices) < maxChoices {
+					q.Choices = append(q.Choices, s) // 选了要原样发回去，所以太长的不截断，直接不列（可以自己写）
+				}
+			}
+			v.wonder(q)
+		case "clarify.responded", "clarify.settled":
+			v.answered(hermes.PromptOf(e).ID)
 		case "run.completed":
 			if out := e.Str("output"); out != "" {
 				v.Text = out
@@ -808,6 +870,53 @@ func (c *chat) stream(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(120 * time.Millisecond):
 		}
 	}
+}
+
+// answer 把你对 Agent 那个问题的回答交回去，它接着这一轮往下做。
+func (c *chat) answer(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID     string `json:"id"` // 页面上看到的是哪一个问题
+		Answer string `json:"answer"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Answer = strings.TrimSpace(in.Answer)
+	if in.Answer == "" || len(in.Answer) > maxAnswer {
+		writeErr(w, http.StatusBadRequest, "bad_message", "消息不能为空，也不能太长。")
+		return
+	}
+	ru := c.runOf(w, r)
+	if ru == nil {
+		return
+	}
+	v, _ := ru.snapshot()
+	if ru.cancel != nil || v.Question == nil || v.Question.ID != in.ID {
+		writeErr(w, http.StatusConflict, "no_question", "这个问题已经不用回答了。")
+		return
+	}
+	cl, ok := c.client()
+	if !ok {
+		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := cl.Clarify(ctx, ru.remote, v.Question.prompt, in.Answer); err != nil {
+		var he *hermes.Error
+		switch {
+		case errors.As(err, &he) && he.Status == http.StatusConflict:
+			ru.update(func(v *RunView) { v.answered(in.ID) })
+			writeErr(w, http.StatusConflict, "no_question", "这个问题已经不用回答了。")
+		case errors.As(err, &he) && (he.Status == http.StatusBadRequest || he.Status == http.StatusNotFound):
+			writeErr(w, http.StatusBadGateway, "approval_refused", "Hermes 没接受这次应答，可能是它的版本和 Aleph 合不上。可以先点停止，再重新发一次。")
+		default:
+			chatFail(w, err)
+		}
+		return
+	}
+	ru.update(func(v *RunView) { v.answered(in.ID) })
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (c *chat) approve(w http.ResponseWriter, r *http.Request) {

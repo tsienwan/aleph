@@ -159,6 +159,7 @@ a.hero {
   right: 16px;
   display: flex;
   padding: 2px;
+  background: var(--pop); /* 下面压着正文，透出来的字会和图标混在一起 */
 }
 
 .novel {
@@ -484,3 +485,67 @@ a.hero {
   min-width: 0;
 }
 
+/* 朗读：底部一条控制，读着时代替右下角的那几个按钮；正在读的那一句标出来 */
+.speak-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-b) + 16px);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--pop);
+  color: var(--text);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%);
+}
+
+.speak-bar .speak-main {
+  width: 48px;
+  height: 48px;
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+.play:has(.speak-bar) .play-tools {
+  display: none;
+}
+
+::highlight(speak) {
+  background-color: rgba(255, 176, 32, 0.32);
+}
+
+::highlight(found) {
+  background-color: rgba(255, 176, 32, 0.55);
+}
+
+/* 在书里找 */
+.find-count {
+  margin: 0;
+}
+
+.sheet .finds .toc-item {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.find-text {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.find-text mark {
+  border-radius: 3px;
+  background: rgba(255, 176, 32, 0.4);
+  color: inherit;
+}
+
+.find-item small {
+  max-width: 100%;
+  color: var(--dim);
+  font-size: 13px;
+}

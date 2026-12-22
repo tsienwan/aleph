@@ -6,6 +6,7 @@ import type { Here, ReadPrefs } from "../../components/Reader";
 import { t } from "../../i18n";
 import { langName } from "../../subs";
 import type { SubInfo } from "../../subs";
+import type { Hit } from "./find";
 
 export interface ViewProps {
   query: string; // kind、name、part 拼好的查询串
@@ -25,6 +26,11 @@ export interface ReaderCtl {
   chapterAt?: (pos: number) => string | null;
   // 小说才有：刚读过的正文（到屏幕上这条阅读线为止，后面的不给），给小葵看
   readText?: (max: number) => string;
+  // 小说才有：从屏幕上的第一句开始朗读；在书里找字、找到的在哪一章、跳过去
+  speak?: () => void;
+  find?: (q: string) => { hits: Hit[]; total: number };
+  chapterOf?: (h: Hit) => string | null;
+  goHit?: (h: Hit) => void;
 }
 
 // subName 是字幕菜单里的一项：外挂字幕写文件名里的语言和格式，内嵌的写“内嵌 · 英语 · 字幕轨名”。

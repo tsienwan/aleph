@@ -152,6 +152,11 @@ function BellButton() {
   const todo = data?.inbox.filter((x) => !news.includes(x)) ?? [];
   const n = todo.length;
   const down = data?.unreachable ?? [];
+  // 装到桌面以后，图标角上的数字和铃铛一样只数等你处理的；有服务连不上时数不准，不动它
+  useEffect(() => {
+    if (!data || data.unreachable?.length || !("setAppBadge" in navigator)) return;
+    (n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => null);
+  }, [data, n]);
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     const id = window.setInterval(() => document.visibilityState === "visible" && setRev((x) => x + 1), 120_000);

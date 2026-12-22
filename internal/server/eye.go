@@ -63,7 +63,7 @@ func (s *sunny) seePage(ctx context.Context, all store.Sunny, c sunnyScene, auto
 		defer cancel()
 		raw, mime, err := s.page(ctx, c.Dir, c.Name, c.File, n-1)
 		if err == nil {
-			raw, mime, err = shrink(ctx, raw, mime, s.ffmpeg)
+			raw, mime, err = shrink(ctx, raw, mime, s.ffmpeg, eyeSpec)
 		}
 		if err == nil {
 			now, err = s.describe(ctx, conf, raw, mime, auto)
@@ -106,14 +106,22 @@ func dataURL(b []byte, mime string) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b)
 }
 
-// eyeSlot 让解图一张一张来：几页同时解开会占很多内存。
-var eyeSlot = make(chan struct{}, 1)
+// shrinkSpec 是缩图的要求。slot 限制同时解几张：几张大图同时解开会占很多内存。
+type shrinkSpec struct {
+	slot    chan struct{}
+	width   int // 最宽多少像素
+	tall    int // 最高是宽的多少倍，再长的只留上面一段
+	quality int
+	pixels  int // 比这还大的不解开
+}
 
-// shrink 把一页缩到模型看得清、又不费钱的大小。标准库解不开的（webp、avif）交给 ffmpeg；没有 ffmpeg 时不太大的原样发。
-func shrink(ctx context.Context, raw []byte, mime, ffmpeg string) ([]byte, string, error) {
+var eyeSpec = shrinkSpec{slot: make(chan struct{}, 1), width: eyeWidth, tall: eyeTall, quality: 80, pixels: eyePixels}
+
+// shrink 把一张图按 sp 缩小，存成 jpg。标准库解不开的（webp、avif）交给 ffmpeg；没有 ffmpeg 时不太大的原样发。
+func shrink(ctx context.Context, raw []byte, mime, ffmpeg string, sp shrinkSpec) ([]byte, string, error) {
 	select {
-	case eyeSlot <- struct{}{}:
-		defer func() { <-eyeSlot }()
+	case sp.slot <- struct{}{}:
+		defer func() { <-sp.slot }()
 	case <-ctx.Done():
 		return nil, "", ctx.Err()
 	}
@@ -121,8 +129,8 @@ func shrink(ctx context.Context, raw []byte, mime, ffmpeg string) ([]byte, strin
 	if err != nil {
 		if ffmpeg != "" {
 			cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "pipe",
-				"-max_pixels", strconv.Itoa(eyePixels), "-i", "pipe:0",
-				"-vf", fmt.Sprintf("scale='min(%d,iw)':-2,crop=iw:'min(ih,iw*%d)':0:0", eyeWidth, eyeTall), "-frames:v", "1", "-q:v", "5", "-f", "mjpeg", "pipe:1")
+				"-max_pixels", strconv.Itoa(sp.pixels), "-i", "pipe:0",
+				"-vf", fmt.Sprintf("scale='min(%d,iw)':-2,crop=iw:'min(ih,iw*%d)':0:0", sp.width, sp.tall), "-frames:v", "1", "-q:v", "5", "-f", "mjpeg", "pipe:1")
 			cmd.Stdin = bytes.NewReader(raw)
 			if out, err := cmd.Output(); err == nil && len(out) > 0 {
 				return out, "image/jpeg", nil
@@ -133,7 +141,7 @@ func shrink(ctx context.Context, raw []byte, mime, ffmpeg string) ([]byte, strin
 		}
 		return nil, "", errors.New("这一页的图片格式看不了")
 	}
-	if conf.Width < 1 || conf.Height < 1 || conf.Width > eyePixels/conf.Height {
+	if conf.Width < 1 || conf.Height < 1 || conf.Width > sp.pixels/conf.Height {
 		return nil, "", errors.New("这一页太大了")
 	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
@@ -141,7 +149,7 @@ func shrink(ctx context.Context, raw []byte, mime, ffmpeg string) ([]byte, strin
 		return nil, "", errors.New("这一页的图片坏了")
 	}
 	var b bytes.Buffer
-	if err := jpeg.Encode(&b, scale(src, eyeWidth, eyeTall), &jpeg.Options{Quality: 80}); err != nil {
+	if err := jpeg.Encode(&b, scale(src, sp.width, sp.tall), &jpeg.Options{Quality: sp.quality}); err != nil {
 		return nil, "", err
 	}
 	return b.Bytes(), "image/jpeg", nil

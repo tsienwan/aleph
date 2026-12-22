@@ -173,6 +173,8 @@ self.addEventListener("push", (e) => {
         data: { url: typeof msg.url === "string" ? msg.url : "/" },
         renotify: !!msg.tag,
       });
+      // 图标上先标一个点，打开 Aleph 以后换成等你处理的件数（页面里的 BellButton）
+      if (msg.kind !== "test") await self.navigator.setAppBadge?.().catch(() => null);
     })(),
   );
 });

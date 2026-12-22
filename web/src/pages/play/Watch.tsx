@@ -1,4 +1,4 @@
-import { Captions, CaptionsOff, ChevronDown, ChevronsLeft, ChevronsRight, Info, LoaderCircle, RefreshCw, SkipForward, TriangleAlert } from "lucide-react";
+import { Captions, CaptionsOff, ChevronDown, ChevronsLeft, ChevronsRight, FastForward, Gauge, Info, LoaderCircle, PictureInPicture2, RefreshCw, SkipForward, SlidersHorizontal, Timer, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ItemData } from "../../api";
@@ -8,8 +8,11 @@ import { provideScene, subtitlesBefore } from "../../companion/scene";
 import { clock, useVideoGestures } from "../../gestures";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
+import { HOLD_RATE, RATES, canPip, nextRate, rateText, togglePip } from "../../playback";
+import type { Sleep } from "../../playback";
 import { needsConvert, usePlayer, useSlot } from "../../player";
 import { EpisodeList } from "./Episodes";
+import { KeysSheet, PlaySheet } from "./PlaySheet";
 import { Ambient, Desc, Menu, subName } from "./parts";
 
 // Watch 是视频的播放页：左边（手机上是上面）是播放器、标题、操作和简介，右边（手机上是下面）是剧集列表。
@@ -18,7 +21,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   const player = usePlayer();
   const navigate = useNavigate();
   const parts = data.parts;
-  const saved = data.progress && parts.some((p) => p.id === data.progress!.part) ? data.progress : null;
+  const saved = data.progress && !data.finished && parts.some((p) => p.id === data.progress!.part) ? data.progress : null;
   const mine = player.now !== null && player.now.dir === data.dir && player.now.name === data.name;
   const wanted = urlPart !== null && parts.some((p) => p.id === urlPart) ? urlPart : null;
   const part = mine ? player.now!.part : (wanted ?? saved?.part ?? parts[0].id);
@@ -28,7 +31,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   useTint(page, useCoverColor(data.cover));
 
   const play = (id: string) =>
-    player.open({ kind: "video", dir: data.dir, name: data.name, title: data.title, cover: data.cover, parts, part: id }, id === saved?.part ? saved.pos : 0);
+    player.open({ kind: "video", dir: data.dir, name: data.name, title: data.title, cover: data.cover, parts, part: id }, id === saved?.part ? saved.pos : 0, mine ? undefined : data.tweak);
 
   // 进来时：正在放的就是这一部（从小窗点回来）就接着放；否则从地址里指定的那一集、或上次看到的地方开始。
   useEffect(() => {
@@ -57,7 +60,34 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
       }),
     [player.video],
   );
-  const { ripple, scrub } = useVideoGestures(stage, player.video, next ? () => pick(next.id) : null);
+  const [sheet, setSheet] = useState<"set" | "keys" | null>(null);
+  const [held, setHeld] = useState(false);
+  const lastSub = useRef(""); // 快捷键 C 关掉的那一条，再按一次打开它
+  const prev = index > 0 ? parts[index - 1] : null;
+  const pip = canPip(player.video);
+  const setRate = (r: number) => {
+    player.setRate(r);
+    player.say(rateText(r));
+  };
+  const { ripple, scrub } = useVideoGestures(stage, player.video, {
+    next: next ? () => pick(next.id) : null,
+    prev: prev ? () => pick(prev.id) : null,
+    rate: (d) => setRate(nextRate(player.rate, d)),
+    subs: () => {
+      if (!player.subs.length) return player.say(t("没有字幕"));
+      if (player.sub) lastSub.current = player.sub;
+      const id = player.sub ? "" : player.subs.some((s) => s.id === lastSub.current) ? lastSub.current : player.subs[0].id;
+      player.pickSub(id);
+      player.say(id ? t("打开字幕") : t("关闭字幕"));
+    },
+    pip: () => pip && togglePip(player.video),
+    help: () => setSheet("keys"),
+    hold: (on) => {
+      player.hold(on);
+      setHeld(on);
+    },
+  });
+  const sleepLeft = useSleepLeft(player.sleep);
 
   return (
     <div className={multi ? "watch" : "watch watch-single"} ref={page}>
@@ -83,6 +113,16 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
               <span>
                 {clock(scrub.target)} / {clock(player.video.duration || 0)}
               </span>
+            </div>
+          )}
+          {held && (
+            <div className="watch-note watch-fast" role="status">
+              <FastForward size={15} fill="currentColor" strokeWidth={0} aria-hidden /> {t("{n} 倍速", { n: HOLD_RATE })}
+            </div>
+          )}
+          {mine && !held && player.note && (
+            <div className="watch-note" role="status">
+              {player.note}
             </div>
           )}
           {mine && player.remux && player.remux.state !== "done" && (
@@ -149,6 +189,28 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
                 onPick={player.pickSub}
               />
             )}
+            <Menu
+              label={t("倍速")}
+              className={player.rate !== 1 ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"}
+              trigger={
+                <>
+                  <Gauge size={18} strokeWidth={1.8} aria-hidden />
+                  {rateText(player.rate)}
+                </>
+              }
+              value={String(player.rate)}
+              options={[...new Set([...RATES, player.rate])].sort((a, b) => a - b).map((r) => ({ value: String(r), label: rateText(r) }))}
+              onPick={(v) => setRate(Number(v))}
+            />
+            {pip && (
+              <button type="button" className="pill-btn pill-soft pill-icon" onClick={() => togglePip(player.video)} aria-label={t("画中画")} title={t("画中画")}>
+                <PictureInPicture2 size={18} strokeWidth={1.8} aria-hidden />
+              </button>
+            )}
+            <button type="button" className={player.sleep ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"} onClick={() => setSheet("set")} aria-haspopup="dialog">
+              {player.sleep ? <Timer size={18} strokeWidth={1.8} aria-hidden /> : <SlidersHorizontal size={18} strokeWidth={1.8} aria-hidden />}
+              {player.sleep === "end" ? t("放完这集停") : player.sleep ? t("{n} 分钟后停", { n: sleepLeft }) : t("播放设置")}
+            </button>
             <Link to={detailPath({ kind: "video", id: data.name, dir: data.dir })} className="pill-btn pill-soft">
               <Info size={18} strokeWidth={1.8} aria-hidden />
               {t("详情")}
@@ -166,8 +228,22 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
           <EpisodeList parts={parts} current={part} savedIndex={savedIndex} onPick={pick} />
         </aside>
       )}
+      {sheet === "set" && <PlaySheet multi={multi} onKeys={() => setSheet("keys")} onClose={() => setSheet(null)} />}
+      {sheet === "keys" && <KeysSheet onClose={() => setSheet(null)} />}
     </div>
   );
+}
+
+// useSleepLeft 是定时停止还剩几分钟，隔一会儿重算一次。
+function useSleepLeft(sleep: Sleep): number {
+  const [, tick] = useState(0);
+  const timed = !!sleep && sleep !== "end";
+  useEffect(() => {
+    if (!timed) return;
+    const id = window.setInterval(() => tick((n) => n + 1), 5000);
+    return () => window.clearInterval(id);
+  }, [timed]);
+  return timed ? Math.max(1, Math.ceil((sleep.at - Date.now()) / 60000)) : 0;
 }
 
 // useSilent 报告视频放了几秒还一点声音都没解出来（mkv 里的 AC3、DTS 音轨浏览器解不了，会默默地没声音）。

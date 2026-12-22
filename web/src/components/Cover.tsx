@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { BookOpen, BookText, Clapperboard } from "lucide-react";
 import type { Item, MediaKind } from "../api";
-import { ago, t } from "../i18n";
+import { ago, k, t } from "../i18n";
 
 export const kindIcon: Record<MediaKind, typeof BookOpen> = { video: Clapperboard, comic: BookOpen, novel: BookText };
 
@@ -91,7 +91,9 @@ function Stack({ on, children }: { on: boolean; children: ReactNode }) {
 
 // sub 是卡片标题下面那一行：后端给了副标题（比如看到第几集）就用它，否则写什么时候加进来的。
 // 格式、大小这类信息只在详情页里显示。
-const sub = (item: Item) => (item.subtitle ? t(item.subtitle) : ago(item.added));
+// 上一集看完了、接着该看下一集的，写明是下一集。
+const nextLabel: Record<MediaKind, string> = { video: k("下一集：{part}"), comic: k("下一话：{part}"), novel: k("下一章：{part}") };
+export const sub = (item: Item) => (item.next ? t(nextLabel[item.kind], { part: item.subtitle }) : item.subtitle ? t(item.subtitle) : ago(item.added));
 
 // CoverCard 是封面墙里的一格：竖封面在上，标题和副标题在下，各占固定的一行，整面墙才对得齐。
 export function CoverCard({ item, play = false }: { item: Item; play?: boolean }) {
@@ -107,9 +109,10 @@ export function CoverCard({ item, play = false }: { item: Item; play?: boolean }
 }
 
 // WideCard 是横图的一格：16:9 封面在上，下面左边是类型的小图标，右边是最多两行的标题和一行副标题。
-export function WideCard({ item, play = false }: { item: Item; play?: boolean }) {
+// more 是右下角的“…”（继续看那一排才有）：它不能放在链接里面，所以叠在卡片上。
+export function WideCard({ item, play = false, more }: { item: Item; play?: boolean; more?: ReactNode }) {
   const Icon = kindIcon[item.kind];
-  return (
+  const card = (
     <Link to={play ? playPath(item) : detailPath(item)} className="wide-card" title={item.title}>
       <Stack on={!!item.folder}>
         <WideCover item={item} />
@@ -124,6 +127,14 @@ export function WideCard({ item, play = false }: { item: Item; play?: boolean })
         </span>
       </span>
     </Link>
+  );
+  return more ? (
+    <div className="wide-more">
+      {card}
+      {more}
+    </div>
+  ) : (
+    card
   );
 }
 

@@ -3,13 +3,15 @@ import type { ReactNode, RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import { Pause, Play, X } from "lucide-react";
 import { get, send } from "./api";
-import type { Boot, Part, RemuxJob } from "./api";
+import type { Boot, Part, RemuxJob, Tweak } from "./api";
 import { useCoverColor, useTint } from "./color";
 import { t } from "./i18n";
 import { haptic } from "./haptics";
 import { decodeText } from "./files";
 import { parseSubtitle, pickSubtitle } from "./subs";
-import type { SubInfo } from "./subs";
+import type { Cue, SubInfo } from "./subs";
+import { HOLD_RATE, NO_TWEAK, loadCue, loadRate, saveCue, saveRate } from "./playback";
+import type { Sleep } from "./playback";
 import { ctl } from "./companion/ctl";
 import { setCues } from "./companion/scene";
 
@@ -40,7 +42,18 @@ interface PlayerCtx {
   subLoading: boolean; // 正在取选中的字幕
   subProgress: number | null; // 内嵌字幕第一次要从视频里取出来：取到多少了（0 到 1）
   pickSub: (id: string) => void;
-  open: (now: Now, resume: number) => void;
+  rate: number; // 倍速，记在这台设备上
+  setRate: (r: number) => void;
+  hold: (on: boolean) => void; // 按住画面时临时快放
+  sleep: Sleep; // 定时停止
+  setSleep: (s: Sleep) => void;
+  cue: number; // 字幕大小，第几档
+  setCue: (n: number) => void;
+  tweak: Tweak; // 这部剧的片头片尾和字幕偏移
+  setTweak: (t: Tweak) => Promise<void>;
+  note: string; // 画面上一闪而过的一句话，比如“已跳过片头”
+  say: (text: string) => void;
+  open: (now: Now, resume: number, tweak?: Tweak) => void;
   close: () => void;
   attach: (slot: HTMLElement, controls: boolean) => void;
   detach: (slot: HTMLElement) => void;
@@ -99,6 +112,9 @@ const subsOffKey = "aleph.subs-off";
 // cueText 把纯文字转成字幕文本：字幕文本里的 < 和 & 有特殊含义，要转义，才能原样显示。
 const cueText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// fadeSecs 是定时停止前用多少秒慢慢降低音量。苹果的手机不让网页改音量，到点直接停。
+const fadeSecs = 12;
+
 const same = (a: Now | null, b: Pick<Now, "dir" | "name" | "part">) => !!a && a.dir === b.dir && a.name === b.name && a.part === b.part;
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
@@ -127,18 +143,133 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [subLoading, setSubLoading] = useState(false);
   const [subProgress, setSubProgress] = useState<number | null>(null);
   const subToken = useRef(0);
+  const cues = useRef<Cue[]>([]); // 正在用的字幕原来的时间，挪动时从这里重新算
+
+  const [tweak, setTweakState] = useState<Tweak>(NO_TWEAK);
+  const tweakRef = useRef(tweak);
+  const applyTweak = useCallback((tw: Tweak) => {
+    tweakRef.current = tw;
+    setTweakState(tw);
+  }, []);
+
+  const [note, setNote] = useState("");
+  const noteTimer = useRef(0);
+  const say = useCallback((text: string) => {
+    window.clearTimeout(noteTimer.current);
+    setNote(text);
+    noteTimer.current = window.setTimeout(() => setNote(""), 1800);
+  }, []);
+
+  // 倍速：浏览器自带的控制条也能改，改了同样记住；换视频时浏览器会把它变回 defaultPlaybackRate，所以两个一起设。
+  const [rate, setRateState] = useState(loadRate);
+  const holding = useRef(false);
+  const setRate = useCallback(
+    (r: number) => {
+      video.defaultPlaybackRate = r;
+      video.playbackRate = r;
+      setRateState(r);
+      saveRate(r);
+    },
+    [video],
+  );
+  const hold = useCallback(
+    (on: boolean) => {
+      if (on === holding.current) return;
+      holding.current = on;
+      video.playbackRate = on ? HOLD_RATE : video.defaultPlaybackRate;
+    },
+    [video],
+  );
+  useEffect(() => {
+    video.defaultPlaybackRate = loadRate();
+    video.playbackRate = video.defaultPlaybackRate;
+    const onRate = () => {
+      const r = video.playbackRate;
+      if (holding.current || r === video.defaultPlaybackRate || r < 0.25 || r > 4) return;
+      video.defaultPlaybackRate = r;
+      setRateState(r);
+      saveRate(r);
+    };
+    video.addEventListener("ratechange", onRate);
+    return () => video.removeEventListener("ratechange", onRate);
+  }, [video]);
+
+  const [cue, setCueState] = useState(loadCue);
+  const setCue = useCallback((n: number) => {
+    setCueState(n);
+    saveCue(n);
+  }, []);
+  useEffect(() => {
+    video.className = `player-video cue-${cue}`;
+  }, [video, cue]);
+
+  const [sleep, setSleepState] = useState<Sleep>(null);
+  const sleepRef = useRef<Sleep>(null);
+  const setSleep = useCallback((s: Sleep) => {
+    sleepRef.current = s;
+    setSleepState(s);
+  }, []);
+  useEffect(() => {
+    if (!sleep || sleep === "end") return;
+    const full = video.volume;
+    const tick = () => {
+      const left = (sleep.at - Date.now()) / 1000;
+      if (left <= 0) {
+        video.pause();
+        setSleep(null);
+      } else if (left < fadeSecs && !video.paused) video.volume = full * (left / fadeSecs);
+    };
+    // 切到后台时定时器会变慢，放着的时候 timeupdate 照常来，两个都看
+    const id = window.setInterval(tick, 500);
+    video.addEventListener("timeupdate", tick);
+    return () => {
+      window.clearInterval(id);
+      video.removeEventListener("timeupdate", tick);
+      video.volume = full;
+    };
+  }, [video, sleep, setSleep]);
+
+  // putCues 把字幕按偏移放进字幕轨。
+  const putCues = useCallback(
+    (list: Cue[]) => {
+      cues.current = list;
+      while (track.cues && track.cues.length) track.removeCue(track.cues[0]);
+      const d = tweakRef.current.sub;
+      const moved = d ? list.map((c) => ({ ...c, start: Math.max(0, c.start + d), end: c.end + d })).filter((c) => c.end > 0) : list;
+      setCues(moved); // 小葵看得到的字幕跟着换
+      for (const c of moved) track.addCue(new VTTCue(c.start, c.end, cueText(c.text)));
+    },
+    [track],
+  );
+
+  const setTweak = useCallback(
+    async (tw: Tweak) => {
+      const n = nowRef.current;
+      if (!n) return;
+      const old = tweakRef.current;
+      applyTweak(tw);
+      if (tw.sub !== old.sub && cues.current.length) putCues(cues.current);
+      try {
+        await send("PUT", "/tweaks", { dir: n.dir, name: n.name, ...tw });
+      } catch (e) {
+        applyTweak(old);
+        if (tw.sub !== old.sub && cues.current.length) putCues(cues.current);
+        throw e;
+      }
+    },
+    [putCues, applyTweak],
+  );
 
   const showSub = useCallback(
     (n: Now, id: string) => {
       const token = ++subToken.current;
       track.mode = "hidden"; // 关着（disabled）时 cues 是 null，清不了
-      while (track.cues && track.cues.length) track.removeCue(track.cues[0]);
+      putCues([]);
       track.mode = id ? "showing" : "disabled";
       setSub(id);
       setSubFailed(false);
       setSubLoading(!!id);
       setSubProgress(null);
-      setCues([]); // 小葵看得到的字幕跟着换
       if (!id) return;
       // 内嵌字幕还没取出来时服务器回 202 和进度，过两秒再要
       const load = async (): Promise<ArrayBuffer> => {
@@ -156,10 +287,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         .then((buf) => {
           if (token !== subToken.current) return;
           const format = id.startsWith("embed:") ? "vtt" : id.slice(id.lastIndexOf(".") + 1).toLowerCase();
-          const cues = parseSubtitle(format, decodeText(buf));
-          if (!cues.length) throw new Error("empty");
-          setCues(cues);
-          for (const c of cues) track.addCue(new VTTCue(c.start, c.end, cueText(c.text)));
+          const list = parseSubtitle(format, decodeText(buf));
+          if (!list.length) throw new Error("empty");
+          putCues(list);
         })
         .catch(() => token === subToken.current && setSubFailed(true))
         .finally(() => {
@@ -168,7 +298,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           setSubProgress(null);
         });
     },
-    [track],
+    [track, putCues],
   );
 
   // loadSubs 列出这一集的字幕；没关过字幕时按界面语言自动打开一个。
@@ -261,28 +391,61 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [video, loadSubs],
   );
 
+  // step 换到前面或后面一集。
+  const step = useCallback(
+    (d: 1 | -1) => {
+      const n = nowRef.current;
+      const to = n?.parts[n.parts.findIndex((p) => p.id === n.part) + d];
+      if (n && to) start({ ...n, part: to.id }, 0);
+    },
+    [start],
+  );
+
   // 记进度、放完接着放下一集。这些监听只挂一次，当前在放什么从 nowRef 里读。
   useEffect(() => {
     let last = 0;
+    let before = 0; // 上一次 timeupdate 时放到哪
     const report = (force: boolean) => {
       const n = nowRef.current;
       if (!n || !video.duration || (!force && Math.abs(video.currentTime - last) < 10)) return;
       last = video.currentTime;
-      saveProgress("video", n.dir, n.name, n.part, video.currentTime, video.duration, n.title, whole(n));
+      const outro = many() ? tweakRef.current.outro : 0;
+      const pos = outro > 0 && last >= video.duration - outro ? video.duration : last; // 放到片尾里就算看完
+      saveProgress("video", n.dir, n.name, n.part, pos, video.duration, n.title, whole(n));
     };
+    const many = () => (nowRef.current?.parts.length ?? 0) > 1;
     const onMeta = () => {
       const r = resumeAt.current;
+      const intro = many() ? tweakRef.current.intro : 0;
       if (r > 5 && r < video.duration - 10) video.currentTime = r;
+      else if (intro > 0 && intro < video.duration - 30) {
+        video.currentTime = intro;
+        say(t("已跳过片头"));
+      }
       resumeAt.current = 0;
+      before = video.currentTime;
     };
-    const onTime = () => report(false);
+    const onTime = () => {
+      report(false);
+      // 放到片尾就算放完。只在正常放着、刚好越过那一点时才算：自己拖到片尾里去看的不打断。
+      const at = video.currentTime;
+      const outro = many() ? tweakRef.current.outro : 0;
+      const edge = video.duration - outro;
+      if (outro > 0 && !video.seeking && edge > video.duration / 2 && before < edge && at >= edge && at - before < 3 * video.playbackRate) onEnded();
+      before = at;
+    };
     const onPause = () => report(true);
     const onEnded = () => {
       const n = nowRef.current;
       if (!n) return;
+      const last = n.parts[n.parts.length - 1].id === n.part;
+      const stop = sleepRef.current === "end";
+      if (last && !stop && !video.ended) return; // 最后一集的片尾照常放完
       saveProgress("video", n.dir, n.name, n.part, video.duration, video.duration, n.title, whole(n));
-      const i = n.parts.findIndex((p) => p.id === n.part);
-      if (i >= 0 && i < n.parts.length - 1) start({ ...n, part: n.parts[i + 1].id }, 0);
+      if (stop) {
+        video.pause();
+        setSleep(null);
+      } else if (!last) step(1);
     };
     // 放不了时：服务器能转换就自动转（已经在放转好的文件了就不再转），否则说明放不了。
     const onError = () => {
@@ -306,9 +469,50 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       video.removeEventListener("error", onError);
       document.removeEventListener("visibilitychange", onHide);
     };
-  }, [video, start]);
+  }, [video, say, setSleep, step]);
 
-  // 系统的媒体控制（锁屏、耳机按键、通知栏）上显示标题和封面。
+  // 系统的媒体控制（锁屏、耳机按键、通知栏）：上一集、下一集、快进快退、拖进度。
+  useEffect(() => {
+    if (!now || !("mediaSession" in navigator)) return;
+    const ms = navigator.mediaSession;
+    const i = now.parts.findIndex((p) => p.id === now.part);
+    const seek = (d: number) => video.duration && (video.currentTime = Math.min(video.duration - 0.5, Math.max(0, video.currentTime + d)));
+    const one = now.parts.length < 2; // 只有一个文件时按钮是快进快退，有好几集时是上一集下一集（苹果的锁屏上两种只显示一种）
+    const acts: [MediaSessionAction, MediaSessionActionHandler | null][] = [
+      ["play", () => void video.play().catch(() => null)],
+      ["pause", () => video.pause()],
+      ["seekto", (d) => d.seekTime !== undefined && void (video.currentTime = d.seekTime)],
+      ["seekbackward", one ? (d) => void seek(-(d.seekOffset || 10)) : null],
+      ["seekforward", one ? (d) => void seek(d.seekOffset || 10) : null],
+      ["previoustrack", i > 0 ? () => step(-1) : null],
+      ["nexttrack", i >= 0 && i < now.parts.length - 1 ? () => step(1) : null],
+    ];
+    const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(a, h);
+      } catch {
+        // 这个浏览器没有这个按钮
+      }
+    };
+    acts.forEach(([a, h]) => set(a, h));
+    const where = () => {
+      if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+      try {
+        ms.setPositionState?.({ duration: video.duration, playbackRate: video.playbackRate, position: Math.min(video.duration, video.currentTime) });
+      } catch {
+        // 倍速是 0 这类不接受的值
+      }
+    };
+    const events = ["loadedmetadata", "seeked", "ratechange", "play"];
+    events.forEach((e) => video.addEventListener(e, where));
+    where();
+    return () => {
+      events.forEach((e) => video.removeEventListener(e, where));
+      acts.forEach(([a]) => set(a, null));
+    };
+  }, [video, now, step]);
+
+  // 系统的媒体控制上显示标题和封面。
   useEffect(() => {
     if (!now || !("mediaSession" in navigator)) return;
     const part = now.parts.find((p) => p.id === now.part);
@@ -348,11 +552,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       subLoading,
       subProgress,
       pickSub,
-      open: (n, resume) => {
+      rate,
+      setRate,
+      hold,
+      sleep,
+      setSleep,
+      cue,
+      setCue,
+      tweak,
+      setTweak,
+      note,
+      say,
+      open: (n, resume, tw) => {
+        if (tw) applyTweak(tw);
         if (!same(nowRef.current, n)) start(n, resume);
       },
       close: () => {
         video.pause();
+        setSleep(null);
         video.removeAttribute("src");
         video.load();
         nowRef.current = null;
@@ -362,7 +579,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setFailed(false);
         setRemux(null);
         subToken.current++;
-        setCues([]);
+        putCues([]);
         track.mode = "disabled";
         setSubs([]);
         setSub("");
@@ -370,7 +587,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       attach,
       detach,
     }),
-    [video, now, failed, canConvert, remux, convert, subs, sub, subFailed, subLoading, subProgress, pickSub, track, start, attach, detach],
+    [video, now, failed, canConvert, remux, convert, subs, sub, subFailed, subLoading, subProgress, pickSub, rate, setRate, hold, sleep, setSleep, cue, setCue, tweak, setTweak, applyTweak, putCues, note, say, track, start, attach, detach],
   );
 
   return (

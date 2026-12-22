@@ -156,7 +156,7 @@ func TestSunnyEye(t *testing.T) {
 func TestShrink(t *testing.T) {
 	var b strings.Builder
 	png.Encode(&b, image.NewGray(image.Rect(0, 0, 1500, 9000)))
-	out, mime, err := shrink(context.Background(), []byte(b.String()), "image/png", "")
+	out, mime, err := shrink(context.Background(), []byte(b.String()), "image/png", "", eyeSpec)
 	if err != nil || mime != "image/jpeg" {
 		t.Fatal(mime, err)
 	}
@@ -164,7 +164,7 @@ func TestShrink(t *testing.T) {
 	if c.Width != 768 || c.Height != 2304 {
 		t.Fatalf("条漫只看开头一段：%dx%d", c.Width, c.Height)
 	}
-	if _, _, err := shrink(context.Background(), []byte("坏的"), "image/avif", ""); err == nil {
+	if _, _, err := shrink(context.Background(), []byte("坏的"), "image/avif", "", eyeSpec); err == nil {
 		t.Fatal("看不了的格式应该报错")
 	}
 }

@@ -107,6 +107,8 @@ var migrations = []func(raw map[string]any){
 	func(raw map[string]any) { raw["update"] = map[string]any{} },
 	// 17 → 18：加上选模型时列不列某一家服务；默认由 Aleph 判断。
 	func(raw map[string]any) { raw["hermes_providers"] = map[string]any{} },
+	// 18 → 19：加上每部剧的片头片尾和字幕偏移。进度里的 hidden 没有时就是 false，不用补。
+	func(raw map[string]any) { raw["tweaks"] = []any{} },
 }
 
 var formatVersion = len(migrations) + 1
@@ -269,6 +271,16 @@ type Progress struct {
 	Pos     float64 `json:"pos"`
 	Total   float64 `json:"total"`
 	Updated int64   `json:"updated"`
+	Hidden  bool    `json:"hidden,omitempty"` // 从“继续看”里拿掉了；位置还留着，再打开看又会出现
+}
+
+// Tweak 是一部剧的播放微调，每一集都用：片头有多长、片尾从结束前多少秒开始、字幕晚多少秒出来（早就是负的）。单位都是秒。
+type Tweak struct {
+	Dir   string  `json:"dir"`
+	Name  string  `json:"name"`
+	Intro float64 `json:"intro"`
+	Outro float64 `json:"outro"`
+	Sub   float64 `json:"sub"`
 }
 
 // Favorite 是收藏的一项媒体。
@@ -339,6 +351,7 @@ type State struct {
 	Indexer   Indexer         `json:"indexer"` // 找外部资源用的索引
 	Weather   Weather         `json:"weather"` // 小葵看哪里的天气
 	Update    Upgrade         `json:"update"`
+	Tweaks    []Tweak         `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
 }
 
 // Upgrade 是升级方式。
@@ -444,6 +457,7 @@ func clone(s State) State {
 	s.Progress = slices.Clone(s.Progress)
 	s.Favorites = slices.Clone(s.Favorites)
 	s.Bookmarks = slices.Clone(s.Bookmarks)
+	s.Tweaks = slices.Clone(s.Tweaks)
 	s.Push.Events = slices.Clone(s.Push.Events)
 	s.Push.Subs = slices.Clone(s.Push.Subs)
 	s.Providers = maps.Clone(s.Providers)
@@ -476,7 +490,7 @@ func (s *Store) Update(fn func(*State)) error {
 	return nil
 }
 
-// Renamed 在 dir 里的 old 改名成 name 以后，把它（和它里面的东西）的进度、收藏、书签换到新名字上。
+// Renamed 在 dir 里的 old 改名成 name 以后，把它（和它里面的东西）的进度、收藏、书签、播放微调换到新名字上。
 func (s *Store) Renamed(dir, old, name string) error {
 	return s.Update(func(st *State) {
 		fix := renamer(dir, old, name)
@@ -491,6 +505,9 @@ func (s *Store) Renamed(dir, old, name string) error {
 		for i := range st.Bookmarks {
 			b := &st.Bookmarks[i]
 			fix(&b.Dir, &b.Name, &b.Part)
+		}
+		for i := range st.Tweaks {
+			fix(&st.Tweaks[i].Dir, &st.Tweaks[i].Name, nil)
 		}
 	})
 }

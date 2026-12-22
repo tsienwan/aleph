@@ -304,6 +304,23 @@
   padding: 10px 2px 0;
 }
 
+/* 继续看里右下角的“…”：叠在卡片的文字那一行上，标题给它让出位置 */
+.wide-more {
+  position: relative;
+  min-width: 0;
+}
+
+.wide-more .wide-meta {
+  padding-right: 40px;
+}
+
+.wide-dots {
+  position: absolute;
+  right: -6px;
+  bottom: 0;
+  color: var(--dim);
+}
+
 .wide-kind {
   flex: none;
   display: grid;

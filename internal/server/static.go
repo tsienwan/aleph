@@ -81,6 +81,9 @@ func static(root fs.FS) http.Handler {
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")
 				}
+				if name == "manifest.webmanifest" && manifest(w, r, root, name) {
+					return
+				}
 				if !servePre(w, r, root, name) {
 					files.ServeHTTP(w, r)
 				}

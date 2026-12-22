@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -85,6 +86,12 @@ func (c *ttlCache) put(k string, v any, ttl time.Duration) {
 	c.m[k] = cached{v, time.Now().Add(ttl)}
 }
 
+func (c *ttlCache) drop(k string) {
+	c.mu.Lock()
+	delete(c.m, k)
+	c.mu.Unlock()
+}
+
 func (c *ttlCache) reset() {
 	c.mu.Lock()
 	c.m = nil
@@ -97,14 +104,16 @@ type lb struct {
 	cache ttlCache
 	slots chan struct{}
 	rx    *remuxer
+	art   *coverStore
 	news  *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
 
 	onWatch func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 }
 
 func newLB(o Options) *lb {
-	a := &lb{o: o, slots: make(chan struct{}, upstreamN), rx: newRemuxer(o.Remux)}
+	a := &lb{o: o, slots: make(chan struct{}, upstreamN), rx: newRemuxer(o.Remux), art: &coverStore{}}
 	if o.Store != nil {
+		a.art = newCoverStore(filepath.Join(o.Store.Dir(), "covers"))
 		var err error
 		if a.news, err = store.OpenNews(o.Store.Dir()); err != nil {
 			log.Printf("打开更新记录：%v", err)
@@ -388,8 +397,16 @@ func (a *lb) media(w http.ResponseWriter, r *http.Request) {
 	// 看的是被合并掉的那个格式、或者直接打开了并进系列的一话时，算到合并后的那一项上；同一项只留最近的一条
 	cont, groups, seen := []Item{}, map[string]grouping{}, map[[2]string]bool{}
 	client := lumibox.New(cfg.URL, cfg.Token)
-	for _, p := range a.o.Store.Get().Progress {
-		if p.Kind != kind || fraction(p) == 0 {
+	st := a.o.Store.Get()
+	upNext := a.upNext(r.Context(), client, st, kind)
+	for i, p := range st.Progress {
+		if p.Kind != kind || p.Hidden {
+			continue
+		}
+		q, next := upNext[i]
+		if next {
+			p = q
+		} else if finished(p) {
 			continue
 		}
 		g, ok := groups[p.Dir]
@@ -401,11 +418,14 @@ func (a *lb) media(w http.ResponseWriter, r *http.Request) {
 		key := [2]string{p.Dir, name}
 		if it := byID[key]; it != nil && !seen[key] {
 			seen[key] = true
-			if name == p.Name {
+			if name == p.Name && !next {
 				it.Progress = fraction(p)
 			}
 			c := *it
-			c.Progress = fraction(p)
+			c.Progress, c.Next = fraction(p), next
+			if next {
+				c.Progress = 0
+			}
 			c.Subtitle = partTitle(name, part) // 继续看的那几项写看到哪一集
 			cont = append(cont, c)
 		}
@@ -560,7 +580,11 @@ func besideCover(entries []lumibox.Entry, stem string) (lumibox.Entry, bool) {
 
 func version(e lumibox.Entry) string { return fmt.Sprintf("%d-%d", e.Size, e.Mtime) }
 
-func (a *lb) archiveCover(ctx context.Context, c *lumibox.Client, file string) (coverRef, error) {
+// archiveCover 用压缩包里的第一张图当封面；ver 是压缩包的大小和修改时间。以前取过、存着的就不用再打开压缩包看。
+func (a *lb) archiveCover(ctx context.Context, c *lumibox.Client, file, ver string) (coverRef, error) {
+	if a.art.has(a.art.key(a.o.Store.Lumibox().URL, file, ver)) {
+		return coverRef{file: file, version: ver}, nil
+	}
 	var entries []lumibox.ArchiveEntry
 	var err error
 	// 远端网盘偶尔一次读不出来，再试一次，免得这一项的封面一直是占位图
@@ -584,7 +608,7 @@ func (a *lb) archiveCover(ctx context.Context, c *lumibox.Client, file string) (
 		}
 	}
 	if inner := pickImage(images); inner != "" {
-		return coverRef{file: file, inner: inner}, nil
+		return coverRef{file: file, inner: inner, version: ver}, nil
 	}
 	return coverRef{}, errNoCover
 }
@@ -603,9 +627,9 @@ func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, dir string, si
 		byName := map[string]lumibox.Entry{}
 		var images, archives []string
 		for _, e := range inside {
+			byName[e.Name] = e
 			if _, ext := splitExt(e.Name); !e.IsDir && imageExt[ext] {
 				images = append(images, e.Name)
-				byName[e.Name] = e
 			} else if !e.IsDir && archiveExt[ext] {
 				archives = append(archives, e.Name)
 			}
@@ -621,7 +645,7 @@ func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, dir string, si
 		}
 		if len(archives) > 0 {
 			sort.Strings(archives)
-			return a.archiveCover(ctx, c, path.Join(full, archives[0]))
+			return a.archiveCover(ctx, c, path.Join(full, archives[0]), version(byName[archives[0]]))
 		}
 		return coverRef{}, errNoCover
 	}
@@ -630,7 +654,7 @@ func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, dir string, si
 		return coverRef{file: path.Join(dir, e.Name), version: version(e)}, nil
 	}
 	if archiveExt[ext] {
-		return a.archiveCover(ctx, c, full)
+		return a.archiveCover(ctx, c, full, version(target))
 	}
 	return coverRef{}, errNoCover
 }
@@ -699,12 +723,30 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	saved := a.art.key(cfg.URL, ref.file, ref.version)
+	if b, ctype, ok := a.art.get(saved); ok {
+		writeCover(w, b, ctype)
+		return
+	}
 	if err := a.acquire(ctx); err != nil {
 		return
 	}
-	defer a.release()
+	held := true
+	drop := func() {
+		if held {
+			held = false
+			a.release()
+		}
+	}
+	defer drop()
 	var res *http.Response
 	var err error
+	if _, ext := splitExt(ref.file); ref.inner == "" && archiveExt[ext] {
+		// 存着的那一份刚被清掉了，忘掉这次的结果，下次重新打开压缩包找
+		a.cache.drop(key)
+		http.Error(w, "取不到封面", http.StatusBadGateway)
+		return
+	}
 	if ref.inner != "" {
 		res, err = c.ArchiveFile(ctx, ref.file, ref.inner)
 	} else {
@@ -720,13 +762,14 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "封面不是可用的图片", http.StatusUnsupportedMediaType)
 		return
 	}
-	h := w.Header()
-	h.Set("Content-Type", ctype)
-	h.Set("Cache-Control", "private, max-age=604800, immutable") // 地址里带着修改时间，内容变了地址也会变
-	if res.ContentLength >= 0 {
-		h.Set("Content-Length", strconv.FormatInt(res.ContentLength, 10))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxCover+1))
+	if err != nil || len(raw) > maxCover {
+		http.Error(w, "取不到封面", http.StatusBadGateway)
+		return
 	}
-	io.Copy(w, io.LimitReader(res.Body, maxCover))
+	drop() // 缩小图片时不占着和 Lumibox 的连接名额
+	b, ctype := a.art.put(ctx, saved, raw, ctype, a.rx.ffmpeg)
+	writeCover(w, b, ctype)
 }
 
 // readJSON 读请求体里的 JSON；失败时已经写好响应。

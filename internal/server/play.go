@@ -234,14 +234,20 @@ func (a *lb) item(w http.ResponseWriter, r *http.Request) {
 			log.Printf("记下看过的更新：%v", err)
 		}
 	}
+	st := a.o.Store.Get()
 	var prog *store.Progress
-	for _, p := range a.o.Store.Get().Progress {
+	done := false // 整部看完了
+	for _, p := range st.Progress {
 		if p.Kind == t.kind && p.Dir == t.dir && p.Name == t.e.Name {
+			// 看完了一集就从下一集接着
+			if finished(p) {
+				q, ok := after(list, p)
+				p, done = q, !ok
+			}
 			prog = &p
 			break
 		}
 	}
-	st := a.o.Store.Get()
 	it := Item{ID: t.e.Name, Dir: t.dir, Kind: t.kind, Title: title,
 		Cover: "/api/v1/cover?" + url.Values{"kind": {t.kind}, "dir": {t.dir}, "name": {t.e.Name}, "v": {"0"}}.Encode()}
 	a.decorate(&it)
@@ -270,7 +276,7 @@ func (a *lb) item(w http.ResponseWriter, r *http.Request) {
 		desc, from = a.description(r.Context(), t), ""
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"kind": t.kind, "dir": t.dir, "name": t.e.Name, "title": it.Title, "file_title": title, "parts": list, "progress": prog,
+		"kind": t.kind, "dir": t.dir, "name": t.e.Name, "title": it.Title, "file_title": title, "parts": list, "progress": prog, "finished": done, "tweak": tweakView(tweakOf(st, t.dir, t.e.Name)),
 		"cover": it.Cover, "description": desc, "description_source": from, "info": info, "favorite": isFavorite(st, t.kind, t.dir, t.e.Name),
 		"added": t.e.Mtime, "size": t.e.Size, "is_dir": t.e.IsDir, "alts": a.altFormats(r.Context(), t),
 	})
@@ -586,11 +592,10 @@ func fraction(p store.Progress) float64 {
 	if p.Total <= 0 {
 		return 0.02
 	}
-	f := p.Pos / p.Total
-	if f >= 0.97 {
+	if finished(p) {
 		return 0
 	}
-	return math.Max(f, 0.02)
+	return math.Max(p.Pos/p.Total, 0.02)
 }
 
 // partTitle 把一集的文件名去掉扩展名，当作“看到哪里”显示；整部就是一个文件时为空。
@@ -610,13 +615,21 @@ func (a *lb) recents(ctx context.Context, n int) []Item {
 	st := a.o.Store.Get()
 	out := []Item{}
 	client := lumibox.New(st.Lumibox.URL, st.Lumibox.Token)
+	upNext := a.upNext(ctx, client, st, "")
 	groups, seen := map[[2]string]grouping{}, map[[3]string]bool{}
-	for _, p := range st.Progress {
+	for i, p := range st.Progress {
 		if len(out) == n {
 			break
 		}
+		q, next := upNext[i]
+		if next {
+			p = q
+		}
 		f := fraction(p)
-		if f == 0 || !st.Lumibox.Libraries.Has(p.Kind, p.Dir) {
+		if next {
+			f = 0
+		}
+		if p.Hidden || (f == 0 && !next) || !st.Lumibox.Libraries.Has(p.Kind, p.Dir) {
 			continue
 		}
 		gk := [2]string{p.Kind, p.Dir}
@@ -635,7 +648,7 @@ func (a *lb) recents(ctx context.Context, n int) []Item {
 		if stem, ext := splitExt(p.Name); videoExt[ext] || comicExt[ext] || novelExt[ext] {
 			title = stem
 		}
-		it := Item{ID: p.Name, Dir: p.Dir, Kind: p.Kind, Title: title, Subtitle: partTitle(p.Name, p.Part), Progress: f, Favorite: isFavorite(st, p.Kind, p.Dir, p.Name),
+		it := Item{ID: p.Name, Dir: p.Dir, Kind: p.Kind, Title: title, Subtitle: partTitle(p.Name, p.Part), Progress: f, Next: next, Favorite: isFavorite(st, p.Kind, p.Dir, p.Name),
 			Cover: "/api/v1/cover?" + url.Values{"kind": {p.Kind}, "dir": {p.Dir}, "name": {p.Name}, "v": {"0"}}.Encode()}
 		a.decorate(&it)
 		out = append(out, it)

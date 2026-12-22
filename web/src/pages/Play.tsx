@@ -1,4 +1,4 @@
-import { ArrowLeft, Bookmark, ChevronDown, List as ListIcon, Settings2 } from "lucide-react";
+import { ArrowLeft, Bookmark, ChevronDown, Headphones, List as ListIcon, Search, Settings2 } from "lucide-react";
 import type { Bookmark as BookmarkData } from "../components/Reader";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import { saveProgress } from "../player";
 import { ComicView, PdfView } from "./play/Comic";
 import { EpisodeList } from "./play/Episodes";
+import { FindSheet } from "./play/FindSheet";
 import { NovelView } from "./play/Novel";
 import { Watch } from "./play/Watch";
 import { Notice } from "./play/parts";
@@ -57,11 +58,12 @@ export default function Play() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [jump, setJump] = useState<{ part: string; pos: number } | null>(null); // 跳到别的章节里的书签
   const [prefs, setPrefs] = useReadPrefs();
-  const [sheet, setSheet] = useState<"prefs" | "bookmarks" | "toc" | "parts" | null>(null);
+  const [sheet, setSheet] = useState<"prefs" | "bookmarks" | "toc" | "parts" | "find" | null>(null);
+  const [findText, setFindText] = useState("");
   const ctl = useRef<ReaderCtl | null>(null);
 
   const parts = data?.parts ?? [];
-  const saved = data?.progress && parts.some((p) => p.id === data.progress!.part) ? data.progress : null;
+  const saved = data?.progress && !data.finished && parts.some((p) => p.id === data.progress!.part) ? data.progress : null;
   const wanted = urlPart !== null && parts.some((p) => p.id === urlPart) ? urlPart : null;
   const part = chosen ?? wanted ?? saved?.part ?? parts[0]?.id ?? "";
   const index = parts.findIndex((p) => p.id === part);
@@ -146,6 +148,16 @@ export default function Play() {
                 <ListIcon size={20} strokeWidth={1.8} aria-hidden />
               </button>
             )}
+            {kind === "novel" && !isPdf && (
+              <>
+                <button type="button" className="icon-btn" onClick={() => setSheet("find")} aria-label={t("在书里找")} title={t("在书里找")}>
+                  <Search size={20} strokeWidth={1.8} aria-hidden />
+                </button>
+                <button type="button" className="icon-btn" onClick={() => ctl.current?.speak?.()} aria-label={t("朗读")} title={t("朗读")}>
+                  <Headphones size={20} strokeWidth={1.8} aria-hidden />
+                </button>
+              </>
+            )}
             <button type="button" className="icon-btn" onClick={() => setSheet("bookmarks")} aria-label={t("书签")} title={t("书签")}>
               <Bookmark size={20} strokeWidth={1.8} aria-hidden />
             </button>
@@ -179,6 +191,19 @@ export default function Play() {
           onPick={(id) => {
             setSheet(null);
             if (id !== part) pick(id);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === "find" && (
+        <FindSheet
+          value={findText}
+          onChange={setFindText}
+          find={(q) => ctl.current?.find?.(q) ?? { hits: [], total: 0 }}
+          chapterOf={(h) => ctl.current?.chapterOf?.(h) ?? null}
+          onPick={(h) => {
+            setSheet(null);
+            ctl.current?.goHit?.(h);
           }}
           onClose={() => setSheet(null)}
         />

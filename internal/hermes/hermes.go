@@ -1,7 +1,8 @@
 // Package hermes 是 Aleph 访问 Hermes Agent 接口服务（API server）用的客户端。
 //
 // 只用这几个接口：POST /v1/runs 发起一轮回答，GET /v1/runs/{id}/events 读它的事件流（SSE），
-// GET /v1/runs/{id} 查状态，POST /v1/runs/{id}/approval 应答 Hermes 自己的危险操作审批，POST /v1/runs/{id}/stop 停下。
+// GET /v1/runs/{id} 查状态，POST /v1/runs/{id}/approval 应答 Hermes 自己的危险操作审批，
+// POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/stop 停下。
 // 接口密钥等于“能让 Hermes 执行命令”，所以只在 Aleph 的后端保存和使用，浏览器拿不到。
 package hermes
 
@@ -288,13 +289,13 @@ func (c *Client) Get(ctx context.Context, runID string) (Status, error) {
 	return s, err
 }
 
-// Prompt 说明应答的是哪一次审批，两个值都来自 approval.request 事件。
+// Prompt 说明应答的是哪一次审批或提问，两个值都来自 Hermes 的事件。
 type Prompt struct {
 	ID         string // 这一次审批的编号
 	Generation int64  // 这是第几轮执行；0 表示 Hermes 没给
 }
 
-// PromptOf 从 approval.request 事件里取出审批的编号。
+// PromptOf 从 approval.request、clarify.request 事件里取出编号。
 func PromptOf(e Event) Prompt {
 	p := Prompt{ID: e.Str("prompt_id")}
 	if p.ID == "" {
@@ -317,6 +318,12 @@ func (c *Client) Approve(ctx context.Context, runID string, p Prompt, choice str
 		body["execution_generation"] = p.Generation
 	}
 	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/approval", body, nil)
+}
+
+// Clarify 回答 Hermes 问你的一个问题（clarify.request 事件）。答案是一段文字，选了哪一项就把那一项原样发回去。
+func (c *Client) Clarify(ctx context.Context, runID string, p Prompt, answer string) error {
+	body := map[string]any{"request_id": p.ID, "execution_generation": p.Generation, "answer": answer}
+	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/clarify", body, nil)
 }
 
 // Stop 让一轮回答停下。

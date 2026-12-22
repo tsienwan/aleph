@@ -15,6 +15,7 @@ type Item struct {
 	Added    int64   `json:"added,omitempty"`  // Lumibox 给的修改时间，只用来排“最近添加”
 	Folder   bool    `json:"folder,omitempty"` // 是文件夹（一部剧、一套漫画），界面画成叠起来的卡片
 	Favorite bool    `json:"favorite,omitempty"`
+	Next     bool    `json:"next,omitempty"` // 上一集看完了，Subtitle 是接着要看的那一集
 }
 
 var demoItems = []Item{

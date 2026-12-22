@@ -4,6 +4,7 @@ import { BookOpen, BookText, Clapperboard, GalleryHorizontal, LayoutGrid, Triang
 import { useGet } from "../api";
 import type { Item, MediaData, MediaKind } from "../api";
 import { CoverCard, WideCard } from "../components/Cover";
+import { ItemActs } from "../components/ItemActs";
 import { Chips, Empty, Section } from "../components/ui";
 import { k, t } from "../i18n";
 
@@ -72,7 +73,8 @@ export default function Media() {
   const kind = kinds.find((x) => x.key === params.get("kind")) ?? kinds[0];
   const f = params.get("f");
   const filter: Filter = params.get("sort") === "added" ? "added" : f === "unfinished" || f === "favorite" ? f : "all";
-  const { data, error } = useGet<MediaData>(`/media?kind=${kind.key}`);
+  const [rev, setRev] = useState(0);
+  const { data, error } = useGet<MediaData>(`/media?kind=${kind.key}`, rev);
   const [view, toggleView] = useView(kind.key);
 
   // 类型（视频、漫画、小说）和筛选（未看完、最近添加）放在同一排标签里，中间用竖线隔开。
@@ -130,7 +132,7 @@ export default function Media() {
         <Section title={t(kind.cont)}>
           <div className="row-scroll row-wide">
             {data.continue.map((it) => (
-              <WideCard key={`${it.dir}/${it.id}`} item={it} play />
+              <WideCard key={`${it.dir}/${it.id}`} item={it} play more={<ItemActs item={it} className="ib wide-dots" onDone={() => setRev((n) => n + 1)} />} />
             ))}
           </div>
         </Section>

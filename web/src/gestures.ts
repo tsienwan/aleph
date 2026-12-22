@@ -5,6 +5,7 @@ import { haptic } from "./haptics";
 // 播放器上的手势（手机）和快捷键（电脑），参考 YouTube：
 // - 双击左边三分之一快退 10 秒、右边三分之一快进 10 秒；接着点还会继续累加。
 // - 在画面上左右拖动调进度，松手才跳过去，拖的时候显示会跳到哪里。
+// - 按住画面不动就用 2 倍速放，松手恢复。
 // - 底部 56 像素是原生的控制条，不管那里的手势。
 // 安卓上的 Chrome 自带的控制条本来就会双击快进快退；所以双击后先等一下，看视频是不是已经跳了，
 // 跳了就只显示提示，不再跳一次。
@@ -31,15 +32,25 @@ export const clock = (s: number) => {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 };
 
+export interface VideoKeys {
+  next: (() => void) | null;
+  prev: (() => void) | null;
+  rate: (dir: 1 | -1) => void;
+  subs: () => void;
+  pip: () => void;
+  help: () => void;
+  hold: (on: boolean) => void; // 按住画面、松开
+}
+
 export function useVideoGestures(
   stage: RefObject<HTMLElement | null>,
   video: HTMLVideoElement,
-  onNext: (() => void) | null,
+  keys: VideoKeys,
 ): { ripple: Ripple | null; scrub: Scrub | null } {
   const [ripple, setRipple] = useState<Ripple | null>(null);
   const [scrub, setScrub] = useState<Scrub | null>(null);
-  const next = useRef(onNext);
-  next.current = onNext;
+  const act = useRef(keys);
+  act.current = keys;
 
   // show 显示一次快进快退的提示；连续的同方向操作累加秒数。
   const shown = useRef<{ r: Ripple | null; timer: number }>({ r: null, timer: 0 });
@@ -68,6 +79,15 @@ export function useVideoGestures(
     let swiping = false;
     let lastTap = { t: 0, side: "" as "" | Ripple["side"] | "mid" };
     let delta = 0;
+    let press = 0; // 等着看是不是按住不放
+    let held = false;
+    const release = () => {
+      window.clearTimeout(press);
+      if (!held) return false;
+      held = false;
+      act.current.hold(false);
+      return true;
+    };
 
     const sideOf = (x: number, rect: DOMRect): Ripple["side"] | "mid" => {
       const f = (x - rect.left) / rect.width;
@@ -81,11 +101,20 @@ export function useVideoGestures(
       start = { x: e.clientX, y: e.clientY, t: Date.now(), w: rect.width, base: video.currentTime, id: e.pointerId };
       swiping = false;
       delta = 0;
+      window.clearTimeout(press);
+      press = window.setTimeout(() => {
+        if (!start || swiping || video.paused) return;
+        held = true;
+        haptic("tap");
+        act.current.hold(true);
+      }, 450);
     };
     const move = (e: PointerEvent) => {
       if (!start || e.pointerId !== start.id || !video.duration) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
+      if (held) return;
+      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) window.clearTimeout(press); // 手指动了就不是按住
       if (!swiping) {
         if (Math.abs(dx) < 16 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
         swiping = true;
@@ -101,6 +130,7 @@ export function useVideoGestures(
       if (!start || e.pointerId !== start.id) return;
       const s = start;
       start = null;
+      if (release()) return;
       if (swiping) {
         swiping = false;
         if (video.duration) video.currentTime = Math.min(video.duration - 0.5, Math.max(0, s.base + delta));
@@ -128,6 +158,7 @@ export function useVideoGestures(
     };
     const cancel = () => {
       start = null;
+      release();
       if (swiping) {
         swiping = false;
         setScrub(null);
@@ -137,7 +168,12 @@ export function useVideoGestures(
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", cancel);
+    // 按住时安卓会弹出视频的菜单，挡掉；电脑上右键照常
+    const menu = (e: Event) => (e as PointerEvent).pointerType !== "mouse" && e.preventDefault();
+    el.addEventListener("contextmenu", menu);
     return () => {
+      release();
+      el.removeEventListener("contextmenu", menu);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
@@ -145,12 +181,13 @@ export function useVideoGestures(
     };
   }, [stage, video]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 电脑上的快捷键：空格或 K 暂停，J / L 快退快进 10 秒，← / → 5 秒，F 全屏，M 静音，Shift+N 下一集。
-  // 输入框里打字时不管；焦点在视频本身上时，空格和方向键交给浏览器。
+  // 电脑上的快捷键，一览见 pages/play/PlaySheet.tsx 里的 KeysSheet，改了要一起改。
+  // 输入框里打字、开着弹窗时不管；焦点在视频本身上时，空格和方向键交给浏览器。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
+      if (document.querySelector("dialog[open]")) return;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       const onVideo = t === video;
       const k = e.key.toLowerCase();
@@ -166,7 +203,14 @@ export function useVideoGestures(
         if (document.fullscreenElement) document.exitFullscreen().catch(() => null);
         else video.requestFullscreen?.().catch(() => null);
       } else if (k === "m") video.muted = !video.muted;
-      else if (k === "n" && e.shiftKey && next.current) next.current();
+      else if (/^[0-9]$/.test(k) && video.duration) video.currentTime = (video.duration * Number(k)) / 10;
+      else if (e.key === ">") act.current.rate(1);
+      else if (e.key === "<") act.current.rate(-1);
+      else if (k === "c") act.current.subs();
+      else if (k === "i") act.current.pip();
+      else if (e.key === "?") act.current.help();
+      else if (k === "n" && e.shiftKey && act.current.next) act.current.next();
+      else if (k === "p" && e.shiftKey && act.current.prev) act.current.prev();
       else handled = false;
       if (handled) e.preventDefault();
     };

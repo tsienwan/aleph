@@ -1,4 +1,4 @@
-import { Brain, Check, ChevronDown, ChevronRight, FilePenLine, FileText, LoaderCircle, Send, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
+import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, CircleHelp, FilePenLine, FileText, LoaderCircle, Send, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { send } from "../../api";
@@ -236,6 +236,64 @@ export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: stri
           {t("允许这一次")}
         </button>
       </div>
+    </div>
+  );
+}
+
+// QuestionCard 是 Agent 做到一半来问你：点一个选项就回答；能选几个的先勾好再交；都不合适就自己写。
+export function QuestionCard({ run, onError }: { run: RunView; onError: (e: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const q = run.question;
+  if (!q) return null;
+  const answer = async (v: string) => {
+    haptic("tap");
+    setBusy(true);
+    onError(null);
+    try {
+      await send("POST", `/chats/runs/${encodeURIComponent(run.id)}/answer`, { id: q.id, answer: v });
+    } catch (e) {
+      onError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  const own = text.trim();
+  const flip = (c: string) => setPicked((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]));
+  // 勾选的按原来的顺序排；自己写的接在后面一起交
+  const all = [...q.choices.filter((c) => picked.includes(c)), ...(own ? [own] : [])];
+  return (
+    <div className="approval question" role="group" aria-label={t("Agent 在等你回答")}>
+      <div className="approval-head">
+        <span className="approval-icon" aria-hidden>
+          <CircleHelp size={18} />
+        </span>
+        <strong>{t("Agent 想问你")}</strong>
+      </div>
+      <p className="approval-text question-text">{q.text}</p>
+      {q.choices.length > 0 && (
+        <div className="question-list">
+          {q.choices.map((c) => (
+            <button key={c} type="button" className="question-opt" disabled={busy} role={q.multi ? "checkbox" : undefined} aria-checked={q.multi ? picked.includes(c) : undefined} onClick={() => (q.multi ? flip(c) : answer(c))}>
+              {q.multi && <span className="question-box">{picked.includes(c) && <Check size={14} strokeWidth={3} aria-hidden />}</span>}
+              <span>{c}</span>
+              {!q.multi && <ChevronRight size={17} strokeWidth={2} aria-hidden />}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        className="question-own"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (all.length && !busy) answer(q.multi ? all.join(", ") : own);
+        }}
+      >
+        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} enterKeyHint="send" autoComplete="off" disabled={busy} placeholder={q.choices.length ? t("都不合适，自己写") : t("写下你的回答")} aria-label={t("你的回答")} />
+        <button type="submit" className="btn btn-primary" disabled={busy || (q.multi ? all.length === 0 : !own)} aria-label={t("回答")} title={t("回答")}>
+          <ArrowUp size={18} strokeWidth={2.4} aria-hidden />
+        </button>
+      </form>
     </div>
   );
 }

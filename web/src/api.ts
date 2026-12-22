@@ -39,6 +39,14 @@ export interface Item {
   added?: number; // Lumibox 给的修改时间，只用来排序
   folder?: boolean; // 是文件夹（一部剧、一套漫画）
   favorite?: boolean;
+  next?: boolean; // 上一集看完了，subtitle 是接着要看的那一集
+}
+
+// Tweak 是一部剧的播放微调，单位都是秒：片头多长、片尾从结束前多久开始、字幕晚多久出来（早就是负的）。
+export interface Tweak {
+  intro: number;
+  outro: number;
+  sub: number;
 }
 
 // InboxItem 是铃铛里的一条。title、detail 是来源给的原文（请求的意图、会话标题、文件名、失败原因），按纯文本显示；
@@ -69,6 +77,8 @@ export interface ItemData {
   title: string;
   parts: Part[];
   progress: { part: string; pos: number; total: number } | null;
+  finished: boolean; // 整部看完了
+  tweak: Tweak;
   cover: string;
   description: string;
   description_source: MetaSource | "";
@@ -372,6 +382,7 @@ export interface RunView {
   think?: string;
   tools: ToolUse[];
   approval?: { id?: string; command?: string; description?: string; detail?: string };
+  question?: { id: string; text: string; choices: string[]; multi?: boolean };
   error?: string;
   stopping?: boolean;
 }

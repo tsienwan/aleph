@@ -124,6 +124,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/text", a.text)
 	api.HandleFunc("GET /api/v1/doc", a.doc)
 	api.HandleFunc("PUT /api/v1/progress", a.saveProgress)
+	api.HandleFunc("PUT /api/v1/progress/mark", a.markProgress)
+	api.HandleFunc("PUT /api/v1/tweaks", a.setTweak)
 	api.HandleFunc("PUT /api/v1/favorites", a.setFavorite)
 	api.HandleFunc("GET /api/v1/meta/search", a.metaSearch)
 	api.HandleFunc("GET /api/v1/meta/poster", a.metaPoster)
@@ -184,6 +186,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("PUT /api/v1/chats/{id}/title", ch.rename)
 	api.HandleFunc("GET /api/v1/chats/runs/{id}/stream", ch.stream)
 	api.HandleFunc("POST /api/v1/chats/runs/{id}/approval", ch.approve)
+	api.HandleFunc("POST /api/v1/chats/runs/{id}/answer", ch.answer)
 	api.HandleFunc("POST /api/v1/chats/runs/{id}/stop", ch.stop)
 	// 小葵的聊天：独立的、没有工具的模型接口，见 sunny.go。
 	api.HandleFunc("GET /api/v1/settings/sunny", su.get)

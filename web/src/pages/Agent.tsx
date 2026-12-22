@@ -16,7 +16,7 @@ import { haptic } from "../haptics";
 import { t } from "../i18n";
 import { ChatHead, ChatList } from "./agent/ChatList";
 import { AGENT_NAMES, Composer, Welcome } from "./agent/Composer";
-import { Answer, ApprovalCard, Bubble, UserMsg } from "./agent/Messages";
+import { Answer, ApprovalCard, Bubble, QuestionCard, UserMsg } from "./agent/Messages";
 import { useRun } from "./agent/useRun";
 
 // 和 Agent（目前是 Hermes）聊天。手机上会话列表和对话是两屏（?c=会话编号 进入对话，?c=new 是新对话），
@@ -172,7 +172,7 @@ export default function Agent() {
   useEffect(() => {
     // 会话列表不滚；iPhone 从主屏幕打开时页面总比 innerHeight 高一截，没有内容也硬滚会让画面和点按的位置错开
     if (near.current && (chat || pending || run)) window.scrollTo({ top: document.documentElement.scrollHeight });
-  }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, pending]);
+  }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, run?.question, pending]);
 
   const go = (id: string) => {
     haptic("tap");
@@ -268,7 +268,7 @@ export default function Agent() {
   const fresh = inChat && !opening && messages.length === 0 && !pending && !run;
   // 小葵的持续状态：等你批准 > 工具在跑 > 在出字 > 在想（刚发出、还没有任何输出）
   const live = run && run.state === "running" ? run : null;
-  const mood: Mood = live && linkDown ? "wait" : live?.approval ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : "idle";
+  const mood: Mood = live && linkDown ? "wait" : live?.approval || live?.question ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : "idle";
 
   if (boot && !connected)
     return (
@@ -314,10 +314,11 @@ export default function Agent() {
               {pending && <UserMsg text={pending.text} files={pending.files} draft={draft || undefined} sending />}
               {run && run.state === "running" && (
                 <DraftSlot.Provider value={slotFor(true)}>
-                  <Answer m={run} live waiting={!!run.approval} />
+                  <Answer m={run} live waiting={!!run.approval || !!run.question} />
                 </DraftSlot.Provider>
               )}
               {run && run.state === "running" && <ApprovalCard key={run.approval?.id} run={run} onError={setError} />}
+              {run && run.state === "running" && !run.approval && <QuestionCard key={run.question?.id} run={run} onError={setError} />}
               {error && (
                 <p className="form-error" role="alert">
                   {error}

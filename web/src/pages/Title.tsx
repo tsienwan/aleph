@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ImageUp, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
+import { CircleCheck, ImageUp, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
 import { send, useGet } from "../api";
 import type { Item, ItemData, MediaKind, Person } from "../api";
 import { Cover, detailPath, playPath } from "../components/Cover";
@@ -79,6 +79,16 @@ export default function Title() {
   const saved = data.progress && parts.some((p) => p.id === data.progress!.part) ? data.progress : null;
   const savedIndex = saved ? parts.findIndex((p) => p.id === saved.part) : -1;
   const item: Item = { id: data.name, dir: data.dir, kind: k2, title: data.title, subtitle: "", cover: data.cover, progress: 0 };
+  const done = data.finished;
+  const toggleDone = async () => {
+    haptic("tap");
+    try {
+      await send("PUT", "/progress/mark", { kind: k2, dir: data.dir, name: data.name, state: done ? "none" : "done" });
+      setRev((r) => r + 1);
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
   const at = (part: string | null) => `${playPath(item)}${part === null ? "" : `&part=${encodeURIComponent(part)}`}`;
   const extOf = (n: string) => (n.includes(".") ? n.slice(n.lastIndexOf(".") + 1).toUpperCase() : "");
   const ext = data.is_dir ? "" : extOf(data.name);
@@ -145,9 +155,9 @@ export default function Title() {
             <div className="detail-acts">
               <Link to={at(null)} className="pill-btn pill-main">
                 <Play size={16} fill="currentColor" strokeWidth={0} aria-hidden />
-                {saved ? t(resumeAction[k2]) : t(startAction[k2])}
+                {done ? t("再看一遍") : saved ? t(resumeAction[k2]) : t(startAction[k2])}
               </Link>
-              {saved && parts.length > 1 && <span className="detail-where">{t("上次看到：{part}", { part: parts[savedIndex].title })}</span>}
+              {saved && !done && parts.length > 1 && <span className="detail-where">{t("上次看到：{part}", { part: parts[savedIndex].title })}</span>}
             </div>
           ) : (
             <p className="detail-meta">{t("这种格式暂时打不开。视频要是视频文件，漫画要是图片文件夹或 cbz、zip，小说要是 txt、md 或 epub。")}</p>
@@ -158,6 +168,12 @@ export default function Title() {
               <span>{isFav ? t("已收藏") : t("收藏")}</span>
             </button>
             {parts.length > 0 && <SaveButton kind={k2} dir={data.dir} name={data.name} title={data.title} cover={data.cover} parts={parts} />}
+            {parts.length > 0 && (
+              <button type="button" className={done ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"} aria-pressed={done} onClick={toggleDone}>
+                <CircleCheck size={16} strokeWidth={1.9} aria-hidden />
+                <span>{done ? t("已看完") : t("标成看完")}</span>
+              </button>
+            )}
             <button type="button" className="pill-btn pill-soft" onClick={() => setMeta(true)}>
               <ImageUp size={16} strokeWidth={1.9} aria-hidden />
               <span>{t("换封面和简介")}</span>

@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { decodeText } from "../../files";
 import { t } from "../../i18n";
+import { scriptLang } from "../../speech";
+import { SpeakBar, useSpeak } from "./Speak";
+import { mark, paraEl, rangeOf, reveal, search } from "./find";
 import { Notice, Opening } from "./parts";
 import type { ViewProps } from "./parts";
 
@@ -127,18 +130,26 @@ function unwrap(p: string): string {
   }
   return out.join("\n");
 }
-// Paras 把一块正文按空行分成段落：段落之间留一点距离，不再空出整整一行；段落里的单个换行照留。
-function Paras({ text }: { text: string }) {
+
+interface Para {
+  text: string;
+  head: boolean;
+}
+
+// Block 是一块正文，按空行分成段落：段落之间留一点距离，不再空出整整一行；段落里的单个换行照留。
+// 只在这一块的内容变了才重画：朗读时页面一直在更新，整本书跟着重画会卡。
+const Block = memo(function Block({ n, list }: { n: number; list: Para[] }) {
   return (
-    <>
-      {paras(text).map((p, i) => (
+    <div data-n={n} className="novel-block">
+      {list.map((p, i) => (
         <p key={i} className={p.head ? "novel-p novel-h" : "novel-p"}>
-          {p.head ? p.text.trim() : unwrap(p.text)}
+          {p.text}
         </p>
       ))}
-    </>
+    </div>
   );
-}
+});
+
 // novelAt 算出现在读到哪：屏幕上方 30% 那条线落在第几块、块里的什么位置。
 // 直接按各块的位置二分查找，不等 IntersectionObserver（它是异步的，滚动刚发生时还是旧值）。
 function novelAt(): number | null {
@@ -170,6 +181,10 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
   const [error, setError] = useState<string | null>(null);
   const last = useRef(resume); // 最近一次算出的位置，换字号、行距后回到这里
   const chapters = useMemo(() => (blocks ? chaptersOf(blocks) : []), [blocks]);
+  const shown = useMemo(() => blocks?.map((b) => paras(b).map((p): Para => ({ head: p.head, text: p.head ? p.text.trim() : unwrap(p.text) }))) ?? null, [blocks]);
+  const pages = useMemo(() => shown?.map((list) => list.map((p) => p.text)) ?? null, [shown]);
+  const lang = useMemo(() => scriptLang(blocks?.slice(0, 3).join("\n") ?? ""), [blocks]);
+  const speaker = useSpeak(pages, lang, onNext);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -211,7 +226,23 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
       return text.slice(-max).trim();
     },
     chapterAt: (pos) => chapters[chapterIndex(chapters, pos)]?.title ?? null,
+    speak: speaker.start,
+    find: (q) => search(pages ?? [], q),
+    // 找到的这一段落在块里的什么位置，按前面各段的字数估
+    chapterOf: (h) => {
+      const list = pages?.[h.n] ?? [];
+      const len = (l: string[]) => l.reduce((a, x) => a + x.length + 2, 0);
+      return chapters[chapterIndex(chapters, h.n + (len(list.slice(0, h.p)) + h.at) / Math.max(1, len(list)))]?.title ?? null;
+    },
+    goHit: (h) => {
+      const el = paraEl(h.n, h.p);
+      const range = el && rangeOf(el, h.at, h.at + h.len);
+      if (!range) return;
+      reveal(range, true);
+      mark("found", range);
+    },
   };
+  useEffect(() => () => mark("found", null), []);
 
   // 回到上次读到的地方。
   useEffect(() => {
@@ -259,11 +290,7 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
   return (
     <div className={`novel-wrap${bg}`}>
       <div className={`novel novel-${prefs.size} novel-line-${prefs.line}`}>
-        {blocks.map((b, n) => (
-          <div key={n} data-n={n} className="novel-block">
-            <Paras text={b} />
-          </div>
-        ))}
+        {shown?.map((list, n) => <Block key={n} n={n} list={list} />)}
         <div className="play-end">
           {onNext ? (
             <button type="button" className="btn btn-primary" onClick={onNext}>
@@ -274,6 +301,7 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
           )}
         </div>
       </div>
+      <SpeakBar sp={speaker} />
     </div>
   );
 }

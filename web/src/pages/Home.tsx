@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Info, Play } from "lucide-react";
 import { useBoot, useGet } from "../api";
 import type { HomeData, Item, MediaKind } from "../api";
-import { CoverCard, WideCard, detailPath, kindIcon, playPath, tone } from "../components/Cover";
+import { CoverCard, WideCard, detailPath, kindIcon, playPath, sub, tone } from "../components/Cover";
+import { ItemActs } from "../components/ItemActs";
 import { Chips } from "../components/ui";
 import { k, t } from "../i18n";
 
@@ -17,7 +18,7 @@ const key = (it: Item) => `${it.kind}\x00${it.dir}\x00${it.id}`;
 
 // Billboard 是首页最上面的大展示（参考 Apple TV）：一幅一部，左右滑动或点箭头切换。
 // 第一幅是最近在看的，后面几幅是新加的。背景是同一张封面放大、模糊、压暗，封面本身完整地立在右边。
-function Billboard({ slides, resumeKey }: { slides: Item[]; resumeKey: string }) {
+function Billboard({ slides, resumeKey, onChange }: { slides: Item[]; resumeKey: string; onChange: () => void }) {
   const track = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(0);
   // 继续看、收藏里的项不知道有没有封面，地址总是给的；取不到时两张图都不显示，只留底色，不露出坏掉的图片。
@@ -60,7 +61,7 @@ function Billboard({ slides, resumeKey }: { slides: Item[]; resumeKey: string })
               <div className="bill-text">
                 <em>{resume ? t(resumeLabel[it.kind]) : t("新加入 · {kind}", { kind: t(kindName[it.kind]) })}</em>
                 <strong>{it.title}</strong>
-                <span>{t(it.subtitle)}</span>
+                <span>{it.next ? sub(it) : t(it.subtitle)}</span>
                 <span className="bill-acts">
                   <Link to={playPath(it)} className="pill-btn pill-white" tabIndex={i === at ? 0 : -1}>
                     <Play size={16} fill="currentColor" strokeWidth={0} aria-hidden />
@@ -70,6 +71,7 @@ function Billboard({ slides, resumeKey }: { slides: Item[]; resumeKey: string })
                     <Info size={17} strokeWidth={1.9} aria-hidden />
                     {t("详情")}
                   </Link>
+                  {resume && <ItemActs item={it} className="pill-btn pill-glass pill-icon" focusable={i === at} onDone={onChange} />}
                 </span>
               </div>
               {resume && it.progress > 0 && <progress className="bill-progress" value={it.progress} max={1} aria-label={t("进度")} />}
@@ -121,7 +123,9 @@ function Shelf({ title, to, children }: { title: string; to?: string; children: 
 
 export default function Home() {
   const { boot } = useBoot();
-  const { data } = useGet<HomeData>("/home");
+  const [rev, setRev] = useState(0);
+  const reload = () => setRev((n) => n + 1);
+  const { data } = useGet<HomeData>("/home", rev);
   const [filter, setFilter] = useState<Filter>("all");
   const pass = (it: Item) => filter === "all" || it.kind === filter;
 
@@ -160,12 +164,12 @@ export default function Home() {
           </Link>
         </div>
       )}
-      {slides.length > 0 && <Billboard key={slides.map(key).join("|")} slides={slides} resumeKey={resume ? key(resume) : ""} />}
+      {slides.length > 0 && <Billboard key={slides.map(key).join("|")} slides={slides} resumeKey={resume ? key(resume) : ""} onChange={reload} />}
       {rest.length > 0 && (
         <Shelf title={t("继续看")}>
           <div className="row-scroll row-wide">
             {rest.map((it) => (
-              <WideCard key={key(it)} item={it} play />
+              <WideCard key={key(it)} item={it} play more={<ItemActs item={it} className="ib wide-dots" onDone={reload} />} />
             ))}
           </div>
         </Shelf>
