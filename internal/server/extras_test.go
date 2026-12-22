@@ -193,6 +193,9 @@ func TestJumpAndRandom(t *testing.T) {
 			t.Fatalf("看过的不该先挑：%+v", p.Item)
 		}
 	}
+	if p := ask("?not=novel/%E5%8D%95%E8%A1%8C%E6%9C%AC.txt&not=comic/%E5%8D%95%E8%A1%8C%E6%9C%AC.cbz"); p.Item != nil && !p.Fresh {
+		t.Fatalf("没看过的挑完一轮，不该改挑看过的：%+v", p)
+	}
 	if p := ask("?kind=video"); p.Item == nil || p.Fresh {
 		t.Fatalf("都看过了也要给一部，并说明白：%+v", p)
 	}
@@ -320,5 +323,61 @@ func TestLateProgress(t *testing.T) {
 	put(50, now+9000) // 时钟不准，当成现在
 	if p := h.st.Get().Progress[0]; p.Pos != 50 || p.Updated > time.Now().Unix() {
 		t.Fatalf("不该记成将来：%+v", p)
+	}
+}
+
+func TestLateProgressOrder(t *testing.T) {
+	h, _, _ := showHarness(t)
+	now := time.Now().Unix()
+	put := func(name string, at int64) {
+		t.Helper()
+		if rec := h.do("PUT", "/api/v1/progress", fmt.Sprintf(`{"kind":"video","dir":"/视频","name":%q,"pos":10,"total":100,"at":%d}`, name, at)); rec.Code != 200 {
+			t.Fatalf("保存进度：%d %s", rec.Code, rec.Body)
+		}
+	}
+	put("甲", now-3600)
+	put("乙", 0)
+	put("丙", now-3*86400) // 三天前断网时看的，不能排到今天看的前面
+	put("丁", now-1800)
+	got := ""
+	for _, p := range h.st.Get().Progress {
+		got += p.Name
+	}
+	if got != "乙丁甲丙" {
+		t.Fatalf("应该按看的时间排：%s", got)
+	}
+	var v struct{ Works []struct{ Title string } }
+	json.Unmarshal(h.do("GET", "/api/v1/history", "").Body.Bytes(), &v)
+	got = ""
+	for _, x := range v.Works {
+		got += x.Title
+	}
+	if got != "乙丁甲丙" {
+		t.Fatalf("足迹也按看的时间排：%s", got)
+	}
+}
+
+// Hostower 不回应的时候，快速打开不能跟着等。
+func TestJumpNotBlockedByHostower(t *testing.T) {
+	h, _, _ := showHarness(t)
+	asked, free := make(chan struct{}, 9), make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-free
+	}))
+	t.Cleanup(slow.Close)
+	t.Cleanup(func() { close(free) })
+	h.st.Update(func(st *store.State) { st.Hostower = store.Hostower{URL: slow.URL, MetricsToken: "x"} })
+	go h.do("GET", "/api/v1/hosts", "")
+	<-asked
+	done := make(chan int, 1)
+	go func() { done <- h.do("GET", "/api/v1/jump?q=%E6%B7%B1", "").Code }()
+	select {
+	case code := <-done:
+		if code != 200 {
+			t.Fatalf("快速打开：%d", code)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("快速打开在等 Hostower")
 	}
 }

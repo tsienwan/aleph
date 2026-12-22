@@ -195,7 +195,11 @@ func newChat(o Options) *chat {
 	c := &chat{o: o, runs: map[string]*run{}, busy: map[string]string{}}
 	if o.Chats != nil {
 		c.att = newAttachments(o.Chats.Dir())
-		go c.att.sweep(o.Chats.Files())
+		used := o.Chats.Files()
+		go func() {
+			undoFiles(o.Store, used)
+			c.att.sweep(used)
+		}()
 		if o.Drafts == nil {
 			d, err := store.OpenDrafts(o.Chats.Dir())
 			if err != nil {

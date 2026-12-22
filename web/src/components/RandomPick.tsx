@@ -45,9 +45,12 @@ function PickSheet({ kind, onClose }: { kind?: MediaKind; onClose: () => void })
     try {
       let r = await get<Picked>(`/random?${q}`);
       if (!r.item && seen.current.length > 0) {
-        // 抽完一轮了，从头再来
+        // 抽完一轮了，从头再来；只要不是只有一部，就不会紧接着又是它
+        const last = seen.current.at(-1)!;
         seen.current = [];
-        r = await get<Picked>(`/random${kind ? `?kind=${kind}` : ""}`);
+        const base = kind ? `/random?kind=${kind}` : "/random";
+        r = await get<Picked>(`${base}${kind ? "&" : "?"}not=${encodeURIComponent(last)}`);
+        if (!r.item) r = await get<Picked>(base);
       }
       if (r.item) seen.current = [...seen.current, `${r.item.kind}/${r.item.id}`].slice(-40);
       setGot(r);

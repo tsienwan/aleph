@@ -109,7 +109,8 @@ func (j jumper) handle(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// random 随便挑一部还没看过的；都看过了就从全部里挑。not 是刚刚挑过的那一部，换一个。
+// random 随便挑一部还没看过的；都看过了就从看过的里挑。not 是这一轮已经挑过的，换一个；
+// 一轮挑完了返回空，由页面从头再来（没看过的挑完一轮不会改挑看过的）。
 func (a *lb) random(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kinds := []string{"video", "comic", "novel"}
@@ -145,15 +146,13 @@ func (a *lb) random(w http.ResponseWriter, r *http.Request) {
 		}
 		return &list[rand.IntN(len(list))]
 	}
-	it := pick(func(it Item) bool { return it.Progress == 0 && !seen[[3]string{it.Kind, it.Dir, it.ID}] })
-	fresh := it != nil
-	if it == nil {
-		it = pick(func(Item) bool { return true })
+	unseen := func(it Item) bool { return it.Progress == 0 && !seen[[3]string{it.Kind, it.Dir, it.ID}] }
+	fresh := slices.ContainsFunc(all, unseen)
+	ok := unseen
+	if !fresh {
+		ok = func(Item) bool { return true }
 	}
-	if it == nil && len(all) > 0 {
-		it = &all[rand.IntN(len(all))]
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"item": it, "fresh": fresh})
+	writeJSON(w, http.StatusOK, map[string]any{"item": pick(ok), "fresh": fresh})
 }
 
 // ---------- 在聊过的内容里找 ----------

@@ -50,8 +50,9 @@ type Data struct {
 	News    *News
 	Infos   *Infos
 	History *History
-	// SetMemory 恢复小葵的记忆：传进来的是解开的内容，返回错误表示读不懂。
-	SetMemory func([]byte) error
+	// CheckMemory 看看备份里小葵的记忆读不读得懂，SetMemory 换成它。都是空的时候不管记忆。
+	CheckMemory func([]byte) error
+	SetMemory   func([]byte) error
 }
 
 type manifest struct {
@@ -111,7 +112,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	js("manifest.json", manifest{Format: bundleFormat, App: app, At: now.Unix()})
 	st := d.Store.Get()
 	// 登录用的东西不进备份：恢复时用不上，留着只多一处可能泄露的地方
-	st.Auth = Auth{}
+	st.Auth, st.Recall = Auth{}, Recall{}
 	st.Backup = CloudBackup{Dir: st.Backup.Dir, Password: st.Backup.Password}
 	js("config.json", st)
 	d.Chats.mu.Lock()
@@ -256,12 +257,26 @@ func Unpack(b []byte) (*Packed, error) {
 	return p, nil
 }
 
-// Restore 把现在的数据换成备份里的。登录方式、会话和登录记录保持现在的。
+// MarkFiles 把这一份里的会话用着的附件编号记进 out。
+func (p *Packed) MarkFiles(out map[string]bool) { markFiles(p.chats.Chats, out) }
+
+// Check 在动手恢复之前再看一遍 Unpack 看不懂的部分，免得换到一半才发现有一样读不了。
+func (d Data) Check(p *Packed) error {
+	if d.CheckMemory != nil && len(p.memory) > 0 {
+		if err := d.CheckMemory(p.memory); err != nil {
+			return fmt.Errorf("备份里的记忆读不懂：%w", err)
+		}
+	}
+	return nil
+}
+
+// Restore 把现在的数据换成备份里的。登录方式、会话、登录记录和让 Agent 查记忆的密钥保持现在的：
+// 备份之后关掉的密钥、退出的设备，不能因为恢复又生效。
 func (d Data) Restore(p *Packed) error {
 	if err := d.Store.Update(func(st *State) {
-		auth := st.Auth
+		auth, recall := st.Auth, st.Recall
 		*st = clone(p.config)
-		st.Auth = auth
+		st.Auth, st.Recall = auth, recall
 	}); err != nil {
 		return err
 	}

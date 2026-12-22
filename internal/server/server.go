@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/tsienwan/aleph/internal/memory"
 	"github.com/tsienwan/aleph/internal/store"
 	"github.com/tsienwan/aleph/internal/update"
 )
@@ -124,11 +125,11 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	// 备份和恢复，见 backup.go。
 	data := store.Data{Store: o.Store, Chats: o.Chats, Drafts: ch.o.Drafts, News: a.news, Infos: o.Infos, History: a.foot.h}
 	if su.book != nil {
-		data.SetMemory = su.book.Replace
+		data.CheckMemory, data.SetMemory = memory.Check, su.book.Replace
 	}
 	ib.bk = newBackups(o, data, func() {
 		a.cache.reset()
-		hw.forget()
+		hw.reset()
 	})
 	o.loop(ib.bk.loop)
 	api.HandleFunc("GET /api/v1/backup", ib.bk.get)

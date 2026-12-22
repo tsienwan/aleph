@@ -144,6 +144,12 @@ func parse(b []byte) (s State, err error) {
 	return s, json.Unmarshal(b, &s)
 }
 
+// Check 看看备份里的记忆读不读得懂。
+func Check(b []byte) error {
+	_, err := parse(b)
+	return err
+}
+
 // Replace 换成备份里的记忆。
 func (k *Book) Replace(b []byte) error {
 	s, err := parse(b)

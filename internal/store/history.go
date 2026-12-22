@@ -116,12 +116,16 @@ func (h *History) Add(kind, dir, name, day string, secs int64, done bool, now ti
 		w = h.s.Works[i]
 		h.s.Works = slices.Delete(h.s.Works, i, i+1)
 	}
-	w.Last = now.Unix()
+	w.First, w.Last = min(w.First, now.Unix()), max(w.Last, now.Unix()) // 断网时看的是晚点补报的，now 可能比别的早
 	w.Secs += secs
 	if done && w.Done == 0 {
 		w.Done = now.Unix()
 	}
-	h.s.Works = slices.Insert(h.s.Works, 0, w)
+	at := slices.IndexFunc(h.s.Works, func(x Seen) bool { return x.Last <= w.Last })
+	if at < 0 {
+		at = len(h.s.Works)
+	}
+	h.s.Works = slices.Insert(h.s.Works, at, w)
 	if len(h.s.Works) > maxSeen {
 		h.s.Works = h.s.Works[:maxSeen]
 	}

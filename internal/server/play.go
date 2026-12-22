@@ -569,10 +569,11 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "进度的内容不对。")
 		return
 	}
-	now := time.Now().Unix()
+	seen := time.Now()
+	now := seen.Unix()
 	p := store.Progress{Kind: in.Kind, Dir: dir, Name: in.Name, Part: in.Part, Pos: in.Pos, Total: in.Total, Updated: now}
 	if in.At > 0 && in.At < now {
-		p.Updated = in.At
+		p.Updated, seen = in.At, time.Unix(in.At, 0)
 		// 之后在别的设备上又看过：以那边的为准
 		for _, old := range a.o.Store.Get().Progress {
 			if old.Kind == p.Kind && old.Dir == p.Dir && old.Name == p.Name && old.Updated > in.At {
@@ -582,19 +583,26 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	err := a.o.Store.Update(func(s *store.State) {
-		next := []store.Progress{p}
+		next, put := []store.Progress{}, false
 		for _, old := range s.Progress {
-			if (old.Kind != p.Kind || old.Dir != p.Dir || old.Name != p.Name) && len(next) < maxProgress {
-				next = append(next, old)
+			if old.Kind == p.Kind && old.Dir == p.Dir && old.Name == p.Name {
+				continue
 			}
+			if !put && old.Updated <= p.Updated { // 最近看的在前；补报的插到它该在的地方
+				next, put = append(next, p), true
+			}
+			next = append(next, old)
 		}
-		s.Progress = next
+		if !put {
+			next = append(next, p)
+		}
+		s.Progress = next[:min(len(next), maxProgress)]
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
-	a.foot.step(in.Kind, dir, in.Name, in.Part, in.Day, in.Pos, in.Whole && finished(p), time.Now())
+	a.foot.step(in.Kind, dir, in.Name, in.Part, in.Day, in.Pos, in.Whole && finished(p), seen)
 	if in.Sunny && a.onWatch != nil {
 		a.onWatch(in.Kind, workKey(in.Kind, dir, in.Name), clean(in.Title, 80), in.Part, in.Pos, in.Total, in.Whole)
 	}

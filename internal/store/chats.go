@@ -221,14 +221,18 @@ func (c *Chats) Files() map[string]bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := map[string]bool{}
-	for _, ch := range c.f.Chats {
+	markFiles(c.f.Chats, out)
+	return out
+}
+
+func markFiles(list []Chat, out map[string]bool) {
+	for _, ch := range list {
 		for _, m := range ch.Messages {
 			for _, f := range m.Files {
 				out[f.ID] = true
 			}
 		}
 	}
-	return out
 }
 
 // Dir 是聊天记录所在的数据目录。

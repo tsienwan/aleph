@@ -241,3 +241,38 @@ func mustDrafts(t *testing.T, dir string) *store.Drafts {
 	}
 	return d
 }
+
+// 恢复之前留的那一份里还用着的附件，重启时不能当成没人要的删掉；关掉了的查记忆密钥，恢复旧备份也不能又生效。
+func TestRestoreKeeps(t *testing.T) {
+	h := newHarness(t)
+	verifyNow(h)
+	h.st.SetRecall(store.Recall{Hash: "old", Created: 1})
+	var in struct{ ID string }
+	inspect := func(id string) {
+		t.Helper()
+		rec := h.postForm("/api/v1/backup/inspect", map[string]string{"snapshot": id}, nil)
+		if json.Unmarshal(rec.Body.Bytes(), &in); in.ID == "" {
+			t.Fatalf("打不开快照：%s", rec.Body)
+		}
+	}
+	var v struct{ Snapshots []snapshot }
+	json.Unmarshal(h.do("POST", "/api/v1/backup/snapshots", "").Body.Bytes(), &v) // 这时候还没有会话
+	h.st.SetRecall(store.Recall{})
+	if err := h.chats.Put(store.Chat{ID: "c1", Title: "有附件的", Messages: []store.Message{{Role: "user", Files: []store.Attachment{{ID: "f1", Name: "a.txt"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	inspect(v.Snapshots[0].ID)
+	if rec := h.do("POST", "/api/v1/backup/restore", `{"id":"`+in.ID+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("恢复失败：%s", rec.Body)
+	}
+	if h.st.Recall().Hash != "" {
+		t.Fatal("关掉了的密钥不能因为恢复又生效")
+	}
+	used := h.chats.Files()
+	if used["f1"] {
+		t.Fatal("恢复以后这个会话应该不在了")
+	}
+	if undoFiles(h.st, used); !used["f1"] {
+		t.Fatal("还能换回去的会话，附件要留着")
+	}
+}

@@ -88,6 +88,25 @@ func (b *backups) snapshots() []snapshot {
 	return out
 }
 
+// undoFiles 把“恢复之前留的”那几份快照里还用着的附件编号记进 out：换回去的时候附件要还在。
+func undoFiles(st *store.Store, out map[string]bool) {
+	dir := filepath.Join(st.Dir(), "backups")
+	list, _ := filepath.Glob(filepath.Join(dir, "undo-*.snap"))
+	for _, name := range list {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			continue
+		}
+		plain, err := st.OpenSnapshot(raw)
+		if err != nil {
+			continue
+		}
+		if p, err := store.Unpack(plain); err == nil {
+			p.MarkFiles(out)
+		}
+	}
+}
+
 // snap 存一份本机快照，再把多出来的旧的删掉。调用方拿着 b.mu。
 func (b *backups) snap(kind string, keep int) error {
 	now := time.Now()
@@ -236,10 +255,10 @@ func (b *backups) export(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) || weakBackupPw(w, in.Password) {
 		return
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	now := time.Now()
+	b.mu.Lock()
 	plain, err := b.data.Pack(b.o.Version, true, now)
+	b.mu.Unlock() // 后面是加密和下载，网慢时要很久，别挡着别的备份
 	var sealed []byte
 	if err == nil {
 		sealed, err = store.SealBundle(plain, in.Password)
@@ -364,6 +383,9 @@ func (b *backups) inspect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p, err := store.Unpack(plain)
+	if err == nil {
+		err = b.data.Check(p)
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_backup", err.Error())
 		return

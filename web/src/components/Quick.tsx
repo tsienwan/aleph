@@ -65,6 +65,7 @@ export function useQuick(q: string, on = true): QuickGroup[] {
     };
   }, [low, on]);
 
+  const [flips, setFlips] = useState(0); // 在这里换过外观：那一行的字要跟着换
   return useMemo(() => {
     const go = (to: string) => () => navigate(to);
     const light = document.documentElement.dataset.theme === "light";
@@ -88,7 +89,7 @@ export function useQuick(q: string, on = true): QuickGroup[] {
       page("agent", "Agent", MessageSquare, "/agent"),
       page("hosts", t("主机"), Server, "/hosts"),
       page("drafts", t("草稿"), FilePenLine, "/drafts"),
-      { key: "theme", label: light ? t("换成深色外观") : t("换成浅色外观"), icon: light ? Moon : Sun, run: () => setTheme(light ? "dark" : "light") },
+      { key: "theme", label: light ? t("换成深色外观") : t("换成浅色外观"), icon: light ? Moon : Sun, run: () => (setTheme(light ? "dark" : "light"), setFlips((n) => n + 1)) },
       ...sections.map((s) => ({ key: `set-${s.id}`, label: s.label(), sub: [t("设置"), s.group()].filter(Boolean).join(" · "), hint: s.lead?.(), has: s.has?.(), icon: s.icon, run: go(`/settings/${s.id}`) })),
     ];
     // 名字对上的在前；里面有这一样的（比如搜“动态码”）其次，写出是哪一样；说明里提到的再往后
@@ -110,7 +111,7 @@ export function useQuick(q: string, on = true): QuickGroup[] {
       { title: t("主机"), entries: hosts.map((h) => ({ key: `h-${h}`, label: h, icon: Server, run: go("/hosts") })) },
       { title: t("页面和设置"), entries: found },
     ].filter((g) => g.entries.length > 0);
-  }, [low, hit, navigate]);
+  }, [low, hit, navigate, flips]);
 }
 
 export function QuickIcon({ e }: { e: QuickEntry }) {

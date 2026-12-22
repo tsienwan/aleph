@@ -29,9 +29,11 @@ const (
 )
 
 type ho struct {
-	o  Options
-	mu sync.Mutex
-	at time.Time
+	o       Options
+	reading sync.Mutex // 同一时间只去 Hostower 读一次；拿着它的时候才联网，mu 只护着下面几项，不会等网络
+	mu      sync.Mutex
+	at      time.Time
+	gen     int // 换一次连接设置加一：换之前发出去的请求，回来的结果不要
 	// 最近一次读到的主机状态，hostsTTL 内直接复用，免得每个打开的页面都去抓一次。
 	hosts []hostower.Host
 }
@@ -46,6 +48,7 @@ func (h *ho) client() (*hostower.Client, store.Hostower) {
 func (h *ho) reset() {
 	h.mu.Lock()
 	h.hosts, h.at = nil, time.Time{}
+	h.gen++
 	h.mu.Unlock()
 }
 
@@ -177,28 +180,30 @@ func (h *ho) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// forget 丢掉记着的主机状态：换了连接设置以后用。
-func (h *ho) forget() {
-	h.mu.Lock()
-	h.hosts = nil
-	h.mu.Unlock()
-}
-
 // metrics 读各台主机的状态，hostsTTL 内直接用上一次的。
 func (h *ho) metrics(ctx context.Context) ([]hostower.Host, time.Time, error) {
-	c, _ := h.client()
+	h.reading.Lock()
+	defer h.reading.Unlock()
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.hosts == nil || time.Since(h.at) > hostsTTL {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		hosts, err := c.Metrics(ctx)
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		h.hosts, h.at = hosts, time.Now()
+	hosts, at, gen := h.hosts, h.at, h.gen
+	h.mu.Unlock()
+	if hosts != nil && time.Since(at) <= hostsTTL {
+		return hosts, at, nil
 	}
-	return h.hosts, h.at, nil
+	c, _ := h.client()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	hosts, err := c.Metrics(ctx)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	at = time.Now()
+	h.mu.Lock()
+	if gen == h.gen {
+		h.hosts, h.at = hosts, at
+	}
+	h.mu.Unlock()
+	return hosts, at, nil
 }
 
 // ---------- 派任务 ----------

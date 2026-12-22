@@ -11,7 +11,8 @@ interface Net {
 export const netBack = "aleph:net-back";
 
 let state: Net = { down: false, back: false, rev: 0 };
-let timer = 0;
+let timer = 0; // 过一会儿再试
+let hide = 0; // 把“又连上了”收起来
 let probing: Promise<boolean> | null = null;
 const listeners = new Set<() => void>();
 
@@ -45,7 +46,8 @@ async function check() {
   if (!state.down) return;
   set({ down: false, back: true, rev: state.rev + 1 });
   window.dispatchEvent(new Event(netBack));
-  timer = window.setTimeout(() => set({ back: false }), 2500);
+  window.clearTimeout(hide);
+  hide = window.setTimeout(() => set({ back: false }), 2500);
 }
 
 // suspect：有请求没发出去，看看是不是断了。

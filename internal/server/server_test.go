@@ -142,6 +142,7 @@ type harness struct {
 	au     *authn
 	su     *sunny
 	st     *store.Store
+	chats  *store.Chats
 	dir    string
 	cookie *http.Cookie // 登录后的会话
 }
@@ -165,7 +166,7 @@ func newBare(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	au, su, h := build(Options{Version: "test", Store: st, Chats: chats, Infos: infos})
-	return &harness{t: t, h: h, au: au, su: su, st: st, dir: dir}
+	return &harness{t: t, h: h, au: au, su: su, st: st, chats: chats, dir: dir}
 }
 
 // newHarness 返回做完首次设置、已经登录的服务。
