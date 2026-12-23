@@ -1,23 +1,23 @@
 /* 定稿样式：深色是中性的近黑底、实色卡片；浅色是淡蓝白底、白色卡片。蓝色只用在能点的东西上。
    间距只用 4 的倍数，所有可点的东西至少 40px 高，文字行高固定，保证各处对得齐。 */
 
-/* 配色以 YouTube 为底：深色是 #0f0f0f 的近黑底、浅色是纯白底；面板和标签是半透明的灰。
+/* 颜色取自 Grok Bot 的深浅两套（和 Hostower 一样）：深色底 #161616、面板 #222121、弹层 #2b2b2b；浅色底 #fcfcfc、面板 #f2f2f1、弹层纯白。
    主要按钮是反色的药丸（深色下白底黑字、浅色下黑底白字），蓝色只用在链接和“添加”这类文字按钮上；
    进度条用红色，一眼能看出看到哪了。不铺任何渐变和光晕。 */
 /* 主题色：按钮（--acc、--on-acc）、链接（--acc-text）、进度和选中（--acc-fill）、淡底（--acc-soft）。
    这里是默认的，别的几种在 16-tools.css。写在 data-accent 上，所以设置页的预览卡片能各用各的颜色，不用另抄一份。 */
 :root,
 [data-theme="dark"] [data-accent="default"] {
-  --acc: #f1f1f1;
+  --acc: #ffffff;
   --acc-text: #3ea6ff;
   --acc-fill: #3ea6ff;
   --acc-soft: rgba(62, 166, 255, 0.16);
-  --on-acc: #0f0f0f;
+  --on-acc: #000000;
 }
 
 :root[data-theme="light"],
 [data-theme="light"] [data-accent="default"] {
-  --acc: #0f0f0f;
+  --acc: #0b0b0b;
   --acc-text: #065fd4;
   --acc-fill: #065fd4;
   --acc-soft: rgba(6, 95, 212, 0.1);
@@ -27,17 +27,16 @@
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f0f0f;
-  --card: #212121;
-  --card-press: #2c2c2c;
-  --field: #121212;
-  --bar: rgba(15, 15, 15, 0.94);
-  --text: #f1f1f1;
-  --dim: #aaaaaa;
+  --bg: #161616;
+  --card: #222121;
+  --card-press: #2d2d2d;
+  --field: #1b1b1b;
+  --text: #fafafa;
+  --dim: #a5a5ac;
   --chip: rgba(255, 255, 255, 0.1);
   --chip-2: rgba(255, 255, 255, 0.2);
-  --line: rgba(255, 255, 255, 0.1);
-  --line-2: rgba(255, 255, 255, 0.2);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.16);
   --edge: transparent;
   --red: #ff0033;
   --ok: #4ade80;
@@ -46,22 +45,33 @@
   --warn-soft: rgba(255, 170, 60, 0.22);
   --shadow: none;
   --glow: none;
-  --pop: #282828;
+  --pop: #2b2b2b;
+  /* 浮在内容上面的东西（按钮、输入框、底栏、小窗、弹出的单子）都是同一块玻璃，照 Grok Bot 的截图量的：
+     外面半像素的细线，贴着边一道亮边（深色下只有上下亮），里面半透明、把后面的内容糊开。
+     模糊每处直接写 blur(10px) saturate(1.6)，带前缀的写在前面：有的 Safari 在这里不认变量，前缀写在后面打包时又会把标准写法丢掉。
+     --glass 给只放图标、短名字的；--glass-2 厚一些，给要读字、写字的；--glass-3 给弹出的单子。 */
+  --glass: rgba(54, 54, 54, 0.62);
+  --glass-2: rgba(46, 46, 46, 0.8);
+  --glass-3: rgba(43, 43, 43, 0.88);
+  --glass-on: rgba(84, 84, 84, 0.62); /* 指着、点开时 */
+  --glass-rim:
+    0 0 0 0.5px rgba(0, 0, 0, 0.6), inset 0 0.5px 0.5px rgba(255, 255, 255, 0.24), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.27), inset 0 1.5px 2.5px rgba(255, 255, 255, 0.09),
+    inset 0 -1.5px 2.5px rgba(255, 255, 255, 0.09), inset 0 0 0 0.5px rgba(255, 255, 255, 0.04);
+  --glass-lift: 0 8px 28px rgba(0, 0, 0, 0.26); /* 离页面远一些的（底栏、小窗、弹出的单子）再加一层淡影子 */
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #ffffff;
-  --card: #f2f2f2;
-  --card-press: #e5e5e5;
+  --bg: #fcfcfc;
+  --card: #f2f2f1;
+  --card-press: #e9e9e9;
   --field: #ffffff;
-  --bar: rgba(255, 255, 255, 0.96);
-  --text: #0f0f0f;
-  --dim: #606060;
+  --text: #0b0b0b;
+  --dim: #65656a;
   --chip: rgba(0, 0, 0, 0.05);
   --chip-2: rgba(0, 0, 0, 0.1);
-  --line: rgba(0, 0, 0, 0.1);
-  --line-2: rgba(0, 0, 0, 0.2);
+  --line: rgba(0, 0, 0, 0.08);
+  --line-2: rgba(0, 0, 0, 0.16);
   --edge: transparent;
   --red: #e60023;
   --ok: #1e8e3e;
@@ -71,6 +81,33 @@
   --shadow: none;
   --glow: none;
   --pop: #ffffff;
+  --glass: rgba(255, 255, 255, 0.56);
+  --glass-2: rgba(255, 255, 255, 0.8);
+  --glass-3: rgba(255, 255, 255, 0.9);
+  --glass-on: rgba(236, 236, 236, 0.9);
+  --glass-rim: 0 0 0 0.5px rgba(0, 0, 0, 0.21), 0 2px 10px rgba(0, 0, 0, 0.04), inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 0 4px 1px rgba(255, 255, 255, 0.6);
+  --glass-lift: 0 8px 26px rgba(0, 0, 0, 0.09);
+}
+
+:root {
+  --glass-bar: color-mix(in srgb, var(--bg) 80%, transparent); /* 贴着屏幕上沿的那一条 */
+}
+
+/* 系统里开了“降低透明度”：都用实色 */
+@media (prefers-reduced-transparency: reduce) {
+  :root:root[data-theme] {
+    --glass: var(--pop);
+    --glass-2: var(--pop);
+    --glass-3: var(--pop);
+    --glass-on: color-mix(in srgb, var(--text) 12%, var(--pop));
+    --glass-bar: var(--bg);
+  }
+
+  *,
+  *::before {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 :root {

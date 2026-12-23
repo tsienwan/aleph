@@ -14,16 +14,52 @@
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
   height: calc(var(--topbar) + var(--safe-t));
-  padding: var(--safe-t) 6px 0 14px;
-  background: var(--bg);
+  padding: var(--safe-t) var(--gutter) 0;
   transition: transform 0.25s var(--ease);
 }
 
-/* 往下滑时收起，往上滑时放出来；收起时页面里吸顶的标签贴到最上面 */
+/* 贴着屏幕上沿的条：内容从下面滚过去，隐约看得见。底放在伪元素里，不影响条里面弹出来的单子 */
+:is(.topbar, .chips-sticky, .nb-head)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--glass-bar);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+}
+
+/* 电脑上的会话页：名字那一栏是实底，顶栏也用实底，滚上去的内容不会隔着名字又在顶栏里透出来 */
+@media (min-width: 900px) {
+  :root:has(.talk-head) .topbar::before {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* “新建智能体”的标题条：状态栏那一截也盖住 */
+.nb-head::before {
+  top: calc(-1 * var(--safe-t));
+}
+
+/* 往下滑时收起，往上滑时放出来；收起时页面里吸顶的标签贴到最上面。
+   装到主屏幕以后上面有状态栏：留一截底在那里，滚上去的内容不会和时间、电量叠在一起 */
 :root[data-topbar="hidden"] .topbar {
-  transform: translateY(-100%);
+  transform: translateY(calc(-1 * var(--topbar)));
+}
+
+@media (max-width: 899.98px) {
+  .topbar > * {
+    transition: opacity 0.2s var(--ease);
+  }
+
+  :root[data-topbar="hidden"] .topbar > * {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .brand {
@@ -39,6 +75,13 @@
 
 .top-sp {
   flex: 1;
+}
+
+.top-tools {
+  display: flex;
+  flex: none;
+  padding: 0 2px;
+  border-radius: 20px;
 }
 
 .ib {
@@ -111,14 +154,16 @@
 .popover {
   position: absolute;
   top: 46px;
-  right: -40px;
+  right: -2px;
   width: min(360px, calc(100vw - 16px));
   max-height: 70vh;
   overflow: auto;
   padding: 8px 0;
-  border-radius: 12px;
-  background: var(--pop);
-  box-shadow: 0 4px 32px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line);
+  border-radius: 18px;
+  background: var(--glass-3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: var(--glass-rim), var(--glass-lift);
 }
 
 .popover-head {
@@ -240,7 +285,7 @@
   }
 }
 
-/* 手机的页签栏：实色、上面一条细线；选中的图标填满 */
+/* 手机的页签栏：选中的图标填满。竖屏手机上是浮着的一条玻璃（08-detail-hosts.css） */
 .tabbar {
   position: fixed;
   left: 0;
@@ -252,7 +297,9 @@
   grid-auto-columns: minmax(0, 1fr); /* 主机收起来时少一个页签，剩下的平分 */
   height: calc(var(--tabbar) + var(--safe-b));
   padding-bottom: var(--safe-b);
-  background: var(--bar);
+  background: var(--glass-bar);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
   border-top: 1px solid var(--line);
 }
 

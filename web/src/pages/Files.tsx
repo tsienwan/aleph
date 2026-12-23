@@ -213,35 +213,38 @@ export default function Files() {
     <Page
       title={t("文件")}
       action={
-        <span className="page-actions">
-          <button type="button" className="icon-btn glass" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
-            <ViewIcon size={19} strokeWidth={1.8} aria-hidden />
-          </button>
-          <Link to="/downloads" className="icon-btn glass" aria-label={t("下载任务")} title={t("下载任务")}>
-            <CloudDownload size={19} strokeWidth={1.8} aria-hidden />
-          </Link>
-          {data?.write && (
-            <>
-              <button type="button" className="icon-btn glass" onClick={mkdir} aria-label={t("新建文件夹")} title={t("新建文件夹")}>
-                <FolderPlus size={19} strokeWidth={1.8} aria-hidden />
-              </button>
-              <FilePick className="icon-btn icon-btn-primary" label={t("上传")} onPick={pick}>
-                <Upload size={19} strokeWidth={2} aria-hidden />
-              </FilePick>
-            </>
-          )}
-        </span>
+        data?.write && (
+          <FilePick className="pill-btn pill-main" label={t("上传")} onPick={pick}>
+            <Upload size={17} strokeWidth={2.2} aria-hidden />
+            {t("上传")}
+          </FilePick>
+        )
       }
     >
-      <nav className="crumbs" aria-label={t("所在的目录")}>
-        <Link to={filesLink(root)}>{root === "/" ? t("全部文件") : root.split("/").pop()}</Link>
-        {crumbs.map((c) => (
-          <span key={c.path} className="crumb">
-            <ChevronRight size={14} strokeWidth={1.8} aria-hidden />
-            <Link to={filesLink(c.path)}>{c.name}</Link>
-          </span>
-        ))}
-      </nav>
+      <div className="files-bar">
+        <nav className="crumbs" aria-label={t("所在的目录")}>
+          <Link to={filesLink(root)}>{root === "/" ? t("全部文件") : root.split("/").pop()}</Link>
+          {crumbs.map((c) => (
+            <span key={c.path} className="crumb">
+              <ChevronRight size={14} strokeWidth={1.8} aria-hidden />
+              <Link to={filesLink(c.path)}>{c.name}</Link>
+            </span>
+          ))}
+        </nav>
+        <div className="tool-set">
+          <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
+            <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
+          </button>
+          <Link to="/downloads" className="ib" aria-label={t("下载任务")} title={t("下载任务")}>
+            <CloudDownload size={20} strokeWidth={1.8} aria-hidden />
+          </Link>
+          {data?.write && (
+            <button type="button" className="ib" onClick={mkdir} aria-label={t("新建文件夹")} title={t("新建文件夹")}>
+              <FolderPlus size={20} strokeWidth={1.8} aria-hidden />
+            </button>
+          )}
+        </div>
+      </div>
 
       {error && (
         <div className="card card-note card-note-icon alert" role="alert">

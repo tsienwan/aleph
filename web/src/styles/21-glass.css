@@ -1,0 +1,160 @@
+/* ---------- 页面里的搜索框、灰底按钮和图标，也是同一块玻璃 ----------
+   它们后面就是页面底色，没有东西要糊，所以只用玻璃的底色和亮边（变量在 01-tokens.css），不加模糊，多少个都不费劲。
+   选中的（反色或主题色）、主要按钮（实心）、文字链接和一行行内容末尾那些小图标（更多、下载）不在这里，不然满屏都是圈。 */
+
+.search,
+.folks-find,
+.meta-search input,
+.round,
+.talk-topic,
+.btn-soft,
+.pill-btn.pill-soft:not(.pill-on),
+.detail-tools .pill-btn.pill-soft:not(.pill-on),
+.glass,
+.play-name,
+.stepper .icon-btn,
+.dispatch-head > .icon-btn,
+.mem-tab:not([aria-selected="true"]),
+:is(.draft-bar, .draft-acts) .copy-btn,
+.topbar > .ib,
+.top-tools,
+.tool-set,
+.fp-nav,
+.page-head > .icon-btn,
+.draft-bar > .icon-btn,
+.uploads-head .icon-btn,
+.play-bar > .icon-btn,
+.deck-turn,
+.deck-side,
+.page-back,
+.nb-dice,
+.starter,
+.auth-lang,
+.auth > .auth-theme,
+.segments:not(.set-group .segments) > .segment:not([aria-selected="true"]),
+.detail-format:not([aria-current="true"]),
+.set-tile,
+.head-icon,
+.quick-icon,
+.tray-icon {
+  border-color: transparent;
+  background: var(--glass);
+  box-shadow: var(--glass-rim);
+}
+
+.search,
+.meta-search input {
+  border: 0;
+}
+
+/* 一排几个小工具合成一块，和右上角那块一样，不各画一个圈 */
+.tool-set {
+  display: flex;
+  flex: none;
+  padding: 0 2px;
+  border-radius: 20px;
+}
+
+@media (hover: hover) {
+  .tool-set .ib:hover {
+    background: var(--glass-on);
+  }
+}
+
+/* 盖在图上的按钮：图有深有浅，玻璃固定用深色、字用白色，不跟着页面的主题；后面有图，所以要糊 */
+.bill-arrow,
+.pill-btn.pill-glass {
+  background: rgba(46, 46, 52, 0.42);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 0.5px 0.5px rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+@media (hover: hover) {
+  .bill-arrow:hover,
+  .pill-btn.pill-glass:hover {
+    background: rgba(84, 84, 90, 0.55);
+  }
+}
+
+/* 登录页手机上，右上角这个也压在深色的图上 */
+@media (max-width: 899.98px) {
+  .auth > .auth-theme {
+    background: rgba(46, 46, 52, 0.42);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 0.5px 0.5px rgba(255, 255, 255, 0.28);
+  }
+}
+
+/* 筛选标签：电脑上没选中的、手机上选中的那个有底 */
+.chip[aria-selected="true"] {
+  box-shadow: none;
+}
+
+@media (min-width: 900px) {
+  .chip:not([aria-selected="true"]) {
+    background: var(--glass);
+    box-shadow: var(--glass-rim);
+  }
+}
+
+@media (max-width: 899.98px) {
+  .chip[aria-selected="true"] {
+    background: var(--glass-on);
+    box-shadow: var(--glass-rim);
+  }
+}
+
+.search:focus-within,
+.folks-find:focus-within,
+.meta-search input:focus {
+  outline: 0;
+  box-shadow: var(--glass-rim), 0 0 0 1.5px var(--acc-fill);
+}
+
+.round.open,
+.talk-topic.open,
+.topbar > .ib:active {
+  background: var(--glass-on);
+}
+
+@media (hover: hover) {
+  :is(.round, .talk-topic, .btn-soft, .preview-nav, .stepper .icon-btn, .dispatch-head > .icon-btn, .draft-bar .copy-btn, .draft-acts .copy-btn, .topbar > .ib, .fp-nav .icon-btn, .page-head > .icon-btn, .draft-bar > .icon-btn, .uploads-head .icon-btn, .play-bar > .icon-btn, .page-back, .nb-dice, .starter, .auth-lang, .auth-theme, .detail-format:not([aria-current])):not(:disabled):hover,
+  .pill-btn.pill-soft:not(.pill-on, :disabled):hover,
+  .detail-tools .pill-btn.pill-soft:not(.pill-on, :disabled):hover {
+    background: var(--glass-on);
+  }
+}
+
+/* 横着滑的一排会把伸到外面的细线裁掉：上下左右各让出一点 */
+.chips:not(.chips-sticky) {
+  margin: -4px;
+  padding: 4px;
+}
+
+.mem-tabs {
+  margin: -4px -4px 8px;
+  padding: 4px;
+}
+
+/* @ 提到和汉字一条中线上（components/At.tsx） */
+.at-sign {
+  position: relative;
+  top: -0.115em;
+}
+
+/* 系统的高对比度模式会去掉影子：边和聚焦都换成线 */
+@media (forced-colors: active) {
+  .search,
+  .folks-find,
+  .meta-search input,
+  .composer {
+    border: 1px solid;
+  }
+
+  .search:focus-within,
+  .folks-find:focus-within,
+  .meta-search input:focus {
+    outline: 2px solid Highlight;
+  }
+}

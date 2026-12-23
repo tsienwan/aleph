@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -256,10 +256,6 @@ export default function Settings() {
   if (!wide) {
     return (
       <div className="page set-sub">
-        <Link to="/settings" className="set-back">
-          <ChevronLeft size={22} aria-hidden />
-          {t("设置")}
-        </Link>
         {body}
       </div>
     );

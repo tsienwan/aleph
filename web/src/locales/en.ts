@@ -408,6 +408,8 @@ const en: Record<string, string> = {
     "This kind of file can't be previewed. Download it to open.",
   "下载任务：{n} 个进行中": "Downloads: {n} in progress",
   "等你处理：{n} 件": "Waiting on you: {n}",
+  "收起侧栏": "Collapse sidebar",
+  "展开侧栏": "Expand sidebar",
   "搜索": "Search",
   "播放": "Play",
   "开始看": "Start reading",
@@ -682,6 +684,7 @@ const en: Record<string, string> = {
   "改回 Lumibox 里的封面和简介": "Go back to the cover and description in Lumibox",
   "停止并删掉已存的部分": "Stop and delete what's been saved",
   "正在存 {pct}%": "Saving {pct}%",
+  "从本机删掉 · {size}": "Remove from this device · {size}",
   "已存到本机": "Saved on this device",
   "没存完，再试一次": "Didn't finish, try again",
   "存到本机": "Save to device",
@@ -1677,8 +1680,6 @@ const en: Record<string, string> = {
   "重命名话题": "Rename topic",
   "error.bad_group_name": "Group names can have up to 40 characters.",
   "别的话题有新回复": "New reply in another topic",
-  "收起或展开侧栏": "Collapse or expand the sidebar",
-  "从本机删掉（{size}）": "Remove from this device ({size})",
 };
 
 export default en;

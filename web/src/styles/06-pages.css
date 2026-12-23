@@ -75,7 +75,7 @@
 
 .pill-white {
   background: #fff;
-  color: #0f0f0f;
+  color: #161616;
 }
 
 /* 搜索框：YouTube 的样子，一条描边的长框 */
@@ -85,8 +85,8 @@
   background: var(--field);
   border: 1px solid var(--line-2);
   box-shadow: none;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .search:focus-within {
@@ -100,13 +100,6 @@
   border: 1px solid var(--line-2);
   color: var(--dim);
   font: 12px/18px var(--sans);
-}
-
-/* 页头的圆形按钮、文件页里的“玻璃”按钮，在这套样式里都是灰色的圆 */
-.glass {
-  background: var(--chip);
-  border: 0;
-  box-shadow: none;
 }
 
 .icon-btn-primary {
@@ -165,7 +158,6 @@
   z-index: 10;
   margin: -8px calc(-1 * var(--gutter)) 8px;
   padding: 8px var(--gutter) 10px;
-  background: var(--bg);
   transition: top 0.25s var(--ease);
 }
 
@@ -176,7 +168,7 @@
 .chips-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
 }
 
 .chips-bar .chips {
@@ -441,7 +433,7 @@
   overflow: hidden;
   border-radius: 16px;
   scroll-snap-align: start;
-  background: #1c1c1c;
+  background: #222222;
   color: #fff;
 }
 
@@ -690,6 +682,10 @@
     display: revert !important;
   }
 
+  .ib.only-desk {
+    display: grid !important; /* revert 会变成行内的，图标就不在正中了 */
+  }
+
   .tabbar {
     display: none;
   }
@@ -697,6 +693,20 @@
   .topbar {
     padding: var(--safe-t) 16px 0 12px;
     gap: 4px;
+  }
+
+  /* 标志站在侧栏图标那一列上面，名字和侧栏的文字对齐 */
+  .topbar > .brand {
+    gap: 15px;
+    padding-left: 9px;
+  }
+
+  .guide-mini .topbar > .brand {
+    padding: 0 0 0 13px;
+  }
+
+  .guide-mini .topbar > .brand > span:last-child {
+    display: none;
   }
 
   :root[data-topbar="hidden"] .topbar {
@@ -800,7 +810,7 @@
 
   .guide-mini .guide {
     width: var(--guide-mini);
-    padding: 8px 4px;
+    padding: 8px 4px 16px;
   }
 
   .guide-mini .gi {
@@ -810,6 +820,10 @@
     height: 72px;
     padding: 0;
     font-size: 10.5px;
+  }
+
+  .guide-mini .gi-fold {
+    height: 40px;
   }
 
   .guide-mini .gi-subs {
@@ -934,8 +948,6 @@
     height: 40px;
     margin-top: -20px;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.35);
-    color: #fff;
   }
 
   .bill-prev {
@@ -964,6 +976,19 @@
 @media (min-width: 900px) and (max-width: 1180px) {
   .shell:not(.guide-mini) {
     --side: var(--guide-mini);
+  }
+
+  /* 这么宽的屏幕侧栏总是收着的，没有可展开的 */
+  .guide > .gi-fold {
+    display: none !important;
+  }
+
+  .shell:not(.guide-mini) .topbar > .brand {
+    padding: 0 0 0 13px;
+  }
+
+  .shell:not(.guide-mini) .topbar > .brand > span:last-child {
+    display: none;
   }
 
   .shell:not(.guide-mini) .guide {

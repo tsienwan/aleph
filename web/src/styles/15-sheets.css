@@ -130,11 +130,11 @@
   padding: 12px 8px 12px 14px;
   border: 0;
   border-radius: 14px;
-  background: var(--pop);
+  background: var(--glass-3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
   color: var(--text);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    0 0 0 1px var(--line);
+  box-shadow: var(--glass-rim), var(--glass-lift);
   font-size: 14px;
   line-height: 20px;
   animation: sheet-up 0.24s var(--ease);
@@ -223,9 +223,7 @@ body:has(.has-mini) .toast {
   margin-top: 12px;
   overflow-y: auto;
   background: var(--pop);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.25),
-    0 0 0 1px var(--line);
+  box-shadow: var(--glass-rim), var(--glass-lift);
 }
 
 .has-mini .uploads-dock {

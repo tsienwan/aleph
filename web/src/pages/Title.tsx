@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { CircleCheck, ImageUp, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
 import { send, useGet } from "../api";
 import type { Item, ItemData, MediaKind, Person } from "../api";
+import { PageBack } from "../components/Back";
 import { Cover, detailPath, playPath } from "../components/Cover";
 import { MetaSheet, guessQuery, sourceName } from "../components/MetaSheet";
 import { SaveButton } from "../components/SaveButton";
@@ -66,13 +67,19 @@ export default function Title() {
   if (error)
     return (
       <div className="page">
+        <PageBack />
         <div className="card card-note card-note-icon alert" role="alert">
           <TriangleAlert size={18} strokeWidth={1.8} aria-hidden />
           <span>{error}</span>
         </div>
       </div>
     );
-  if (!data) return <div className="page" />;
+  if (!data)
+    return (
+      <div className="page">
+        <PageBack />
+      </div>
+    );
 
   const k2 = data.kind as MediaKind;
   const parts = data.parts;
@@ -118,6 +125,7 @@ export default function Title() {
 
   return (
     <div className="page page-detail">
+      <PageBack />
       <section className="detail-hero" ref={hero}>
         <div className="detail-poster">
           <Cover item={item} />
@@ -141,9 +149,11 @@ export default function Title() {
           {alts.length > 0 && (
             <div className="detail-formats" role="group" aria-label={t("格式")}>
               <span>{t("格式")}</span>
-              <span className="detail-format" aria-current="true">
-                {ext}
-              </span>
+              {ext && (
+                <span className="detail-format" aria-current="true">
+                  {ext}
+                </span>
+              )}
               {alts.map((a) => (
                 <Link key={a} className="detail-format" to={detailPath({ kind: k2, id: a, dir: data.dir })} replace>
                   {extOf(a)}

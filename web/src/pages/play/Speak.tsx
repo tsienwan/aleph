@@ -17,7 +17,8 @@ interface Spot {
 // 一个文件读完、换到下一个文件时，新的那一页接着从头读。
 let carry = false;
 
-const topLine = 88; // 从屏幕上这条线（顶栏下面）开始的那一句读起
+// 从屏幕上这条线（顶栏下面一行）开始的那一句读起。顶栏的高度跟着刘海变，所以现量
+const topOf = () => (document.querySelector(".play-bar")?.getBoundingClientRect().bottom ?? 56) + 24;
 
 // useSpeak 一句一句地朗读 pages（按块、按段排好的正文）。读到哪一句就标出哪一句，跟着往下翻；
 // 你自己翻到别处去看时不把你拉回来。
@@ -136,6 +137,7 @@ export function useSpeak(pages: string[][] | null, lang: string, onNext: (() => 
     if (!canSpeak()) return toast.error(t("这个浏览器不能朗读。"));
     video.pause();
     mark("found", null);
+    const topLine = topOf();
     for (const el of document.querySelectorAll<HTMLElement>(".novel-block")) {
       if (el.getBoundingClientRect().bottom <= topLine) continue;
       el.classList.add("novel-block-open");

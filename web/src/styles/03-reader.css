@@ -29,76 +29,103 @@ a.hero {
 }
 
 .play {
+  --play-bar: 56px;
+  --paper: var(--bg); /* 正文的底色：顶栏后面渐隐的那一层跟着它 */
   min-height: 100dvh;
+  background: var(--paper);
 }
 
+/* 顶上三块玻璃，和文件预览一个样子：左边圆的“返回”，中间是书名和正在看的那一卷，右边换卷。
+   左右两边留一样宽，书名才在屏幕正中。正文从它们后面滚过去。 */
 .play-bar {
   position: sticky;
   top: 0;
   z-index: 5;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(40px, 1fr) minmax(0, auto) minmax(40px, 1fr);
   align-items: center;
-  gap: 4px;
-  height: calc(48px + var(--safe-t));
-  padding: var(--safe-t) 8px 0;
-  background: var(--bar);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border-bottom: 1px solid var(--line);
+  gap: 10px;
+  height: calc(var(--play-bar) + var(--safe-t));
+  padding: var(--safe-t) var(--gutter) 0;
+  pointer-events: none;
 }
 
-.play-bar h1 {
-  flex: 1;
+/* 电脑上窗口比正文宽得多：三块跟着正文那一栏，不贴到窗口两边去 */
+@media (min-width: 900px) {
+  .play-novel .play-bar {
+    padding-inline: calc(50% - 340px);
+  }
+
+  .play-comic .play-bar {
+    padding-inline: max(var(--gutter), calc(50% - 450px));
+  }
+}
+
+/* 越往上越实、越糊，滚到后面的字不会和书名混在一起；下沿慢慢消失，不留一条硬边 */
+.play-bar::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -16px;
+  background: linear-gradient(color-mix(in srgb, var(--paper) 94%, transparent) 40%, color-mix(in srgb, var(--paper) 60%, transparent) 78%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+
+.play-bar > * {
+  pointer-events: auto;
+}
+
+.play-bar > .icon-btn:last-child:not(:first-child) {
+  justify-self: end;
+}
+
+.play-name {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: minmax(0, auto); /* 卷名再长也不撑出胶囊 */
+  justify-items: center;
+  align-content: center;
   min-width: 0;
-  font-size: 16px;
-  line-height: 24px;
+  min-height: 40px;
+  padding: 3px 18px;
+  border-radius: 20px;
+  text-align: center;
+}
+
+/* 只有书名时，长的折成两行；下面还写着哪一卷时只占一行，全名在“选集”里 */
+.play-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font-size: 15px;
   font-weight: 600;
+  line-height: 18px;
 }
 
-/* 阅读页顶上的“第几话”按钮：点开是选集列表（PartsSheet），不用系统的下拉框 */
-.play-part {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  max-width: min(46%, 320px);
-  height: 34px;
-  padding: 0 10px 0 4px;
-  border: 0;
-  border-radius: 17px;
-  background: var(--chip);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 550;
-  cursor: pointer;
-  transition: background 0.15s var(--ease);
+.play-title:not(:only-child) {
+  -webkit-line-clamp: 1;
+  word-break: break-all;
 }
 
-.play-part:hover {
-  background: var(--chip-2);
-}
-
-.play-part:active {
-  background: var(--card-press);
-}
-
-.play-part svg {
-  flex: none;
-  color: var(--dim);
-}
-
-.play-part-n {
-  flex: none;
-  min-width: 26px;
-  padding: 2px 8px;
-  border-radius: 13px;
-  background: var(--bg);
+.play-at {
+  display: flex;
+  gap: 6px;
+  max-width: 100%;
   color: var(--dim);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.play-at > :first-child {
+  flex: none;
   font-variant-numeric: tabular-nums;
-  text-align: center;
 }
 
 .play-notice {
@@ -117,7 +144,7 @@ a.hero {
   height: auto;
   aspect-ratio: 2 / 3;
   background: var(--card);
-  scroll-margin-top: calc(48px + var(--safe-t)); /* 跳到某一页时别被标题栏挡住页头 */
+  scroll-margin-top: calc(var(--play-bar) + var(--safe-t)); /* 跳到某一页时别被标题栏挡住页头 */
 }
 
 .comic-page.loaded {
@@ -139,10 +166,10 @@ a.hero {
   bottom: calc(var(--safe-b) + 16px);
   z-index: 5;
   border-radius: 999px;
-  background: var(--bar);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--line);
+  background: var(--glass-2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: var(--glass-rim), var(--glass-lift);
 }
 
 .play-pill {
@@ -195,16 +222,22 @@ a.hero {
 
 /* 护眼模式：暖色的纸和不刺眼的字。浅色外观下是米黄的纸，深色外观下是暖一点的深底。 */
 .novel-wrap {
-  min-height: calc(100dvh - 48px - var(--safe-t));
+  min-height: calc(100dvh - var(--play-bar) - var(--safe-t));
+}
+
+.play:has(.novel-eye) {
+  --paper: #f3ead3;
+}
+
+:root[data-theme="dark"] .play:has(.novel-eye) {
+  --paper: #1d1a14;
 }
 
 .novel-eye {
-  background: #f3ead3;
   color: #3d3427;
 }
 
 :root[data-theme="dark"] .novel-eye {
-  background: #1d1a14;
   color: #b9ad90;
 }
 
@@ -253,9 +286,23 @@ a.hero {
 }
 
 /* 黑底：不管外观是深是浅都是黑底灰字，晚上关灯看。 */
+.play:has(.novel-night) {
+  --paper: #0b0b0b;
+}
+
 .novel-night {
-  background: #0b0b0b;
   color: #9a9a9a;
+}
+
+/* 浅色外观下选了黑底：浮在上面的几块也用深色的玻璃 */
+:root[data-theme="light"] .play:has(.novel-night) :is(.play-bar, .play-tools, .speak-bar) {
+  --text: #fafafa;
+  --dim: #a5a5ac;
+  --pop: #2b2b2b;
+  --glass: rgba(54, 54, 54, 0.62);
+  --glass-on: rgba(84, 84, 84, 0.62);
+  --glass-rim: inset 0 0 0 0.5px rgba(255, 255, 255, 0.18), inset 0 0.5px 0.5px rgba(255, 255, 255, 0.22);
+  color: var(--text);
 }
 
 .novel-night .play-end {
@@ -267,7 +314,7 @@ a.hero {
 .comic-paged {
   display: grid;
   place-items: center;
-  height: calc(100dvh - 48px - var(--safe-t));
+  height: calc(100dvh - var(--play-bar) - var(--safe-t));
   overflow: hidden;
   touch-action: pinch-zoom;
   user-select: none;
@@ -495,11 +542,10 @@ a.hero {
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
-  border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--pop);
   color: var(--text);
-  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--glass-rim), var(--glass-lift);
   transform: translateX(-50%);
 }
 

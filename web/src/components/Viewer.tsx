@@ -1,7 +1,9 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from "lucide-react";
 import { decodeText, humanSize, pageURL } from "../files";
 import { t } from "../i18n";
+import { openDialog } from "./dialog";
 
 // Viewer 占满屏幕显示一个文件：Files 页里 Lumibox 的文件和聊天里 Agent 交来的文件都用它。
 // 内容来自远端：图片放进 <img>；PDF 用 pdf.js 画成图片；Office 文档、表格、文本和电子书读成纯数据再画成元素；网页放在隔离的框里运行（PageView）。
@@ -51,12 +53,14 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
   const [bad, setBad] = useState(""); // 放不了的音频、视频
   const [net, setNet] = useState(false); // 网页：让不让它加载别的网站上的东西
   const box = useRef<HTMLDialogElement>(null);
+  const tab = kind === "pdf" || kind === "html"; // 能在新标签页里打开
+  const save = [t("下载"), file.size > 0 && humanSize(file.size)].filter(Boolean).join(" · ");
 
   // 模态对话框：焦点进到预览里、Tab 不会走到背后的页面，关掉后回到原来的地方。
   // 用 useLayoutEffect：要在元素从页面上拿掉之前 close，浏览器才会把焦点还回去
   useLayoutEffect(() => {
     const el = box.current;
-    el?.showModal();
+    openDialog(el);
     return () => el?.close();
   }, []);
 
@@ -88,24 +92,25 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
         onClose();
       }}
     >
-      <header className="preview-bar glass">
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t("关闭")} title={t("关闭")}>
-          <X size={20} strokeWidth={1.9} aria-hidden />
-        </button>
-        <div className="preview-title">
-          <strong className="ellipsis">{file.name}</strong>
-          <span>
-            {[file.size > 0 && humanSize(file.size), !!total && `${(at ?? 0) + 1} / ${total}`].filter(Boolean).join(" · ")}
-          </span>
+      <header className="preview-bar" style={{ "--acts": tab ? 2 : 1 } as CSSProperties}>
+        <div className="preview-part">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t("关闭")} title={t("关闭")}>
+            <X size={21} strokeWidth={1.8} aria-hidden />
+          </button>
         </div>
-        {(kind === "pdf" || kind === "html") && (
-          <a className="icon-btn" href={kind === "html" ? pageURL(url, net, true) : url} target="_blank" rel="noopener noreferrer" aria-label={t("在新标签页里打开")} title={t("在新标签页里打开")}>
-            <ExternalLink size={18} strokeWidth={1.9} aria-hidden />
+        <strong className="preview-part preview-name">
+          <span>{file.name}</span>
+        </strong>
+        <div className="preview-part">
+          {tab && (
+            <a className="icon-btn" href={kind === "html" ? pageURL(url, net, true) : url} target="_blank" rel="noopener noreferrer" aria-label={t("在新标签页里打开")} title={t("在新标签页里打开")}>
+              <ExternalLink size={19} strokeWidth={1.8} aria-hidden />
+            </a>
+          )}
+          <a className="icon-btn" href={file.download} download={file.name} aria-label={save} title={save}>
+            <Download size={20} strokeWidth={1.8} aria-hidden />
           </a>
-        )}
-        <a className="icon-btn" href={file.download} download={file.name} aria-label={t("下载")} title={t("下载")}>
-          <Download size={19} strokeWidth={1.9} aria-hidden />
-        </a>
+        </div>
       </header>
       <div
         className="preview-stage"
@@ -142,6 +147,11 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
           <Suspense fallback={<p className="preview-note">{t("正在读取…")}</p>}>
             <Office key={url} file={file} kind={kind} />
           </Suspense>
+        )}
+        {!!total && total > 1 && (
+          <div className="play-pill preview-count" aria-live="polite">
+            {(at ?? 0) + 1} / {total}
+          </div>
         )}
         {prev && (
           <button type="button" className="preview-nav preview-prev glass" onClick={onPrev} aria-label={t("上一张")}>

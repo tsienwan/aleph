@@ -24,7 +24,7 @@ export function SaveButton({ kind, dir, name, title, cover, parts }: { kind: Med
   if (s?.state === "done") {
     return confirm ? (
       <button type="button" className="pill-btn pill-soft pill-danger" onClick={() => (haptic("tap"), remove(s.key), setConfirm(false))} onBlur={() => setConfirm(false)}>
-        {t("从本机删掉（{size}）", { size: humanSize(s.bytes) })}
+        {t("从本机删掉 · {size}", { size: humanSize(s.bytes) })}
       </button>
     ) : (
       <button type="button" className="pill-btn pill-soft pill-on" onClick={() => setConfirm(true)}>

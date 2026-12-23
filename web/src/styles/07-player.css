@@ -24,9 +24,17 @@
 
 /* ================= 播放页（视频）：播放器 + 环境光 + 简介 + 剧集 ================= */
 
+/* 视频页的顶栏只有“返回”：实底，不用渐隐的那一层 */
+.play-video {
+  --play-bar: 48px;
+}
+
 .play-video .play-bar {
-  border-bottom: 0;
   background: var(--bg);
+}
+
+.play-video .play-bar::before {
+  content: none;
 }
 
 .watch {
@@ -42,7 +50,7 @@
 
 .watch-stage {
   position: sticky;
-  top: calc(48px + var(--safe-t));
+  top: calc(var(--play-bar) + var(--safe-t));
   z-index: 4;
   aspect-ratio: 16 / 9;
   background: #000;
@@ -132,13 +140,6 @@
 .bill-acts .pill-btn.pill-icon {
   width: auto;
   aspect-ratio: 1;
-}
-
-.pill-btn.pill-glass {
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .pill-btn.pill-main {
@@ -363,6 +364,15 @@
     max-width: 1280px;
   }
 
+  /* 返回和播放器的左边对齐 */
+  .play-video .play-bar {
+    padding-inline: max(24px, calc(50% - 860px + 24px));
+  }
+
+  .play-video:has(.watch-single) .play-bar {
+    padding-inline: max(24px, calc(50% - 640px + 24px));
+  }
+
   .watch-stage {
     position: relative;
     top: 0;
@@ -476,12 +486,14 @@
   gap: 4px;
   height: 60px;
   padding: 0 6px 0 8px;
-  background: var(--pop);
+  background: var(--glass-2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
   border-top: 1px solid var(--line);
 }
 
 .mini.tinted {
-  background: color-mix(in srgb, var(--tint) 30%, var(--pop));
+  background: color-mix(in srgb, var(--tint) 30%, var(--glass-2));
 }
 
 .mini-video {
@@ -571,8 +583,8 @@
     padding: 0 6px 6px 0;
     overflow: hidden;
     border: 0;
-    border-radius: 12px;
-    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--line);
+    border-radius: 18px;
+    box-shadow: var(--glass-rim), var(--glass-lift);
   }
 
   .mini-video {

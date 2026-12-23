@@ -12,7 +12,7 @@ export function getTheme(): ThemeChoice {
 function apply(choice: ThemeChoice) {
   const resolved = choice === "system" ? (media.matches ? "light" : "dark") : choice;
   document.documentElement.dataset.theme = resolved;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "light" ? "#f3f6fb" : "#050506");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "light" ? "#fcfcfc" : "#161616");
 }
 
 export function setTheme(choice: ThemeChoice) {

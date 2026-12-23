@@ -403,18 +403,6 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
-/* 手机：返回 */
-.set-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin: 0 0 6px -6px;
-  padding: 6px 8px 6px 2px;
-  color: var(--text);
-  font-size: 16px;
-  text-decoration: none;
-}
-
 .set-sub .set-pane,
 .set-index {
   padding-bottom: 24px;
@@ -608,44 +596,44 @@
 }
 
 .set-theme-light {
-  background: #ffffff;
+  background: #fcfcfc;
 }
 
 .set-theme-light i {
-  background: #e6e6e9;
+  background: #e8e8e9;
 }
 
 .set-theme-light i:nth-child(1) {
-  background: #c9c9ce;
+  background: #cfcfd1;
 }
 
 .set-theme-dark {
-  background: #161618;
+  background: #161616;
 }
 
 .set-theme-dark i {
-  background: #2c2c30;
+  background: #2c2c2e;
 }
 
 .set-theme-dark i:nth-child(1) {
-  background: #48484e;
+  background: #4a4a4d;
 }
 
 /* 跟随系统：左边浅、右边深 */
 .set-theme-system {
-  background: linear-gradient(90deg, #ffffff 50%, #161618 50%);
+  background: linear-gradient(90deg, #fcfcfc 50%, #161616 50%);
 }
 
 .set-theme-system i:nth-child(1) {
-  background: linear-gradient(90deg, #c9c9ce 0 87%, #48484e 87%);
+  background: linear-gradient(90deg, #cfcfd1 0 87%, #4a4a4d 87%);
 }
 
 .set-theme-system i:nth-child(2) {
-  background: #e6e6e9;
+  background: #e8e8e9;
 }
 
 .set-theme-system i:nth-child(3) {
-  background: #2c2c30;
+  background: #2c2c2e;
 }
 
 .set-theme-name {

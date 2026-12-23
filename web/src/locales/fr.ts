@@ -349,6 +349,8 @@ const dict: Record<string, string> = {
   "error.no_preview": "Ce type de fichier ne peut pas être prévisualisé. Téléchargez-le pour l'ouvrir.",
   "下载任务：{n} 个进行中": "Téléchargements : {n} en cours",
   "等你处理：{n} 件": "À traiter : {n}",
+  "收起侧栏": "Réduire le menu",
+  "展开侧栏": "Développer le menu",
   "搜索": "Rechercher",
   "播放": "Lecture",
   "开始看": "Commencer la lecture",
@@ -622,6 +624,7 @@ const dict: Record<string, string> = {
   "改回 Lumibox 里的封面和简介": "Revenir à la jaquette et au résumé de Lumibox",
   "停止并删掉已存的部分": "Arrêter et supprimer ce qui a été enregistré",
   "正在存 {pct}%": "Enregistrement {pct} %",
+  "从本机删掉 · {size}": "Supprimer de cet appareil · {size}",
   "已存到本机": "Enregistré sur cet appareil",
   "没存完，再试一次": "Non terminé, réessayez",
   "存到本机": "Enregistrer sur l'appareil",
@@ -1617,8 +1620,6 @@ const dict: Record<string, string> = {
   "重命名话题": "Renommer le sujet",
   "error.bad_group_name": "Le nom du groupe est limité à 40 caractères.",
   "别的话题有新回复": "Nouvelle réponse dans un autre sujet",
-  "收起或展开侧栏": "Réduire ou développer le menu latéral",
-  "从本机删掉（{size}）": "Supprimer de cet appareil ({size})",
 };
 
 export default dict;

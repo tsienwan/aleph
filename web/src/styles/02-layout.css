@@ -1,6 +1,5 @@
 /* ---------- 外壳：手机上是悬浮的页签栏，宽屏上是左侧栏 ---------- */
 
-
 /* ---------- 页面 ---------- */
 
 .page {
@@ -704,8 +703,7 @@
   margin: 0;
 }
 
-.form-actions,
-.sheet-actions {
+.sheet-actions{
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -811,7 +809,27 @@
   line-height: 24px;
 }
 
+/* 目录在左边，右边是排列、下载、新建文件夹 */
+.files-bar {
+  display: flex;
+  align-items: flex-start; /* 目录折成几行时，图标留在第一行 */
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.files-bar > .crumbs {
+  flex: 1;
+  min-width: 0;
+  margin-top: 6px; /* 第一行和图标在一条中线上 */
+}
+
+.files-bar > .crumbs > a:first-child {
+  margin-left: -6px; /* 字和标题对齐；折到下一行的箭头不跟着往外凸 */
+}
+
 .crumbs a {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 2px 6px;
   border-radius: 8px;
   color: var(--dim);
@@ -828,6 +846,7 @@
   align-items: center;
   gap: 2px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .file-row,

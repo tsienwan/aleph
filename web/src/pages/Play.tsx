@@ -1,4 +1,4 @@
-import { ArrowLeft, Bookmark, ChevronDown, Headphones, List as ListIcon, Search, Settings2 } from "lucide-react";
+import { BookCopy, Bookmark, ChevronLeft, Headphones, List as ListIcon, Search, Settings2 } from "lucide-react";
 import type { Bookmark as BookmarkData } from "../components/Reader";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -18,14 +18,16 @@ import type { ReaderCtl } from "./play/parts";
 
 const readers = { comic: ComicView, novel: NovelView };
 
-// PartsSheet 是阅读页顶上“第几话”按钮打开的选集：和详情页的剧集列表一个样子，打开时滚到正在看的那一话。
+// PartsSheet 是阅读页右上角的按钮打开的选集：和详情页的剧集列表一个样子，打开时滚到正在看的那一话。
 function PartsSheet({
+  title,
   parts,
   current,
   savedIndex,
   onPick,
   onClose,
 }: {
+  title: string;
   parts: ItemData["parts"];
   current: string;
   savedIndex: number;
@@ -39,7 +41,7 @@ function PartsSheet({
   return (
     <dialog ref={ref} className="sheet reader-sheet parts-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
       <div className="sheet-body">
-        <SheetHead title={t("选集")} onClose={onClose} />
+        <SheetHead title={t("选集")} sub={title} onClose={onClose} />
         <EpisodeList parts={parts} current={current} savedIndex={savedIndex} onPick={onPick} nowLabel={t("正在看")} />
       </div>
     </dialog>
@@ -67,6 +69,7 @@ export default function Play() {
   const wanted = urlPart !== null && parts.some((p) => p.id === urlPart) ? urlPart : null;
   const part = chosen ?? wanted ?? saved?.part ?? parts[0]?.id ?? "";
   const index = parts.findIndex((p) => p.id === part);
+  const many = parts.length > 1 && index >= 0; // 不止一卷（一话）：顶上写出正在看哪一卷，右边能换
   const isPdf = /\.pdf$/i.test(part || (data?.name ?? ""));
   const View = kind === "video" ? null : isPdf ? PdfView : readers[kind as Exclude<MediaKind, "video">];
   const readKind = isPdf ? "comic" : kind; // PDF 用漫画的阅读设置
@@ -114,17 +117,25 @@ export default function Play() {
   return (
     <div className={`play play-${kind}`}>
       <header className="play-bar">
-        <button type="button" className="icon-btn" onClick={back} aria-label={t("返回")}>
-          <ArrowLeft size={20} strokeWidth={1.8} aria-hidden />
+        <button type="button" className="icon-btn" onClick={back} aria-label={t("返回")} title={t("返回")}>
+          <ChevronLeft size={24} strokeWidth={1.8} aria-hidden />
         </button>
-        <h1 className="ellipsis">{kind === "video" ? "" : (data?.title ?? name)}</h1>
-        {View && parts.length > 1 && index >= 0 && (
-          <button type="button" className="play-part" onClick={() => setSheet("parts")} aria-haspopup="dialog" aria-label={t("选集：{part}", { part: parts[index].title })}>
-            <span className="play-part-n">
-              {index + 1}/{parts.length}
-            </span>
-            <span className="ellipsis">{parts[index].title}</span>
-            <ChevronDown size={16} strokeWidth={2} aria-hidden />
+        {View && (
+          <h1 className="play-name">
+            <span className="play-title">{data?.title ?? name}</span>
+            {many && (
+              <span className="play-at">
+                <span>
+                  {index + 1}/{parts.length}
+                </span>
+                <span className="ellipsis">{parts[index].title}</span>
+              </span>
+            )}
+          </h1>
+        )}
+        {View && many && (
+          <button type="button" className="icon-btn" onClick={() => setSheet("parts")} aria-haspopup="dialog" aria-label={t("选集：{part}", { part: parts[index].title })} title={t("选集")}>
+            <BookCopy size={19} strokeWidth={1.8} aria-hidden />
           </button>
         )}
       </header>
@@ -185,6 +196,7 @@ export default function Play() {
       )}
       {sheet === "parts" && (
         <PartsSheet
+          title={data?.title ?? name}
           parts={parts}
           current={part}
           savedIndex={saved ? parts.findIndex((p) => p.id === saved.part) : -1}

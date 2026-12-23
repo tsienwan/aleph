@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Ellipsis, EyeOff, Footprints as FootIcon, In
 import { send, useGet } from "../api";
 import type { Footprints } from "../api";
 import { Act, Acts } from "../components/Acts";
+import { PageBack } from "../components/Back";
 import { Cover, detailPath } from "../components/Cover";
 import { Heat, Week, addDays, dur, kindName, monday, shortDay, streak, sum, weekTotal } from "../components/Footprints";
 import { Loading } from "../components/Loading";
@@ -41,6 +42,7 @@ export default function History() {
   if (!data)
     return error ? (
       <div className="page">
+        <PageBack />
         <p className="form-error" role="alert">
           {error}
         </p>
@@ -61,6 +63,7 @@ export default function History() {
 
   return (
     <div className="page page-history">
+      <PageBack />
       <header className="page-head">
         <h1>
           {t("足迹")}

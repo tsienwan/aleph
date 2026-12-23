@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Bell, BookOpen, BookText, Bot, ChevronLeft, Clapperboard, Download, Folder, House, Library, Menu, Search, Server, Settings as SettingsIcon } from "lucide-react";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import { Bell, BookOpen, BookText, Bot, Clapperboard, Download, Folder, House, Library, PanelLeftClose, PanelLeftOpen, Search, Server, Settings as SettingsIcon } from "lucide-react";
 import { send, useGet } from "../api";
 import type { DownloadsData, InboxData, InboxItem } from "../api";
 import { ago, k, t } from "../i18n";
+import { TopBack, backTo } from "./Back";
 import { NetBar } from "./NetBar";
 import { TopSearch } from "./TopSearch";
 import { BrandMark } from "./BrandMark";
@@ -251,8 +252,9 @@ function BellButton() {
   );
 }
 
-// Guide 是电脑上的左侧栏；收起时只剩图标。
-function Guide() {
+// Guide 是电脑上的左侧栏；收起时只剩窄窄一条。
+// 收起、展开的按钮是最下面一行，和其他几行同一个样子；两种状态下都在同一个位置，来回切换不用挪鼠标。
+function Guide({ mini, onToggle }: { mini: boolean; onToggle: () => void }) {
   const { pathname, search } = useLocation();
   const kind = new URLSearchParams(search).get("kind") ?? "video";
   const inMedia = pathname === "/media";
@@ -287,36 +289,11 @@ function Guide() {
         <SettingsIcon size={20} strokeWidth={1.8} aria-hidden />
         <span>{t("设置")}</span>
       </NavLink>
+      <button type="button" className="gi gi-fold" aria-label={mini ? t("展开侧栏") : t("收起侧栏")} title={mini ? t("展开侧栏") : undefined} aria-expanded={!mini} onClick={onToggle}>
+        {mini ? <PanelLeftOpen size={20} strokeWidth={1.8} aria-hidden /> : <PanelLeftClose size={20} strokeWidth={1.8} aria-hidden />}
+        {!mini && <span>{t("收起侧栏")}</span>}
+      </button>
     </nav>
-  );
-}
-
-// backKind 说这一页要不要返回键：不在页签里的页面要（"all"：手机和电脑都要；"mobile"：电脑的侧栏里本来就有入口，只在手机上要）。
-function backKind(pathname: string): "all" | "mobile" | null {
-  if (pathname.startsWith("/title/")) return "all";
-  if (pathname === "/history") return "all";
-  if (pathname === "/search" || pathname === "/downloads" || pathname === "/settings") return "mobile";
-  return null;
-}
-
-// BackButton 回到上一页；直接打开这一页（没有上一页）时回首页。
-function BackButton({ only }: { only: "all" | "mobile" }) {
-  const navigate = useNavigate();
-  const { key } = useLocation();
-  return (
-    <button
-      type="button"
-      className={`ib top-back${only === "mobile" ? " only-mobile" : ""}`}
-      aria-label={t("返回")}
-      title={t("返回")}
-      onClick={() => {
-        haptic("tap");
-        if (key !== "default" && window.history.length > 1) navigate(-1);
-        else navigate("/");
-      }}
-    >
-      <ChevronLeft size={24} strokeWidth={1.8} aria-hidden />
-    </button>
   );
 }
 
@@ -326,7 +303,7 @@ function BackButton({ only }: { only: "all" | "mobile" }) {
 export function Shell({ children }: { children: ReactNode }) {
   useHideOnScroll();
   const { pathname } = useLocation();
-  const back = backKind(pathname);
+  const back = backTo(pathname) !== null;
   const { now } = usePlayer();
   const shown = useTabs();
   const [mini, setMini] = useState(() => localStorage.getItem("aleph.guide") === "mini");
@@ -338,11 +315,8 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className={`shell${mini ? " guide-mini" : ""}${now ? " has-mini" : ""}`}>
       <header className="topbar">
-        <button type="button" className="ib only-desk" aria-label={t("收起或展开侧栏")} title={t("收起或展开侧栏")} onClick={toggle}>
-          <Menu size={20} strokeWidth={1.8} aria-hidden />
-        </button>
-        {back && <BackButton only={back} />}
-        <Link to="/" className={`brand${back === "all" ? " brand-back" : back ? " brand-back-mobile" : ""}`} aria-label="Aleph">
+        {back && <TopBack />}
+        <Link to="/" className={back ? "brand brand-back" : "brand"} aria-label="Aleph">
           <BrandMark size={26} />
           <span>Aleph</span>
         </Link>
@@ -350,18 +324,21 @@ export function Shell({ children }: { children: ReactNode }) {
           <TopSearch />
         </div>
         <span className="top-sp" />
-        <DownloadButton />
-        {pathname === "/" && (
-          <Link to="/settings" className="ib only-mobile" aria-label={t("设置")} title={t("设置")}>
-            <SettingsIcon size={20} strokeWidth={1.8} aria-hidden />
+        {/* 几个图标合在一个胶囊里，和页面自己的按钮分得开 */}
+        <div className="top-tools">
+          <DownloadButton />
+          {pathname === "/" && (
+            <Link to="/settings" className="ib only-mobile" aria-label={t("设置")} title={t("设置")}>
+              <SettingsIcon size={20} strokeWidth={1.8} aria-hidden />
+            </Link>
+          )}
+          <BellButton />
+          <Link to="/search" className="ib only-mobile" aria-label={t("搜索")} title={t("搜索")}>
+            <Search size={20} strokeWidth={1.8} aria-hidden />
           </Link>
-        )}
-        <BellButton />
-        <Link to="/search" className="ib only-mobile" aria-label={t("搜索")} title={t("搜索")}>
-          <Search size={20} strokeWidth={1.8} aria-hidden />
-        </Link>
+        </div>
       </header>
-      <Guide />
+      <Guide mini={mini} onToggle={toggle} />
       <main className="main">{children}</main>
       <MiniPlayer />
       <NetBar />

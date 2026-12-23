@@ -108,12 +108,14 @@ export default function Media() {
       <h1 className="page-title only-desk">{t(kind.label)}</h1>
       <div className="chips-bar chips-sticky">
         <Chips<string> value={`f:${filter}`} onChange={onChip} options={options} />
-        <button type="button" className="ib" onClick={() => openRandom(kind.key)} aria-label={t("随便挑一部")} title={t("随便挑一部")} aria-haspopup="dialog">
-          <Dices size={20} strokeWidth={1.8} aria-hidden />
-        </button>
-        <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
-          <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
-        </button>
+        <div className="tool-set">
+          <button type="button" className="ib" onClick={() => openRandom(kind.key)} aria-label={t("随便挑一部")} title={t("随便挑一部")} aria-haspopup="dialog">
+            <Dices size={20} strokeWidth={1.8} aria-hidden />
+          </button>
+          <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
+            <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
+          </button>
+        </div>
       </div>
       {error && (
         <div className="card card-note card-note-icon alert" role="alert">
