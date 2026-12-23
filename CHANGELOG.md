@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.7.0 (2026-12-23)
+
+- Files Hermes makes for you now appear in the chat. Images show at once; PDF, PowerPoint, Word, spreadsheet, CSV, Markdown and text files open in a viewer and can be downloaded. Aleph keeps its own copy, so they stay available after Hermes cleans up. Up to 10 files per reply, 20 MB in total. Fetching them takes one or two short extra model calls; it works with Hermes only.
+- On wide screens, chats and settings now line up with the search box instead of sitting to the left.
+- Accent colors are now small preview cards, each drawn in its own color.
+- Hermes, OpenClaw, Codex, Hostower and Lumibox use their official logos.
+- Fixed numbered lists in replies restarting at 1 after a blank line, and nested bullets shown as plain dashes.
+- Fixed the bottom of large images being cut off in the viewer.
+
 ## v0.6.0 (2026-12-23)
 
 - New **Hosts** switch in **Settings → General**. While it's off, the Hosts tab, the Hostower settings, alerts and approval reminders are hidden, and Aleph stops contacting Hostower. New installs start with it off; if you're already connected to Hostower, nothing changes after the update.
