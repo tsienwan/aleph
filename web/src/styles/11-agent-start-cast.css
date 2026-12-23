@@ -430,3 +430,76 @@
   border-radius: 14px;
 }
 
+/* 服务的官方标志（components/Logos.tsx）：原图原色，不跟着文字、选中和悬停变色 */
+.logo {
+  display: block;
+  flex: none;
+  width: var(--logo);
+  height: var(--logo);
+  object-fit: contain;
+}
+
+/* 自带底色的（Hermes、Codex）切成圆角方块，外面一条很淡的边：白底在浅色页面上、黑底在深色页面上才看得出轮廓。
+   圆角不能小于 23%，Hermes 的原图四角到那里是透明的。 */
+.logo-full {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26%;
+}
+
+.logo-full img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.logo-full::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+/* 小方块里：自带底色的铺满，没有底色的放在浅底上占八成左右 */
+.set-tile > .logo {
+  width: 80%;
+  height: 80%;
+}
+
+/* 灯塔两边是淡出的光、方块四周原图留了白，放大一点看着才和龙虾一样大 */
+.set-tile > .logo-wide {
+  width: 90%;
+  height: 90%;
+}
+
+.set-tile:has(> .logo-full) {
+  background: none;
+}
+
+.set-tile > .logo-full {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+/* 灯塔的配色和 Hostower 页面上一样，跟着 Aleph 的深浅色走 */
+.logo-tower {
+  --tw-tower: #f5f5f7;
+  --tw-lamp: #ffd60a;
+  --tw-beam: #ffd60a;
+  --tw-beam-a: 0.75;
+  --tw-wave: #2997ff;
+  --tw-wave-a: 0.55;
+  --tw-sea: #0a84ff;
+}
+
+:root[data-theme="light"] .logo-tower {
+  --tw-tower: #1d1d1f;
+  --tw-lamp: #ffcc00;
+  --tw-beam: #ffb800;
+  --tw-beam-a: 0.6;
+  --tw-wave: #5ea8ff;
+  --tw-wave-a: 1;
+}
+

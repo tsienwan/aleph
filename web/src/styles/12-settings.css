@@ -484,14 +484,9 @@
   border-radius: 7px;
 }
 
-.set-nav-item .set-tile svg {
+.set-nav-item .set-tile > .lucide {
   width: 15px;
   height: 15px;
-}
-
-.set-nav-item .set-tile .logo {
-  width: 18px;
-  height: 18px;
 }
 
 .set-nav-label {
