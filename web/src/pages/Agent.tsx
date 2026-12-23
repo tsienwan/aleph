@@ -349,7 +349,7 @@ export default function Agent() {
             <div className="thread">
               {(opening || (nobody && !hs.agents && !hs.trouble)) && !problem && <Loading />}
               {fresh && <Welcome agent={viaHo && peer ? peerName(peer, hs.agents) : AGENT_NAMES[agent]} remote={viaHo} onPick={(text) => setSeed({ text, n: Date.now() })} />}
-              {nobody && (hs.agents || hs.trouble) && <p className="ho-nobody">{hs.agents ? t("Hostower 上没有在线的助手，现在开不了新对话。") : `${t("没读到 Hostower 上有哪些助手。")}${hs.trouble}`}</p>}
+              {nobody && (hs.agents || hs.trouble) && <p className="ho-nobody">{hs.agents ? (hs.agents.length ? t("Hostower 上没有在线的助手，现在开不了新对话。") : t("Hostower 里还没有能选的助手。先到它的“Agent 协作 → 助手团队”里登记一个。")) : `${t("没读到 Hostower 上有哪些助手。")}${hs.trouble}`}</p>}
               <HostowerThread hs={hs} />
               <DraftSlot.Provider value={slotFor(false)}>
                 <MadeSlot.Provider value={madeSlot}>

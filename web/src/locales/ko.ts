@@ -563,6 +563,7 @@ const dict: Record<string, string> = {
   "主 Agent": "메인 Agent",
   "Hostower 上还没有能聊的助手。": "Hostower에 대화할 수 있는 에이전트가 아직 없어요.",
   "Hostower 上没有在线的助手，现在开不了新对话。": "Hostower에 온라인 에이전트가 없어 지금은 새 대화를 시작할 수 없어요.",
+  "Hostower 里还没有能选的助手。先到它的“Agent 协作 → 助手团队”里登记一个。": "Hostower에 고를 수 있는 에이전트가 아직 없어요. Hostower의 'Agent 협업 → 어시스턴트 팀'에서 먼저 등록하세요.",
   "自己加的接口": "직접 추가한 API",
   "订阅登录": "구독 로그인",
   "免登录": "로그인 없음",

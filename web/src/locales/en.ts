@@ -622,6 +622,7 @@ const en: Record<string, string> = {
   "主 Agent": "Lead agent",
   "Hostower 上还没有能聊的助手。": "No agents to chat with on Hostower yet.",
   "Hostower 上没有在线的助手，现在开不了新对话。": "No agents are online in Hostower, so you can't start a new chat right now.",
+  "Hostower 里还没有能选的助手。先到它的“Agent 协作 → 助手团队”里登记一个。": "There are no agents to pick in Hostower yet. Register one there under Agent collaboration → Agent team.",
   "自己加的接口": "Custom endpoint",
   "订阅登录": "Subscription",
   "免登录": "No sign-in",

@@ -563,6 +563,7 @@ const dict: Record<string, string> = {
   "主 Agent": "Haupt-Agent",
   "Hostower 上还没有能聊的助手。": "In Hostower gibt es noch keine Agenten zum Chatten.",
   "Hostower 上没有在线的助手，现在开不了新对话。": "In Hostower ist kein Agent online, daher geht gerade kein neuer Chat.",
+  "Hostower 里还没有能选的助手。先到它的“Agent 协作 → 助手团队”里登记一个。": "In Hostower gibt es noch keinen Agenten zur Auswahl. Trage dort unter Agent-Kollaboration → Assistenten-Team einen ein.",
   "自己加的接口": "Eigener Endpunkt",
   "订阅登录": "Abo-Anmeldung",
   "免登录": "Ohne Anmeldung",
