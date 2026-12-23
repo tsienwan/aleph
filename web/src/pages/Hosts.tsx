@@ -1,9 +1,10 @@
-import { ChevronDown, ClipboardList, ExternalLink, Plus, RefreshCw, Send, Server } from "lucide-react";
+import { ChevronDown, ClipboardList, ExternalLink, Plus, RefreshCw, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { get, send, useBoot } from "../api";
 import type { Classified, Host, HostTask, HostsData } from "../api";
 import { HostCard, Summary, sortHosts } from "../components/HostRow";
+import { HostowerLogo } from "../components/Logos";
 import { SheetHead } from "../components/Reader";
 import { Empty, Page, Section } from "../components/ui";
 import { haptic } from "../haptics";
@@ -324,7 +325,7 @@ export default function Hosts() {
   if (boot && !connected) {
     return (
       <Page title={t("主机")}>
-        <Empty icon={Server} to="/settings/hostower" title={t("还没有连接 Hostower")} hint={t("在设置里填 Hostower 的地址和令牌：指标令牌用来看主机状态，MCP 令牌用来派任务。")} action={t("去设置")} />
+        <Empty icon={HostowerLogo} to="/settings/hostower" title={t("还没有连接 Hostower")} hint={t("在设置里填 Hostower 的地址和令牌：指标令牌用来看主机状态，MCP 令牌用来派任务。")} action={t("去设置")} />
       </Page>
     );
   }

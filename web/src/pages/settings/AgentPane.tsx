@@ -1,9 +1,10 @@
-import { Bot, ChevronRight, FileCode, KeyRound, Sparkles, SquareTerminal } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ChevronRight, FileCode, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
 import type { CodexNode } from "../../api";
 import { sandboxName } from "../../components/Diagnostics";
+import { CodexLogo, HermesLogo, OpenClawLogo } from "../../components/Logos";
+import type { IconType } from "../../components/Logos";
 import { CopyButton } from "../../components/Markdown";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
@@ -24,7 +25,7 @@ interface AgentSpec {
   kind: "hermes" | "openclaw" | "codex";
   hostower: boolean; // 能不能让 Hostower 一键开好
   name: string;
-  icon: LucideIcon;
+  icon: IconType;
   urlLabel: string;
   keyLabel: string;
   urlPlaceholder: string;
@@ -92,7 +93,7 @@ function clawSnippet(raw: string, token: string): { url: string; text: string } 
 export const hermesSpec = (): AgentSpec => ({
   kind: "hermes",
   name: "Hermes",
-  icon: Bot,
+  icon: HermesLogo,
   urlLabel: t("接口地址"),
   keyLabel: t("接口密钥"),
   hostower: true,
@@ -120,7 +121,7 @@ export const hermesSpec = (): AgentSpec => ({
 export const clawSpec = (): AgentSpec => ({
   kind: "openclaw",
   name: "OpenClaw",
-  icon: Sparkles,
+  icon: OpenClawLogo,
   urlLabel: t("网关地址"),
   keyLabel: t("网关令牌"),
   hostower: true,
@@ -166,7 +167,7 @@ export const codexSpec = (): AgentSpec => ({
   kind: "codex",
   hostower: false,
   name: "Codex",
-  icon: SquareTerminal,
+  icon: CodexLogo,
   urlLabel: t("节点地址"),
   keyLabel: t("访问密钥"),
   urlPlaceholder: "http://127.0.0.1:7690",

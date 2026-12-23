@@ -1,5 +1,4 @@
 import { Bookmark, Clapperboard, BookOpen, BookText, CloudDownload, Dices, FilePenLine, Folder, Footprints as FootIcon, House, MessageSquare, Moon, Plus, Search, Server, Settings as SettingsIcon, Sun } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
@@ -11,6 +10,7 @@ import { shownSections } from "../pages/settings/sections";
 import { setTheme } from "../theme";
 import { Cover, detailPath, sub } from "./Cover";
 import { kindName } from "./Footprints";
+import type { IconType } from "./Logos";
 import { openRandom } from "./RandomPick";
 
 // 快速打开：边打字边列出对得上的作品、会话、主机、页面和设置项，点一下（或上下键加回车）直接过去。
@@ -20,7 +20,7 @@ export interface QuickEntry {
   key: string;
   label: string;
   sub?: string;
-  icon: LucideIcon;
+  icon: IconType;
   item?: Item; // 作品：前面显示封面
   run: () => void;
 }
@@ -72,7 +72,7 @@ export function useQuick(q: string, on = true): QuickGroup[] {
   return useMemo(() => {
     const go = (to: string) => () => navigate(to);
     const light = document.documentElement.dataset.theme === "light";
-    const page = (key: string, label: string, icon: LucideIcon, to: string): QuickEntry => ({ key, label, icon, run: go(to) });
+    const page = (key: string, label: string, icon: IconType, to: string): QuickEntry => ({ key, label, icon, run: go(to) });
     const common: QuickEntry[] = [
       page("new", t("新对话"), Plus, "/agent?c=new"),
       { key: "random", label: t("随便挑一部"), icon: Dices, run: () => openRandom() },

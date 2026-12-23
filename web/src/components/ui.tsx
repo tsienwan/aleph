@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import { haptic } from "../haptics";
 import { Link, useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { t } from "../i18n";
+import type { IconType } from "./Logos";
 
 // Page 是每个页面的外框：标题、右上角的动作和内容。
 export function Page({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
@@ -35,7 +35,7 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
 }
 
 // Empty 是还没有内容时的占位：说明缺什么，并给出去设置的入口。
-export function Empty({ icon: Icon, title, hint, to = "/settings/lumibox", action }: { icon: LucideIcon; title: string; hint: string; to?: string; action?: string }) {
+export function Empty({ icon: Icon, title, hint, to = "/settings/lumibox", action }: { icon: IconType; title: string; hint: string; to?: string; action?: string }) {
   return (
     <div className="empty">
       <Icon size={34} strokeWidth={1.5} aria-hidden />

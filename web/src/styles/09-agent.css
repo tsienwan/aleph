@@ -1102,6 +1102,10 @@
   color: var(--acc-text);
 }
 
+.mpick-opt > .logo {
+  color: inherit;
+}
+
 .mpick-opt-text {
   display: grid;
   flex: 1;

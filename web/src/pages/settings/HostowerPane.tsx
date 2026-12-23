@@ -1,7 +1,8 @@
-import { ChevronRight, KeyRound, LoaderCircle, Server } from "lucide-react";
+import { ChevronRight, KeyRound, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
 import type { HostowerSettings } from "../../api";
+import { HostowerLogo } from "../../components/Logos";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { Pill } from "../../components/ui";
 import { t } from "../../i18n";
@@ -120,7 +121,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
       <>
         <div className="set-group">
           <div className="set-row set-state">
-            <Tile icon={Server} />
+            <Tile icon={HostowerLogo} />
             <span className="row-text">
               <strong>Hostower</strong>
               <span>{t("连上之后能看主机、派任务")}</span>
@@ -146,7 +147,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
   return (
     <>
       <ServiceHead
-        icon={Server}
+        icon={HostowerLogo}
         title={conf.url}
         onEdit={edit}
         facts={<Status ok>{t("已连接")}</Status>}
@@ -301,7 +302,7 @@ export function HostowerRow({
   return (
     <>
       <button type="button" className="set-row set-row-btn" disabled={state !== "idle"} onClick={() => (known ? start(known) : setAsking(true))}>
-        <Tile icon={Server} />
+        <Tile icon={HostowerLogo} />
         <span className="row-text">
           <strong>
             {t("用 Hostower 一键开启")}

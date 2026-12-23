@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Brain, Check, ChevronDown, Clapperboard, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, Brain, Check, ChevronDown, Clapperboard, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AgentKind, Attachment, ModelOptions, ModelPick } from "../../api";
@@ -8,6 +8,8 @@ import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
 import { takeHandoff } from "../../companion/talk";
 import { FilePick } from "../../components/FilePick";
+import { CodexLogo, HermesLogo, OpenClawLogo } from "../../components/Logos";
+import type { IconType } from "../../components/Logos";
 import { useFit } from "../../components/fit";
 import { Sheet, toast } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
@@ -94,9 +96,10 @@ function Menu({ label, icon, value, className = "", children }: { label: string;
   );
 }
 
-function Option({ on, title, hint, onPick }: { on: boolean; title: string; hint?: string; onPick: () => void }) {
+function Option({ on, title, hint, icon: Icon, onPick }: { on: boolean; title: string; hint?: string; icon?: IconType; onPick: () => void }) {
   return (
     <button type="button" role="menuitemradio" aria-checked={on} className={`mpick-opt ${on ? "mpick-on" : ""}`} onClick={onPick}>
+      {Icon && <Icon size={18} aria-hidden />}
       <span className="mpick-opt-text">
         <span className="ellipsis">{title}</span>
         {hint && <small className="ellipsis">{hint}</small>}
@@ -111,6 +114,7 @@ function shortModel(m: string): string {
 }
 
 export const AGENT_NAMES: Record<AgentKind, string> = { hermes: "Hermes", openclaw: "OpenClaw", codex: "Codex" };
+const AGENT_LOGOS: Record<AgentKind, IconType> = { hermes: HermesLogo, openclaw: OpenClawLogo, codex: CodexLogo };
 
 // 按现在几点打招呼。
 function greeting(): string {
@@ -183,6 +187,7 @@ export function Composer({
   onDraft: (p: Platform | "") => void;
   stage?: ReactNode; // 站在输入框上沿的小葵（关掉时没有）
 }) {
+  const AgentLogo = AGENT_LOGOS[agent];
   const [text, setText] = useState(takeHandoff);
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -321,12 +326,13 @@ export function Composer({
           <Paperclip size={18} aria-hidden />
         </FilePick>
         {agents.length > 1 && (
-          <Menu label={t("选择 Agent")} icon={<Bot size={14} aria-hidden />} value={AGENT_NAMES[agent]}>
+          <Menu label={t("选择 Agent")} icon={<AgentLogo size={14} aria-hidden />} value={AGENT_NAMES[agent]}>
             {(close) =>
               agents.map((a) => (
                 <Option
                   key={a}
                   on={a === agent}
+                  icon={AGENT_LOGOS[a]}
                   title={AGENT_NAMES[a]}
                   onPick={() => {
                     onAgent(a);

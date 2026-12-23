@@ -487,6 +487,11 @@
   height: 15px;
 }
 
+.set-nav-item .set-tile .logo {
+  width: 18px;
+  height: 18px;
+}
+
 .set-nav-label {
   flex: 1;
   min-width: 0;

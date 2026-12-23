@@ -1,9 +1,10 @@
-import { FolderOpen, HardDrive, Plus, X } from "lucide-react";
+import { FolderOpen, Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { send } from "../../api";
 import type { MediaKind, SettingsData } from "../../api";
 import { DirPicker } from "../../components/DirPicker";
+import { LumiboxLogo } from "../../components/Logos";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { Danger, ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Tile, dirCount, libraries } from "./parts";
@@ -113,7 +114,7 @@ export function LumiboxPane({
   return (
     <>
       <ServiceHead
-        icon={HardDrive}
+        icon={LumiboxLogo}
         title={lb.url}
         onEdit={() => setEditing(true)}
         facts={

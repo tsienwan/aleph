@@ -1,5 +1,6 @@
-import { Activity, Archive, Bell, BookHeart, Bot, CircleArrowUp, Globe, HardDrive, PackageSearch, Server, ShieldCheck, SlidersHorizontal, Smile, Sparkles, SquareTerminal } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Activity, Archive, Bell, BookHeart, CircleArrowUp, Globe, PackageSearch, ShieldCheck, SlidersHorizontal, Smile } from "lucide-react";
+import { CodexLogo, HermesLogo, HostowerLogo, LumiboxLogo, OpenClawLogo } from "../../components/Logos";
+import type { IconType } from "../../components/Logos";
 import { t } from "../../i18n";
 
 // 设置页有哪几项：设置页的目录和“快速打开”都用这一份。
@@ -23,7 +24,7 @@ export type SectionId =
 
 export interface SectionDef {
   id: SectionId;
-  icon: LucideIcon;
+  icon: IconType;
   group: (hosts: boolean) => string | null;
   label: () => string;
   lead?: () => string;
@@ -61,7 +62,7 @@ const sections: SectionDef[] = [
   },
   {
     id: "lumibox",
-    icon: HardDrive,
+    icon: LumiboxLogo,
     group: () => t("媒体"),
     label: () => "Lumibox",
     lead: () => t("视频、漫画、小说和文件页的内容都从这里来。"),
@@ -83,28 +84,28 @@ const sections: SectionDef[] = [
   },
   {
     id: "hermes",
-    icon: Bot,
+    icon: HermesLogo,
     group: agents,
     label: () => "Hermes",
     lead: () => t("接上以后就能在 Agent 页和 Hermes 聊天；它要做危险的事时会先停下来问你。"),
   },
   {
     id: "openclaw",
-    icon: Sparkles,
+    icon: OpenClawLogo,
     group: agents,
     label: () => "OpenClaw",
     lead: () => t("接上以后就能在 Agent 页和 OpenClaw 聊天。它的对话接口不报告工具进度，也不能在 Aleph 里审批。"),
   },
   {
     id: "codex",
-    icon: SquareTerminal,
+    icon: CodexLogo,
     group: agents,
     label: () => "Codex",
     lead: () => t("经 Aleph 节点和另一台机器上的 Codex 聊天：能看到它跑的命令和改的文件，能随时停下。"),
   },
   {
     id: "hostower",
-    icon: Server,
+    icon: HostowerLogo,
     group: agents,
     label: () => "Hostower",
     lead: () => t("看主机状态，也能派任务；派出去的命令照常由 Hostower 判级，Aleph 不能批准任何请求。"),

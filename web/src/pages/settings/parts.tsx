@@ -2,6 +2,7 @@ import { BookOpen, FileText, Film } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { MediaKind } from "../../api";
+import type { IconType } from "../../components/Logos";
 import { k, t } from "../../i18n";
 import type { ThemeChoice } from "../../theme";
 
@@ -31,7 +32,7 @@ export function dirCount(n: number): string {
 
 // ---------- 小零件 ----------
 
-export function Tile({ icon: Icon, big }: { icon: LucideIcon; big?: boolean }) {
+export function Tile({ icon: Icon, big }: { icon: IconType; big?: boolean }) {
   return (
     <span className={big ? "set-tile set-tile-big" : "set-tile"} aria-hidden>
       <Icon size={big ? 26 : 18} strokeWidth={1.8} />
@@ -68,7 +69,7 @@ export function ServiceHead({
   facts,
   onEdit,
 }: {
-  icon: LucideIcon;
+  icon: IconType;
   title: string;
   facts: ReactNode;
   onEdit?: () => void;
