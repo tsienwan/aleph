@@ -46,7 +46,7 @@ function HostsGroup() {
         <div className="set-row">
           <span className="row-text">
             <strong>{t("主机")}</strong>
-            <span>{t("连上 Hostower，看服务器状态、派任务、收告警。关着时，相关的页签、设置和提醒都收起来。")}</span>
+            <span>{t("连上 Hostower，看服务器状态、派任务、收告警、接那边的会话。关着时，相关的页签、设置和提醒都收起来。")}</span>
           </span>
           <Switch on={on} label={t("主机")} disabled={busy} onChange={change} />
         </div>
@@ -54,7 +54,7 @@ function HostsGroup() {
           <Link to="/settings/hostower" className="set-row set-row-link">
             <span className="row-text">
               <strong>{t("连接 Hostower")}</strong>
-              <span>{t("要用到两个令牌，都在 Hostower 的网页上签发")}</span>
+              <span>{t("有三种令牌，用哪样填哪个，都在 Hostower 的网页上签发")}</span>
             </span>
             <ChevronRight size={18} aria-hidden className="set-chev" />
           </Link>

@@ -11,8 +11,8 @@ import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, rando
 
 type HostowerConf = HostowerSettings["hostower"];
 
-// HostowerPane 连接 Hostower。两个令牌分别管两件事，都只在 Hostower 的网页上由所有者签发：
-// 指标令牌只能读主机状态；MCP 令牌能提交命令，但不能批准任何请求。
+// HostowerPane 连接 Hostower。三个令牌各管一件事，都只在 Hostower 的网页上由所有者签发：
+// 指标令牌只能读主机状态；MCP 令牌能提交命令；会话令牌能看“Agent 协作”里的会话、接着说。哪个都不能批准请求。
 export function HostowerPane({ onSaved }: { onSaved: () => void }) {
   const loaded = useGet<HostowerSettings>("/settings/hostower");
   const [saved, setSaved] = useState<HostowerConf | null>(null);
@@ -21,6 +21,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
   const [url, setUrl] = useState("");
   const [metrics, setMetrics] = useState("");
   const [mcp, setMcp] = useState("");
+  const [chat, setChat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +33,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
       setEditing(false);
       setMetrics("");
       setMcp("");
+      setChat("");
       onSaved();
     } catch (err) {
       fail((err as Error).message);
@@ -44,10 +46,16 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
     setUrl(conf.url);
     setMetrics("");
     setMcp("");
+    setChat("");
     setError(null);
     setEditing(true);
   };
   const same = conf.connected && url === conf.url;
+  const fields = [
+    { label: t("指标令牌（看主机状态）"), hint: "htm_…", has: conf.metrics, value: metrics, set: setMetrics, note: t("只能读主机状态。") },
+    { label: t("MCP 令牌（派任务）"), hint: t("可以不填"), has: conf.mcp, value: mcp, set: setMcp, note: t("提交命令，建议新建一个专门给 Aleph 用。") },
+    { label: t("会话令牌（接会话）"), hint: "htc_…", has: conf.chats, value: chat, set: setChat, note: t("看 Hostower 里和助手的会话、接着说。在 Hostower 的“设置 → 安全 → 会话接入”里签发。") },
+  ];
   const sheet = editing && (
     <Sheet title={t("连接 Hostower")} keep onClose={() => setEditing(false)}>
       <form
@@ -59,6 +67,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
               url,
               metrics_token: metrics,
               mcp_token: mcp,
+              chat_token: chat,
             }),
           );
         }}
@@ -77,35 +86,21 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
             onChange={(e) => setUrl(e.target.value)}
           />
         </label>
-        <div className="set-fields">
-          <label className="field">
-            <span>{t("指标令牌（看主机状态）")}</span>
+        {fields.map((f) => (
+          <label key={f.label} className="field">
+            <span>{f.label}</span>
             <input
               type="password"
               autoComplete="off"
               spellCheck={false}
-              placeholder={same && conf.metrics ? t("不填就沿用已保存的") : "htm_…"}
-              value={metrics}
-              onChange={(e) => setMetrics(e.target.value)}
+              placeholder={same && f.has ? t("不填就沿用已保存的") : f.hint}
+              value={f.value}
+              onChange={(e) => f.set(e.target.value)}
             />
+            <small>{f.note}</small>
           </label>
-          <label className="field">
-            <span>{t("MCP 令牌（派任务）")}</span>
-            <input
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={same && conf.mcp ? t("不填就沿用已保存的") : t("可以不填")}
-              value={mcp}
-              onChange={(e) => setMcp(e.target.value)}
-            />
-          </label>
-        </div>
-        <p className="set-note">
-          {t(
-            "至少填一个：指标令牌只能读主机状态；MCP 令牌用来派任务，建议新建一个专门给 Aleph 用。令牌加密保存在 Aleph 的后端，浏览器之后拿不到它们。",
-          )}
-        </p>
+        ))}
+        <p className="set-note">{t("至少填一个令牌，哪个都不能批准请求。令牌加密保存在 Aleph 的后端，浏览器之后拿不到它们。")}</p>
         <ErrorLine error={error} />
         <FormActions
           busy={busy}
@@ -124,7 +119,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
             <Tile icon={HostowerLogo} />
             <span className="row-text">
               <strong>Hostower</strong>
-              <span>{t("连上之后能看主机、派任务")}</span>
+              <span>{t("连上之后能看主机、派任务、接着聊那边的会话")}</span>
             </span>
             <Status ok={false}>{t("未连接")}</Status>
           </div>
@@ -135,7 +130,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
             <Tile icon={KeyRound} />
             <span className="row-text">
               <strong>{t("填地址和令牌")}</strong>
-              <span>{t("要用到两个令牌，都在 Hostower 的网页上签发")}</span>
+              <span>{t("有三种令牌，用哪样填哪个，都在 Hostower 的网页上签发")}</span>
             </span>
             <ChevronRight size={18} aria-hidden className="set-chev" />
           </button>
@@ -167,6 +162,13 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
             <span>{t("MCP 令牌，不能批准")}</span>
           </span>
           <Pill ok={conf.mcp}>{conf.mcp ? t("已填") : t("没填")}</Pill>
+        </div>
+        <div className="set-row">
+          <span className="row-text">
+            <strong>{t("会话")}</strong>
+            <span>{t("会话令牌，不能批准")}</span>
+          </span>
+          <Pill ok={conf.chats}>{conf.chats ? t("已填") : t("没填")}</Pill>
         </div>
       </div>
       {conf.metrics && <Alerts rev={saved ? 1 : 0} />}

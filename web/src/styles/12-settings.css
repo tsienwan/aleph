@@ -218,6 +218,13 @@
   background: var(--field);
 }
 
+/* 输入框下面的一句说明：这一项管什么、从哪来 */
+.set-form .field > small {
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 .set-fields {
   display: grid;
   gap: 16px;

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { t, tError } from "./i18n";
 import { suspect, useNetRev } from "./net";
 
-export type ServiceKey = "lumibox" | "hostower" | "hermes" | "openclaw" | "codex" | "sunny" | "sunny_eye";
+export type ServiceKey = "lumibox" | "hostower" | "hostower_chats" | "hermes" | "openclaw" | "codex" | "sunny" | "sunny_eye";
 export type MediaKind = "video" | "comic" | "novel";
 
 // 启动信息。没登录时只有前三项。
@@ -231,7 +231,7 @@ export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export interface HostowerSettings {
-  hostower: { connected: boolean; url: string; metrics: boolean; mcp: boolean };
+  hostower: { connected: boolean; url: string; metrics: boolean; mcp: boolean; chats: boolean };
 }
 
 export interface HostDisk {
