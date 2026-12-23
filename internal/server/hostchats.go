@@ -303,7 +303,7 @@ type linkFile struct {
 	at             time.Time
 }
 
-// linkFiles 是刚从 Hostower 取来的文件，只在内存里，linkFileTTL 以后丢掉。
+// linkFiles 是刚从 Hostower 取来的文件（chat.pages 用它放正在预览的网页代码），只在内存里，linkFileTTL 以后丢掉。
 // 看一个文件浏览器会来问好几次（先问类型，再取内容；放视频时一段一段地取），不能每次都让 Hostower 到主机上重读一遍。
 type linkFiles struct {
 	mu   sync.Mutex
@@ -394,6 +394,10 @@ func (h *ho) linkFile(w http.ResponseWriter, r *http.Request) {
 	if q.Get("info") == "1" {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, map[string]any{"name": f.name, "size": len(f.data), "type": f.typ})
+		return
+	}
+	if f.typ == "text/html" && q.Has("page") {
+		servePage(w, r, f.name, f.data)
 		return
 	}
 	fileHeaders(w.Header(), f.name, f.typ)

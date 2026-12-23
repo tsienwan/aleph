@@ -26,12 +26,13 @@ import (
 // 文件在 Hermes 那台机器上，回答里只有路径，它的接口服务又没有下载文件的接口。能带出内容的只有一处：
 // 单独问一句时（hermes.Ask），最终回答里的 MEDIA:<图片路径> 会换成图片内容，每张不超过 5 MB。所以这样取：
 //   - 图片：让它原样回一行 MEDIA:<路径>，不用工具；
-//   - 别的文件和取不到的图片：让它运行一条固定的命令，把文件分段复制到它自己的临时目录、每段的名字以 .png 结尾，
-//     再把命令的输出原样回来。这里按段拼回原来的内容，核对大小，再按实际内容认类型。
+//   - 别的文件、隐藏目录里的图片（Hermes 不直接交出那里的）和前一步没取到的图片：让它运行一条固定的命令，
+//     把文件分段复制到它自己的临时目录、每段的名字以 .png 结尾，再把命令的输出原样回来。这里按段拼回原来的内容，核对大小，再按实际内容认类型。
 //
 // 取来的存成附件，以后看的都是 Aleph 这一份，Hermes 清掉临时文件也不影响。
 //
-// 能取的只有这个会话的回答里写过的路径（takeMade 找出来、记在消息的 Made 里），而且只限 madeExt 这些给人看的类型；
+// 能取的只有这个会话的回答里写过的路径（takeMade 找出来、记在消息的 Made 里）：带 MEDIA 记号的什么类型都行，
+// 只写了路径的限 madeExt 这些给人看的类型；放密钥的地方和系统目录都不取（okPath）。
 // 页面只能说“取这条回答里的这一个”，不能自己给路径。
 
 const (
@@ -42,26 +43,41 @@ const (
 )
 
 // madeGuide 告诉 Hermes 怎么把文件交给你。它的接口服务默认会对模型说“只写路径就行”，这里要更明确的记号。
-const madeGuide = "这个界面能直接显示文件。你做好了要交给用户看的文件（图片、PDF、PPT、Word、表格、文本等），" +
-	"就在回答最后给每个文件单独写一行 MEDIA:/绝对路径，不用再讲路径在哪。只是提到、不打算交给用户的文件不要这样写。"
+const madeGuide = "这个界面能直接显示文件。你做好了要交给用户看的文件（图片、PDF、PPT、Word、表格、网页、文本等），" +
+	"就在回答最后给每个文件单独写一行 MEDIA:/绝对路径，不用再讲路径在哪。只是提到、不打算交给用户的文件不要这样写。" +
+	"网页做成单个 .html 文件，样式、脚本和图片都写在里面，不引用别处的文件和网址。"
 
-const madeExt = `(?:png|jpe?g|gif|webp|bmp|svg|pdf|pptx?|docx?|xlsx?|csv|tsv|md|markdown|txt|html?|zip|epub|mp3|wav|m4a|ogg|mp4|webm|mov)`
+// showExt 是图片、文档、音频和视频，madeExt 再加上给人看的文本和压缩包。
+const (
+	showExt = `png|jpe?g|gif|webp|bmp|avif|svg|pdf|pptx?|docx?|xlsx?|epub|mp3|wav|m4a|ogg|opus|flac|aac|mp4|m4v|webm|mov|mkv`
+	madeExt = `(?:` + showExt + `|csv|tsv|md|markdown|txt|html?|zip)`
+)
 
 var (
-	mediaRe = regexp.MustCompile("(?i)[`\"'*_]{0,3}MEDIA:[ \\t]*(?:\"([^\"\\n]+)\"|'([^'\\n]+)'|`([^`\\n]+)`|((?:~/|/)[^\\n`\"'<>|]*?\\." + madeExt + ")\\b)[`\"'*_]{0,3}")
+	// 记号后面的路径：引号里的整个算；认得的扩展名可以带空格；别的到空白或标点为止
+	mediaRe = regexp.MustCompile("(?i)[`\"'*_]{0,3}MEDIA:[ \\t]*(?:\"([^\"\\n]+)\"|'([^'\\n]+)'|`([^`\\n]+)`|((?:~/|/)[^\\n`\"'<>|]*?\\." + madeExt + ")\\b|((?:~/|/)[^\\s`\"'<>|()（）\\[\\]【】，。；、*]+))[`\"'*_]{0,3}")
+	firstRe = regexp.MustCompile(`^\S+\.[A-Za-z][A-Za-z0-9]{0,9}[ \t]`)
 	mdRe    = regexp.MustCompile(`(?i)(!?)\[([^\]\n]*)\]\(<?(?:file://|sandbox:)?((?:~/|/)[^)\n<>]*?\.` + madeExt + `)>?\)`)
 	tickRe  = regexp.MustCompile("(?i)`((?:~/|/)[^`\\n]*?\\." + madeExt + ")`")
 	bareRe  = regexp.MustCompile("(?i)(?:^|file://|[\\s`\"'(（\\[【：:，,、。*])((?:~/|/[^/\\s`\"'<>()（）\\[\\]【】，。；、|:*])[^\\s`\"'<>()（）\\[\\]【】，。；、|*]*?\\." + madeExt + ")\\b")
 	extRe   = regexp.MustCompile(`(?i)\.` + madeExt + `$`)
+	showRe  = regexp.MustCompile(`(?i)\.(?:` + showExt + `)$`)
 	fenceRe = regexp.MustCompile("(?ms)^[ \\t]*(```|~~~).*?(?:^[ \\t]*(?:```|~~~)[ \\t]*$|\\z)")
 	blankRe = regexp.MustCompile(`\n{3,}`)
 )
 
-// 不取的地方：系统目录。家目录里的密钥、登录信息都在以点开头的目录里，由 okPath 另外挡掉。
-var madeDenied = []string{"/etc", "/proc", "/sys", "/dev", "/boot", "/run", "/var/log", "/var/lib", "/var/run"}
+// 不取的地方：系统目录、家目录里专门放密钥和登录信息的目录，还有名字一看就是密钥、登录信息的文件。
+var (
+	madeDenied = []string{"/etc", "/proc", "/sys", "/dev", "/boot", "/run", "/var/log", "/var/lib", "/var/run"}
+	madeSecret = []string{".ssh", ".gnupg", ".aws", ".azure", ".gcloud", ".kube", ".docker", ".claude", ".codex", ".password-store", ".mozilla"}
+	secretRe   = regexp.MustCompile(`(?i)^(?:\..*|id_(?:rsa|dsa|ecdsa|ed25519).*|(?:.*[._-])?(?:auth|credentials?|secrets?|token|cookies?)(?:\.(?:json|ya?ml|toml|txt|ini))?|tokens\.json|client_secret.*|.*\.(?:pem|key|p12|pfx|ppk|jks|keystore|kdbx|env|db|sqlite3?))$`)
+	agentRe    = regexp.MustCompile(`(?i)/(?:\.hermes|opt/data)(?:/profiles/[^/]+)?/config\.ya?ml$`) // Hermes 自己的设置，里面可能有密钥
+)
 
-// okPath 报告一个路径能不能取：是绝对路径（或 ~/ 开头）、没有 .. 和多余的斜杠、是给人看的文件类型、不在系统目录和隐藏目录里。
-func okPath(p string) bool {
+// okPath 报告一个路径能不能取：是绝对路径（或 ~/ 开头）、没有 .. 和多余的斜杠、不在上面那些地方。
+// marked 是带 MEDIA 记号的，类型不限；只写了路径的限给人看的类型。
+// 隐藏目录里只取图片、文档、音频和视频（工具的截图常在那里），不取文本：设置和密钥都是文本。
+func okPath(p string, marked bool) bool {
 	if len(p) > 1024 || !utf8.ValidString(p) || strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return false
 	}
@@ -69,7 +85,7 @@ func okPath(p string) bool {
 	if rest, ok := strings.CutPrefix(p, "~/"); ok {
 		full = "/~/" + rest
 	}
-	if !strings.HasPrefix(full, "/") || path.Clean(full) != full || !extRe.MatchString(full) {
+	if !strings.HasPrefix(full, "/") || path.Clean(full) != full || full == "/" || !marked && !extRe.MatchString(full) {
 		return false
 	}
 	for _, d := range madeDenied {
@@ -77,15 +93,22 @@ func okPath(p string) bool {
 			return false
 		}
 	}
-	for _, s := range strings.Split(full, "/") {
-		if strings.HasPrefix(s, ".") && s != ".hermes" { // .hermes 是 Hermes 自己的数据目录，它的临时文件就在里面
+	if secretRe.MatchString(path.Base(full)) || agentRe.MatchString(full) {
+		return false
+	}
+	for _, s := range strings.Split(path.Dir(full), "/") {
+		if slices.Contains(madeSecret, s) || hiddenDir(s) && !showRe.MatchString(full) {
 			return false
 		}
 	}
 	return true
 }
 
+// hiddenDir 报告一个目录名是不是隐藏的。.hermes 不算：它是 Hermes 自己的数据目录，做好的文件就放在里面。
+func hiddenDir(name string) bool { return strings.HasPrefix(name, ".") && name != ".hermes" }
+
 // takeMade 从回答里找出交给你的文件。返回去掉记号以后的文字、文件，以及要马上去取的路径。
+// 记号总会去掉；指到不能取的地方时，那个文件标成 denied，页面上写明原因。
 // 有 MEDIA 记号时只自动取带记号的；没有记号、只写了路径时，这一轮用过工具（worked）而且文件不多才自动取。
 // 代码块里的不算。
 func takeMade(text string, worked bool) (string, []store.Made, []string) {
@@ -117,25 +140,34 @@ func takeMade(text string, worked bool) (string, []store.Made, []string) {
 		edits = append(edits, edit{from, to, with})
 	}
 	for _, m := range mediaRe.FindAllStringSubmatchIndex(masked, -1) {
-		for g := 2; g <= 8; g += 2 {
+		for g := 2; g <= 10; g += 2 {
 			if m[g] < 0 {
 				continue
 			}
-			p := strings.TrimSpace(masked[m[g]:m[g+1]])
-			if !okPath(p) {
-				break
+			p, end := masked[m[g]:m[g+1]], m[1]
+			if first := firstRe.FindString(p); g == 8 && first != "" { // “MEDIA:/a.json 和 /b.pdf”：第一个就是完整的
+				p, end = first[:len(first)-1], m[g]+len(first)-1
+			} else if g == 10 { // 句末的标点不是路径
+				if q := strings.TrimRight(p, ".,:;!?_"); q != p {
+					p, end = q, m[g]+len(q)
+				}
+			}
+			p = strings.TrimSpace(p)
+			_, _, own := alone(m[0], end)
+			if g == 10 && !own && path.Ext(p) == "" || !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") {
+				break // 在讲这个写法，不是真的交文件
 			}
 			hits = append(hits, hit{m[0], p, true})
 			with := ""
-			if _, _, ok := alone(m[0], m[1]); !ok {
+			if !own {
 				with = path.Base(p)
 			}
-			drop(m[0], m[1], with)
+			drop(m[0], end, with)
 		}
 	}
 	for _, m := range mdRe.FindAllStringSubmatchIndex(masked, -1) {
 		p := masked[m[6]:m[7]]
-		if !okPath(p) {
+		if !okPath(p, false) {
 			continue
 		}
 		hits = append(hits, hit{m[0], p, false})
@@ -157,7 +189,7 @@ func takeMade(text string, worked bool) (string, []store.Made, []string) {
 			if rest := masked[b:]; len(rest) > 1 && strings.ContainsRune(".-/", rune(rest[0])) && (rest[1] >= '0' && rest[1] <= '9' || rest[1]|0x20 >= 'a' && rest[1]|0x20 <= 'z') {
 				continue
 			}
-			if p := masked[a:b]; okPath(p) {
+			if p := masked[a:b]; okPath(p, false) {
 				hits = append(hits, hit{a, p, false})
 			}
 		}
@@ -167,7 +199,7 @@ func takeMade(text string, worked bool) (string, []store.Made, []string) {
 	var marked, plain []string
 	for _, h := range hits {
 		if slices.ContainsFunc(made, func(x store.Made) bool { return x.Path == h.path }) {
-			if h.media && !slices.Contains(marked, h.path) {
+			if h.media && okPath(h.path, true) && !slices.Contains(marked, h.path) {
 				marked = append(marked, h.path)
 			}
 			continue
@@ -176,7 +208,9 @@ func takeMade(text string, worked bool) (string, []store.Made, []string) {
 			continue
 		}
 		made = append(made, store.Made{Path: h.path, Name: path.Base(h.path)})
-		if h.media {
+		if !okPath(h.path, h.media) {
+			made[len(made)-1].State = "denied"
+		} else if h.media {
 			marked = append(marked, h.path)
 		} else {
 			plain = append(plain, h.path)
@@ -298,7 +332,7 @@ func (c *chat) madeFetch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	known := slices.ContainsFunc(ch.Messages, func(m store.Message) bool {
-		return m.Role == "assistant" && m.At == in.At && slices.ContainsFunc(m.Made, func(x store.Made) bool { return x.Path == in.Path })
+		return m.Role == "assistant" && m.At == in.At && slices.ContainsFunc(m.Made, func(x store.Made) bool { return x.Path == in.Path && x.State != "denied" })
 	})
 	if !known {
 		writeErr(w, http.StatusNotFound, "made_not_found", "这个会话的回答里没有这个文件。")
@@ -314,7 +348,7 @@ func (c *chat) madeFetch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true})
 }
 
-// fetchMade 把几个文件取来、存好、记进那条回答。full 为真时图片也走命令那条路（直接要的那次没要到）。
+// fetchMade 把几个文件取来、存好、记进那条回答。full 为真是你点了“再取一次”，图片也直接用命令取。
 func (c *chat) fetchMade(id string, at int64, paths []string, full bool) {
 	c.grab.Lock()
 	defer c.grab.Unlock()
@@ -364,35 +398,56 @@ type got struct {
 	data  []byte
 }
 
-// askFiles 让 Hermes 把几个文件的内容带出来，返回的和 paths 一一对应。出错时没取到的都算 failed。
+// askFiles 让 Hermes 把几个文件的内容带出来，返回的和 paths 一一对应，没取到的是 failed。
+// 图片先直接要，没要到的接着用命令再取一次；full 为真时一开始就用命令。
 func (c *chat) askFiles(ctx context.Context, pick store.Pick, paths []string, full bool) ([]got, error) {
-	failed := func() []got { return slices.Repeat([]got{{state: "failed"}}, len(paths)) }
+	list := slices.Repeat([]got{{state: "failed"}}, len(paths))
 	cl, ok := c.client()
 	if !ok {
-		return failed(), errors.New("还没有连接 Hermes")
+		return list, errors.New("还没有连接 Hermes")
 	}
-	text := ""
-	if !full {
-		text = imagePrompt(paths)
+	ask := func(text string, n int) ([]got, error) {
+		out, err := cl.Ask(ctx, hermes.Turn{Text: text, Session: "aleph-files-" + randomID("a_"), Provider: pick.Provider, Model: pick.Model, Effort: "none"}, "Aleph 取文件")
+		if err != nil {
+			return nil, err
+		}
+		return parseFiles(out, n), nil
 	}
-	if text == "" {
-		text = copyPrompt(paths)
+	if text := imagePrompt(paths); text != "" && !full {
+		l, err := ask(text, len(paths))
+		if err != nil {
+			return list, err
+		}
+		list = l
 	}
-	out, err := cl.Ask(ctx, hermes.Turn{Text: text, Session: "aleph-files-" + randomID("a_"), Provider: pick.Provider, Model: pick.Model, Effort: "none"}, "Aleph 取文件")
+	var at []int
+	var again []string
+	for i, g := range list {
+		if g.state == "failed" {
+			at, again = append(at, i), append(again, paths[i])
+		}
+	}
+	if len(again) == 0 {
+		return list, nil
+	}
+	l, err := ask(copyPrompt(again), len(again))
 	if err != nil {
-		return failed(), err
+		return list, err
 	}
-	return parseFiles(out, len(paths)), nil
+	for i, g := range l {
+		list[at[i]] = g
+	}
+	return list, nil
 }
 
 var imageExtRe = regexp.MustCompile(`(?i)\.(?:png|jpe?g|gif|webp|bmp)$`)
 
-// imagePrompt 是直接要图片的话；有一个不是图片、或者路径里有引号时返回空，改用 copyPrompt。
+// imagePrompt 是直接要图片的话。有一个不是图片、放在隐藏目录里、或者路径里有引号时返回空，改用 copyPrompt。
 func imagePrompt(paths []string) string {
 	var b strings.Builder
 	b.WriteString("把图片交给显示它们的界面。不要调用任何工具，只回复下面几行，一个字都不要改，不要放进代码块，也不要加别的话：\n")
 	for i, p := range paths {
-		if !imageExtRe.MatchString(p) || strings.ContainsAny(p, "\"'`") {
+		if !imageExtRe.MatchString(p) || strings.ContainsAny(p, "\"'`") || slices.ContainsFunc(strings.Split(p, "/"), hiddenDir) {
 			return ""
 		}
 		fmt.Fprintf(&b, "\nFILE %d MEDIA:\"%s\"", i+1, p)
@@ -494,28 +549,50 @@ func parseFiles(out string, n int) []got {
 	return list
 }
 
-// Office 文档都是压缩包，按里面有没有这个文件认是哪一种。
-var officeParts = map[string]string{
-	"word/document.xml":    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-	"ppt/presentation.xml": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-	"xl/workbook.xml":      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+// Office 文档和电子书都是压缩包，按里面有没有这个文件认是哪一种。
+var zipParts = map[string]string{
+	"word/document.xml":      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	"ppt/presentation.xml":   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	"xl/workbook.xml":        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	"META-INF/container.xml": "application/epub+zip",
 }
 
 var textTypes = map[string]string{
 	".md": "text/markdown", ".markdown": "text/markdown", ".csv": "text/csv", ".tsv": "text/tab-separated-values", ".svg": "image/svg+xml",
+	".html": "text/html", ".htm": "text/html",
 }
 
 // fileType 按实际内容认类型，不信扩展名：扩展名只用来区分几种文本。认不出的当二进制，页面上只给下载。
 // 类型只决定页面用哪种办法画，浏览器收到的响应头另由 serveAttachment 定，网页和 SVG 不会被当网页打开。
 func fileType(name string, data []byte) string {
 	t := strings.SplitN(http.DetectContentType(data), ";", 2)[0]
+	ext := strings.ToLower(path.Ext(name))
 	switch {
-	case inlineImages[t] || inlineMedia[t] || t == "image/bmp" || t == "application/pdf":
+	case inlineImages[t] || inlineMedia[t] || t == "image/bmp" || t == "image/x-icon" || t == "application/pdf":
+		if t == "video/mp4" && ext == ".m4a" {
+			return "audio/mp4"
+		}
 		return t
+	case t == "application/ogg":
+		return "audio/ogg"
+	case bytes.HasPrefix(data, []byte("fLaC")):
+		return "audio/flac"
+	case len(data) > 12 && string(data[4:8]) == "ftyp":
+		switch brand := string(data[8:12]); {
+		case brand == "avif" || brand == "avis":
+			return "image/avif"
+		case strings.HasPrefix(brand, "M4A") || strings.HasPrefix(brand, "M4B") || ext == ".m4a":
+			return "audio/mp4"
+		case strings.HasPrefix(brand, "hei") || strings.HasPrefix(brand, "mif"):
+			return "application/octet-stream" // 手机的 HEIC 照片，浏览器画不了
+		}
+		return "video/mp4" // mov 也是同一种装法
+	case len(data) > 2 && data[0] == 0xff && data[1]&0xe0 == 0xe0 && (ext == ".mp3" || ext == ".aac"): // 没有 ID3 头的 MP3、AAC
+		return map[string]string{".mp3": "audio/mpeg", ".aac": "audio/aac"}[ext]
 	case t == "application/zip":
 		if z, err := zip.NewReader(bytes.NewReader(data), int64(len(data))); err == nil {
 			for _, f := range z.File {
-				if typ := officeParts[f.Name]; typ != "" {
+				if typ := zipParts[f.Name]; typ != "" {
 					return typ
 				}
 			}
@@ -524,7 +601,7 @@ func fileType(name string, data []byte) string {
 	}
 	head := data[:min(len(data), 64<<10)]
 	if strings.HasPrefix(t, "text/") && !bytes.Contains(head, []byte{0}) {
-		if typ := textTypes[strings.ToLower(path.Ext(name))]; typ != "" {
+		if typ := textTypes[ext]; typ != "" {
 			return typ
 		}
 		return "text/plain"

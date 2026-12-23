@@ -152,11 +152,12 @@ export interface Run {
   text: string;
   bold: boolean;
   italic: boolean;
+  href?: string; // 网页和电子书里的链接，只有 http 和 https 的
 }
 
 export type Block =
   | { kind: "p"; level: number; mark: string; depth: number; align: string; runs: Run[] } // level：几级标题，0 是正文；mark：列表的点或序号
-  | { kind: "image"; src: string; width: number } // width 是像素
+  | { kind: "image"; src: string; width: number; alt?: string } // width 是像素；取不到图片时 src 是空的，显示 alt
   | { kind: "table"; rows: Block[][][] };
 
 const on = (pr: Element | null, name: string) => {

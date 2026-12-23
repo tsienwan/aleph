@@ -1,9 +1,13 @@
-import { Check, CloudDownload, Copy } from "lucide-react";
+import { Check, CloudDownload, Copy, Eye } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
+import { send } from "../api";
 import { t } from "../i18n";
 import { blocks } from "../md";
 import type { Block } from "../md";
+import { toast } from "./Sheet";
+import { Viewer } from "./Viewer";
 
 // Markdown 把 Agent 的回答画成 React 元素。回答来自模型，也可能转述了网页、命令输出这些远端内容，
 // 所以只认一小套写法（段落、标题、列表、引用、表格、代码块、行内代码、粗体、斜体、链接），一律生成元素、
@@ -54,11 +58,37 @@ export function CopyButton({ text, label, className = "", bare = false }: { text
 // DraftSlot 让外面接管 draft 代码块的画法（Agent 页把它画成草稿卡片）；没有接管时照普通代码块画。
 export const DraftSlot = createContext<((text: string) => ReactNode) | null>(null);
 
+// PageButton 直接看一段网页代码是什么效果：代码交给后端换一个地址，放在隔离的框里运行（PageView）。
+function PageButton({ text }: { text: string }) {
+  const [url, setURL] = useState("");
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    setBusy(true);
+    try {
+      const { id } = await send<{ id: string }>("POST", "/chats/pages", { html: text });
+      setURL(`/api/v1/chats/pages/${id}`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <button type="button" className="copy-btn" disabled={busy} onClick={open}>
+        <Eye size={14} aria-hidden />
+        <span>{t("看效果")}</span>
+      </button>
+      {url && createPortal(<Viewer file={{ name: t("网页预览"), size: 0, kind: "html", url, download: url }} onClose={() => setURL("")} />, document.body)}
+    </>
+  );
+}
+
 function CodeBlock({ lang, text }: { lang: string; text: string }) {
   return (
     <figure className="md-code">
       <figcaption className="md-code-head">
         <span>{lang || t("代码")}</span>
+        {/^(html?|svg)$/i.test(lang) && <PageButton text={text} />}
         <CopyButton text={text} label={t("复制代码")} />
       </figcaption>
       <pre>

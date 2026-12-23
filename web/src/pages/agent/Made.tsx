@@ -1,7 +1,7 @@
-import { Download, File as FileIcon, FileArchive, FileSpreadsheet, FileText, Film, Image as ImageIcon, LoaderCircle, Music, Presentation, RotateCw, TriangleAlert } from "lucide-react";
+import { BookOpen, Download, File as FileIcon, FileArchive, FileCode, FileSpreadsheet, FileText, Film, Globe, Image as ImageIcon, LoaderCircle, Music, Presentation, RotateCw, TriangleAlert } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { get, send } from "../../api";
 import type { Chat, Made } from "../../api";
 import { Viewer } from "../../components/Viewer";
@@ -11,17 +11,22 @@ import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { fileURL, isImage } from "./Messages";
 
-// Agent 在回答里交给你的文件：图片直接显示，别的画成卡片，点开在会话里看。
+// Agent 在回答里交给你的文件：图片直接显示，音频和视频直接放，文档、表格、网页这些画出开头，点开在会话里看全部；看不了的是一张卡片，点了下载。
 // 文件由 Aleph 的后端从 Hermes 取来存好（internal/server/made.go）；页面只能说“取这条回答里的这一个”。
 
 const OFFICE = "application/vnd.openxmlformats-officedocument.";
 const KINDS: Record<string, ViewKind> = {
   "image/svg+xml": "picture",
   "image/bmp": "picture",
+  "image/x-icon": "picture",
+  "image/avif": "picture",
   "application/pdf": "pdf",
   [`${OFFICE}wordprocessingml.document`]: "docx",
   [`${OFFICE}spreadsheetml.sheet`]: "xlsx",
   [`${OFFICE}presentationml.presentation`]: "pptx",
+  "application/epub+zip": "epub",
+  "application/zip": "zip",
+  "text/html": "html",
   "text/markdown": "markdown",
   "text/csv": "csv",
   "text/tab-separated-values": "tsv",
@@ -32,13 +37,16 @@ const KINDS: Record<string, ViewKind> = {
 const kindOf = (type: string): ViewKind | null => (isImage(type) ? "image" : type.startsWith("video/") ? "video" : type.startsWith("audio/") ? "audio" : (KINDS[type] ?? null));
 
 const ICONS: [RegExp, LucideIcon][] = [
-  [/\.(png|jpe?g|gif|webp|bmp|svg)$/i, ImageIcon],
+  [/\.(png|jpe?g|gif|webp|bmp|svg|avif|ico|tiff?|heic)$/i, ImageIcon],
   [/\.pptx?$/i, Presentation],
   [/\.(xlsx?|csv|tsv)$/i, FileSpreadsheet],
-  [/\.(pdf|docx?|md|markdown|txt|html?|epub)$/i, FileText],
-  [/\.zip$/i, FileArchive],
-  [/\.(mp3|wav|m4a|ogg)$/i, Music],
-  [/\.(mp4|webm|mov)$/i, Film],
+  [/\.(pdf|docx?|md|markdown|txt|rtf|log)$/i, FileText],
+  [/\.html?$/i, Globe],
+  [/\.epub$/i, BookOpen],
+  [/\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i, FileArchive],
+  [/\.(mp3|wav|m4a|ogg|opus|flac|aac)$/i, Music],
+  [/\.(mp4|m4v|webm|mov|mkv|avi)$/i, Film],
+  [/\.(json|xml|ya?ml|toml|ini|js|ts|jsx|tsx|css|py|go|rs|java|c|cpp|h|sh|sql|ipynb)$/i, FileCode],
 ];
 
 // MadeSlot 是 Agent 页给消息里的文件用的：点了“取来”去取，图片画好以后页面跟着滚。
@@ -59,6 +67,7 @@ export function MadeFiles({ made, at = 0, from = "Hermes", onFetch }: { made: Ma
   const [ratios, setRatios] = useState<Record<string, number>>({}); // 每张图的宽高比，用来排得一样高
   const images = made.filter((m) => m.file && isImage(m.file.type) && !broken[m.path]);
   const rest = made.filter((m) => !images.includes(m));
+  const rich = rest.length <= maxFaces; // 文件一多就只排卡片
   const cur = made.find((m) => m.path === open && m.file);
   const i = cur ? images.indexOf(cur) : -1;
   const near = (d: number) => (i >= 0 ? images[i + d] : undefined);
@@ -96,10 +105,10 @@ export function MadeFiles({ made, at = 0, from = "Hermes", onFetch }: { made: Ma
         </div>
       )}
       {rest.length > 0 && (
-        <ul className="made-files">
+        <ul className={rest.length > 1 && rich ? "made-files made-many" : "made-files"}>
           {rest.map((m) => (
             <li key={m.path}>
-              <Card m={m} broken={!!broken[m.path]} onOpen={() => show(m)} from={from} onFetch={() => fetchOne(m.path)} />
+              <Card key={m.file?.id ?? m.url} m={m} rich={rich} broken={!!broken[m.path]} onOpen={() => show(m)} from={from} onFetch={() => fetchOne(m.path)} />
             </li>
           ))}
         </ul>
@@ -125,12 +134,39 @@ function note(m: Made, from: string): string {
   if (m.state === "gone") return t("文件已经不在 {from} 那边了", { from });
   if (m.state === "big") return t("超过 20 MB，取不过来");
   if (m.state === "failed") return t("没取到，点一下再试");
+  if (m.state === "denied") return t("放系统文件或密钥的地方，不取过来");
   return t("点一下取来看");
 }
 
-function Card({ m, broken, from, onOpen, onFetch }: { m: Made; broken: boolean; from: string; onOpen: () => void; onFetch: () => void }) {
+const maxFaces = 4;
+const PEEK = 6 << 20; // 要整个读进来才画得出开头的几种，再大就不画，点开再看
+
+const Thumb = lazy(() => import("../../components/Office").then((m) => ({ default: m.Thumb })));
+const PdfThumb = lazy(() => import("../../components/PdfPreview").then((m) => ({ default: m.PdfThumb })));
+
+// Face 是卡片上面的那一块：音频、视频直接放，别的画出开头。滚到附近才去读。
+function Face({ m, kind, onOpen, onFail }: { m: Made; kind: ViewKind; onOpen: () => void; onFail: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const seen = new IntersectionObserver((l) => l.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "300px" });
+    if (box.current) seen.observe(box.current);
+    return () => seen.disconnect();
+  }, []);
+  const src = srcOf(m);
+  if (kind === "video") return <video className="made-video" src={src} controls playsInline preload="metadata" onError={onFail} />;
+  if (kind === "audio") return <audio className="made-audio" src={src} controls preload="metadata" onError={onFail} />;
+  return (
+    <div className="made-face" ref={box} onClick={onOpen} aria-hidden>
+      {near && <Suspense fallback={null}>{kind === "pdf" ? <PdfThumb url={src} onFail={onFail} /> : <Thumb file={view(m)} kind={kind} onFail={onFail} />}</Suspense>}
+    </div>
+  );
+}
+
+function Card({ m, broken, rich, from, onOpen, onFetch }: { m: Made; broken: boolean; rich: boolean; from: string; onOpen: () => void; onFetch: () => void }) {
   const Icon = ICONS.find(([re]) => re.test(m.name))?.[1] ?? FileIcon;
-  const kind = m.name.split(".").pop()!.toUpperCase();
+  const kind = m.name.includes(".") ? m.name.split(".").pop()!.toUpperCase() : "";
+  const [plain, setPlain] = useState(false); // 画不出来的只留卡片
   const file = broken ? undefined : m.file;
   const body = (small: string, icon = <Icon size={20} strokeWidth={1.8} aria-hidden />) => (
     <>
@@ -143,19 +179,21 @@ function Card({ m, broken, from, onOpen, onFetch }: { m: Made; broken: boolean; 
   );
   if (!file) {
     const busy = m.state === "loading";
-    const bad = m.state === "gone" || m.state === "big" || m.state === "failed";
+    const stuck = m.state === "big" || m.state === "denied"; // 再点也取不来
+    const bad = stuck || m.state === "gone" || m.state === "failed";
     return (
       <div className="made-card">
-        <button type="button" className="made-open" disabled={busy || m.state === "big"} onClick={onFetch}>
+        <button type="button" className="made-open" disabled={busy || stuck} onClick={onFetch}>
           {body(note(m, from), busy ? <LoaderCircle size={20} className="spin" aria-hidden /> : bad ? <TriangleAlert size={20} strokeWidth={1.8} aria-hidden /> : undefined)}
-          {!busy && m.state !== "big" && <span className="made-side">{bad ? <RotateCw size={17} strokeWidth={1.9} aria-hidden /> : <Download size={18} strokeWidth={1.9} aria-hidden />}</span>}
+          {!busy && !stuck && <span className="made-side">{bad ? <RotateCw size={17} strokeWidth={1.9} aria-hidden /> : <Download size={18} strokeWidth={1.9} aria-hidden />}</span>}
         </button>
       </div>
     );
   }
   const info = [kind, file.size > 0 && humanSize(file.size)].filter(Boolean).join(" · ");
+  const as = kindOf(file.type);
   // 看不了的类型，整张卡片就是下载
-  if (!kindOf(file.type))
+  if (!as)
     return (
       <a className="made-card made-open" href={srcOf(m)} download={m.name}>
         {body(info)}
@@ -164,14 +202,19 @@ function Card({ m, broken, from, onOpen, onFetch }: { m: Made; broken: boolean; 
         </span>
       </a>
     );
+  const whole = as === "docx" || as === "xlsx" || as === "pptx" || as === "html" || as === "epub";
+  const face: ReactNode = rich && !plain && as !== "zip" && !(whole && file.size > PEEK) && <Face m={m} kind={as} onOpen={onOpen} onFail={() => setPlain(true)} />;
   return (
-    <div className="made-card">
-      <button type="button" className="made-open" onClick={onOpen} aria-label={t("打开 {name}", { name: m.name })}>
-        {body(info)}
-      </button>
-      <a className="made-side made-down" href={srcOf(m)} download={m.name} aria-label={t("下载")} title={t("下载")}>
-        <Download size={18} strokeWidth={1.9} aria-hidden />
-      </a>
+    <div className={face ? "made-card made-rich" : "made-card"}>
+      {face}
+      <div className="made-row">
+        <button type="button" className="made-open" onClick={onOpen} aria-label={t("打开 {name}", { name: m.name })}>
+          {body(info)}
+        </button>
+        <a className="made-side made-down" href={srcOf(m)} download={m.name} aria-label={t("下载")} title={t("下载")}>
+          <Download size={18} strokeWidth={1.9} aria-hidden />
+        </a>
+      </div>
     </div>
   );
 }

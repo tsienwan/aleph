@@ -45,7 +45,13 @@ func TestTakeMade(t *testing.T) {
 		{"代码块里不算", "```sh\ncp /tmp/a.pdf /tmp/b.pdf\nMEDIA:/tmp/c.pdf\n```\n完", true, "```sh\ncp /tmp/a.pdf /tmp/b.pdf\nMEDIA:/tmp/c.pdf\n```\n完", "", ""},
 		{"没写完的代码块", "```\n/tmp/a.pdf", true, "```\n/tmp/a.pdf", "", ""},
 		{"别的扩展名不算", "/tmp/a.pdf.bak /tmp/run.sh /tmp/auth.json /tmp/a.pdfx", true, "/tmp/a.pdf.bak /tmp/run.sh /tmp/auth.json /tmp/a.pdfx", "", ""},
-		{"系统目录和隐藏目录不取", "MEDIA:/etc/x.txt\nMEDIA:/data/.ssh/k.txt\nMEDIA:/a/../etc/x.txt", true, "MEDIA:/etc/x.txt\nMEDIA:/data/.ssh/k.txt\nMEDIA:/a/../etc/x.txt", "", ""},
+		{"不能取的地方：记号去掉，但不取", "好\nMEDIA:/etc/x.txt\nMEDIA:/data/.ssh/k.png\nMEDIA:/a/../etc/x.txt\nMEDIA:/data/.config/app/conf.json\nMEDIA:/opt/data/config.yaml\nMEDIA:/work/.env", true, "好", "/etc/x.txt /data/.ssh/k.png /a/../etc/x.txt /data/.config/app/conf.json /opt/data/config.yaml /work/.env", ""},
+		{"不能取的地方：没有记号就当普通文字", "看 /etc/x.txt 和 /data/.config/app/a.txt", true, "看 /etc/x.txt 和 /data/.config/app/a.txt", "", ""},
+		{"浏览器截图放在隐藏目录里", "看：\n\nMEDIA:/opt/data/home/.config/browser-harness/tmp/p-1/shot.png", true, "看：", "/opt/data/home/.config/browser-harness/tmp/p-1/shot.png", "/opt/data/home/.config/browser-harness/tmp/p-1/shot.png"},
+		{"带记号的什么类型都行", "MEDIA:/out/data.json\n- `MEDIA:/out/run.py`\nMEDIA:/out/Dockerfile\nMEDIA:/out/a.tar.gz", true, "", "/out/data.json /out/run.py /out/Dockerfile /out/a.tar.gz", "/out/data.json /out/run.py /out/Dockerfile /out/a.tar.gz"},
+		{"一行里有两个", "MEDIA:/out/data.json 和 /out/b.pdf。", true, "data.json 和 /out/b.pdf。", "/out/data.json /out/b.pdf", "/out/data.json"},
+		{"句末的标点不算", "在 MEDIA:/out/data.json.", true, "在 data.json.", "/out/data.json", "/out/data.json"},
+		{"在讲写法", "单独写一行 MEDIA:/绝对路径 就行，或者 MEDIA:<路径>", true, "单独写一行 MEDIA:/绝对路径 就行，或者 MEDIA:<路径>", "", ""},
 		{"句末的点", "在 /tmp/a.txt.", true, "在 /tmp/a.txt.", "/tmp/a.txt", "/tmp/a.txt"},
 		{"没有文件", "你好\n\n\n\n世界", true, "你好\n\n\n\n世界", "", ""},
 	} {
@@ -110,12 +116,21 @@ func TestFileType(t *testing.T) {
 	}{
 		{"a.png", "image/png", []byte("\x89PNG\r\n\x1a\n0000")},
 		{"假的.png", "text/plain", []byte("<html><script>alert(1)</script></html>")},
-		{"a.html", "text/plain", []byte("<!doctype html><h1>x</h1>")},
+		{"a.html", "text/html", []byte("<!doctype html><h1>x</h1>")},
+		{"a.json", "text/plain", []byte("{\"a\":1}")},
+		{"a.epub", "application/epub+zip", zipOf(t, "mimetype", "META-INF/container.xml")},
+		{"a.mp3", "audio/mpeg", []byte{0xff, 0xf3, 0x44, 0xc4, 0, 0}},
+		{"a.ogg", "audio/ogg", []byte("OggS\x00\x02aaaa")},
+		{"a.flac", "audio/flac", []byte("fLaC\x00\x00")},
+		{"a.m4a", "audio/mp4", []byte("\x00\x00\x00\x20ftypM4A \x00\x00\x00\x00M4A mp42isom\x00\x00\x00\x00")},
+		{"a.mov", "video/mp4", []byte("\x00\x00\x00\x14ftypqt  \x00\x00\x02\x00qt  ")},
+		{"a.avif", "image/avif", []byte("\x00\x00\x00\x1cftypavif\x00\x00\x00\x00avifmif1")},
+		{"a.heic", "application/octet-stream", []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic")},
 		{"a.svg", "image/svg+xml", []byte("<svg xmlns='http://www.w3.org/2000/svg'/>")},
 		{"a.txt", "application/pdf", []byte("%PDF-1.7\n")},
-		{"a.pptx", officeParts["ppt/presentation.xml"], zipOf(t, "[Content_Types].xml", "ppt/presentation.xml")},
-		{"a.docx", officeParts["word/document.xml"], zipOf(t, "word/document.xml")},
-		{"a.xlsx", officeParts["xl/workbook.xml"], zipOf(t, "xl/workbook.xml")},
+		{"a.pptx", zipParts["ppt/presentation.xml"], zipOf(t, "[Content_Types].xml", "ppt/presentation.xml")},
+		{"a.docx", zipParts["word/document.xml"], zipOf(t, "word/document.xml")},
+		{"a.xlsx", zipParts["xl/workbook.xml"], zipOf(t, "xl/workbook.xml")},
 		{"假的.docx", "application/zip", zipOf(t, "a.txt")},
 		{"a.csv", "text/csv", []byte("a,b\n1,2\n")},
 		{"a.md", "text/markdown", []byte("# 标题")},
@@ -369,7 +384,7 @@ func TestMadeFiles(t *testing.T) {
 	if len(m.Made) != 4 || m.Made[3].State != "gone" || m.Made[3].File != nil {
 		t.Fatalf("文件不对：%+v", m.Made)
 	}
-	types := []string{"image/png", officeParts["ppt/presentation.xml"], "application/pdf"}
+	types := []string{"image/png", zipParts["ppt/presentation.xml"], "application/pdf"}
 	for i, want := range [][]byte{png, pptx, pdf} {
 		file := m.Made[i].File
 		if file == nil || file.Type != types[i] || file.Size != int64(len(want)) {
@@ -405,27 +420,48 @@ func TestMadeFiles(t *testing.T) {
 		t.Fatalf("重取以后还是没有：%+v", m.Made[3])
 	}
 
-	// 四、只有图片时不让它跑命令；没取到的再取时才跑
+	// 四、只有图片时先直接要；没要到的接着跑命令再取一次，要到了的不重复取
 	time.Sleep(1100 * time.Millisecond) // 回答按秒区分
 	say(id, "看图：\nMEDIA:/out/图.png\nMEDIA:/out/丢了.png")
 	m2 := settled(id, 2)
-	if m2.Made[0].File == nil || m2.Made[1].State != "failed" {
+	if m2.Made[0].File == nil || m2.Made[1].State != "gone" {
 		t.Fatalf("图片没取对：%+v", m2.Made)
 	}
 	f.set(func() {
-		if last := f.asks[len(f.asks)-1]; strings.Contains(last, "mktemp") {
-			t.Errorf("只有图片时不该跑命令：%s", last)
+		n := len(f.asks)
+		if first, last := f.asks[n-2], f.asks[n-1]; strings.Contains(first, "mktemp") || !strings.Contains(last, "give '/out/丢了.png'") || strings.Contains(last, "/out/图.png") {
+			t.Errorf("取图片的两步不对：\n%s\n%s", first, last)
 		}
 	})
-	h.do("POST", "/api/v1/chats/made", fmt.Sprintf(`{"chat":%q,"at":%d,"path":"/out/丢了.png"}`, id, m2.At))
-	if m2 = settled(id, 2); m2.Made[1].State != "gone" {
-		t.Fatalf("应该说不在了：%+v", m2.Made[1])
+
+	// 浏览器的截图在隐藏目录里，Hermes 不直接交出来：一开始就用命令取。放密钥的地方点了也不取
+	time.Sleep(1100 * time.Millisecond)
+	shot := "/opt/data/home/.config/browser-harness/tmp/p-1/shot.png"
+	f.set(func() { f.files[shot] = png })
+	say(id, "看：\nMEDIA:"+shot+"\nMEDIA:/opt/data/home/.ssh/id.png")
+	m3 := settled(id, 3)
+	if m3.Made[0].File == nil || m3.Made[1].State != "denied" {
+		t.Fatalf("隐藏目录里的截图没取来：%+v", m3.Made)
+	}
+	f.set(func() {
+		if last := f.asks[len(f.asks)-1]; !strings.Contains(last, "give '"+shot+"'") || strings.Contains(last, ".ssh") {
+			t.Errorf("取截图的命令不对：%s", last)
+		}
+	})
+	if rec := h.do("POST", "/api/v1/chats/made", fmt.Sprintf(`{"chat":%q,"at":%d,"path":"/opt/data/home/.ssh/id.png"}`, id, m3.At)); rec.Code != http.StatusNotFound {
+		t.Fatalf("不该取放密钥的地方：%d", rec.Code)
 	}
 
 	// 五、Hermes 要批准才肯做：停掉那一轮，算没取成
 	f.set(func() { f.approve = true })
 	h.do("POST", "/api/v1/chats/made", fmt.Sprintf(`{"chat":%q,"at":%d,"path":"/out/丢了.png"}`, id, m2.At))
-	if m2 = settled(id, 2); m2.Made[1].State != "failed" {
+	for range 300 {
+		if m2 = list(id)[1]; m2.Made[1].State != "loading" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if m2.Made[1].State != "failed" {
 		t.Fatalf("要批准时应该算没取成：%+v", m2.Made[1])
 	}
 	f.set(func() {

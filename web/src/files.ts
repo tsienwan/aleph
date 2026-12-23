@@ -61,3 +61,6 @@ export function decodeText(buf: ArrayBuffer): string {
     return new TextDecoder("gb18030").decode(buf);
   }
 }
+
+// pageURL 给出一个网页文件在框里运行的地址（internal/server/page.go）；tab 是在新标签页里看。
+export const pageURL = (url: string, net: boolean, tab = false) => `${url}${url.includes("?") ? "&" : "?"}page=${tab ? "tab" : 1}${net ? "&net=1" : ""}`;

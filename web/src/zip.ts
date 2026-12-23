@@ -7,11 +7,13 @@ export interface Zip {
   has: (path: string) => boolean;
   bytes: (path: string) => Promise<Uint8Array<ArrayBuffer> | null>;
   xml: (path: string) => Promise<Document | null>;
+  list: { path: string; size: number }[]; // 包里的文件（不含目录）和解开以后的大小
 }
 
 interface Entry {
   method: number;
   size: number; // 压缩后的大小
+  full: number; // 解开以后的大小
   at: number; // 本地文件头的位置
 }
 
@@ -25,7 +27,7 @@ export function openZip(data: Uint8Array<ArrayBuffer>): Zip {
   for (let n = v.getUint16(end + 10, true); n > 0 && v.getUint32(p, true) === 0x02014b50; n--) {
     const nameLen = v.getUint16(p + 28, true);
     const name = new TextDecoder().decode(data.subarray(p + 46, p + 46 + nameLen));
-    entries.set(name, { method: v.getUint16(p + 10, true), size: v.getUint32(p + 20, true), at: v.getUint32(p + 42, true) });
+    entries.set(name, { method: v.getUint16(p + 10, true), size: v.getUint32(p + 20, true), full: v.getUint32(p + 24, true), at: v.getUint32(p + 42, true) });
     p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
   }
   let left = MAX_TOTAL;
@@ -63,6 +65,7 @@ export function openZip(data: Uint8Array<ArrayBuffer>): Zip {
   const docs = new Map<string, Promise<Document | null>>();
   return {
     has: (path) => entries.has(path),
+    list: [...entries].filter(([path]) => !path.endsWith("/")).map(([path, e]) => ({ path, size: e.full })),
     bytes,
     xml(path) {
       let d = docs.get(path);

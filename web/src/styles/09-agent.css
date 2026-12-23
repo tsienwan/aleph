@@ -445,6 +445,10 @@
   color: var(--text);
 }
 
+.md-code-head > span:first-child {
+  flex: 1;
+}
+
 .copy-scratch {
   position: fixed;
   top: 0;
@@ -608,8 +612,7 @@
 .md-code-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 2px;
   height: 36px;
   padding: 0 4px 0 14px;
   border-bottom: 1px solid var(--line);

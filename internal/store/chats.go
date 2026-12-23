@@ -62,7 +62,7 @@ type Made struct {
 	Path  string      `json:"path"` // 在 Agent 那台机器上的位置
 	Name  string      `json:"name"`
 	File  *Attachment `json:"file,omitempty"`
-	State string      `json:"state,omitempty"` // 没取来的原因：gone 不在了，big 太大，failed 没取成；空的是还没取
+	State string      `json:"state,omitempty"` // 没取来的原因：gone 不在了，big 太大，failed 没取成，denied 是不能取的地方；空的是还没取
 }
 
 // Chat 是一个会话。Session 是 Agent 那边的会话编号，发消息时带上它，Agent 就记得前面说过什么。

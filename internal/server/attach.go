@@ -44,7 +44,7 @@ var mimeRe = regexp.MustCompile(`^[\w.+-]+/[\w.+-]+$`)
 var inlineImages = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
 
 // 页面上可以直接播放的音频和视频。
-var inlineMedia = map[string]bool{"video/mp4": true, "video/webm": true, "audio/mpeg": true, "audio/wave": true}
+var inlineMedia = map[string]bool{"video/mp4": true, "video/webm": true, "audio/mpeg": true, "audio/wave": true, "audio/ogg": true, "audio/flac": true, "audio/mp4": true, "audio/aac": true}
 
 type attachments struct {
 	dir string
@@ -233,6 +233,12 @@ func (c *chat) file(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeErr(w, http.StatusNotFound, "file_not_found", "这个附件已经不在了。")
 		return
+	}
+	if m.Type == "text/html" && r.URL.Query().Has("page") {
+		if data, err := os.ReadFile(c.att.path(m.ID)); err == nil {
+			servePage(w, r, m.Name, data)
+			return
+		}
 	}
 	serveAttachment(w, r, c.att, m)
 }

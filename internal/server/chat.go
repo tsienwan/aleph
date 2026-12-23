@@ -193,6 +193,8 @@ type chat struct {
 	modelsAt time.Time
 	modelsOf string // 缓存的是哪个地址的
 
+	pages linkFiles // 回答里的网页代码，正在预览的，见 page.go
+
 	onDone func(ch store.Chat, v RunView, took time.Duration) // 一轮回答结束后（推送通知用）
 }
 

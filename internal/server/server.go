@@ -240,6 +240,9 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	// Agent 在回答里交给你的文件，见 made.go。
 	api.HandleFunc("GET /api/v1/chats/made", ch.madeList)
 	api.HandleFunc("POST /api/v1/chats/made", ch.madeFetch)
+	// 看 Agent 做的网页是什么效果，见 page.go。
+	api.HandleFunc("POST /api/v1/chats/pages", ch.putPage)
+	api.HandleFunc("GET /api/v1/chats/pages/{id}", ch.page)
 	api.HandleFunc("GET /api/v1/chats/{id}", ch.get)
 	api.HandleFunc("DELETE /api/v1/chats/{id}", ch.remove)
 	api.HandleFunc("PUT /api/v1/chats/{id}/title", ch.rename)

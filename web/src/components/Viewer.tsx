@@ -1,12 +1,12 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from "lucide-react";
-import { decodeText, humanSize } from "../files";
+import { decodeText, humanSize, pageURL } from "../files";
 import { t } from "../i18n";
 
 // Viewer 占满屏幕显示一个文件：Files 页里 Lumibox 的文件和聊天里 Agent 交来的文件都用它。
-// 内容来自远端：图片放进 <img>；PDF 用 pdf.js 画成图片；Office 文档、表格、文本读成纯数据再画成元素。哪一种都不会被当网页打开。
+// 内容来自远端：图片放进 <img>；PDF 用 pdf.js 画成图片；Office 文档、表格、文本和电子书读成纯数据再画成元素；网页放在隔离的框里运行（PageView）。
 
-export type ViewKind = "image" | "picture" | "video" | "audio" | "text" | "pdf" | "markdown" | "csv" | "tsv" | "docx" | "xlsx" | "pptx";
+export type ViewKind = "image" | "picture" | "video" | "audio" | "text" | "pdf" | "markdown" | "csv" | "tsv" | "docx" | "xlsx" | "pptx" | "html" | "epub" | "zip";
 
 export interface ViewFile {
   name: string;
@@ -19,6 +19,7 @@ export interface ViewFile {
 
 const PdfPreview = lazy(() => import("./PdfPreview"));
 const Office = lazy(() => import("./Office"));
+const PageView = lazy(() => import("./PageView"));
 
 const textLimit = 1 << 20; // 文本只读开头 1 MB，够看清是什么
 
@@ -47,6 +48,8 @@ function TextView({ url, size }: { url: string; size: number }) {
 export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }: { file: ViewFile; prev?: string; next?: string; at?: number; total?: number; onPrev?: () => void; onNext?: () => void; onClose: () => void }) {
   const { kind, url } = file;
   const touch = useRef<number | null>(null);
+  const [bad, setBad] = useState(""); // 放不了的音频、视频
+  const [net, setNet] = useState(false); // 网页：让不让它加载别的网站上的东西
   const box = useRef<HTMLDialogElement>(null);
 
   // 模态对话框：焦点进到预览里、Tab 不会走到背后的页面，关掉后回到原来的地方。
@@ -95,8 +98,8 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
             {[file.size > 0 && humanSize(file.size), !!total && `${(at ?? 0) + 1} / ${total}`].filter(Boolean).join(" · ")}
           </span>
         </div>
-        {kind === "pdf" && (
-          <a className="icon-btn" href={url} target="_blank" rel="noopener noreferrer" aria-label={t("在新标签页里打开")} title={t("在新标签页里打开")}>
+        {(kind === "pdf" || kind === "html") && (
+          <a className="icon-btn" href={kind === "html" ? pageURL(url, net, true) : url} target="_blank" rel="noopener noreferrer" aria-label={t("在新标签页里打开")} title={t("在新标签页里打开")}>
             <ExternalLink size={18} strokeWidth={1.9} aria-hidden />
           </a>
         )}
@@ -116,11 +119,12 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
         }}
       >
         {kind === "image" && <img key={url} className="preview-image" src={url} alt={file.name} decoding="async" />}
-        {kind === "video" && <video key={url} className="preview-media" src={url} controls autoPlay playsInline preload="metadata" />}
-        {kind === "audio" && (
+        {bad === url && <p className="preview-note">{t("这个浏览器放不了这种格式，可以下载以后用别的软件打开。")}</p>}
+        {kind === "video" && bad !== url && <video key={url} className="preview-media" src={url} controls autoPlay playsInline preload="metadata" onError={() => setBad(url)} />}
+        {kind === "audio" && bad !== url && (
           <div className="preview-audio glass">
             <strong className="ellipsis">{file.name.replace(/\.[^.]+$/, "")}</strong>
-            <audio key={url} src={url} controls autoPlay preload="metadata" />
+            <audio key={url} src={url} controls autoPlay preload="metadata" onError={() => setBad(url)} />
           </div>
         )}
         {kind === "text" && <TextView key={url} url={url} size={file.size} />}
@@ -129,7 +133,12 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
             <PdfPreview key={url} url={url} />
           </Suspense>
         )}
-        {(kind === "docx" || kind === "xlsx" || kind === "pptx" || kind === "markdown" || kind === "csv" || kind === "tsv" || kind === "picture") && (
+        {kind === "html" && (
+          <Suspense fallback={<p className="preview-note">{t("正在读取…")}</p>}>
+            <PageView key={url} url={url} name={file.name} net={net} onNet={() => setNet(true)} />
+          </Suspense>
+        )}
+        {(kind === "docx" || kind === "xlsx" || kind === "pptx" || kind === "markdown" || kind === "csv" || kind === "tsv" || kind === "picture" || kind === "epub" || kind === "zip") && (
           <Suspense fallback={<p className="preview-note">{t("正在读取…")}</p>}>
             <Office key={url} file={file} kind={kind} />
           </Suspense>
