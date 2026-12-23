@@ -2,6 +2,18 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.9.0 (2026-12-23)
+
+- Screenshots Hermes takes now show up in the chat. They were saved in a hidden folder that Aleph refused to read. Folders with keys and logins are still never read.
+- More kinds of files open right in the chat: web pages, e-books, audio, video, ZIP archives, JSON and code, along with images, PDF, PowerPoint, Word and spreadsheets.
+- Web pages Hermes makes run in the viewer, and you can open them in a new tab. HTML and SVG code in replies has a "Preview" button. Pages run in isolation: they can't read anything from Aleph, and content from other websites is loaded only after you allow it.
+- PowerPoint files open one slide at a time, with small slides beside it (below it on phones) to jump around. Arrow keys and swiping work too, and you can read the notes or go full screen.
+- When the Hermes you connected directly is the same one Hostower manages, you can merge the two and see just one. This works for OpenClaw and Codex as well, and you can split them again in Settings.
+- The "Choose agent" menu has a new layout with each agent's icon and where it runs.
+- When Hermes asks for permission, you can choose "Allow in this chat". It won't ask again about the same kind of action in that chat.
+- On phones, the top bar always shows just notifications and search. Settings is on the home page, and the download icon appears only while something is downloading.
+- The Codex icon is now light in light mode.
+
 ## v0.8.0 (2026-12-23)
 
 - Your Hostower chats with the assistants on your hosts now appear in Aleph. They sit next to Aleph's own chats, marked with a lighthouse, and you can carry on from either side. You can also start a new chat with one of those assistants here and choose the model, the thinking effort and whether it may edit files. Images in replies show at once; other files open with a click. The chats are stored only in Hostower. Requires Hostower v0.38.0: issue a token there under "Settings → Security → Chat access" and enter it in Aleph under "Settings → Hostower".
