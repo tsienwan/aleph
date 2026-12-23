@@ -183,14 +183,15 @@ func TestChat(t *testing.T) {
 		t.Fatalf("铃铛里没有等你确认的这一条：%+v", waiting)
 	}
 	if rec := h.do("POST", "/api/v1/chats/runs/"+sent.Run+"/approval", `{"choice":"always"}`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("只能选允许这一次或拒绝，得到 %d", rec.Code)
+		t.Fatalf("不给选“以后都允许”，得到 %d", rec.Code)
 	}
-	// 两件事一起问：只能应答正看着的那一件，批完换下一件；Hermes 已经不等的那件收起来并说明
+	// 两件事一起问：只能应答正看着的那一件，批完换下一件；Hermes 已经不等的那件收起来并说明。
+	// “这次对话都允许”只有 Hermes 给了这个选项时才能选（p-2 没给）
 	for _, x := range []struct {
-		id, code string
-		status   int
-	}{{"p-2", "no_approval", 409}, {"p-1", "", 200}, {"p-1", "no_approval", 409}, {"p-2", "approval_gone", 409}} {
-		rec := h.do("POST", "/api/v1/chats/runs/"+sent.Run+"/approval", `{"choice":"once","id":"`+x.id+`"}`)
+		id, choice, code string
+		status           int
+	}{{"p-2", "once", "no_approval", 409}, {"p-1", "session", "", 200}, {"p-1", "once", "no_approval", 409}, {"p-2", "session", "bad_choice", 400}, {"p-2", "once", "approval_gone", 409}} {
+		rec := h.do("POST", "/api/v1/chats/runs/"+sent.Run+"/approval", `{"choice":"`+x.choice+`","id":"`+x.id+`"}`)
 		if rec.Code != x.status || !strings.Contains(rec.Body.String(), x.code) {
 			t.Fatalf("应答 %s：%d %s，应该是 %d %s", x.id, rec.Code, rec.Body, x.status, x.code)
 		}
@@ -234,7 +235,7 @@ func TestChat(t *testing.T) {
 		t.Fatalf("标题应该取第一条消息：%q", got.Chat.Title)
 	}
 	f.mu.Lock()
-	if f.choice != "once" || len(f.inputs) != 1 || f.inputs[0] != `"帮我删掉 /tmp/x"` || f.models[0] != "||" || f.session != "aleph-"+sent.Chat {
+	if f.choice != "session" || len(f.inputs) != 1 || f.inputs[0] != `"帮我删掉 /tmp/x"` || f.models[0] != "||" || f.session != "aleph-"+sent.Chat {
 		t.Fatalf("Hermes 收到的不对：choice=%q inputs=%v session=%q", f.choice, f.inputs, f.session)
 	}
 	f.mu.Unlock()

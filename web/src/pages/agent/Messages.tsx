@@ -207,11 +207,19 @@ export function Bubble({ m }: { m: ChatMessage }) {
   return <Answer m={m} />;
 }
 
+// 最常见的两种：Hermes 给的说明是一大段英文，换成一句话。
+function scriptNote(command = ""): string {
+  if (/^browser_exec\b/.test(command)) return t("它要在 Hermes 那台机器上运行一段脚本来操作浏览器。");
+  if (/^execute_code\b/.test(command)) return t("它要在 Hermes 那台机器上运行一段 Python 脚本。");
+  return "";
+}
+
 export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: string | null) => void }) {
   const [busy, setBusy] = useState(false);
   const a = run.approval;
   if (!a) return null;
-  const answer = async (choice: "once" | "deny") => {
+  const note = scriptNote(a.command) || a.description;
+  const answer = async (choice: "once" | "session" | "deny") => {
     haptic("tap");
     setBusy(true);
     onError(null);
@@ -231,10 +239,15 @@ export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: stri
         </span>
         <strong>{t("Agent 想做一件需要你同意的事")}</strong>
       </div>
-      {a.description && <p className="approval-text">{a.description}</p>}
+      {note && <p className="approval-text">{note}</p>}
       {a.command && <pre className="approval-cmd">{a.command}</pre>}
       {a.detail && <pre className="approval-cmd">{a.detail}</pre>}
       <div className="approval-actions">
+        {a.session && (
+          <button type="button" className="btn btn-soft approval-all" disabled={busy} onClick={() => answer("session")} title={t("这个会话里，同一类操作不再问你")}>
+            {t("这次对话都允许")}
+          </button>
+        )}
         <button type="button" className="btn btn-soft" disabled={busy} onClick={() => answer("deny")}>
           {t("拒绝")}
         </button>

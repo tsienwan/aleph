@@ -52,6 +52,7 @@ type Approval struct {
 	Command     string `json:"command,omitempty"`
 	Description string `json:"description,omitempty"`
 	Detail      string `json:"detail,omitempty"`
+	Session     bool   `json:"session,omitempty"` // Hermes 让不让选“这次对话里这类都允许”
 
 	prompt hermes.Prompt
 }
@@ -781,6 +782,9 @@ func apply(ru *run, e hermes.Event) {
 				b, _ := json.MarshalIndent(rest, "", "  ")
 				a.Detail = clip(string(b), maxApprovalTx)
 			}
+			if l, ok := e.Raw["choices"].([]any); ok {
+				a.Session = slices.Contains(l, any("session"))
+			}
 			v.ask(a)
 		case "approval.responded", "approval.settled":
 			v.settle(hermes.PromptOf(e).ID)
@@ -950,8 +954,8 @@ func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.Choice != "once" && in.Choice != "deny" {
-		writeErr(w, http.StatusBadRequest, "bad_choice", "只能选“允许这一次”或“拒绝”。")
+	if in.Choice != "once" && in.Choice != "session" && in.Choice != "deny" {
+		writeErr(w, http.StatusBadRequest, "bad_choice", "只能选“允许这一次”“这次对话都允许”或“拒绝”。")
 		return
 	}
 	ru := c.runOf(w, r)
@@ -973,6 +977,10 @@ func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
 	if v.Approval == nil || v.Approval.ID != in.ID {
 		// 已经应答过，或者页面上看到的和现在等的不是同一件
 		writeErr(w, http.StatusConflict, "no_approval", "这一轮没有在等审批。")
+		return
+	}
+	if in.Choice == "session" && !v.Approval.Session {
+		writeErr(w, http.StatusBadRequest, "bad_choice", "这件事只能一次一次地允许。")
 		return
 	}
 	if err := cl.Approve(ctx, ru.remote, v.Approval.prompt, in.Choice); err != nil {

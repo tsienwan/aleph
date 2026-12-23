@@ -521,7 +521,7 @@ export interface RunView {
   text: string;
   think?: string;
   tools: ToolUse[];
-  approval?: { id?: string; command?: string; description?: string; detail?: string };
+  approval?: { id?: string; command?: string; description?: string; detail?: string; session?: boolean }; // session：能选“这次对话都允许”
   question?: { id: string; text: string; choices: string[]; multi?: boolean };
   error?: string;
   stopping?: boolean;

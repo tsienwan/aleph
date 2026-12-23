@@ -312,7 +312,8 @@ func PromptOf(e Event) Prompt {
 	return p
 }
 
-// Approve 应答 Hermes 正在等的审批。choice 只用 once（允许这一次）或 deny（拒绝）。
+// Approve 应答 Hermes 正在等的审批。choice 用 once（允许这一次）、session（这个会话里同一类都允许）或 deny（拒绝）；
+// Hermes 还有个 always（以后都允许），Aleph 不用：那等于替你改了 Hermes 的设置。
 // Hermes 的事件里给了编号和轮次时必须原样带回去，少一个、多一个它都不认；没给的就不带。
 func (c *Client) Approve(ctx context.Context, runID string, p Prompt, choice string) error {
 	body := map[string]any{"choice": choice}

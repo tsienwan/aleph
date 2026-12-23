@@ -930,6 +930,11 @@
   border-radius: 20px;
 }
 
+/* “这次对话都允许”放在另一头，不挨着“允许这一次”，免得点错 */
+.approval-all {
+  margin-right: auto;
+}
+
 /* 输入框：一张圆角卡片——上面是附件，中间写字，下面一排是添加附件、选模型、选思考强度和发送 */
 .composer {
   position: sticky;
@@ -1527,6 +1532,15 @@
   /* 手机上两个按钮一样宽，好点 */
   .approval-actions .btn {
     flex: 1 1 0;
+  }
+
+  .approval-actions {
+    flex-wrap: wrap;
+  }
+
+  .approval-actions .approval-all {
+    order: 1;
+    flex: 1 0 100%;
   }
 }
 
