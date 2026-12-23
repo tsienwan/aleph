@@ -283,3 +283,34 @@ func TestLogoutClearsCache(t *testing.T) {
 		t.Fatalf("退出登录的响应头不对：%q", got)
 	}
 }
+
+// TestLoginLogKeepsGood：别人慢慢地一直输错，也挤不掉登录成功过的地址；成功的很多时，最近输错的照样看得到。
+func TestLoginLogKeepsGood(t *testing.T) {
+	var au store.Auth
+	add := func(ok bool, from string, n int) {
+		for range n {
+			addLogin(&au, store.Login{OK: ok, From: from})
+		}
+	}
+	count := func(from string) (n int) {
+		for _, l := range au.Log {
+			if l.From == from {
+				n++
+			}
+		}
+		return n
+	}
+	add(true, "198.51.100.7", 1)
+	add(false, "203.0.113.9", 200)
+	if len(au.Log) != maxLogins || count("198.51.100.7") != 1 || !au.Log[maxLogins-1].OK {
+		t.Fatalf("登录成功过的地址被挤掉了：共 %d 条，里面有 %d 条是它", len(au.Log), count("198.51.100.7"))
+	}
+	add(true, "198.51.100.8", 100)
+	if len(au.Log) != maxLogins || count("198.51.100.8") != maxLogins {
+		t.Fatalf("成功的一直在登录时，按时间留最近的：%d 条里有 %d 条", len(au.Log), count("198.51.100.8"))
+	}
+	add(false, "203.0.113.9", 200)
+	if good := count("198.51.100.8"); len(au.Log) != maxLogins || good != keepLogins || count("203.0.113.9") != maxLogins-keepLogins {
+		t.Fatalf("成功的留 %d 条，其余给最近输错的；实际成功 %d 条", keepLogins, good)
+	}
+}

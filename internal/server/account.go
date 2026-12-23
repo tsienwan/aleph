@@ -22,6 +22,7 @@ const (
 	recoveryN   = 8
 	recoveryLen = 16 // base32 的 16 位是 80 bit，存 SHA-256 就够，不用慢哈希
 	maxLogins   = 50
+	keepLogins  = 20        // 其中登录成功的至少留这么多条
 	failMerge   = time.Hour // 这么久之内连着输错的合成一条
 	failWarn    = 5         // 连着错几次放进铃铛
 )
@@ -170,11 +171,25 @@ func clientAddr(r *http.Request) string {
 	return ip.String()
 }
 
+// addLogin 记一次登录，最新的在前。放不下时丢最早的；但登录成功的要留一些：
+// 认不认得一个地址看的就是它们，不然别人慢慢地一直输错，能把你常用的地方全挤掉。
 func addLogin(au *store.Auth, l store.Login) {
 	l.ID = store.NewID()
 	au.Log = slices.Insert(au.Log, 0, l)
-	if len(au.Log) > maxLogins {
-		au.Log = au.Log[:maxLogins]
+	for len(au.Log) > maxLogins {
+		good, bad := 0, 0 // 成功的有几条；最早的一条输错的在哪里
+		for i, x := range au.Log {
+			if x.OK {
+				good++
+			} else {
+				bad = i
+			}
+		}
+		drop := len(au.Log) - 1
+		if au.Log[drop].OK && good <= keepLogins {
+			drop = bad
+		}
+		au.Log = slices.Delete(au.Log, drop, drop+1)
 	}
 }
 
