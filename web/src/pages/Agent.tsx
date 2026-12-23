@@ -2,7 +2,7 @@ import { ChevronLeft, FilePenLine, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { get, send, useBoot } from "../api";
-import type { AgentKind, Attachment, Chat, ChatMessage, ChatSummary, ModelOptions, ModelPick } from "../api";
+import type { AgentKind, Attachment, Bot, Chat, ChatMessage, ChatSummary, ModelOptions, ModelPick, Peer } from "../api";
 import { Companion } from "../companion/Companion";
 import { usePref } from "../companion/prefs";
 import type { Cue, Mood } from "../companion/sunny";
@@ -17,12 +17,12 @@ import { netBack } from "../net";
 import { t } from "../i18n";
 import { ChatHead, ChatList } from "./agent/ChatList";
 import { Composer, Welcome } from "./agent/Composer";
-import { hoID } from "./agent/hochat";
+import { hoID, samePeer } from "./agent/hochat";
 import { HostowerHead, HostowerThread } from "./agent/HostowerThread";
 import { HostowerTools, WhoMenu } from "./agent/HostowerTools";
 import { MadeSlot, useMade } from "./agent/Made";
-import { Answer, ApprovalCard, Bubble, QuestionCard, UserMsg } from "./agent/Messages";
-import { ownName, peerName } from "./agent/names";
+import { Answer, ApprovalCard, BotSlot, Bubble, QuestionCard, UserMsg } from "./agent/Messages";
+import { botNow, ownBots, ownName, peerName, toBot } from "./agent/names";
 import { useHostower } from "./agent/useHostower";
 import { useRun } from "./agent/useRun";
 
@@ -32,9 +32,12 @@ import { useRun } from "./agent/useRun";
 // Agent 的回答、思考过程、工具的预览和审批内容都来自远端：Markdown 组件只生成元素，其余按纯文本显示。
 
 const AGENT_KEY = "aleph.chat.agent";
-const pickKey = (a: AgentKind) => (a === "hermes" ? "aleph.chat.model" : `aleph.chat.model.${a}`);
+const BOT_KEY = "aleph.chat.bot"; // 新对话选的是 Hermes 里的哪个智能体（编号）
+// 选过的模型、能选的模型都按“和谁聊”分开记：Hermes 里的每个智能体各记各的
+const slotOf = (a: AgentKind, b?: Bot) => (b ? `${a}.${b.profile}` : a);
+const pickKey = (a: string) => (a === "hermes" ? "aleph.chat.model" : `aleph.chat.model.${a}`);
 
-function savedPick(a: AgentKind): ModelPick {
+function savedPick(a: string): ModelPick {
   try {
     return JSON.parse(localStorage.getItem(pickKey(a)) || "{}") as ModelPick;
   } catch {
@@ -58,22 +61,33 @@ export default function Agent() {
   // 已有的对话固定用它开始时的 Agent；新对话用选的那个（没连上就换成连上的第一个）。
   const fixed = !!chat && chat.id === current;
   const agent: AgentKind = fixed ? (chat.agent ?? "hermes") : agents.includes(newAgent) ? newAgent : (agents[0] ?? "hermes");
-  const [optionsOf, setOptionsOf] = useState<Partial<Record<AgentKind, ModelOptions>>>({});
-  const options = optionsOf[agent] ?? null;
-  const [picks, setPicks] = useState<Partial<Record<AgentKind, ModelPick>>>({});
+  const [newBot, setNewBot] = useState(() => localStorage.getItem(BOT_KEY) ?? "");
+  const bots = agents.includes("hermes") ? ownBots(hs.agents) : [];
+  const picked = bots.find((x) => x.profile === newBot && x.online);
+  const bot: Bot | undefined = fixed ? chat.bot && botNow(chat.bot, hs.agents) : agent === "hermes" && picked ? toBot(picked) : undefined;
+  const slot = slotOf(agent, bot);
+  const [optionsOf, setOptionsOf] = useState<Record<string, ModelOptions>>({});
+  const options = optionsOf[slot] ?? null;
+  const [picks, setPicks] = useState<Record<string, ModelPick>>({});
   const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
   const [draft, setDraft] = useState<Platform | "">("");
   const ownNav = useRef(false); // 新对话发出第一条后换到它的编号：这不算换对话，草稿开关不复位
-  const pick = picks[agent] ?? savedPick(agent);
+  const pick = picks[slot] ?? savedPick(slot);
 
   const setPick = (p: ModelPick) => {
-    setPicks((x) => ({ ...x, [agent]: p }));
-    localStorage.setItem(pickKey(agent), JSON.stringify(p));
+    setPicks((x) => ({ ...x, [slot]: p }));
+    localStorage.setItem(pickKey(slot), JSON.stringify(p));
   };
-  const chooseAgent = (a: AgentKind) => {
-    hs.setPeer(null);
+  const choosePeer = (p: Peer | null) => {
+    setError(null); // 上一个发不出去的报错和换的这个无关
+    hs.setPeer(p);
+  };
+  const chooseAgent = (a: AgentKind, b?: Bot) => {
+    choosePeer(null);
     setNewAgent(a);
     localStorage.setItem(AGENT_KEY, a);
+    setNewBot(b?.profile ?? "");
+    localStorage.setItem(BOT_KEY, b?.profile ?? "");
   };
 
   const loadList = useCallback(() => {
@@ -110,11 +124,11 @@ export default function Agent() {
 
   const agentOn = agents.includes(agent);
   useEffect(() => {
-    if (!agentOn || optionsOf[agent]) return;
-    const done = (o: ModelOptions) => setOptionsOf((x) => ({ ...x, [agent]: o }));
-    get<ModelOptions>(`/chats/models?agent=${agent}`).then(done, () => done({ providers: [], efforts: agent === "hermes" ? ["none", "low", "medium", "high", "xhigh", "max"] : [] }));
+    if (!agentOn || optionsOf[slot]) return;
+    const done = (o: ModelOptions) => setOptionsOf((x) => ({ ...x, [slot]: o }));
+    get<ModelOptions>(`/chats/models?agent=${agent}${bot ? `&bot=${encodeURIComponent(bot.profile)}` : ""}`).then(done, () => done({ providers: [], efforts: agent === "hermes" ? ["none", "low", "medium", "high", "xhigh", "max"] : [] }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agent, agentOn]);
+  }, [slot, agentOn]);
 
   useEffect(() => {
     setError(null);
@@ -134,12 +148,15 @@ export default function Agent() {
   // 打开一个会话时，沿用它上次选的模型。
   const chatID = chat?.id;
   useEffect(() => {
-    if (chat?.model && (chat.model.model || chat.model.effort)) setPicks((x) => ({ ...x, [chat.agent ?? "hermes"]: chat.model as ModelPick }));
+    if (chat?.model && (chat.model.model || chat.model.effort)) setPicks((x) => ({ ...x, [slotOf(chat.agent ?? "hermes", chat.bot)]: chat.model as ModelPick }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatID]);
 
   const peer = hs.peer; // 新对话选的是 Hostower 上的哪个助手
   const viaHo = !!hs.id || (current === "new" && !!peer);
+  // 新对话选的是智能体：开场放它的头像和它负责什么
+  const chosen = viaHo ? hs.agents?.find((a) => a.profile && peer && samePeer(a, peer)) : bot && picked;
+  const hello = chosen && { face: chosen.face, duty: chosen.duty };
 
   // 小葵的反应：一轮回答结束时按结果演一下（只演这一页上看着它结束的那一轮）
   const [cue, setCue] = useState<{ c: Cue; n: number; secs?: number } | null>(null);
@@ -220,13 +237,14 @@ export default function Agent() {
       const r = await send<{ chat: string; run: string }>("POST", "/chats/send", {
         chat: current && current !== "new" ? current : "",
         agent,
+        bot,
         text,
         files: files.map((f) => f.id),
         model: pick,
         draft,
       });
       if (r.chat !== current) {
-        setChat({ id: r.chat, agent, title: text || files[0]?.name || "", created: 0, updated: 0, model: pick, messages: [mine] });
+        setChat({ id: r.chat, agent, bot, title: text || files[0]?.name || "", created: 0, updated: 0, model: pick, messages: [mine] });
         ownNav.current = true;
         setParams({ c: r.chat }, { replace: true });
       } else {
@@ -348,21 +366,25 @@ export default function Agent() {
             </header>
             <div className="thread">
               {(opening || (nobody && !hs.agents && !hs.trouble)) && !problem && <Loading />}
-              {fresh && <Welcome agent={viaHo && peer ? peerName(peer, hs.agents) : ownName(agent, hs.agents)} remote={viaHo} onPick={(text) => setSeed({ text, n: Date.now() })} />}
+              {fresh && <Welcome agent={viaHo && peer ? peerName(peer, hs.agents) : bot ? bot.name : ownName(agent, hs.agents)} bot={hello} remote={viaHo} onPick={(text) => setSeed({ text, n: Date.now() })} />}
               {nobody && (hs.agents || hs.trouble) && <p className="ho-nobody">{hs.agents ? (hs.agents.length ? t("Hostower 上没有在线的助手，现在开不了新对话。") : t("Hostower 里还没有能选的助手。先到它的“Agent 协作 → 助手团队”里登记一个。")) : `${t("没读到 Hostower 上有哪些助手。")}${hs.trouble}`}</p>}
               <HostowerThread hs={hs} />
-              <DraftSlot.Provider value={slotFor(false)}>
-                <MadeSlot.Provider value={madeSlot}>
-                  {messages.map((m, i) => (
-                    <Bubble key={i} m={m} />
-                  ))}
-                </MadeSlot.Provider>
-              </DraftSlot.Provider>
+              <BotSlot.Provider value={bot}>
+                <DraftSlot.Provider value={slotFor(false)}>
+                  <MadeSlot.Provider value={madeSlot}>
+                    {messages.map((m, i) => (
+                      <Bubble key={i} m={m} />
+                    ))}
+                  </MadeSlot.Provider>
+                </DraftSlot.Provider>
+              </BotSlot.Provider>
               {pending && <UserMsg text={pending.text} files={pending.files} draft={draft || undefined} sending />}
               {run && run.state === "running" && (
-                <DraftSlot.Provider value={slotFor(true)}>
-                  <Answer m={run} live waiting={!!run.approval || !!run.question} />
-                </DraftSlot.Provider>
+                <BotSlot.Provider value={bot}>
+                  <DraftSlot.Provider value={slotFor(true)}>
+                    <Answer m={run} live waiting={!!run.approval || !!run.question} />
+                  </DraftSlot.Provider>
+                </BotSlot.Provider>
               )}
               {run && run.state === "running" && <ApprovalCard key={run.approval?.id} run={run} onError={setError} />}
               {run && run.state === "running" && !run.approval && <QuestionCard key={run.question?.id} run={run} onError={setError} />}
@@ -377,7 +399,7 @@ export default function Agent() {
                 running={hs.id ? hs.running : running}
                 stopping={hs.id ? hs.stopping : !!run?.stopping}
                 agent={agent}
-                who={current === "new" && <WhoMenu own={agents} agent={agent} hs={hs} peer={peer} onAgent={chooseAgent} onPeer={hs.setPeer} />}
+                who={current === "new" && <WhoMenu own={agents} agent={agent} bot={bot} hs={hs} peer={peer} onAgent={chooseAgent} onPeer={choosePeer} />}
                 remote={viaHo ? <HostowerTools choices={hs.choices} pick={hs.pick} onPick={hs.setPick} canWrite={hs.canWrite} write={hs.write} onWrite={hs.setWrite} /> : undefined}
                 pick={pick}
                 options={options}

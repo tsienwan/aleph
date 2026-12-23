@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sync"
+	"unicode/utf8"
 )
 
 // 聊天记录单独放在数据目录的 chats.json 里，不和设置混在一起：设置要常常整份重写，聊天会越来越多。
@@ -68,7 +70,8 @@ type Made struct {
 // Chat 是一个会话。Session 是 Agent 那边的会话编号，发消息时带上它，Agent 就记得前面说过什么。
 type Chat struct {
 	ID       string    `json:"id"`
-	Agent    string    `json:"agent"` // 哪个 Agent：hermes、openclaw 或 codex
+	Agent    string    `json:"agent"`         // 哪个 Agent：hermes、openclaw 或 codex
+	Bot      *Bot      `json:"bot,omitempty"` // 和 Hermes 里的哪个智能体聊；没有就是 Hermes 自己
 	Session  string    `json:"session"`
 	Title    string    `json:"title"`
 	TitleBy  string    `json:"title_by,omitempty"` // 标题是谁起的：空是取的第一条消息，auto 是 Agent 起的，user 是你改的
@@ -76,6 +79,35 @@ type Chat struct {
 	Updated  int64     `json:"updated"`
 	Model    Pick      `json:"model"` // 这个会话最近一次用的模型和思考强度
 	Messages []Message `json:"messages"`
+}
+
+// Bot 是 Hermes 里的一个智能体（在 Hostower 里建的）。Profile 是它在 Hermes 里的编号；
+// 名字和头像是开始聊的时候的样子，连不上 Hostower、或者它已经删掉时还认得出是谁。
+type Bot struct {
+	Profile string `json:"profile"`
+	Name    string `json:"name"`
+	Face    string `json:"face,omitempty"`
+}
+
+var (
+	profileRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	faceRe    = regexp.MustCompile(`^[a-z]{1,12}\.[a-z]{1,12}$`)
+)
+
+// OkProfile 判断智能体的编号能不能放进地址里；default 是 Hermes 自己，不算智能体。
+func OkProfile(s string) bool { return s != "default" && profileRe.MatchString(s) }
+
+// Ok 判断页面交来的智能体合不合规矩。
+func (b *Bot) Ok() bool {
+	return OkProfile(b.Profile) && b.Name != "" && utf8.RuneCountInString(b.Name) <= 80 && (b.Face == "" || faceRe.MatchString(b.Face))
+}
+
+// ID 是智能体的编号，不是智能体就是空的。
+func (b *Bot) ID() string {
+	if b == nil {
+		return ""
+	}
+	return b.Profile
 }
 
 // Pick 是发消息时选的模型。都为空时用 Agent 自己的默认。

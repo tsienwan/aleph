@@ -365,6 +365,16 @@ export interface ModelOptions {
 export interface Peer {
   host: string;
   kind: string; // claude、codex、agy、openclaw、hermes
+  profile?: string; // Hermes 里的一个智能体
+  name?: string;
+  face?: string;
+}
+
+// Bot 是 Hermes 里的一个智能体，在 Hostower 里建的。
+export interface Bot {
+  profile: string;
+  name: string;
+  face?: string;
 }
 
 export interface HoAgent extends Peer {
@@ -375,7 +385,7 @@ export interface HoAgent extends Peer {
   online: boolean;
   lead: boolean; // 主 Agent
   canWrite: boolean; // 能不能放开改文件
-  own: boolean; // 和直接连在 Aleph 上的是同一个
+  own: boolean; // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里
 }
 
 export interface HoModel {
@@ -479,6 +489,7 @@ export interface CodexSettings {
 export interface ChatSummary {
   id: string;
   agent?: AgentKind;
+  bot?: Bot; // 和 Hermes 里的哪个智能体聊的；没有就是 Hermes 自己
   title: string;
   title_by?: "auto" | "user"; // 标题是谁起的：没有是第一条消息，auto 是 Agent 起的，user 是你改的
   updated: number;
@@ -505,6 +516,7 @@ export interface Footprints {
 export interface Chat {
   id: string;
   agent?: AgentKind;
+  bot?: Bot;
   title: string;
   title_by?: "auto" | "user";
   created: number;

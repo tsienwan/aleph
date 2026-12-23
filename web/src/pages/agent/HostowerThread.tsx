@@ -7,10 +7,10 @@ import { HostowerLogo } from "../../components/Logos";
 import { CopyButton, Markdown } from "../../components/Markdown";
 import { Sheet } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { isOpen, samePeer, stateKind } from "./hochat";
+import { isOpen, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
 import { MadeFiles } from "./Made";
 import { EFFORTS, UserMsg } from "./Messages";
-import { kindLogo, kindName, peerName } from "./names";
+import { kindName, peerLogo, peerName } from "./names";
 import type { Hostower } from "./useHostower";
 
 // Hostower 的一个会话：你说的话、每个助手的回复、等批准时的卡片。
@@ -45,7 +45,7 @@ const inline = /\.(png|jpe?g|gif|webp)$/i; // 图片直接显示；别的点开�
 
 function Files({ chat, turn, r }: { chat: string; turn: number; r: HoReply }) {
   const [got, setGot] = useState<Record<string, Pick<Made, "file" | "state">>>({});
-  const path = (p: string) => `/hostower/chats/${encodeURIComponent(chat)}/file?${new URLSearchParams({ turn: String(turn), host: r.host, kind: r.kind, path: p })}`;
+  const path = (p: string) => `/hostower/chats/${encodeURIComponent(chat)}/file?${new URLSearchParams({ turn: String(turn), ...peerQuery(r), path: p })}`;
   const made = r.files.map((p): Made => {
     const name = p.split(/[\\/]/).pop() || p;
     return { path: p, name, url: `/api/v1${path(p)}`, ...(got[p] ?? (inline.test(name) ? { file: { id: p, name, size: 0, type: "image/png" } } : {})) };
@@ -68,9 +68,11 @@ function Files({ chat, turn, r }: { chat: string; turn: number; r: HoReply }) {
 
 function Reply({ chat, turn, r, agents, named }: { chat: HoChat; turn: number; r: HoReply; agents: HoAgent[] | null; named: boolean }) {
   const kind = stateKind(r.state);
-  const Logo = kindLogo(r.kind);
+  // 回复里只有编号；它已经删掉时，名字和头像用会话里记着的
+  const who = chat.peers.find((p) => samePeer(p, r)) ?? r;
+  const Logo = peerLogo(who, agents);
   if (kind === "wait" && !named && chat.waiting.length > 0) return null; // 下面的卡片已经说了
-  const name = peerName(r, agents);
+  const name = peerName(who, agents);
   return (
     <div className="msg msg-agent">
       <span className="msg-avatar ho-avatar" aria-hidden>
@@ -83,7 +85,7 @@ function Reply({ chat, turn, r, agents, named }: { chat: HoChat; turn: number; r
               <Logo size={16} />
             </span>
             <strong>{name}</strong>
-            <span>{[name !== kindName(r.kind) && kindName(r.kind), r.host].filter(Boolean).join(" · ")}</span>
+            <span>{[name !== kindName(r.kind) && (r.profile ? t("智能体") : kindName(r.kind)), r.host].filter(Boolean).join(" · ")}</span>
           </p>
         )}
         {kind === "wait" && <p className="msg-note">{t("等你批准")}</p>}
@@ -139,7 +141,10 @@ const clock = (at: string) => new Intl.DateTimeFormat(document.documentElement.l
 // WaitCard 在等批准时出现。Aleph 不能批准，只给一个去 Hostower 的链接；批准以后这里自己接着显示。
 function WaitCard({ chat, agents }: { chat: HoChat; agents: HoAgent[] | null }) {
   const replies = chat.turns.at(-1)?.replies ?? [];
-  const who = (id: string): Peer | undefined => replies.find((r) => r.request === id);
+  const who = (id: string): Peer | undefined => {
+    const r = replies.find((r) => r.request === id);
+    return r && (chat.peers.find((p) => samePeer(p, r)) ?? r);
+  };
   return (
     <div className="approval" role="group" aria-label={t("在等你批准")}>
       <div className="approval-head">
@@ -182,7 +187,7 @@ export function HostowerThread({ hs }: { hs: Hostower }) {
         <div key={i} className="ho-turn">
           <Said turn={x} />
           {x.replies.map((r) => (
-            <Reply key={`${r.host}/${r.kind}`} chat={chat} turn={i} r={r} agents={agents} named={many} />
+            <Reply key={peerKey(r)} chat={chat} turn={i} r={r} agents={agents} named={many} />
           ))}
         </div>
       )),

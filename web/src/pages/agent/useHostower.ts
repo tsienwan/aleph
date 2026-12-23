@@ -4,7 +4,7 @@ import type { HoAgent, HoBrief, HoChat, HoModels, ModelPick, Peer } from "../../
 import type { Cue } from "../../companion/sunny";
 import { toast } from "../../components/Sheet";
 import { netBack } from "../../net";
-import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, outcome, parsePeer, peerKey, pollDelay, samePeer, stateKind } from "./hochat";
+import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, outcome, parsePeer, peerKey, peerQuery, pollDelay, samePeer, stateKind } from "./hochat";
 import type { Choices } from "./hochat";
 
 // useHostower 管 Hostower 那边的会话：列表、开着的这一个、发送、停下，还有新对话选了哪个助手、用什么模型。
@@ -31,6 +31,7 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
   const [list, setList] = useState<HoBrief[] | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [agents, setAgents] = useState<HoAgent[] | null>(null);
+  const [newBot, setNewBot] = useState<string | null>(null); // 在 Hostower 里新建智能体的地址；那边没有能放它的 Hermes 就没有
   const [got, setGot] = useState<HoChat | null>(null);
   const [failed, setFailed] = useState<{ at: string | null; text: string; read?: boolean } | null>(null); // read：是读会话时出的错，再读到就收起来
   const [sending, setSending] = useState<{ at: string | null; text: string } | null>(null);
@@ -61,8 +62,11 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     );
   }, []);
   const loadAgents = useCallback(() => {
-    get<{ agents: HoAgent[] }>("/hostower/agents").then(
-      (d) => setAgents([...d.agents].sort((a, b) => Number(b.online) - Number(a.online) || Number(b.lead) - Number(a.lead))),
+    get<{ agents: HoAgent[]; new_bot?: string }>("/hostower/agents").then(
+      (d) => {
+        setNewBot(d.new_bot ?? null);
+        setAgents([...d.agents].sort((a, b) => Number(b.online) - Number(a.online) || Number(b.lead) - Number(a.lead)));
+      },
       () => null, // 读不到时列表顶上已经说了原因
     );
   }, []);
@@ -74,7 +78,12 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     return () => window.removeEventListener(netBack, loadList);
   }, [on, loadList]);
   useEffect(() => {
-    if (on) loadAgents(); // 开新对话时再读一次：助手可能刚上线
+    if (!on) return;
+    loadAgents(); // 开新对话时再读一次：助手可能刚上线
+    if (!fresh) return;
+    const back = () => visible() && loadAgents(); // 去 Hostower 新建了智能体再回来，马上就能选
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
   }, [on, fresh, loadAgents]);
   const waiting = !!list?.some((x) => x.open.length > 0);
   useEffect(() => {
@@ -152,7 +161,7 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
   // ---------- 新对话选的助手 ----------
   const [picked, setPicked] = useState<Peer | null>(() => parsePeer(localStorage.getItem(PEER_KEY)));
   const setPeer = useCallback((p: Peer | null) => {
-    setPicked(p && { host: p.host, kind: p.kind });
+    setPicked(p && { ...peerQuery(p), name: p.name, face: p.face });
     if (p) localStorage.setItem(PEER_KEY, peerKey(p));
     else localStorage.removeItem(PEER_KEY);
   }, []);
@@ -170,7 +179,7 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     for (const p of peers) {
       const k = peerKey(p);
       if (models[k]) continue;
-      get<HoModels>(`/hostower/models?${new URLSearchParams({ host: p.host, kind: p.kind })}`).then(
+      get<HoModels>(`/hostower/models?${new URLSearchParams(peerQuery(p))}`).then(
         (m) => setModels((x) => ({ ...x, [k]: m })),
         () => setModels((x) => ({ ...x, [k]: { caps: null, efforts: [] } })),
       );
@@ -206,7 +215,7 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     // 模型清单还没读到时照原来选的发，由 Hostower 判断能不能用；读到了就只发现在能选的
     const p = choices === null ? { provider: raw.provider ?? "", model: raw.model ?? "", effort: raw.effort ?? "" } : pick;
     try {
-      const d = await post<{ chat: HoChat; warning?: string }>("POST", "/hostower/chats", { ...(id ? { chat: id } : { agents: peers.map(({ host, kind }) => ({ host, kind })) }), text, write, provider: p.provider, model: p.model, effort: p.effort });
+      const d = await post<{ chat: HoChat; warning?: string }>("POST", "/hostower/chats", { ...(id ? { chat: id } : { agents: peers.map(peerQuery) }), text, write, provider: p.provider, model: p.model, effort: p.effort });
       if (d.warning) toast.error(d.warning);
       loadList();
       if (here.current !== from) return true; // 等的时候已经去看别的了
@@ -258,6 +267,7 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     list,
     trouble,
     agents,
+    newBot,
     brief: list?.find((x) => x.id === id) ?? null, // 内容还没取回来时，标题先用列表里的
     chat,
     id,

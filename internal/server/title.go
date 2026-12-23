@@ -132,7 +132,7 @@ func (c *chat) askTitle(ctx context.Context, ch store.Chat, prompt string) (stri
 		}
 		return out, err
 	default:
-		cl, ok := c.client()
+		cl, ok := c.clientOf(ch.Bot)
 		if !ok {
 			return "", nil
 		}

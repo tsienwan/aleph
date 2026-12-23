@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -146,6 +147,7 @@ type run struct {
 	view    RunView
 	changed chan struct{} // 每次变化就关掉换一个新的，订阅者靠它醒来
 	remote  string        // Hermes 那边的编号
+	bot     *store.Bot    // 这一轮是 Hermes 里的哪个智能体在答；为空就是 Hermes 自己
 	cancel  func()        // OpenClaw：停下就是断开这一轮的连接
 	started time.Time
 }
@@ -190,17 +192,20 @@ type chat struct {
 	fetching map[madeKey]bool // 正在从 Hermes 取的文件
 	grab     sync.Mutex       // 取文件一批一批来，免得几批大文件一起占内存
 
-	models   []hermes.Provider // 模型列表的缓存
-	modelsAt time.Time
-	modelsOf string // 缓存的是哪个地址的
+	models map[string]modelCache // 模型列表的缓存，按地址和智能体分开
 
 	pages linkFiles // 回答里的网页代码，正在预览的，见 page.go
 
 	onDone func(ch store.Chat, v RunView, took time.Duration) // 一轮回答结束后（推送通知用）
 }
 
+type modelCache struct {
+	list []hermes.Provider
+	at   time.Time
+}
+
 func newChat(o Options) *chat {
-	c := &chat{o: o, runs: map[string]*run{}, busy: map[string]string{}, fetching: map[madeKey]bool{}}
+	c := &chat{o: o, models: map[string]modelCache{}, runs: map[string]*run{}, busy: map[string]string{}, fetching: map[madeKey]bool{}}
 	if o.Chats != nil {
 		c.att = newAttachments(o.Chats.Dir())
 		used := o.Chats.Files()
@@ -232,9 +237,27 @@ func clip(s string, n int) string {
 	return s
 }
 
-func (c *chat) client() (*hermes.Client, bool) {
+func (c *chat) client() (*hermes.Client, bool) { return c.clientOf(nil) }
+
+// clientOf 是和 Hermes 里的这个智能体说话用的；b 为空就是 Hermes 自己。
+func (c *chat) clientOf(b *store.Bot) (*hermes.Client, bool) {
 	h := c.o.Store.Hermes()
-	return hermes.New(h.URL, h.Key), h.URL != ""
+	return hermes.NewBot(h.URL, h.Key, b.ID()), h.URL != ""
+}
+
+// botFail 和 chatFail 一样，只是智能体没建好、已经删掉这两种另外说清楚该怎么办。
+func botFail(w http.ResponseWriter, b *store.Bot, err error) {
+	var he *hermes.Error
+	switch {
+	case b == nil || !errors.As(err, &he):
+	case he.Status == http.StatusUnauthorized || he.Status == http.StatusForbidden:
+		writeErr(w, http.StatusBadGateway, "bot_unauthorized", "Hermes 还不让直接和这个智能体说话。到 Hostower 里打开它的设定，再存一次。")
+		return
+	case he.Status == http.StatusNotFound && he.Code == "profile_unknown":
+		writeErr(w, http.StatusBadGateway, "bot_gone", "Hermes 里已经没有这个智能体了。")
+		return
+	}
+	chatFail(w, err)
 }
 
 func (c *chat) claw() (*openclaw.Client, bool) {
@@ -408,6 +431,8 @@ type chatSummary struct {
 	TitleBy string `json:"title_by,omitempty"`
 	Updated int64  `json:"updated"`
 	Running bool   `json:"running"`
+
+	Bot *store.Bot `json:"bot,omitempty"`
 }
 
 func (c *chat) list(w http.ResponseWriter, r *http.Request) {
@@ -466,6 +491,7 @@ func (c *chat) send(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Chat  string     `json:"chat"`
 		Agent string     `json:"agent"` // 新对话用哪个 Agent：hermes（默认）、openclaw 或 codex
+		Bot   *store.Bot `json:"bot"`   // 新对话和 Hermes 里的哪个智能体聊；不给就是 Hermes 自己
 		Text  string     `json:"text"`
 		Files []string   `json:"files"`
 		Model store.Pick `json:"model"`
@@ -486,12 +512,12 @@ func (c *chat) send(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
 			return
 		}
-		in.Agent = ch.Agent
+		in.Agent, in.Bot = ch.Agent, ch.Bot
 	}
 	if in.Agent == "" {
 		in.Agent = "hermes"
 	}
-	if in.Agent != "hermes" && in.Agent != "openclaw" && in.Agent != "codex" {
+	if in.Agent != "hermes" && in.Agent != "openclaw" && in.Agent != "codex" || in.Bot != nil && (in.Agent != "hermes" || !in.Bot.Ok()) {
 		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
 		return
 	}
@@ -527,7 +553,7 @@ func (c *chat) send(w http.ResponseWriter, r *http.Request) {
 		if title == "" && len(files) > 0 {
 			title = files[0].Name
 		}
-		ch = store.Chat{ID: id, Agent: in.Agent, Session: "aleph-" + id, Title: clip(strings.Join(strings.Fields(title), " "), 40), Created: now}
+		ch = store.Chat{ID: id, Agent: in.Agent, Bot: in.Bot, Session: "aleph-" + id, Title: clip(strings.Join(strings.Fields(title), " "), 40), Created: now}
 	}
 	ch.Model = in.Model
 	runID, ok := c.startTurn(w, r, ch, store.Message{Role: "user", Text: in.Text, Files: files, Draft: in.Draft, At: now}, turn)
@@ -539,7 +565,7 @@ func (c *chat) send(w http.ResponseWriter, r *http.Request) {
 // startTurn 把一条用户消息记进会话，再交给会话的 Agent 开始回答。turn 是真正发给 Agent 的内容，
 // 可以比记下的那条多一段给 Agent 的说明。出错时已经写好了响应，返回 false。
 func (c *chat) startTurn(w http.ResponseWriter, r *http.Request, ch store.Chat, msg store.Message, turn hermes.Turn) (string, bool) {
-	cl, hok := c.client()
+	cl, hok := c.clientOf(ch.Bot)
 	oc, ook := c.claw()
 	cx, cok := c.codexCl()
 	if (ch.Agent == "hermes" && !hok) || (ch.Agent == "openclaw" && !ook) || (ch.Agent == "codex" && !cok) {
@@ -613,10 +639,10 @@ func (c *chat) startTurn(w http.ResponseWriter, r *http.Request, ch store.Chat, 
 	if err != nil {
 		release()
 		c.finish(ch.ID, RunView{State: "failed", Error: err.Error()}, time.Now().Unix())
-		chatFail(w, err)
+		botFail(w, ch.Bot, err)
 		return "", false
 	}
-	ru := &run{view: RunView{ID: runID, Chat: ch.ID, State: "running", Tools: []store.ToolUse{}}, changed: make(chan struct{}), remote: remote, started: time.Now()}
+	ru := &run{view: RunView{ID: runID, Chat: ch.ID, State: "running", Tools: []store.ToolUse{}}, changed: make(chan struct{}), remote: remote, bot: ch.Bot, started: time.Now()}
 	c.mu.Lock()
 	c.runs[runID] = ru
 	c.mu.Unlock()
@@ -922,7 +948,7 @@ func (c *chat) answer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "no_question", "这个问题已经不用回答了。")
 		return
 	}
-	cl, ok := c.client()
+	cl, ok := c.clientOf(ru.bot)
 	if !ok {
 		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
 		return
@@ -938,7 +964,7 @@ func (c *chat) answer(w http.ResponseWriter, r *http.Request) {
 		case errors.As(err, &he) && (he.Status == http.StatusBadRequest || he.Status == http.StatusNotFound):
 			writeErr(w, http.StatusBadGateway, "approval_refused", "Hermes 没接受这次应答，可能是它的版本和 Aleph 合不上。可以先点停止，再重新发一次。")
 		default:
-			chatFail(w, err)
+			botFail(w, ru.bot, err)
 		}
 		return
 	}
@@ -966,7 +992,7 @@ func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "no_approval", "这一轮没有在等审批。")
 		return
 	}
-	cl, ok := c.client()
+	cl, ok := c.clientOf(ru.bot)
 	if !ok {
 		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
 		return
@@ -993,7 +1019,7 @@ func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
 		case errors.As(err, &he) && he.Status == http.StatusBadRequest:
 			writeErr(w, http.StatusBadGateway, "approval_refused", "Hermes 没接受这次应答，可能是它的版本和 Aleph 合不上。可以先点停止，再重新发一次。")
 		default:
-			chatFail(w, err)
+			botFail(w, ru.bot, err)
 		}
 		return
 	}
@@ -1012,7 +1038,7 @@ func (c *chat) stop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
-	cl, ok := c.client()
+	cl, ok := c.clientOf(ru.bot)
 	if !ok {
 		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
 		return
@@ -1020,7 +1046,7 @@ func (c *chat) stop(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if err := cl.Stop(ctx, ru.remote); err != nil {
-		chatFail(w, err)
+		botFail(w, ru.bot, err)
 		return
 	}
 	ru.update(func(v *RunView) { v.Stopping = true })
@@ -1120,16 +1146,23 @@ func (c *chat) modelList(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"providers": list, "efforts": []string{}})
 		return
 	}
-	cl, ok := c.client()
+	var bot *store.Bot
+	if p := r.URL.Query().Get("bot"); p != "" {
+		if bot = (&store.Bot{Profile: p}); !store.OkProfile(p) {
+			writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+			return
+		}
+	}
+	cl, ok := c.clientOf(bot)
 	if !ok {
 		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
 		return
 	}
-	base := c.o.Store.Hermes().URL
+	key := c.o.Store.Hermes().URL + "\x00" + bot.ID()
 	c.mu.Lock()
-	fresh := c.modelsOf == base && time.Since(c.modelsAt) < modelsTTL
-	list := c.models
+	kept := c.models[key]
 	c.mu.Unlock()
+	fresh, list := time.Since(kept.at) < modelsTTL, kept.list
 	if !fresh || r.URL.Query().Get("refresh") == "1" {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		got, err := cl.Models(ctx)
@@ -1139,7 +1172,8 @@ func (c *chat) modelList(w http.ResponseWriter, r *http.Request) {
 		}
 		list = got
 		c.mu.Lock()
-		c.models, c.modelsAt, c.modelsOf = got, time.Now(), base
+		maps.DeleteFunc(c.models, func(_ string, x modelCache) bool { return time.Since(x.at) >= modelsTTL })
+		c.models[key] = modelCache{got, time.Now()}
 		c.mu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"providers": hermes.Mark(list, c.o.Store.HermesProviders()), "efforts": efforts})

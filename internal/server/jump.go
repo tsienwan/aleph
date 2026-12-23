@@ -229,7 +229,7 @@ func (c *chat) summaries() []chatSummary {
 	out := []chatSummary{}
 	for _, ch := range c.o.Chats.List() {
 		_, running := c.busy[ch.ID]
-		out = append(out, chatSummary{ID: ch.ID, Agent: ch.Agent, Title: ch.Title, TitleBy: ch.TitleBy, Updated: ch.Updated, Running: running})
+		out = append(out, chatSummary{ID: ch.ID, Agent: ch.Agent, Bot: ch.Bot, Title: ch.Title, TitleBy: ch.TitleBy, Updated: ch.Updated, Running: running})
 	}
 	return out
 }

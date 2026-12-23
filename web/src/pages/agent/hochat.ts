@@ -6,13 +6,17 @@ import type { ChatSummary, HoBrief, HoChat, HoModels, ModelPick, Peer } from "..
 export const hoID = (c: string | null): string | null => (c?.startsWith("h.") ? c.slice(2) : null);
 export const hoKey = (id: string) => `h.${id}`;
 
-// 选的助手记成“主机/种类”；主机名里可能有 /，从最后一个分开。
-export const peerKey = (p: Peer) => `${p.host}/${p.kind}`;
-export const samePeer = (a: Peer, b: Peer) => a.host === b.host && a.kind === b.kind;
+// 选的助手记成“主机/种类”，智能体后面再接“#编号”；主机名里可能有 /，从最后一个分开。
+export const peerKey = (p: Peer) => `${p.host}/${p.kind}${p.profile ? `#${p.profile}` : ""}`;
+export const samePeer = (a: Peer, b: Peer) => a.host === b.host && a.kind === b.kind && (a.profile ?? "") === (b.profile ?? "");
 export function parsePeer(s: string | null): Peer | null {
   const i = s ? s.lastIndexOf("/") : -1;
-  return s && i > 0 && i < s.length - 1 ? { host: s.slice(0, i), kind: s.slice(i + 1) } : null;
+  if (!s || i <= 0 || i === s.length - 1) return null;
+  const [kind, profile] = s.slice(i + 1).split("#");
+  return kind ? { host: s.slice(0, i), kind, ...(profile && { profile }) } : null;
 }
+// peerQuery 是地址里指明是哪个助手的几个参数。
+export const peerQuery = (p: Peer) => ({ host: p.host, kind: p.kind, ...(p.profile && { profile: p.profile }) });
 
 export const MAX_TEXT = 4000; // Hostower 一条消息最长多少字
 export const length = (s: string) => [...s].length;

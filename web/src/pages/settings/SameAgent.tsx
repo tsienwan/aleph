@@ -17,7 +17,7 @@ export function SameAgent({ kind, name }: { kind: string; name: string }) {
 function Hosts({ kind, name }: { kind: string; name: string }) {
   const { data } = useGet<{ agents: HoAgent[] }>("/hostower/agents");
   const [picked, setPicked] = useState<string | null>(null); // 刚改成和哪台主机上的合并；空的是分开，null 是还没改过
-  const list = data?.agents.filter((a) => a.kind === kind) ?? [];
+  const list = data?.agents.filter((a) => a.kind === kind && !a.profile) ?? [];
   if (list.length === 0) return null;
   const on = (a: HoAgent) => (picked === null ? a.own : picked === a.host);
   const change = (a: HoAgent, v: boolean) => {

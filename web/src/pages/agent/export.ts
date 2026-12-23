@@ -12,7 +12,7 @@ export async function exportChat(id: string): Promise<boolean> {
 }
 
 export function toMarkdown(chat: Chat): string {
-  const agent = AGENT_NAMES[chat.agent ?? "hermes"];
+  const agent = chat.bot?.name ?? AGENT_NAMES[chat.agent ?? "hermes"];
   const time = (sec: number) => (sec > 0 ? new Date(sec * 1000).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
   const out = [`# ${chat.title || t("新对话")}`, "", `> ${[agent, time(chat.created)].filter(Boolean).join(" · ")}`, ""];
   for (const m of chat.messages) {

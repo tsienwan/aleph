@@ -2,6 +2,7 @@ import { ArrowUp, Brain, Clapperboard, FilePenLine, FileText, Gauge, HardDrive, 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AgentKind, Attachment, ModelOptions, ModelPick } from "../../api";
+import { BotFace } from "../../components/BotFace";
 import { BrandMark } from "../../components/BrandMark";
 import { PLATFORMS, platformName } from "../../draft";
 import type { Platform } from "../../draft";
@@ -69,7 +70,17 @@ const STARTERS = [
 
 // Welcome 是空对话的开场：标志、问候、几条建议，像 Claude、ChatGPT 那样不用一个大图标占地方。
 // remote 是经 Hostower 聊的助手：没有找片子的本事，也不能发文件。
-export function Welcome({ agent, remote, onPick }: { agent: string; remote: boolean; onPick: (text: string) => void }) {
+// bot 是智能体：放它的头像、名字和它负责什么；那几条找片子、写草稿的建议不一定归它管，就不放了。
+export function Welcome({ agent, bot, remote, onPick }: { agent: string; bot?: { face?: string; duty?: string }; remote: boolean; onPick: (text: string) => void }) {
+  if (bot)
+    return (
+      <div className="thread-empty bot-hello">
+        <BotFace face={bot.face} size={88} live follow />
+        <h3>{agent}</h3>
+        <p className="hello-sub">{bot.duty || t("想聊点什么，还是有件事要交给 {agent}？", { agent })}</p>
+        <p className="hello-note">{remote ? t("会话存在 Hostower，两边都能接着聊；要批准的事到 Hostower 里批准。") : t("可以发图片和文件；Agent 要做危险的事时会先停下来问你。")}</p>
+      </div>
+    );
   return (
     <div className="thread-empty">
       <h3 className="hello">

@@ -25,16 +25,38 @@ const (
 	MaxChatFile = 20 << 20
 )
 
-// Peer 是会话里的一个助手：哪台主机上的哪一种。
+// Peer 是会话里的一个助手：哪台主机上的哪一种。Profile 非空是那个 Hermes 里的一个智能体，Name、Face 是它的名字和头像。
 type Peer struct {
-	Host string `json:"host"`
-	Kind string `json:"kind"`
+	Host    string `json:"host"`
+	Kind    string `json:"kind"`
+	Profile string `json:"profile,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Face    string `json:"face,omitempty"`
+}
+
+// Key 是 Hostower 认助手的写法：主机/种类，智能体后面再接它的编号。
+func (p Peer) Key() string {
+	k := p.Host + "/" + p.Kind
+	if p.Profile != "" {
+		k += "/" + p.Profile
+	}
+	return k
+}
+
+func (p Peer) query() url.Values {
+	q := url.Values{"host": {p.Host}, "kind": {p.Kind}}
+	if p.Profile != "" {
+		q.Set("profile", p.Profile)
+	}
+	return q
 }
 
 // ChatAgent 是可以选来聊天的一个助手。
 type ChatAgent struct {
 	Host      string `json:"host"`
 	Kind      string `json:"kind"`
+	Profile   string `json:"profile,omitempty"` // Hermes 里的智能体
+	Face      string `json:"face,omitempty"`
 	Title     string `json:"title"`
 	Name      string `json:"name"`
 	Duty      string `json:"duty"`
@@ -93,6 +115,7 @@ type LinkBrief struct {
 type LinkReply struct {
 	Host    string     `json:"host"`
 	Kind    string     `json:"kind"`
+	Profile string     `json:"profile,omitempty"`
 	Request string     `json:"request"`
 	State   string     `json:"state"`
 	Text    string     `json:"text"`
@@ -132,7 +155,7 @@ type LinkChat struct {
 	Mine  bool       `json:"mine"`
 }
 
-// LinkMessage 是要发出去的一条消息。Chat 为空就新开一个会话，这时 Agents 是选的助手（主机/种类）。
+// LinkMessage 是要发出去的一条消息。Chat 为空就新开一个会话，这时 Agents 是选的助手（Peer.Key）。
 type LinkMessage struct {
 	Chat     string   `json:"chat,omitempty"`
 	Agents   []string `json:"agents,omitempty"`
@@ -151,14 +174,14 @@ func (c *Client) ChatAgents(ctx context.Context) ([]ChatAgent, error) {
 	var out struct {
 		Agents []ChatAgent `json:"agents"`
 	}
-	err := c.link(ctx, http.MethodGet, "/agents", nil, nil, &out)
+	err := c.link(ctx, http.MethodGet, "/agents", url.Values{"bots": {"1"}}, nil, &out)
 	return notNil(out.Agents), err
 }
 
 // ChatModels 读一个助手能选的模型和思考强度。
 func (c *Client) ChatModels(ctx context.Context, p Peer) (*ChatModels, error) {
 	var out ChatModels
-	if err := c.link(ctx, http.MethodGet, "/models", url.Values{"host": {p.Host}, "kind": {p.Kind}}, nil, &out); err != nil {
+	if err := c.link(ctx, http.MethodGet, "/models", p.query(), nil, &out); err != nil {
 		return nil, err
 	}
 	out.Efforts = notNil(out.Efforts)
@@ -221,7 +244,9 @@ func (c *Client) Stop(ctx context.Context, id string) (*LinkChat, error) {
 
 // ChatFile 取一条回复里提到的文件。Hostower 每次都到主机上现读，并且写一条审计。
 func (c *Client) ChatFile(ctx context.Context, id string, turn int, p Peer, path string) ([]byte, error) {
-	q := url.Values{"turn": {strconv.Itoa(turn)}, "host": {p.Host}, "kind": {p.Kind}, "path": {path}}
+	q := p.query()
+	q.Set("turn", strconv.Itoa(turn))
+	q.Set("path", path)
 	res, err := c.linkDo(ctx, httpx.Client(3*time.Minute), http.MethodGet, "/chats/"+url.PathEscape(id)+"/file", q, nil)
 	if err != nil {
 		return nil, err

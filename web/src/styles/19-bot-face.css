@@ -1,0 +1,37 @@
+/* 智能体的动作。形象在 BotFace.tsx 里画（64×64 的格子）；Hostower 里是同一份，要改两边一起改。
+   看向哪边由 BotFace.tsx 改 transform，这里给过渡，加上眨眼、呼吸和跳。没有 live 的一律不动，系统要求减少动画时也不动。 */
+.bot-face { flex: none; display: block; overflow: visible; --bf-paper: var(--surface-solid, var(--bg)); }
+.bf-eye { fill: #fff; }
+.bot-face.ink .bf-eye { fill: var(--bf-paper); }
+.bf-body { transform-origin: 32px 32px; }
+.bf-hop, .bf-breath { transform-origin: 32px 58px; }
+.bf-open { transform-box: fill-box; transform-origin: 50% 50%; }
+.bf-arc, .bf-shut { display: none; fill: none; stroke: #fff; stroke-width: 3.5px; stroke-linecap: round; stroke-linejoin: round; }
+.bot-face.ink .bf-arc, .bot-face.ink .bf-shut { stroke: var(--bf-paper); }
+.live .bf-eyes, .live .bf-eye { transition: transform 0.42s cubic-bezier(0.3, 1.35, 0.45, 1); }
+.live .bf-body { transition: transform 0.7s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.live.m-busy .bf-eyes, .live.m-busy .bf-eye { transition: transform 0.5s ease-in-out; }
+
+/* 平时：呼吸、眨眼 */
+.live .bf-breath { animation: bf-breath 3.6s ease-in-out var(--bf-late) infinite; }
+.live .bf-open { animation: bf-blink 5.3s linear var(--bf-late) infinite; }
+@keyframes bf-breath { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.022, 0.968); } }
+@keyframes bf-blink { 0%, 46%, 50%, 90%, 93%, 96%, 100% { transform: scaleY(1); } 48%, 91.5%, 94.5% { transform: scaleY(0.1); } }
+
+/* 干活：一颠一颠的，目光来回扫 */
+.live.m-busy .bf-breath { animation: bf-bob 0.62s ease-in-out infinite alternate; }
+@keyframes bf-bob { from { transform: scale(1.045, 0.94); } to { transform: scale(0.975, 1.03) translateY(-1.5px); } }
+
+/* 高兴：指着它、点它、刚建好的时候，眼睛弯起来跳两下 */
+.m-happy .bf-open, .bf-hover:hover .bf-open, .m-sleep .bf-open { display: none; }
+.m-happy .bf-arc, .bf-hover:hover .bf-arc, .m-sleep .bf-shut { display: inline; }
+.m-happy .bf-hop, .bf-hover:hover .bf-hop { animation: bf-jump 0.45s cubic-bezier(0.35, 0, 0.35, 1) 2; }
+@keyframes bf-jump { 0%, 100% { transform: scale(1.1, 0.88); } 50% { transform: translateY(-7px) scale(0.95, 1.06); } }
+
+/* 睡着：主机不在线 */
+.m-sleep .bf-body { opacity: 0.55; }
+.live.m-sleep .bf-breath { animation-duration: 5.6s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-face, .bot-face * { animation: none !important; transition: none !important; }
+}

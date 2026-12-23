@@ -4,13 +4,14 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { get } from "../../api";
 import type { Chat, ChatHit, ChatSummary, HoBrief } from "../../api";
+import { faceIcon } from "../../components/BotFace";
 import { HostowerLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { ago, t } from "../../i18n";
 import { ChatSheet } from "./ChatSheet";
 import { HostowerSheet, isOwn, whoLine } from "./HostowerThread";
 import { hoKey, mergeRows } from "./hochat";
-import { AGENT_LOGOS, kindLogo, ownName } from "./names";
+import { AGENT_LOGOS, botNow, ownName, peerLogo } from "./names";
 import type { Hostower } from "./useHostower";
 
 interface ListProps {
@@ -131,7 +132,7 @@ export function ChatList({ list, hs, current, onPick, onRenamed, onRemoved }: Li
                   title={ho.title || t("新对话")}
                   on={hoKey(ho.id) === current}
                   q={word}
-                  logo={isOwn(ho.peers, hs.agents) ? kindLogo(ho.peers[0].kind) : HostowerLogo}
+                  logo={isOwn(ho.peers, hs.agents) || (ho.peers.length === 1 && ho.peers[0].profile) ? peerLogo(ho.peers[0], hs.agents) : HostowerLogo}
                   sub={
                     <>
                       {ho.waiting ? <ShieldAlert size={13} className="chats-wait" aria-hidden /> : live ? <LoaderCircle size={12} className="spin" aria-hidden /> : ho.bad ? <TriangleAlert size={12} aria-hidden /> : null}
@@ -146,6 +147,7 @@ export function ChatList({ list, hs, current, onPick, onRenamed, onRemoved }: Li
             }
             const x: ChatSummary & Partial<ChatHit> = c;
             const agent = x.agent ?? "hermes";
+            const bot = x.bot && botNow(x.bot, hs.agents);
             return (
               <Line
                 key={x.id}
@@ -153,7 +155,7 @@ export function ChatList({ list, hs, current, onPick, onRenamed, onRemoved }: Li
                 title={x.title || t("新对话")}
                 on={x.id === current}
                 q={word}
-                logo={AGENT_LOGOS[agent]}
+                logo={bot ? faceIcon(bot.face) : AGENT_LOGOS[agent]}
                 snip={
                   word && x.snippet ? (
                     <span className="chats-snip">
@@ -165,7 +167,7 @@ export function ChatList({ list, hs, current, onPick, onRenamed, onRemoved }: Li
                 sub={
                   <>
                     {x.running && <LoaderCircle size={12} className="spin" aria-hidden />}
-                    {words(ownName(agent, hs.agents), x.running ? t("正在回答…") : ago(word && x.at ? x.at : x.updated), !!word && (x.n ?? 0) > 1 && t("{n} 处", { n: x.n! }))}
+                    {words(bot ? bot.name : ownName(agent, hs.agents), x.running ? t("正在回答…") : ago(word && x.at ? x.at : x.updated), !!word && (x.n ?? 0) > 1 && t("{n} 处", { n: x.n! }))}
                   </>
                 }
                 onPick={onPick}

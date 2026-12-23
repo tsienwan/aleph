@@ -1,8 +1,9 @@
 import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, CircleHelp, FilePenLine, FileText, LoaderCircle, Send, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { Link } from "react-router-dom";
 import { send } from "../../api";
 import type { Attachment, ChatMessage, Made, RunView, ToolUse } from "../../api";
+import { BotFace } from "../../components/BotFace";
 import { BrandMark } from "../../components/BrandMark";
 import { CopyButton, Markdown } from "../../components/Markdown";
 import { parseDraft, platformName } from "../../draft";
@@ -102,16 +103,20 @@ function Thinking({ text, live }: { text: string; live: boolean }) {
   );
 }
 
+// BotSlot 是正在和哪个智能体聊：回答前面放它的头像，不是智能体就放 Aleph 的标志。
+export const BotSlot = createContext<{ face?: string } | undefined>(undefined);
+
 // 还在写的回答里，交文件的记号（MEDIA:路径）先不显示；写完以后后端会去掉它，换成下面的文件
 const marks = /^[ \t\-*•>`"'_]*MEDIA:.*$\n?/gim;
 
 export function Answer({ m, live, waiting }: { m: { text: string; made?: Made[]; at?: number; think?: string; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean }) {
   const text = live ? m.text.replace(marks, "") : m.text;
   const thinking = !!live && !m.text && !m.tools?.some((x) => !x.done);
+  const bot = useContext(BotSlot);
   return (
     <div className="msg msg-agent">
-      <span className="msg-avatar" aria-hidden>
-        <BrandMark size={24} live={!!live} />
+      <span className={bot ? "msg-avatar bot-avatar" : "msg-avatar"} aria-hidden>
+        {bot ? <BotFace face={bot.face} size={26} live={!!live} mood={live ? "busy" : "idle"} /> : <BrandMark size={24} live={!!live} />}
       </span>
       <div className="msg-body">
         {m.think ? <Thinking text={m.think} live={thinking} /> : null}

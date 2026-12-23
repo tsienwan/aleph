@@ -365,7 +365,7 @@ func (c *chat) fetchMade(id string, at int64, paths []string, full bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), madeTimeout)
 	defer cancel()
-	got, err := c.askFiles(ctx, ch.Model, paths, full)
+	got, err := c.askFiles(ctx, ch, paths, full)
 	if err != nil {
 		log.Printf("取会话 %s 的文件：%v", id, err) // 只写会话编号，不写路径
 	}
@@ -400,9 +400,10 @@ type got struct {
 
 // askFiles 让 Hermes 把几个文件的内容带出来，返回的和 paths 一一对应，没取到的是 failed。
 // 图片先直接要，没要到的接着用命令再取一次；full 为真时一开始就用命令。
-func (c *chat) askFiles(ctx context.Context, pick store.Pick, paths []string, full bool) ([]got, error) {
+func (c *chat) askFiles(ctx context.Context, ch store.Chat, paths []string, full bool) ([]got, error) {
 	list := slices.Repeat([]got{{state: "failed"}}, len(paths))
-	cl, ok := c.client()
+	pick := ch.Model
+	cl, ok := c.clientOf(ch.Bot)
 	if !ok {
 		return list, errors.New("还没有连接 Hermes")
 	}

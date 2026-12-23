@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tsienwan/aleph/internal/hostower"
+	"github.com/tsienwan/aleph/internal/store"
 )
 
 // Hostower 里“Agent 协作”的会话：在 Aleph 的会话页里看、接着说。会话只存在 Hostower，这里每次现取，什么都不落盘。
@@ -91,7 +94,11 @@ func linkID(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func okPeer(p hostower.Peer) bool {
-	return p.Host != "" && p.Kind != "" && len(p.Host) <= maxLinkHost && len(p.Kind) <= 64
+	return p.Host != "" && p.Kind != "" && len(p.Host) <= maxLinkHost && len(p.Kind) <= 64 && (p.Profile == "" || store.OkProfile(p.Profile))
+}
+
+func peerOf(q url.Values) hostower.Peer {
+	return hostower.Peer{Host: q.Get("host"), Kind: q.Get("kind"), Profile: q.Get("profile")}
 }
 
 type linkWait struct {
@@ -115,7 +122,7 @@ func linkViewOf(base string, c *hostower.LinkChat) linkView {
 }
 
 func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
-	c, _ := h.link(w)
+	c, base := h.link(w)
 	if c == nil {
 		return
 	}
@@ -126,13 +133,17 @@ func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	type agent struct {
 		hostower.ChatAgent
-		Own bool `json:"own"` // 和直接连在 Aleph 上的是同一个
+		Own bool `json:"own"` // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里，能直接和它说话
 	}
 	hosts, out := h.o.Store.AgentHosts(), make([]agent, len(list))
 	for i, a := range list {
 		out[i] = agent{a, a.Host != "" && hosts[a.Kind] == a.Host}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
+	v := map[string]any{"agents": out}
+	if slices.ContainsFunc(list, func(a hostower.ChatAgent) bool { return a.Kind == "hermes" && a.Container }) {
+		v["new_bot"] = base + "/agents?view=bot" // 智能体在 Hostower 里建
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // linkMerge 把直接连在 Aleph 上的 Agent 和 Hostower 里的同一个合并，或者分开。只改 Aleph 怎么列，不碰 Hostower。
@@ -144,7 +155,7 @@ func (h *ho) linkMerge(w http.ResponseWriter, r *http.Request) {
 	if h.locked(w) || !readJSON(w, r, &in) {
 		return
 	}
-	if !okPeer(in.Peer) {
+	if !okPeer(in.Peer) || in.Profile != "" {
 		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
 		return
 	}
@@ -163,7 +174,7 @@ func (h *ho) linkMerge(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ho) linkModels(w http.ResponseWriter, r *http.Request) {
-	p := hostower.Peer{Host: r.URL.Query().Get("host"), Kind: r.URL.Query().Get("kind")}
+	p := peerOf(r.URL.Query())
 	if !okPeer(p) {
 		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
 		return
@@ -252,7 +263,7 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 				m.Agents = nil
 				break
 			}
-			m.Agents = append(m.Agents, p.Host+"/"+p.Kind)
+			m.Agents = append(m.Agents, p.Key())
 		}
 		if len(m.Agents) == 0 || len(m.Agents) > maxLinkAgents {
 			writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
@@ -362,7 +373,7 @@ func (h *ho) linkFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	p, at := hostower.Peer{Host: q.Get("host"), Kind: q.Get("kind")}, q.Get("path")
+	p, at := peerOf(q), q.Get("path")
 	turn, err := strconv.Atoi(q.Get("turn"))
 	if err != nil || turn < 0 || !okPeer(p) || at == "" || len(at) > 1024 {
 		writeErr(w, http.StatusBadRequest, "bad_file", "文件的位置不对。")
@@ -372,7 +383,7 @@ func (h *ho) linkFile(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	key := strings.Join([]string{base, id, strconv.Itoa(turn), p.Host, p.Kind, at}, "\x00")
+	key := strings.Join([]string{base, id, strconv.Itoa(turn), p.Host, p.Kind, p.Profile, at}, "\x00")
 	f := h.files.get(key)
 	if f == nil {
 		h.mu.Lock()

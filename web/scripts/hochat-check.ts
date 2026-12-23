@@ -1,5 +1,5 @@
 // Hostower 会话里那些纯函数的检查：构建时用 Node 直接跑。
-import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, length, mergeRows, outcome, parsePeer, peerKey, pollDelay, stateKind } from "../src/pages/agent/hochat.ts";
+import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, length, mergeRows, outcome, parsePeer, peerKey, peerQuery, pollDelay, samePeer, stateKind } from "../src/pages/agent/hochat.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -9,6 +9,9 @@ const eq = (name: string, got: unknown, want: unknown) => {
 
 eq("会话编号", [hoID("h.ch-1"), hoID("ch-1"), hoID("new"), hoID(null), hoID(hoKey("a.b"))], ["ch-1", null, null, null, "a.b"]);
 eq("主机名里有斜杠", parsePeer(peerKey({ host: "a/b", kind: "claude" })), { host: "a/b", kind: "claude" });
+eq("智能体带着编号", parsePeer(peerKey({ host: "a/b", kind: "hermes", profile: "xhs-1", name: "不记" })), { host: "a/b", kind: "hermes", profile: "xhs-1" });
+eq("同一个 Hermes 里的两个智能体不是同一个", [samePeer({ host: "a", kind: "hermes", profile: "x" }, { host: "a", kind: "hermes" }), samePeer({ host: "a", kind: "hermes", profile: "x" }, { host: "a", kind: "hermes", profile: "x", name: "改了名" })], [false, true]);
+eq("问的时候只在有编号时带上", [peerQuery({ host: "a", kind: "hermes" }), peerQuery({ host: "a", kind: "hermes", profile: "x", name: "n" })], [{ host: "a", kind: "hermes" }, { host: "a", kind: "hermes", profile: "x" }]);
 eq("记坏了的助手", ["", "web-1", "/claude", "web-1/", null].map(parsePeer), [null, null, null, null, null]);
 eq("一个表情算一个字", length("好👍"), 2);
 eq("不认识的状态算没做成", ["pending", "running", "ok", "denied", "lost", "新的", "constructor"].map(stateKind), ["wait", "run", "ok", "calm", "bad", "bad", "bad"]);

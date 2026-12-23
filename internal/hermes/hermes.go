@@ -35,7 +35,13 @@ type Client struct {
 }
 
 // New 返回一个客户端。base 必须已经用 CleanURL 整理过。
-func New(base, key string) *Client {
+func New(base, key string) *Client { return NewBot(base, key, "") }
+
+// NewBot 是和 Hermes 里的一个智能体说话：接口一样，地址里多一段它的编号。profile 为空就是 Hermes 自己。
+func NewBot(base, key, profile string) *Client {
+	if profile != "" {
+		base += "/p/" + url.PathEscape(profile)
+	}
 	return &Client{base: base, key: key,
 		hc: httpx.Client(20 * time.Second),
 		sc: httpx.Stream(),
@@ -97,14 +103,15 @@ func (c *Client) req(ctx context.Context, method, path string, body any) (*http.
 // readErr 把非 2xx 的回应变成 *Error。Hermes 的错误体通常是 {"error":{"message","code"}}。
 func readErr(res *http.Response) error {
 	var body struct {
-		Error any `json:"error"`
+		Error any    `json:"error"`
+		Code  string `json:"code"` // error 是一句话时，代码在外面
 	}
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	json.Unmarshal(b, &body)
 	e := &Error{Status: res.StatusCode}
 	switch v := body.Error.(type) {
 	case string:
-		e.Message = v
+		e.Message, e.Code = v, body.Code
 	case map[string]any:
 		e.Message, _ = v["message"].(string)
 		e.Code, _ = v["code"].(string)
