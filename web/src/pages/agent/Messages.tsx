@@ -10,7 +10,7 @@ import { parseDraft, platformName } from "../../draft";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
 import { k, t } from "../../i18n";
-import { askOf, bubbles, isDraft, length } from "./hochat";
+import { askOf, bubbles, draftIn, isDraft, length } from "./hochat";
 import { MadeFiles } from "./Made";
 import { PeerFace } from "./PersonFace";
 
@@ -220,8 +220,7 @@ const confirmRe = /^我确认发布这份草稿（编号 (d_[0-9a-f]+)）/;
 export const confirmOf = (text: string) => confirmRe.exec(text)?.[1];
 
 function ConfirmedMsg({ id, text }: { id: string; text: string }) {
-  const fence = /(?:```|~~~)draft\n([\s\S]*?)\n(?:```|~~~)\s*$/.exec(text);
-  const d = fence ? parseDraft(fence[1]) : null;
+  const d = parseDraft(draftIn(text) ?? "");
   return (
     <div className="msg msg-user">
       <Link to={`/drafts/${encodeURIComponent(id)}`} className="msg-confirm">

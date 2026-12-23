@@ -1,5 +1,5 @@
 // 会话页里那些纯函数的检查：构建时用 Node 直接跑。
-import { anyOnline, askOf, botState, bubbles, choicesOf, firstSeen, fixPick, groupKey, hoID, hoKey, isBusy, keyOf, lastPick, length, linkKey, mentioned, outcome, parsePeer, peerKey, peerQuery, plainLine, pollDelay, samePeer, seeTopics, stateKind } from "../src/pages/agent/hochat.ts";
+import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, isBusy, keyOf, lastPick, length, linkKey, mentioned, outcome, parsePeer, peerKey, peerQuery, plainLine, pollDelay, samePeer, seeTopics, stateKind } from "../src/pages/agent/hochat.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -50,6 +50,9 @@ eq("一段一个气泡，列表跟着前一段", bubbles("好的。\n\n先看三
 eq("代码里的空行不拆", bubbles("运行：\n\n```sh\na\n\nb\n```\n\n好了"), ["运行：\n\n```sh\na\n\nb\n```", "好了"]);
 eq("带标题的、段落多的不拆", [bubbles("# 标题\n\n一\n\n二").length, bubbles("一\n\n二\n\n三\n\n四\n\n五\n\n六\n\n七").length], [1, 1]);
 eq("草稿自己一个", bubbles("写好了：\n\n```draft\n标题\n\n正文\n```\n\n要改告诉我"), ["写好了：", "```draft\n标题\n\n正文\n```", "要改告诉我"]);
+const said = "我确认发布这份草稿（编号 d_1）。\n\n";
+eq("确认发布的草稿：围栏多长都认得，里面有别的围栏也不提前结束", ["```", "````", "~~~"].map((f) => draftIn(`${said}${f}draft\n标题: 甲\n---\n正文\n${f}`)), Array(3).fill("标题: 甲\n---\n正文"));
+eq("草稿里有代码", [draftIn(said + "````draft\n---\n```\nls\n```\n~~~\n完\n````"), draftIn(said + "```draft\n没写完"), draftIn("随便说说")], ["---\n```\nls\n```\n~~~\n完", null, null]);
 eq("还没写完的代码", bubbles("看：\n\n```sh\na\n\nb"), ["看：\n\n```sh\na\n\nb"]);
 eq("压成一行", plainLine("## 好\n\n- **甲**：`x`\n- [链接](https://example.com)\n\n| a | b |\n| --- | --- |"), "好 甲：x 链接 a b");
 

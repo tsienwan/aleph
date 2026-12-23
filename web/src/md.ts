@@ -32,7 +32,7 @@ export function blocks(src: string): Block[] {
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const fence = /^\s*(```|~~~)\s*([\w+#.-]*)/.exec(line);
+    const fence = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)/.exec(line); // 结束的要至少一样长：四个反引号里可以套三个的
     if (fence) {
       flush();
       const body: string[] = [];

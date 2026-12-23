@@ -129,6 +129,9 @@ export function bubbles(text: string): string[] {
 }
 export const isDraft = (block: string) => /^\s*(`{3,}|~{3,})\s*draft\b/.test(block);
 
+// draftIn 从“确认发布”那条消息里取出草稿。围栏多长由后端按内容定（internal/server/drafts.go），结束的要和开头一样长。
+export const draftIn = (text: string): string | null => /(`{3,}|~{3,})draft\n([\s\S]*)\n\1\s*$/.exec(text)?.[2] ?? null;
+
 // plainLine 去掉 Markdown 的记号，压成一行，给列表用。
 export const plainLine = (s: string) =>
   s

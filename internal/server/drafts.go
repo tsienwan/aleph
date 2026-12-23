@@ -54,16 +54,17 @@ func draftGuide(platform string) string {
 	return b.String()
 }
 
-// formatDraft 把草稿写回 draft 代码块。正文里有 ``` 时换成 ~~~ 围起来，免得提前结束。
+// formatDraft 把草稿写回 draft 代码块。围栏比内容里最长的一串反引号还长：内容来自 Agent，
+// 提前结束的话，后面的就成了你对它说的话。标题只占一行，换行变成空格，理由一样。
 func formatDraft(d store.Draft) string {
-	fence := "```"
-	if strings.Contains(d.Body, "```") || strings.Contains(d.Title, "```") {
-		fence = "~~~"
+	title, fence := strings.Join(strings.Fields(d.Title), " "), "```"
+	for strings.Contains(d.Body+"\n"+title, fence) {
+		fence += "`"
 	}
 	var b strings.Builder
 	b.WriteString(fence + "draft\n平台: " + platformNames[d.Platform] + "\n")
-	if d.Title != "" {
-		b.WriteString("标题: " + d.Title + "\n")
+	if title != "" {
+		b.WriteString("标题: " + title + "\n")
 	}
 	if len(d.Tags) > 0 {
 		b.WriteString("标签: #" + strings.Join(d.Tags, " #") + "\n")

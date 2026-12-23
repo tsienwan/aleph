@@ -19,6 +19,9 @@ eq("被正文隔开的接着编号", "1. 甲\n\n说明\n\n2. 乙", [ol(1, "甲")
 eq("没缩进的小点另起一个", "1. 甲\n- 点\n2. 乙", [ol(1, "甲"), ul("点"), ol(2, "乙")]);
 eq("一条里的代码", "1. 运行：\n\n   ```sh\n   ls\n\n   pwd\n   ```\n2. 完成", [ol(1, "运行：\n\n```sh\nls\n\npwd\n```", "完成")]);
 eq("接着写的一行", "- 甲\n  还是甲\n- 乙", [ul("甲\n还是甲", "乙")]);
+const code = (lang: string, text: string) => ({ kind: "code", lang, text });
+eq("四个反引号里套着三个的", "````md\n看：\n```sh\nls\n```\n````\n\n后面", [code("md", "看：\n```sh\nls\n```"), p("后面")]);
+eq("波浪线里套着反引号", "~~~\n```\n~~~\n后面", [code("", "```"), p("后面")]);
 eq("列表完了是正文", "- 甲\n\n正文", [ul("甲"), p("正文")]);
 
 if (fail) { console.log(fail + " 项不对"); process.exit(1); }
