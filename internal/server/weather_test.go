@@ -167,4 +167,9 @@ func TestShrink(t *testing.T) {
 	if _, _, err := shrink(context.Background(), []byte("坏的"), "image/avif", "", eyeSpec); err == nil {
 		t.Fatal("看不了的格式应该报错")
 	}
+	// 文件头写 10×10、第一帧却是 0×0 的 GIF：解得开，但没有内容可缩
+	empty := "GIF89a\x0a\x00\x0a\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff\x2c\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x01\x2c\x00\x3b"
+	if _, _, err := shrink(context.Background(), []byte(empty), "image/gif", "", coverSpec); err == nil {
+		t.Fatal("空的第一帧应该报错")
+	}
 }

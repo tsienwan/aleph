@@ -145,7 +145,7 @@ func shrink(ctx context.Context, raw []byte, mime, ffmpeg string, sp shrinkSpec)
 		return nil, "", errors.New("这一页太大了")
 	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
+	if err != nil || src.Bounds().Empty() { // GIF 的第一帧可以是 0×0，和文件头写的大小不一样，缩的时候会除以零
 		return nil, "", errors.New("这一页的图片坏了")
 	}
 	var b bytes.Buffer
