@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.8.0 (2026-12-23)
+
+- Your Hostower chats with the assistants on your hosts now appear in Aleph. They sit next to Aleph's own chats, marked with a lighthouse, and you can carry on from either side. You can also start a new chat with one of those assistants here and choose the model, the thinking effort and whether it may edit files. Images in replies show at once; other files open with a click. The chats are stored only in Hostower. Requires Hostower v0.38.0: issue a token there under "Settings → Security → Chat access" and enter it in Aleph under "Settings → Hostower".
+- When a message you send from Aleph needs approval, a card appears in the chat. "Review" opens Hostower, and the chat continues here by itself afterwards. Aleph can't approve anything on its own.
+- Hermes, OpenClaw, Codex, Hostower and Lumibox now use their original full-color icons.
+- The model menu has a new layout, and thinking effort has its own menu.
+- Connection diagnostics now also check the Hostower chat token.
+
 ## v0.7.0 (2026-12-23)
 
 - Files Hermes makes for you now appear in the chat. Images show at once; PDF, PowerPoint, Word, spreadsheet, CSV, Markdown and text files open in a viewer and can be downloaded. Aleph keeps its own copy, so they stay available after Hermes cleans up. Up to 10 files per reply, 20 MB in total. Fetching them takes one or two short extra model calls; it works with Hermes only.
