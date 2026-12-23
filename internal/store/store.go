@@ -390,6 +390,7 @@ type Push struct {
 }
 
 // PushSub 是一台订阅了通知的设备（浏览器给的推送地址和加密用的公钥）。Lang 是订阅时界面的语言，通知按它写。
+// Session 是它在哪个登录里（会话的编号）：让那个登录退出时，通知也要一起停。没有记的是还不知道，那台设备下次打开 Aleph 时补上。
 type PushSub struct {
 	ID       string `json:"id"`
 	Endpoint string `json:"endpoint"`
@@ -398,6 +399,7 @@ type PushSub struct {
 	Lang     string `json:"lang"`
 	Name     string `json:"name"`
 	Added    int64  `json:"added"`
+	Session  string `json:"session,omitempty"`
 }
 
 // State 是全部设置。Progress 按最近看的排在前面，Favorites 按收藏的先后、新的在前。
@@ -653,6 +655,12 @@ func renamer(dir, old, name string) func(at, item, part *string) {
 			}
 		}
 	}
+}
+
+// ResetLogin 清掉登录用的一切，回到首次设置（启动参数 -reset-login）。通知也不再发给以前的设备：
+// 会这样从头来过的，多半是怀疑有别人进来过。
+func (s *Store) ResetLogin() error {
+	return s.Update(func(st *State) { st.Auth, st.Push.Subs = Auth{}, nil })
 }
 
 // CheckSession 报告有没有哈希为 hash、在 now（Unix 秒）时还没过期的会话，有的话一并给出它最近一次使用的时间。

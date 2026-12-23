@@ -56,24 +56,31 @@ func (a *authn) sessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": out})
 }
 
-// revoke 退出 keep 返回 false 的会话，返回退出了几个。
-func (a *authn) revoke(keep func(store.Session) bool) (int, error) {
-	gone := []string{}
+// revoke 退出 keep 返回 false 的会话，它们收的通知也一起停（丢了的手机不能退出以后还弹出会话内容），返回退出了几个。
+// 有的订阅对不上还在的会话：登录到期以后没再打开过，或者是以前的版本留下的。others 是退出其他所有设备，这样的一律去掉；
+// 只退一台时，去掉和它名字一样的。宁可多去掉，那台设备重新打开通知就行。
+func (a *authn) revoke(others bool, keep func(store.Session) bool) (int, error) {
+	var gone []store.Session
 	err := a.o.Store.Update(func(st *store.State) {
-		gone = gone[:0]
+		gone = nil
+		left := map[string]bool{}
 		st.Auth.Sessions = slices.DeleteFunc(st.Auth.Sessions, func(s store.Session) bool {
 			if keep(s) {
+				left[s.ID] = true
 				return false
 			}
-			gone = append(gone, s.Hash)
+			gone = append(gone, s)
 			return true
+		})
+		st.Push.Subs = slices.DeleteFunc(st.Push.Subs, func(p store.PushSub) bool {
+			return !left[p.Session] && (others || slices.ContainsFunc(gone, func(s store.Session) bool { return s.ID == p.Session || s.Device == p.Name }))
 		})
 	})
 	if err != nil {
 		return 0, err
 	}
-	for _, h := range gone {
-		a.forget(h)
+	for _, s := range gone {
+		a.forget(s.Hash)
 	}
 	return len(gone), nil
 }
@@ -81,7 +88,7 @@ func (a *authn) revoke(keep func(store.Session) bool) (int, error) {
 // sessionRevoke 退出另一台设备。这台设备请用“退出登录”。
 func (a *authn) sessionRevoke(w http.ResponseWriter, r *http.Request) {
 	id, me := r.PathValue("id"), sessionHash(r)
-	n, err := a.revoke(func(s store.Session) bool { return s.ID != id || s.Hash == me })
+	n, err := a.revoke(false, func(s store.Session) bool { return s.ID != id || s.Hash == me })
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
@@ -96,7 +103,7 @@ func (a *authn) sessionRevoke(w http.ResponseWriter, r *http.Request) {
 // sessionsRevokeOthers 退出除了这台以外的所有设备。
 func (a *authn) sessionsRevokeOthers(w http.ResponseWriter, r *http.Request) {
 	me := sessionHash(r)
-	if _, err := a.revoke(func(s store.Session) bool { return s.Hash == me }); err != nil {
+	if _, err := a.revoke(true, func(s store.Session) bool { return s.Hash == me }); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}

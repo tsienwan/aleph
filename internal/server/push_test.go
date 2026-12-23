@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -157,4 +159,104 @@ func TestPush(t *testing.T) {
 	if n := len(h.st.Get().Push.Subs); n != 0 {
 		t.Fatalf("取消订阅之后应该没有设备了，还剩 %d", n)
 	}
+}
+
+// TestPushFollowsLogin：让一台设备退出，它收的通知也要停。丢了的手机不能退出以后还在锁屏上弹出会话内容。
+func TestPushFollowsLogin(t *testing.T) {
+	const fcm = "https://fcm.googleapis.com/fcm/send/"
+	p256, secret := browserKeys(t)
+	post := func(h *harness, c *http.Cookie, ua, path, body string) int {
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8660"+path, strings.NewReader(body))
+		req.Header.Set("Origin", "http://127.0.0.1:8660")
+		req.Header.Set("User-Agent", ua)
+		req.AddCookie(c)
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	left := func(h *harness) string {
+		names := []string{}
+		for _, s := range h.st.Get().Push.Subs {
+			names = append(names, strings.TrimPrefix(s.Endpoint, fcm))
+		}
+		slices.Sort(names)
+		return strings.Join(names, " ")
+	}
+	// 自己的电脑、一台手机、另一台电脑都在收；还有两条对不上登录的：以前的版本留下的（old-*，没有记是哪个登录）。
+	setup := func(t *testing.T) (h *harness, phone, pc *http.Cookie) {
+		h = newHarness(t)
+		phone, pc = otherDevice(t, h, uaIPhone, "password"), otherDevice(t, h, uaWindows, "password")
+		for name, c := range map[string]*http.Cookie{"me": h.cookie, "phone": phone, "pc": pc} {
+			ua := uaWindows
+			if name == "phone" {
+				ua = uaIPhone
+			}
+			if got := post(h, c, ua, "/api/v1/push/subscribe", `{"endpoint":"`+fcm+name+`","keys":{"p256dh":"`+p256+`","auth":"`+secret+`"},"lang":"zh"}`); got != http.StatusOK {
+				t.Fatalf("%s 订阅失败：%d", name, got)
+			}
+		}
+		h.st.Update(func(st *store.State) {
+			st.Push.Subs = append(st.Push.Subs,
+				store.PushSub{ID: "o1", Endpoint: fcm + "old-phone", P256dh: p256, Auth: secret, Name: "iPhone · Safari"},
+				store.PushSub{ID: "o2", Endpoint: fcm + "old-mac", P256dh: p256, Auth: secret, Name: "Mac · Safari"})
+		})
+		verifyNow(h)
+		return h, phone, pc
+	}
+	check := func(t *testing.T, h *harness, want string) {
+		t.Helper()
+		if got := left(h); got != want {
+			t.Fatalf("还在收通知的是 %q，应该是 %q", got, want)
+		}
+	}
+
+	t.Run("单个退出", func(t *testing.T) {
+		h, phone, _ := setup(t)
+		id, _ := h.st.SessionID(hashToken(phone.Value))
+		if rec := h.do("DELETE", "/api/v1/auth/sessions/"+id, ""); rec.Code != http.StatusOK {
+			t.Fatalf("退出失败：%d %s", rec.Code, rec.Body)
+		}
+		check(t, h, "me old-mac pc") // 分不清是不是它的 old-phone 一起去掉
+		// 真的不再往那台手机上推
+		fake := &fakePushService{status: http.StatusCreated}
+		p := newPusher(Options{Store: h.st}, nil)
+		p.hc = &http.Client{Transport: fake}
+		p.agentDone(store.Chat{ID: "c_1", Title: "体检报告怎么看"}, RunView{State: "completed", Text: "好了"}, time.Minute)
+		if slices.Sort(fake.hits); strings.Join(fake.hits, " ") != fcm+"me "+fcm+"old-mac "+fcm+"pc" {
+			t.Fatalf("推到了不该推的设备：%v", fake.hits)
+		}
+	})
+	t.Run("退出其他所有设备", func(t *testing.T) {
+		h, _, _ := setup(t)
+		h.do("POST", "/api/v1/auth/sessions/revoke-others", "")
+		check(t, h, "me")
+	})
+	t.Run("改密码", func(t *testing.T) {
+		h, _, _ := setup(t)
+		if rec := h.do("POST", "/api/v1/auth/password", `{"old":"`+testPassword+`","new":"another-long-password"}`); rec.Code != http.StatusOK {
+			t.Fatalf("改密码失败：%d %s", rec.Code, rec.Body)
+		}
+		check(t, h, "me")
+	})
+	t.Run("退出登录", func(t *testing.T) {
+		h, _, _ := setup(t)
+		h.do("POST", "/api/v1/auth/logout", "{}")
+		check(t, h, "old-mac old-phone pc phone") // 只管自己这台
+	})
+	t.Run("到期以后重新登录", func(t *testing.T) {
+		h, phone, _ := setup(t)
+		h.st.Update(func(st *store.State) {
+			st.Auth.Sessions = slices.DeleteFunc(st.Auth.Sessions, func(s store.Session) bool { return s.Hash == hashToken(phone.Value) })
+		})
+		check(t, h, "me old-mac old-phone pc phone") // 自己到期的，通知照收
+		again := otherDevice(t, h, uaIPhone, "password")
+		if got := post(h, again, uaIPhone, "/api/v1/push/renew", `{"endpoint":"`+fcm+`phone"}`); got != http.StatusNoContent {
+			t.Fatalf("改到新的登录名下：%d", got)
+		}
+		post(h, again, uaIPhone, "/api/v1/push/renew", `{"endpoint":"`+fcm+`removed"}`)
+		h.cookie = again
+		verifyNow(h)
+		h.do("POST", "/api/v1/auth/sessions/revoke-others", "")
+		check(t, h, "phone") // 正在用的这台还在收；没订阅过的不会被加进来
+	})
 }

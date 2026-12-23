@@ -1,0 +1,88 @@
+package store
+
+import (
+	"archive/zip"
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestBundlePush：推送的私钥和收通知的设备不进备份；已经存下的备份里有，恢复时也不认。
+func TestBundlePush(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, "test-only-passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chats, err := OpenChats(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drafts, err := OpenDrafts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Data{Store: st, Chats: chats, Drafts: drafts}
+	st.Update(func(s *State) {
+		s.Push = Push{Key: "vapid-key-1", Events: []string{"agent"}, Subs: []PushSub{{ID: "a", Endpoint: "https://web.push.apple.com/lost"}}}
+	})
+	plain, err := d.Pack("test", false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 换掉包里的 config.json，做出一份带着设备和私钥的旧备份
+	z, err := zip.NewReader(bytes.NewReader(plain), int64(len(plain)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old bytes.Buffer
+	w := zip.NewWriter(&old)
+	for _, f := range z.File {
+		r, _ := f.Open()
+		b, _ := io.ReadAll(r)
+		if f.Name == "config.json" {
+			if strings.Contains(string(b), "vapid-key-1") || strings.Contains(string(b), "web.push.apple.com") {
+				t.Fatal("备份里不该有推送的私钥和收通知的设备")
+			}
+			b = []byte(strings.Replace(string(b), `"subs":null`, `"subs":[{"id":"a","endpoint":"https://web.push.apple.com/lost"}]`, 1))
+			if !strings.Contains(string(b), "web.push.apple.com") {
+				t.Fatalf("没换成：%s", b)
+			}
+		}
+		out, _ := w.Create(f.Name)
+		out.Write(b)
+	}
+	w.Close()
+	p, err := Unpack(old.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Update(func(s *State) { s.Push = Push{Key: "vapid-key-2", Subs: []PushSub{{ID: "b"}}} })
+	if err := d.Restore(p); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Get().Push; got.Key != "vapid-key-2" || len(got.Subs) != 1 || got.Subs[0].ID != "b" || len(got.Events) != 1 {
+		t.Fatalf("恢复不能动收通知的设备：%+v", got)
+	}
+}
+
+// TestResetLogin：重置登录以后，以前登录过的设备进不来，也不再收到通知；别的设置不动。
+func TestResetLogin(t *testing.T) {
+	st, err := Open(t.TempDir(), "test-only-passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Update(func(s *State) {
+		s.Lumibox.URL = "https://files.example.com"
+		s.Auth = Auth{Password: "x", Sessions: []Session{{ID: "s", Hash: "aa", Expires: 1 << 40}}}
+		s.Push = Push{Events: []string{"agent"}, Subs: []PushSub{{ID: "a", Session: "s"}}}
+	})
+	if err := st.ResetLogin(); err != nil {
+		t.Fatal(err)
+	}
+	if s := st.Get(); s.Auth.Password != "" || len(s.Auth.Sessions) != 0 || len(s.Push.Subs) != 0 || len(s.Push.Events) != 1 || s.Lumibox.URL == "" {
+		t.Fatalf("重置得不对：%+v", s)
+	}
+}

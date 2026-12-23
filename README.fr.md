@@ -92,7 +92,7 @@ Les passkeys, l'installation sur l'écran d'accueil, les copies hors ligne et le
 | `-alt-urls` | Autres adresses qui ouvrent aussi Aleph, séparées par des espaces ou des virgules, 10 au maximum. Par exemple `https://cn.aleph.example.com`, relayée par une machine plus rapide. Chacune doit être en https et être un sous-domaine de l'adresse publique. Les passkeys fonctionnent sur toutes ; la connexion se fait séparément sur chacune. |
 | `-remux-cache-gb` | Espace disque pour les vidéos converties (20 Go par défaut, 0 désactive la conversion) |
 | `-no-hosts` | Exclut totalement les hôtes : ni interrupteur, ni onglet, ni réglages, et Aleph refuse de se connecter à Hostower. Pour un Aleph installé pour quelqu'un qui ne gère pas de serveurs. |
-| `-reset-login` | Efface le mot de passe, l'authentification et les passkeys, puis relance la configuration |
+| `-reset-login` | Efface le mot de passe, l'authentification, les passkeys et les appareils qui reçoivent les notifications, puis relance la configuration |
 | `ALEPH_KEY` | Variable d'environnement : la phrase secrète qui chiffre les jetons. À définir pour un usage réel ; sinon la clé reste dans le dossier de données. |
 | `ALEPH_MANAGED_BY` | Variable d'environnement : l'outil qui a installé Aleph et gère ses mises à jour, par exemple `hostower`. Aleph se contente alors de vérifier s'il existe une nouvelle version. |
 

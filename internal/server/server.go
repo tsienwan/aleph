@@ -153,6 +153,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	o.loop(pu.watch)
 	api.HandleFunc("GET /api/v1/push", pu.get)
 	api.HandleFunc("POST /api/v1/push/subscribe", pu.subscribe)
+	api.HandleFunc("POST /api/v1/push/renew", pu.renew)
 	api.HandleFunc("POST /api/v1/push/unsubscribe", pu.unsubscribe)
 	api.HandleFunc("PUT /api/v1/push/events", pu.setEvents)
 	api.HandleFunc("POST /api/v1/push/test", pu.test)

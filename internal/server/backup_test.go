@@ -242,11 +242,14 @@ func mustDrafts(t *testing.T, dir string) *store.Drafts {
 	return d
 }
 
-// 恢复之前留的那一份里还用着的附件，重启时不能当成没人要的删掉；关掉了的查记忆密钥，恢复旧备份也不能又生效。
+// 恢复之前留的那一份里还用着的附件，重启时不能当成没人要的删掉；关掉了的查记忆密钥、退出了的设备收的通知，恢复旧备份也不能又生效。
 func TestRestoreKeeps(t *testing.T) {
 	h := newHarness(t)
 	verifyNow(h)
 	h.st.SetRecall(store.Recall{Hash: "old", Created: 1})
+	h.st.Update(func(st *store.State) {
+		st.Push = store.Push{Key: "key-1", Events: []string{"agent"}, Subs: []store.PushSub{{ID: "lost", Endpoint: "https://fcm.googleapis.com/fcm/send/lost"}}}
+	})
 	var in struct{ ID string }
 	inspect := func(id string) {
 		t.Helper()
@@ -258,6 +261,7 @@ func TestRestoreKeeps(t *testing.T) {
 	var v struct{ Snapshots []snapshot }
 	json.Unmarshal(h.do("POST", "/api/v1/backup/snapshots", "").Body.Bytes(), &v) // 这时候还没有会话
 	h.st.SetRecall(store.Recall{})
+	h.st.Update(func(st *store.State) { st.Push = store.Push{Key: "key-2", Events: []string{"login"}} })
 	if err := h.chats.Put(store.Chat{ID: "c1", Title: "有附件的", Messages: []store.Message{{Role: "user", Files: []store.Attachment{{ID: "f1", Name: "a.txt"}}}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +271,9 @@ func TestRestoreKeeps(t *testing.T) {
 	}
 	if h.st.Recall().Hash != "" {
 		t.Fatal("关掉了的密钥不能因为恢复又生效")
+	}
+	if p := h.st.Get().Push; len(p.Subs) != 0 || p.Key != "key-2" || len(p.Events) != 1 || p.Events[0] != "agent" {
+		t.Fatalf("去掉了的设备不能因为恢复又收到通知，推哪几类才用备份里的：%+v", p)
 	}
 	used := h.chats.Files()
 	if used["f1"] {

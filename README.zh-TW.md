@@ -92,7 +92,7 @@ Passkey、安裝到主畫面、離線內容和推播通知都需要 HTTPS。
 | `-alt-urls` | 備用位址：也能開啟 Aleph 的其他位址，以空格或逗號分隔，最多 10 個。例如經另一台更快的機器中轉的 `https://cn.aleph.example.com`。必須是 https，而且是對外位址的子網域。Passkey 在每個位址上都能用，登入要各登一次。 |
 | `-remux-cache-gb` | 轉換好的影片最多占多少空間（預設 20 GB，0 表示不轉換） |
 | `-no-hosts` | 徹底停用主機：沒有主機的開關、分頁和設定，也不能連線 Hostower。適合給不管伺服器的人單獨裝一個。 |
-| `-reset-login` | 清除密碼、動態碼和 Passkey，重新進行首次設定 |
+| `-reset-login` | 清除密碼、動態碼、Passkey 和接收通知的裝置，重新進行首次設定 |
 | `ALEPH_KEY` | 環境變數：加密權杖用的口令。正式使用時請設定，否則金鑰就放在資料目錄裡。 |
 | `ALEPH_MANAGED_BY` | 環境變數：由誰安裝並負責更新，例如 `hostower`。設了以後 Aleph 只看有沒有新版本，不自己升級。 |
 

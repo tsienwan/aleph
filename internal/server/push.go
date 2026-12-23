@@ -166,8 +166,14 @@ func (p *pusher) subscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sub := store.PushSub{ID: store.NewID(), Endpoint: in.Endpoint, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth, Lang: in.Lang, Name: in.Name, Added: time.Now().Unix()}
-	full := false
+	hash, full, out := sessionHash(r), false, false
 	err := p.o.Store.Update(func(st *store.State) {
+		// 在同一次修改里找它的登录：正好这时被退出的设备，不能又把自己加回来
+		i := slices.IndexFunc(st.Auth.Sessions, func(s store.Session) bool { return s.Hash == hash })
+		if out = i < 0; out {
+			return
+		}
+		sub.Session = st.Auth.Sessions[i].ID
 		// 同一个推送地址重新订阅：换掉旧的
 		st.Push.Subs = slices.DeleteFunc(st.Push.Subs, func(x store.PushSub) bool { return x.Endpoint == in.Endpoint })
 		if len(st.Push.Subs) >= maxPushSubs {
@@ -176,6 +182,10 @@ func (p *pusher) subscribe(w http.ResponseWriter, r *http.Request) {
 		}
 		st.Push.Subs = append(st.Push.Subs, sub)
 	})
+	if out {
+		writeErr(w, http.StatusUnauthorized, "unauthorized", "请先登录。")
+		return
+	}
 	if full {
 		writeErr(w, http.StatusConflict, "push_full", "订阅通知的设备太多了，先在设置里去掉几台。")
 		return
@@ -185,6 +195,33 @@ func (p *pusher) subscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": sub.ID})
+}
+
+// renew 在页面打开时把这台设备的订阅记到现在的登录名下：登录到期以后重新登录，编号变了、订阅没变，
+// 不改过来的话，之后让这个登录退出时会漏掉它，“退出其他设备”反而会把正在用的这台去掉。
+// 只改已经有的，不新建：去掉了的设备不能靠它回来。
+func (p *pusher) renew(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	session, ok := p.o.Store.SessionID(sessionHash(r))
+	stale := func(x store.PushSub) bool { return x.Endpoint == in.Endpoint && x.Session != session }
+	if ok && slices.ContainsFunc(p.conf().Subs, stale) { // 每次打开页面都会来，没变就不写盘
+		if err := p.o.Store.Update(func(st *store.State) {
+			for i := range st.Push.Subs {
+				if stale(st.Push.Subs[i]) {
+					st.Push.Subs[i].Session = session
+				}
+			}
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // unsubscribe 按编号或推送地址去掉一台设备。

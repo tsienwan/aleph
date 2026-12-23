@@ -62,6 +62,14 @@ function sameKey(a: Uint8Array, b: Uint8Array) {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
+// renew 在打开 Aleph 时说一声这台设备还在收通知，后端把订阅记到现在这个登录名下（重新登录以后编号会变），
+// 之后让哪台设备退出，停的就是哪台的通知。没开通知的设备什么也不发。
+export async function renew(): Promise<void> {
+  if (permission() !== "granted") return;
+  const sub = await currentSub();
+  if (sub) await send("POST", "/push/renew", { endpoint: sub.endpoint });
+}
+
 export async function unsubscribe(): Promise<void> {
   const sub = await currentSub();
   if (!sub) return;

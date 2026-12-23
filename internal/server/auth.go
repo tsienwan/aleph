@@ -458,9 +458,13 @@ func (a *authn) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		h := hashToken(c.Value)
 		a.forget(h)
-		a.o.Store.Update(func(st *store.State) {
-			st.Auth.Sessions = slices.DeleteFunc(st.Auth.Sessions, func(s store.Session) bool { return s.Hash == h })
-		})
+		if id, ok := a.o.Store.SessionID(h); ok {
+			a.o.Store.Update(func(st *store.State) {
+				st.Auth.Sessions = slices.DeleteFunc(st.Auth.Sessions, func(s store.Session) bool { return s.Hash == h })
+				// 通知跟着登录走：退出了还往这台设备上弹会话内容，就不算退出
+				st.Push.Subs = slices.DeleteFunc(st.Push.Subs, func(p store.PushSub) bool { return p.Session == id })
+			})
+		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.https(r), SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

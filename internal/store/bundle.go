@@ -25,6 +25,7 @@ import (
 //
 // 里面没有：转换好的视频、封面缓存（都能重新生成）、聊天附件（可能很大）。
 // 登录用的密码、动态码、Passkey 和会话不在恢复的范围里：恢复之后还是用现在的方式登录，免得把自己锁在外面。
+// 收通知的设备跟着登录走，也不在里面。
 
 const (
 	bundleMagic  = "ALEPH-BACKUP-1\n"
@@ -111,8 +112,9 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	}
 	js("manifest.json", manifest{Format: bundleFormat, App: app, At: now.Unix()})
 	st := d.Store.Get()
-	// 登录用的东西不进备份：恢复时用不上，留着只多一处可能泄露的地方
+	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
 	st.Auth, st.Recall = Auth{}, Recall{}
+	st.Push = Push{Events: st.Push.Events}
 	st.Backup = CloudBackup{Dir: st.Backup.Dir, Password: st.Backup.Password}
 	js("config.json", st)
 	d.Chats.mu.Lock()
@@ -270,7 +272,7 @@ func (d Data) Check(p *Packed) error {
 	return nil
 }
 
-// Restore 把现在的数据换成备份里的。登录方式、会话、登录记录和让 Agent 查记忆的密钥保持现在的：
+// Restore 把现在的数据换成备份里的。登录方式、会话、登录记录、收通知的设备和让 Agent 查记忆的密钥保持现在的：
 // 备份之后关掉的密钥、退出的设备，不能因为恢复又生效。
 func (d Data) Restore(p *Packed) error {
 	locked := d.Store.HostsDisabled()
@@ -278,6 +280,7 @@ func (d Data) Restore(p *Packed) error {
 		was := *st
 		*st = clone(p.config)
 		st.Auth, st.Recall = was.Auth, was.Recall
+		st.Push.Key, st.Push.Subs = was.Push.Key, was.Push.Subs
 		if locked { // 部署时禁用了主机：备份里的 Hostower 令牌不带进来
 			st.Hosts, st.Hostower = was.Hosts, was.Hostower
 			for _, c := range st.agents() {

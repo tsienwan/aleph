@@ -13,6 +13,7 @@ import { Login, Setup } from "./pages/Auth";
 import Home from "./pages/Home";
 import { SunnyLayer } from "./companion/SunnyLayer";
 import { PlayerProvider } from "./player";
+import { renew } from "./push";
 
 // 首页和登录页随主包一起加载；其余页面各自单独打包，打开时才下载，首屏要解析的脚本少一些。
 // 每个页面的加载函数留着，登录后空闲时全部预先取一遍：这样 service worker 能把它们都存下，
@@ -112,9 +113,12 @@ export default function App() {
   );
 }
 
-// Prefetch 只在登录之后挂上，没登录时不去取各个页面。
+// Prefetch 只在登录之后挂上，没登录时不去取各个页面，也不去说这台设备在收通知。
 function Prefetch() {
   usePrefetch();
+  useEffect(() => {
+    renew().catch(() => null);
+  }, []);
   return null;
 }
 

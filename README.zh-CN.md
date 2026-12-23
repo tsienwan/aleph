@@ -92,7 +92,7 @@ Passkey、装到主屏幕、离线内容和推送通知都需要 HTTPS。
 | `-alt-urls` | 备用地址：也能打开 Aleph 的其他地址，空格或逗号分隔，最多 10 个。比如经另一台更快的机器中转的 `https://cn.aleph.example.com`。必须是 https，并且是对外地址的子域名。Passkey 在每个地址上都能用，登录要各登一次。 |
 | `-remux-cache-gb` | 转换好的视频最多占多少空间（默认 20 GB，0 表示不转换） |
 | `-no-hosts` | 彻底禁用主机：没有主机的开关、页签和设置，也不能连接 Hostower。适合给不管服务器的人单独装一个。 |
-| `-reset-login` | 清掉密码、动态码和 Passkey，重新做首次设置 |
+| `-reset-login` | 清掉密码、动态码、Passkey 和收通知的设备，重新做首次设置 |
 | `ALEPH_KEY` | 环境变量：加密令牌用的口令。正式使用时请设置，否则密钥就放在数据目录里。 |
 | `ALEPH_MANAGED_BY` | 环境变量：由谁安装并负责更新，例如 `hostower`。设了以后 Aleph 只看有没有新版本，不自己升级。 |
 

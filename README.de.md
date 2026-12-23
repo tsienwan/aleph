@@ -92,7 +92,7 @@ Passkeys, die Installation auf dem Startbildschirm, Offline-Kopien und Push-Mitt
 | `-alt-urls` | Weitere Adressen, unter denen sich Aleph öffnen lässt, durch Leerzeichen oder Kommas getrennt, höchstens 10. Zum Beispiel `https://cn.aleph.example.com`, weitergeleitet über einen schnelleren Rechner. Jede muss https verwenden und eine Subdomain der öffentlichen Adresse sein. Passkeys funktionieren auf allen; angemeldet wird auf jeder einzeln. |
 | `-remux-cache-gb` | Speicherplatz für umgewandelte Videos (Standard 20 GB, 0 schaltet die Umwandlung ab) |
 | `-no-hosts` | Schließt Hosts ganz aus: kein Schalter, kein Tab, keine Einstellungen, und Aleph verbindet sich nicht mit Hostower. Für ein Aleph, das du für jemanden einrichtest, der keine Server verwaltet. |
-| `-reset-login` | Löscht Passwort, Authenticator und Passkeys und beginnt die Einrichtung neu |
+| `-reset-login` | Löscht Passwort, Authenticator, Passkeys und die Geräte, die Benachrichtigungen erhalten, und beginnt die Einrichtung neu |
 | `ALEPH_KEY` | Umgebungsvariable: die Passphrase, mit der Tokens verschlüsselt werden. Im echten Betrieb setzen, sonst liegt der Schlüssel im Datenverzeichnis. |
 | `ALEPH_MANAGED_BY` | Umgebungsvariable: das Werkzeug, das Aleph installiert hat und aktualisiert, zum Beispiel `hostower`. Aleph sucht dann nur nach neuen Versionen. |
 
