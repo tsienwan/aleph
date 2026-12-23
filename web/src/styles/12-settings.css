@@ -432,18 +432,20 @@
   }
 }
 
-/* 电脑：左边目录、右边当前这一项 */
+/* 电脑：左边目录、右边当前这一项。右边这一栏和顶上的搜索框共用一条中线，目录紧挨在它左边；
+   宽度不够两边都留白时，目录靠左、这一栏占满剩下的。 */
 .set-split {
-  display: flex;
-  align-items: flex-start;
-  gap: 32px;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(0, 720px) minmax(0, 1fr);
+  align-items: start;
 }
 
 .set-nav {
   position: sticky;
   top: calc(var(--topbar) + var(--safe-t) + 8px);
-  flex: none;
+  justify-self: end;
   width: 248px;
+  margin-right: 32px;
 }
 
 .set-nav h1 {
@@ -520,9 +522,7 @@
 }
 
 .set-split .set-pane {
-  flex: 1;
   min-width: 0;
-  max-width: 720px;
   padding-bottom: 40px;
 }
 
@@ -730,17 +730,18 @@
 }
 
 @media (min-width: 900px) {
-  .set-themes {
-    grid-template-columns: repeat(3, minmax(0, 168px));
+  /* 两排卡片都和下面几组一样宽，左右对齐；画面放扁一些，不占太高 */
+  .set-theme-pic {
+    aspect-ratio: 16 / 9;
   }
 
   .set-accents {
-    grid-template-columns: repeat(5, minmax(0, 96px));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 12px;
   }
 
   .set-accent-pic {
-    aspect-ratio: 4 / 3;
+    aspect-ratio: 8 / 5;
   }
 
   .set-accents .set-theme-name {

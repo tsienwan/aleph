@@ -1263,7 +1263,7 @@
   cursor: pointer;
 }
 
-/* 电脑：左右两栏 */
+/* 电脑：左右两栏。对话和顶上的搜索框共用一条中线，会话列表紧挨在它左边；窄一些时列表靠左、对话占满剩下的 */
 @media (min-width: 900px) {
   .shell {
     --composer-b: 20px;
@@ -1271,8 +1271,7 @@
 
   .agent {
     display: grid;
-    grid-template-columns: 280px minmax(0, 1fr);
-    gap: 32px;
+    grid-template-columns: minmax(312px, 1fr) minmax(0, 800px) minmax(0, 1fr);
     align-items: start;
   }
 
@@ -1281,6 +1280,9 @@
     position: sticky;
     top: calc(var(--topbar) + var(--safe-t) + 12px);
     display: block;
+    justify-self: end;
+    width: 280px;
+    margin-right: 32px;
     max-height: calc(100dvh - var(--topbar) - var(--safe-t) - 24px);
     overflow-y: auto;
   }
@@ -1289,7 +1291,6 @@
   .agent-in .agent-main {
     display: flex;
     flex-direction: column;
-    max-width: 800px;
     min-height: calc(100dvh - var(--topbar) - var(--safe-t) - 60px);
   }
 
