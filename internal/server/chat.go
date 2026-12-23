@@ -913,6 +913,8 @@ func (c *chat) runOf(w http.ResponseWriter, r *http.Request) *run {
 }
 
 // stream 把一轮回答的状态推给页面：先推一次当前的样子，之后每次变化再推（最快每 120 毫秒一次），结束后关掉。
+// 页面带着 delta=1 来，说明它会拼：中间只发新增的（见 runData）。没带的是升级以后还没刷新的旧页面，照旧每次发整份，
+// 否则它看不懂，会一直停在“正在回答…”。
 func (c *chat) stream(w http.ResponseWriter, r *http.Request) {
 	ru := c.runOf(w, r)
 	if ru == nil {
@@ -930,11 +932,15 @@ func (c *chat) stream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
+	delta := r.URL.Query().Get("delta") == "1"
+	var sent *RunView // 这条连接上一次发的；每条新连接都从整份开始，断开时漏掉的字才补得回来
 	for {
 		v, changed := ru.snapshot()
-		b, _ := json.Marshal(v)
-		if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", runData(sent, v)); err != nil {
 			return
+		}
+		if delta {
+			sent = &v
 		}
 		fl.Flush()
 		if v.State != "running" {
@@ -960,6 +966,23 @@ func (c *chat) stream(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(120 * time.Millisecond):
 		}
 	}
+}
+
+// runData 是要推给页面的一条。old 是这条连接上一次发的，有它就只发新增的，免得回答越长、每次重发得越多：
+// add 里是文字和思考接着上一次多出来的那一截，run 里是其余的样子，工具没变时是 null。
+// 没有 old、这一轮结束了、或者文字不是接着往下写的（换成了定稿），就发整份。
+func runData(old *RunView, v RunView) []byte {
+	if old == nil || v.State != "running" || !strings.HasPrefix(v.Text, old.Text) || !strings.HasPrefix(v.Think, old.Think) {
+		b, _ := json.Marshal(v)
+		return b
+	}
+	add := map[string]string{"text": v.Text[len(old.Text):], "think": v.Think[len(old.Think):]}
+	v.Text, v.Think = "", ""
+	if slices.Equal(old.Tools, v.Tools) {
+		v.Tools = nil
+	}
+	b, _ := json.Marshal(map[string]any{"add": add, "run": v})
+	return b
 }
 
 // answer 把你对 Agent 那个问题的回答交回去，它接着这一轮往下做。

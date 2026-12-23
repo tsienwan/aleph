@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { RunView } from "../../api";
 
+// Added 是事件流中间的那些条：文字和思考只带新增的一截，工具没变时是 null，其余的照现在的样子（见后端的 runData）。
+interface Added {
+  add: { text: string; think: string };
+  run: Omit<RunView, "tools"> & { tools: RunView["tools"] | null };
+}
+
 // useRun 订阅一轮回答。页面切回前台时重新订阅（手机切到后台时浏览器可能断开事件流）。
 // 第二个返回值：事件流断开超过 3 秒（还在重连），这时 view 是断开前的样子，不一定是现在的。
 export function useRun(runID: string | null, onEnd: () => void): [RunView | null, boolean] {
@@ -23,10 +29,13 @@ export function useRun(runID: string | null, onEnd: () => void): [RunView | null
     };
     const open = () => {
       if (done || es) return;
-      es = new EventSource(`/api/v1/chats/runs/${encodeURIComponent(runID)}/stream`, { withCredentials: true });
+      let last: RunView | null = null; // 这条连接拼到哪了；每条新连接的第一条都是整份，断开时漏掉的字不会少
+      es = new EventSource(`/api/v1/chats/runs/${encodeURIComponent(runID)}/stream?delta=1`, { withCredentials: true });
       es.onmessage = (ev) => {
         up();
-        const v = JSON.parse(ev.data) as RunView;
+        const d = JSON.parse(ev.data) as RunView | Added;
+        const v: RunView = "add" in d ? { ...d.run, text: (last?.text ?? "") + d.add.text, think: (last?.think ?? "") + d.add.think, tools: d.run.tools ?? last?.tools ?? [] } : d;
+        last = v;
         setView(v);
         if (v.state !== "running") {
           done = true;
