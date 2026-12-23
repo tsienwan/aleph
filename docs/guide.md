@@ -48,6 +48,11 @@
   - Hermes 做到一半有事要问你时，对话里会出现它的问题和选项：点一个就回答，能选几个的先勾好再交，都不合适可以自己写。一次问好几个就一个一个来。铃铛和推送通知同样会提醒。
   - 一轮里调用的工具收成一行（“调用了 3 次工具”，后面是正在跑的那条命令，出错的会标出来），点开才逐条列出，每条再点开看命令和输出。
   - 选模型：菜单里默认只列 Hermes 正在用的服务商，和你在 Hermes 里自己加的接口。Hermes 会把机器上碰巧找到登录信息的别家也报上来，不一定能用，所以不列；要用就在“设置 → Hermes”里打开。Hermes 标为没登录、当前账号用不了的模型一律不列。
+  - 它做的文件：Hermes 做好的图片、PDF、PPT、Word、表格、Markdown 和文本直接出现在它的回答下面。图片按原来的比例显示，点开看大图，左右切换；别的是一张卡片，点开就在会话里看，右边是下载。PPT 和 Word 只还原文字、图片、表格和大致的排版，动画、图表和特殊字体看不到，要准确的样子就下载；老格式的 `.ppt`、`.doc`、`.xls` 只能下载。网页文件只当文字显示，不会运行。
+    - 怎么取来的：Hermes 的接口服务没有下载文件的接口，所以回答结束后，Aleph 用同一个接口密钥另开一个临时会话，让 Hermes 把文件带回来，存在 Aleph 自己的数据目录里，问完就删掉那个会话。以后 Hermes 那边清掉了也照样能看。不用另外设置，也不多开端口。
+    - 要多花一点模型用量：只有图片时一次很短的调用，有别的文件时两次，另外 Hermes 会给临时会话起个标题。没有文件的回答不多调用，只是每条消息会带上一小段话，告诉 Hermes 怎么把文件交出来。
+    - 能取的只有这个会话的回答里写出来的路径，而且只限上面这些给人看的类型（加上 zip、epub 和音视频）；系统目录和以点开头的目录不取。一条回答最多 10 个，单个和一批合计都不超过 20 MB。
+    - 取不到时卡片上会写原因（文件不在了、太大、没取到），点一下可以再试。Hermes 的命令如果另外放在容器或别的机器里跑，或者这条命令要审批，就只能取到图片，或者取不到。OpenClaw 和 Codex 的文件还取不来。
   - 会话标题：新对话先用第一条消息当标题；第一轮答完以后，Aleph 让同一个 Agent 另外起一个短标题（单独问一次，不进这个对话的上下文）。点对话顶上的标题可以改名；对话顶上和会话列表每一行右边的“更多”里也能改名，还能删除。改过的不会再被自动起的盖掉。
   - 在聊过的内容里找：会话列表上面的搜索框，标题和正文都找，每个会话显示第一处对得上的话。“更多”里的“存成 Markdown”把整个对话存成一个文件，工具调用也在里面，思考过程不在。
   - 发布草稿：发消息时选“写成草稿”并选平台（小红书、抖音或其他），Agent 会把成稿放进回答里的草稿卡片，先不发。草稿可以存下来，在“草稿”页里改；点“确认发布”后，Aleph 才把确认过的内容原样发回原来那个对话，让 Agent 用它自己的工具去发。Aleph 自己不碰任何平台的账号。
@@ -120,7 +125,7 @@
 
 - `cmd/aleph`：程序入口。
 - `cmd/aleph-node`：装在有 Codex 的机器上的节点，逻辑在 `internal/node`。
-- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、附件 `attach.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
+- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
 - `internal/update`：检查新版本、下载、校验签名、换成新版本，启动不了就退回；`tools/relsign` 是发布时用的签名工具。
 - `internal/auth`：登录用的密码学（密码哈希、动态码、Passkey 的校验），只用标准库。
 - `internal/lumibox`、`internal/hostower`、`internal/hermes`、`internal/openclaw`、`internal/codex`：访问这几个服务（Codex 是访问节点）的客户端，令牌只放在请求头里，不跟随跳转。后四个共用 `internal/httpx` 的连接池：连接、握手、等响应头都有上限。

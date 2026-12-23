@@ -22,7 +22,7 @@ Current version: **v0.6.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had a
 | Search and downloads | Press Ctrl+K to open a title, chat, host or setting. Search your own files, or your own Prowlarr, Jackett or Torznab indexer. Lumibox does the downloading. On Android you can share links to Aleph. Aleph ships with no download sites. |
 | Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover next to the original file. |
 | Offline | Save a title to the device and open it without a connection. |
-| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Review drafts before an agent publishes them. Search past chats and save them as Markdown. |
+| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Open the images, PDFs, slides, documents and spreadsheets Hermes makes right in the chat. Review drafts before an agent publishes them. Search past chats and save them as Markdown. |
 | Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up, and tasks dispatched through Hostower. Approval always happens in Hostower. Off until you turn it on in **Settings → General**. |
 | Sunny | Talks about the scene or page you are on, remembers what you tell her and knows the weather. She uses any OpenAI-compatible model you choose, has a daily spending limit and has no tools, so she can't touch your things. |
 | History | How long you watched and read each day, and what you finished, kept only in your own Aleph. When you can't decide, it picks something for you. |
