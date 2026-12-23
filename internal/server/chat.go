@@ -30,18 +30,19 @@ import (
 // 回答结束后整轮记进聊天记录。
 
 const (
-	maxRuns       = 4                // Aleph 同时让 Agent 跑的回答数
-	runTimeout    = 30 * time.Minute // 一轮回答最长多久
-	runKeep       = 10 * time.Minute // 回答结束后状态在内存里留多久（给晚到的订阅者）
-	maxInput      = 16 << 10         // 一条消息最多多少字节
-	maxToolText   = 500              // 工具的预览和结果最多留多少字
-	maxApprovalTx = 2000
-	maxAnswer     = 4 << 10 // 回答 Agent 的问题最多写多少字节
-	maxChoice     = 1000    // 一个选项最长多少字节
-	maxChoices    = 20
-	maxThink      = 20000       // 思考过程最多留多少字
-	maxInlineImg  = 6 << 20     // 一条消息里直接发给模型的图片一共多大；再多的改成发链接
-	modelsTTL     = time.Minute // 模型列表缓存多久；Hermes 刚启动时会先把没核对完的模型标成用不了，别记太久
+	maxRuns        = 4                // Aleph 同时让 Agent 跑的回答数
+	runTimeout     = 30 * time.Minute // 一轮回答最长多久
+	runKeep        = 10 * time.Minute // 回答结束后状态在内存里留多久（给晚到的订阅者）
+	maxInput       = 16 << 10         // 一条消息最多多少字节
+	maxToolText    = 500              // 工具的预览和结果最多留多少字
+	maxApprovalCmd = 64 << 10         // 要你同意的内容最多显示多少字；再长就只能拒绝
+	maxQuestion    = 2000             // 它问你的话最多显示多少字
+	maxAnswer      = 4 << 10          // 回答 Agent 的问题最多写多少字节
+	maxChoice      = 1000             // 一个选项最长多少字节
+	maxChoices     = 20
+	maxThink       = 20000       // 思考过程最多留多少字
+	maxInlineImg   = 6 << 20     // 一条消息里直接发给模型的图片一共多大；再多的改成发链接
+	modelsTTL      = time.Minute // 模型列表缓存多久；Hermes 刚启动时会先把没核对完的模型标成用不了，别记太久
 )
 
 // efforts 是能选的思考强度，按 Hermes 认的写法。空的表示用默认。
@@ -54,8 +55,19 @@ type Approval struct {
 	Description string `json:"description,omitempty"`
 	Detail      string `json:"detail,omitempty"`
 	Session     bool   `json:"session,omitempty"` // Hermes 让不让选“这次对话里这类都允许”
+	Hidden      int    `json:"hidden,omitempty"`  // 太长、没给你看的有多少字
 
 	prompt hermes.Prompt
+}
+
+// show 返回给你看的部分，放不下的记进 Hidden。同意的是整条，所以不能只剪短、不说后面还有。
+func (a *Approval) show(s string) string {
+	r := []rune(s)
+	if len(r) <= maxApprovalCmd {
+		return s
+	}
+	a.Hidden += len(r) - maxApprovalCmd
+	return string(r[:maxApprovalCmd]) + "…"
 }
 
 // Question 是 Agent 做到一半问你的一个问题。Choices 是它给的选项，可能没有；也可以不选，自己写。
@@ -821,7 +833,8 @@ func apply(ru *run, e hermes.Event) {
 			}
 		case "approval.request":
 			p := hermes.PromptOf(e)
-			a := Approval{ID: p.ID, prompt: p, Command: clip(e.Str("command"), maxApprovalTx), Description: clip(firstOf(e, "description", "reason", "title"), maxApprovalTx)}
+			a := Approval{ID: p.ID, prompt: p}
+			a.Command, a.Description = a.show(e.Str("command")), a.show(firstOf(e, "description", "reason", "title"))
 			if a.Command == "" && a.Description == "" {
 				rest := map[string]any{}
 				for k, x := range e.Raw {
@@ -830,7 +843,7 @@ func apply(ru *run, e hermes.Event) {
 					}
 				}
 				b, _ := json.MarshalIndent(rest, "", "  ")
-				a.Detail = clip(string(b), maxApprovalTx)
+				a.Detail = a.show(string(b))
 			}
 			if l, ok := e.Raw["choices"].([]any); ok {
 				a.Session = slices.Contains(l, any("session"))
@@ -843,7 +856,7 @@ func apply(ru *run, e hermes.Event) {
 			if p.ID == "" {
 				break
 			}
-			q := Question{ID: p.ID, prompt: p, Text: clip(e.Str("question"), maxApprovalTx), Choices: []string{}}
+			q := Question{ID: p.ID, prompt: p, Text: clip(e.Str("question"), maxQuestion), Choices: []string{}}
 			q.Multi, _ = e.Raw["multi_select"].(bool)
 			list, _ := e.Raw["choices"].([]any)
 			for _, x := range list {
@@ -1027,6 +1040,10 @@ func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
 	if v.Approval == nil || v.Approval.ID != in.ID {
 		// 已经应答过，或者页面上看到的和现在等的不是同一件
 		writeErr(w, http.StatusConflict, "no_approval", "这一轮没有在等审批。")
+		return
+	}
+	if in.Choice != "deny" && v.Approval.Hidden > 0 {
+		writeErr(w, http.StatusBadRequest, "approval_too_long", "内容太长，这里显示不全，只能拒绝。")
 		return
 	}
 	if in.Choice == "session" && !v.Approval.Session {

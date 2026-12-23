@@ -554,9 +554,31 @@
 }
 
 .approval-text {
+  overflow: auto;
+  max-height: 220px;
   margin: 0;
   color: var(--dim);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 命令太长，框里放不下：上面提醒往下翻，下面说还有多少没显示 */
+.approval-more,
+.approval-cut {
+  margin: 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.approval-cut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.approval-cut svg {
+  flex: none;
+  color: var(--warn);
 }
 
 .approval-cmd {
@@ -579,6 +601,7 @@
 }
 
 .question-text {
+  max-height: none;
   color: var(--text);
   line-height: 1.6;
   overflow-wrap: anywhere;

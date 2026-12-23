@@ -1,5 +1,5 @@
 import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, CircleHelp, CircleSlash, FilePenLine, FileText, LoaderCircle, MessagesSquare, RotateCcw, Send, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { send } from "../../api";
@@ -10,7 +10,7 @@ import { parseDraft, platformName } from "../../draft";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
 import { k, t } from "../../i18n";
-import { askOf, bubbles, isDraft } from "./hochat";
+import { askOf, bubbles, isDraft, length } from "./hochat";
 import { MadeFiles } from "./Made";
 import { PeerFace } from "./PersonFace";
 
@@ -270,11 +270,25 @@ function scriptNote(command = ""): string {
   return "";
 }
 
-export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: string | null) => void }) {
+export function ApprovalCard({ run, onError, grow }: { run: RunView; onError: (e: string | null) => void; grow: () => void }) {
   const [busy, setBusy] = useState(false);
   const a = run.approval;
+  const body = a?.command || a?.detail || "";
+  // 框只有十来行高，放不下时在上面说一声还要往下翻：最要紧的那一句可能就藏在末尾
+  const box = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const look = () => setMore([...el.querySelectorAll(".approval-text, .approval-cmd")].some((x) => x.scrollHeight > x.clientHeight + 1));
+    look();
+    const seen = new ResizeObserver(look);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [body, a?.description]);
+  useEffect(() => grow(), [more, grow]); // 多出这一行卡片就变高了，本来在底部的跟着往下滚，按钮才不会被输入框挡住
   if (!a) return null;
-  const note = scriptNote(a.command) || a.description;
+  const note = scriptNote(a.command) || a.description || "";
   const answer = async (choice: "once" | "session" | "deny") => {
     haptic("tap");
     setBusy(true);
@@ -288,7 +302,7 @@ export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: stri
     }
   };
   return (
-    <div className="approval" role="group" aria-label={t("Agent 在等你批准")}>
+    <div ref={box} className="approval" role="group" aria-label={t("Agent 在等你批准")}>
       <div className="approval-head">
         <span className="approval-icon" aria-hidden>
           <ShieldAlert size={18} />
@@ -296,10 +310,16 @@ export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: stri
         <strong>{t("Agent 想做一件需要你同意的事")}</strong>
       </div>
       {note && <p className="approval-text">{note}</p>}
-      {a.command && <pre className="approval-cmd">{a.command}</pre>}
-      {a.detail && <pre className="approval-cmd">{a.detail}</pre>}
+      {more && !a.hidden && <p className="approval-more">{t("内容有 {n} 个字，往下翻看完再决定", { n: length(note + body) })}</p>}
+      {body && <pre className="approval-cmd">{body}</pre>}
+      {!!a.hidden && (
+        <p className="approval-cut">
+          <TriangleAlert size={16} aria-hidden />
+          {t("还有 {n} 个字没显示，在这里只能拒绝", { n: a.hidden })}
+        </p>
+      )}
       <div className="approval-actions">
-        {a.session && (
+        {a.session && !a.hidden && (
           <button type="button" className="btn btn-soft approval-all" disabled={busy} onClick={() => answer("session")} title={t("这个会话里，同一类操作不再问你")}>
             {t("这次对话都允许")}
           </button>
@@ -307,9 +327,11 @@ export function ApprovalCard({ run, onError }: { run: RunView; onError: (e: stri
         <button type="button" className="btn btn-soft" disabled={busy} onClick={() => answer("deny")}>
           {t("拒绝")}
         </button>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => answer("once")}>
-          {t("允许这一次")}
-        </button>
+        {!a.hidden && (
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => answer("once")}>
+            {t("允许这一次")}
+          </button>
+        )}
       </div>
     </div>
   );

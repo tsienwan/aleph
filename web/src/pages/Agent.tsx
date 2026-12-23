@@ -587,7 +587,7 @@ export default function Agent() {
             )}
           </Speaker.Provider>
         </MadeSlot.Provider>
-        {live && <ApprovalCard key={live.approval?.id} run={live} onError={setError} />}
+        {live && <ApprovalCard key={live.approval?.id} run={live} onError={setError} grow={grow} />}
         {live && !live.approval && <QuestionCard key={live.question?.id} run={live} onError={setError} />}
         {problem && (
           <p className="form-error" role="alert">
