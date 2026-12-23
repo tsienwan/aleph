@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { RunView } from "../../api";
+import { suspect } from "../../net";
 
 // Added 是事件流中间的那些条：文字和思考只带新增的一截，工具没变时是 null，其余的照现在的样子（见后端的 runData）。
 interface Added {
@@ -44,10 +45,14 @@ export function useRun(runID: string | null, onEnd: () => void): [RunView | null
         }
       };
       es.onerror = () => {
-        // 服务端说这一轮已经不在了（结束很久），或者网络断了：关掉，交给页面重新读会话。
+        // 服务端回了错误（这一轮已经不在了，比如 Aleph 重启过；或者前面的代理回 502）时，浏览器不会再连；断网时它还想接着连。
+        const refused = es?.readyState === EventSource.CLOSED;
         es?.close();
         es = null;
-        if (!downTimer && !done) downTimer = window.setTimeout(() => setDown(true), 3000);
+        if (done) return;
+        if (refused) end.current(); // 重新读会话：这一轮没了就收尾，不会一直停在“正在回答…”
+        else suspect(); // 看看是不是断网；是的话，连上以后页面会重新读会话（netBack）
+        if (!downTimer) downTimer = window.setTimeout(() => setDown(true), 3000);
         if (document.visibilityState === "visible") window.setTimeout(open, 1500);
       };
     };
