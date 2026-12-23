@@ -24,6 +24,7 @@ import (
 const (
 	maxLinkText   = 4000 // Hostower 一条消息最长多少字
 	maxLinkAgents = 20
+	maxLinkHost   = 256
 	linkFileTTL   = 10 * time.Minute
 	maxLinkFiles  = 64 << 20 // 内存里最多放多少字节的文件
 )
@@ -90,7 +91,7 @@ func linkID(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func okPeer(p hostower.Peer) bool {
-	return p.Host != "" && p.Kind != "" && len(p.Host) <= 256 && len(p.Kind) <= 64
+	return p.Host != "" && p.Kind != "" && len(p.Host) <= maxLinkHost && len(p.Kind) <= 64
 }
 
 type linkWait struct {
@@ -123,7 +124,42 @@ func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
 		linkFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": list})
+	type agent struct {
+		hostower.ChatAgent
+		Own bool `json:"own"` // 和直接连在 Aleph 上的是同一个
+	}
+	hosts, out := h.o.Store.AgentHosts(), make([]agent, len(list))
+	for i, a := range list {
+		out[i] = agent{a, a.Host != "" && hosts[a.Kind] == a.Host}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
+}
+
+// linkMerge 把直接连在 Aleph 上的 Agent 和 Hostower 里的同一个合并，或者分开。只改 Aleph 怎么列，不碰 Hostower。
+func (h *ho) linkMerge(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		hostower.Peer
+		On bool `json:"on"`
+	}
+	if h.locked(w) || !readJSON(w, r, &in) {
+		return
+	}
+	if !okPeer(in.Peer) {
+		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+		return
+	}
+	host := in.Host
+	if !in.On {
+		host = ""
+	}
+	switch ok, err := h.o.Store.SetAgentHost(in.Kind, host); {
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+	case !ok:
+		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
 }
 
 func (h *ho) linkModels(w http.ResponseWriter, r *http.Request) {

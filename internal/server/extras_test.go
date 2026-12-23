@@ -460,6 +460,7 @@ func TestHostsDisabled(t *testing.T) {
 	if rec := full.do("PUT", "/api/v1/settings/hostower", conn); rec.Code != http.StatusOK {
 		t.Fatalf("连接 Hostower：%d %s", rec.Code, rec.Body)
 	}
+	full.st.SetHermes(store.Hermes{URL: "https://hermes.example.com", Key: "k", Host: "web-1"})
 	file := full.do("POST", "/api/v1/backup/export", `{"password":"`+backupPw+`"}`).Body.Bytes()
 
 	h := newHarness(t)
@@ -478,6 +479,9 @@ func TestHostsDisabled(t *testing.T) {
 	json.Unmarshal(h.postForm("/api/v1/backup/inspect", map[string]string{"password": backupPw}, file).Body.Bytes(), &in)
 	if rec := h.do("POST", "/api/v1/backup/restore", `{"id":"`+in.ID+`"}`); rec.Code != http.StatusOK {
 		t.Fatalf("恢复：%d %s", rec.Code, rec.Body)
+	}
+	if c := h.st.Hermes(); c.URL == "" || c.Host != "" {
+		t.Fatalf("Hermes 的连接要带进来，在哪台主机上不带：%+v", c)
 	}
 	boot := h.do("GET", "/api/v1/boot", "").Body.String()
 	if !strings.Contains(boot, `"hosts":false`) || !strings.Contains(boot, `"no_hosts":true`) || !strings.Contains(boot, `"hostower":false`) {

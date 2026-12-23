@@ -280,6 +280,9 @@ func (d Data) Restore(p *Packed) error {
 		st.Auth, st.Recall = was.Auth, was.Recall
 		if locked { // 部署时禁用了主机：备份里的 Hostower 令牌不带进来
 			st.Hosts, st.Hostower = was.Hosts, was.Hostower
+			for _, c := range st.agents() {
+				c.Host = ""
+			}
 		}
 	}); err != nil {
 		return err

@@ -197,6 +197,16 @@ type Hermes = AgentConn
 type AgentConn struct {
 	URL string `json:"url"`
 	Key string `json:"key"`
+	// Host 是它在 Hostower 里哪台主机上：设了就和那边的同一个助手合成一个，选 Agent 时只列一次。空的是没合并。
+	Host string `json:"host,omitempty"`
+}
+
+// after 是把连接从 old 换成 c 时要存的样子：地址没变、又没另外说是哪台主机时，合并照旧。
+func (c AgentConn) after(old AgentConn) AgentConn {
+	if c.Host == "" && c.URL == old.URL {
+		c.Host = old.Host
+	}
+	return c
 }
 
 // Sunny 是小葵聊天用的模型接口（OpenAI 兼容）。URL 为空表示没有接，她只说固定的台词；Key 落盘时是密文。
@@ -716,7 +726,7 @@ func (s *Store) SetHermes(h Hermes) error {
 		if st.Hermes.URL != h.URL {
 			st.Providers = nil
 		}
-		st.Hermes = h
+		st.Hermes = h.after(st.Hermes)
 	})
 }
 
@@ -746,7 +756,7 @@ func (s *Store) OpenClaw() AgentConn {
 
 // SetOpenClaw 保存到 OpenClaw 的连接设置。
 func (s *Store) SetOpenClaw(c AgentConn) error {
-	return s.Update(func(st *State) { st.OpenClaw = c })
+	return s.Update(func(st *State) { st.OpenClaw = c.after(st.OpenClaw) })
 }
 
 // Codex 返回到 Codex 节点的连接设置。
@@ -758,7 +768,33 @@ func (s *Store) Codex() AgentConn {
 
 // SetCodex 保存到 Codex 节点的连接设置。
 func (s *Store) SetCodex(c AgentConn) error {
-	return s.Update(func(st *State) { st.Codex = c })
+	return s.Update(func(st *State) { st.Codex = c.after(st.Codex) })
+}
+
+// AgentHosts 是直接连着的几种 Agent 各自和 Hostower 里哪台主机上的合并了；没合并的是空的，没连着的不在里面。
+func (s *Store) AgentHosts() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[string]string{}
+	for kind, c := range s.s.agents() {
+		if c.URL != "" {
+			out[kind] = c.Host
+		}
+	}
+	return out
+}
+
+// SetAgentHost 把直接连着的这种 Agent 和 Hostower 里 host 上的合并；host 为空是分开。没连着这种时返回 false。
+func (s *Store) SetAgentHost(kind, host string) (bool, error) {
+	if h, ok := s.AgentHosts()[kind]; !ok || h == host {
+		return ok, nil
+	}
+	return true, s.Update(func(st *State) { st.agents()[kind].Host = host })
+}
+
+// agents 按种类取直接连着的几个 Agent；种类的叫法和 Hostower 里一样。
+func (s *State) agents() map[string]*AgentConn {
+	return map[string]*AgentConn{"hermes": &s.Hermes, "openclaw": &s.OpenClaw, "codex": &s.Codex}
 }
 
 // Sunny 返回小葵聊天用的模型接口。

@@ -22,7 +22,7 @@ import { HostowerHead, HostowerThread } from "./agent/HostowerThread";
 import { HostowerTools, WhoMenu } from "./agent/HostowerTools";
 import { MadeSlot, useMade } from "./agent/Made";
 import { Answer, ApprovalCard, Bubble, QuestionCard, UserMsg } from "./agent/Messages";
-import { AGENT_NAMES, peerName } from "./agent/names";
+import { ownName, peerName } from "./agent/names";
 import { useHostower } from "./agent/useHostower";
 import { useRun } from "./agent/useRun";
 
@@ -348,7 +348,7 @@ export default function Agent() {
             </header>
             <div className="thread">
               {(opening || (nobody && !hs.agents && !hs.trouble)) && !problem && <Loading />}
-              {fresh && <Welcome agent={viaHo && peer ? peerName(peer, hs.agents) : AGENT_NAMES[agent]} remote={viaHo} onPick={(text) => setSeed({ text, n: Date.now() })} />}
+              {fresh && <Welcome agent={viaHo && peer ? peerName(peer, hs.agents) : ownName(agent, hs.agents)} remote={viaHo} onPick={(text) => setSeed({ text, n: Date.now() })} />}
               {nobody && (hs.agents || hs.trouble) && <p className="ho-nobody">{hs.agents ? (hs.agents.length ? t("Hostower 上没有在线的助手，现在开不了新对话。") : t("Hostower 里还没有能选的助手。先到它的“Agent 协作 → 助手团队”里登记一个。")) : `${t("没读到 Hostower 上有哪些助手。")}${hs.trouble}`}</p>}
               <HostowerThread hs={hs} />
               <DraftSlot.Provider value={slotFor(false)}>

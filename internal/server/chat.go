@@ -251,8 +251,9 @@ func (c *chat) getClaw(w http.ResponseWriter, r *http.Request) {
 
 func (c *chat) connectClaw(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		URL string `json:"url"`
-		Key string `json:"key"`
+		URL  string `json:"url"`
+		Key  string `json:"key"`
+		Host string `json:"host"` // 用 Hostower 一键开启时，它在哪台主机上
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -281,7 +282,7 @@ func (c *chat) connectClaw(w http.ResponseWriter, r *http.Request) {
 		chatFail(w, err)
 		return
 	}
-	next := store.AgentConn{URL: base, Key: key}
+	next := store.AgentConn{URL: base, Key: key, Host: c.hostOf(in.Host)}
 	if err := c.o.Store.SetOpenClaw(next); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
@@ -295,6 +296,14 @@ func (c *chat) disconnectClaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, clawView(store.AgentConn{}))
+}
+
+// hostOf 是要记下来的主机名；部署时禁用了主机的不记。
+func (c *chat) hostOf(host string) string {
+	if c.o.Store.HostsDisabled() || len(host) > maxLinkHost {
+		return ""
+	}
+	return host
 }
 
 func chatFail(w http.ResponseWriter, err error) {
@@ -339,8 +348,9 @@ func (c *chat) getSettings(w http.ResponseWriter, r *http.Request) {
 
 func (c *chat) connect(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		URL string `json:"url"`
-		Key string `json:"key"`
+		URL  string `json:"url"`
+		Key  string `json:"key"`
+		Host string `json:"host"` // 用 Hostower 一键开启时，它在哪台主机上
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -369,7 +379,7 @@ func (c *chat) connect(w http.ResponseWriter, r *http.Request) {
 		chatFail(w, err)
 		return
 	}
-	next := store.Hermes{URL: base, Key: key}
+	next := store.Hermes{URL: base, Key: key, Host: c.hostOf(in.Host)}
 	if err := c.o.Store.SetHermes(next); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return

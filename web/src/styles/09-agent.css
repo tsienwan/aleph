@@ -1092,42 +1092,34 @@
   z-index: 20;
   width: max-content;
   min-width: 220px;
-  max-width: min(320px, 80vw);
-  max-height: min(420px, 55vh);
+  max-width: min(340px, 80vw);
+  max-height: min(440px, 55vh);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 6px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--pop);
   box-shadow:
     0 12px 32px rgba(0, 0, 0, 0.3),
     inset 0 0 0 1px var(--line);
 }
 
-.mpick-group {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line);
+/* 分组只靠一行小标题和留白，不画线；标题和选项的名字从同一条线开始 */
+.mpick-group:not(:first-child) {
+  margin-top: 10px;
 }
 
-.mpick-group:first-child {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-/* 分组的名字和下面的选项对齐：左边让出打勾那一列 */
 .mpick-label {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin: 4px 10px 2px 36px;
+  margin: 4px 36px 4px 10px;
   color: var(--dim);
   font-size: 12px;
 }
 
 .mpick-hint {
-  margin: 6px 10px 6px 36px;
+  margin: 8px 10px;
   color: var(--dim);
   font-size: 12px;
 }
@@ -1140,7 +1132,7 @@
   min-height: 40px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: none;
   color: var(--text);
   font: inherit;
@@ -1149,16 +1141,20 @@
   cursor: pointer;
 }
 
+.mpick-opt + .mpick-opt {
+  margin-top: 2px;
+}
+
 .mpick-opt:hover {
   background: var(--chip);
 }
 
-/* 打勾的一列固定在最左边：选没选中，名字都从同一条线开始，右边的小字也不会被挤歪 */
+/* 打勾的一列固定在最右边：选没选中，勾前面的小字都不会被挤歪 */
 .mpick-tick {
   display: grid;
   flex: none;
   place-items: center;
-  width: 16px;
+  width: 17px;
   height: 20px;
   color: var(--acc-text);
 }
@@ -1188,7 +1184,9 @@
 .mpick-opt-text {
   display: grid;
   flex: 1;
+  gap: 1px;
   min-width: 0;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -1196,6 +1194,62 @@
   color: var(--dim);
   font-size: 12px;
   font-weight: 400;
+}
+
+.mpick-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.mpick-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--acc-soft);
+  color: var(--acc-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 选 Agent：每项带标志，两行字，比选模型的高一点 */
+.mpick-who .mpick-menu {
+  min-width: 268px;
+}
+
+.mpick-opt:has(> .set-tile) {
+  gap: 12px;
+  min-height: 52px;
+  padding-block: 8px;
+}
+
+.mpick-who .mpick-opt:not(.mpick-act) .mpick-opt-text > span {
+  font-weight: 600;
+}
+
+/* 最下面要做的一件事：和选项隔一条线；选项多得要滚时它停在底边，一直看得见 */
+.mpick-opt + .mpick-act {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 13px;
+  background: var(--pop);
+  box-shadow:
+    0 -7px 0 var(--pop),
+    0 8px 0 var(--pop);
+}
+
+.mpick-opt + .mpick-act:hover:not(:disabled) {
+  background: linear-gradient(var(--chip), var(--chip)) var(--pop);
+}
+
+.mpick-opt + .mpick-act::before {
+  content: "";
+  position: absolute;
+  inset: -7px 10px auto;
+  height: 1px;
+  background: var(--line);
 }
 
 /* 手机上在底部弹窗里：标题不动，只有选项滚；行高够手指点，按服务商分组 */
@@ -1209,6 +1263,10 @@
   font-size: 16px;
 }
 
+.mpick-sheet .mpick-opt:has(> .set-tile) {
+  min-height: 60px;
+}
+
 .mpick-sheet .mpick-opt:hover {
   background: none;
 }
@@ -1219,7 +1277,6 @@
 
 .mpick-sheet .mpick-opt small {
   font-size: 13px;
-  font-weight: 400;
 }
 
 .mpick-sheet .mpick-tick {
@@ -1230,20 +1287,18 @@
   font-size: 13px;
 }
 
-.mpick-sheet .mpick-group {
-  margin-top: 12px;
-  padding-top: 0;
-  border-top: 0;
-}
-
 .mpick-sheet .mpick-label {
-  margin: 0 var(--row-pad) 2px calc(var(--row-pad) + 30px);
+  margin: 4px calc(var(--row-pad) + 30px) 2px var(--row-pad);
   font-size: 13px;
 }
 
 .mpick-sheet .mpick-hint {
-  margin: 12px var(--row-pad) 4px calc(var(--row-pad) + 30px);
+  margin: 12px var(--row-pad) 4px;
   font-size: 13px;
+}
+
+.mpick-sheet .mpick-act::before {
+  inset-inline: var(--row-pad);
 }
 
 @media (max-width: 520px) {

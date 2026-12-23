@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -78,7 +79,8 @@ func newChatlink(t *testing.T) *fakeChatlink {
 			say(w, 200, map[string]any{"chats": []any{map[string]any{"id": "ch-1", "title": "看看磁盘", "peers": chat["peers"], "at": chat["at"], "open": []any{"rq_1"}, "waiting": true},
 				map[string]any{"id": "../x", "title": "怪编号", "at": chat["at"]}}})
 		case "GET /agents":
-			say(w, 200, map[string]any{"agents": []any{map[string]any{"host": "web-1", "kind": "claude", "title": "Claude Code", "online": true, "lead": true, "canWrite": true, "dir": "/srv/secret"}}})
+			say(w, 200, map[string]any{"agents": []any{map[string]any{"host": "web-1", "kind": "claude", "title": "Claude Code", "online": true, "lead": true, "canWrite": true, "dir": "/srv/secret"},
+				map[string]any{"host": "web-1", "kind": "hermes", "online": true}, map[string]any{"host": "web-2", "kind": "hermes", "online": true}}})
 		case "GET /models":
 			say(w, 200, map[string]any{"caps": map[string]any{"providers": []any{map[string]any{"id": "a", "name": "A", "auth": "free", "models": []any{
 				map[string]any{"id": "m1", "efforts": nil}, map[string]any{"id": "m2", "efforts": []any{}}}}}, "follow": []any{"low"}}, "efforts": []any{"low", "high"}})
@@ -333,5 +335,78 @@ func TestHostowerChatsHidden(t *testing.T) {
 	check(http.StatusForbidden, "hosts_disabled")
 	if rec := h.do("PUT", "/api/v1/settings/hostower", `{"url":"`+f.URL+`","chat_token":"`+testChatToken+`"}`); rec.Code != http.StatusForbidden || f.seen() != n {
 		t.Fatalf("禁用以后不能连：%d", rec.Code)
+	}
+}
+
+// 直接连着的 Hermes 和 Hostower 里的合并：同时只认一台主机；密钥重填还算数，换了地址就不算了；禁用主机时不记也不带进来。
+func TestMergeAgent(t *testing.T) {
+	f, a, b := newChatlink(t), newFakeHermes(t), newFakeHermes(t)
+	defer a.Close()
+	defer b.Close()
+	h := newHarness(t)
+	h.link(f)
+	own := func() (out []string) {
+		var v struct {
+			Agents []struct {
+				Host, Kind string
+				Own        bool
+			}
+		}
+		json.Unmarshal(h.do("GET", "/api/v1/hostower/agents", "").Body.Bytes(), &v)
+		if len(v.Agents) != 3 {
+			t.Fatalf("应该有三个助手：%+v", v)
+		}
+		for _, x := range v.Agents {
+			if x.Own {
+				out = append(out, x.Host+"/"+x.Kind)
+			}
+		}
+		return out
+	}
+	merge := func(body string, want int) {
+		t.Helper()
+		if rec := h.do("PUT", "/api/v1/hostower/agents/own", body); rec.Code != want {
+			t.Fatalf("%s：%d %s", body, rec.Code, rec.Body)
+		}
+	}
+	is := func(want ...string) {
+		t.Helper()
+		if got := own(); !slices.Equal(got, want) {
+			t.Fatalf("合并了的应该是 %v，得到 %v", want, got)
+		}
+	}
+	connect := func(url, more string) {
+		t.Helper()
+		if rec := h.do("PUT", "/api/v1/settings/hermes", `{"url":"`+url+`","key":"`+testHermesKey+`"`+more+`}`); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "web-") {
+			t.Fatalf("连接 Hermes：%d %s", rec.Code, rec.Body)
+		}
+	}
+
+	merge(`{"host":"web-1","kind":"hermes","on":true}`, http.StatusBadRequest) // 还没直接连着
+	connect(a.URL, "")
+	is()
+	merge(`{"host":"","kind":"hermes","on":true}`, http.StatusBadRequest)
+	merge(`{"host":"web-1","kind":"claude","on":true}`, http.StatusBadRequest)
+	n := f.seen()
+	merge(`{"host":"web-1","kind":"hermes","on":true}`, http.StatusOK)
+	merge(`{"host":"web-2","kind":"hermes","on":true}`, http.StatusOK)
+	if f.seen() != n {
+		t.Fatal("合并只改 Aleph 自己，不该去问 Hostower")
+	}
+	is("web-2/hermes")
+	connect(a.URL, "")
+	is("web-2/hermes")
+	merge(`{"host":"web-2","kind":"hermes","on":false}`, http.StatusOK)
+	is()
+	connect(a.URL, `,"host":"web-1"`) // 用 Hostower 一键开启的，知道是哪台
+	is("web-1/hermes")
+	connect(b.URL, "")
+	is()
+
+	h.st.DisableHosts()
+	merge(`{"host":"web-1","kind":"hermes","on":true}`, http.StatusForbidden)
+	connect(b.URL, `,"host":"web-1"`)
+	if got := h.st.Hermes().Host; got != "" {
+		t.Fatalf("禁用主机以后不该记下主机名：%s", got)
 	}
 }

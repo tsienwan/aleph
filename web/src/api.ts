@@ -375,6 +375,7 @@ export interface HoAgent extends Peer {
   online: boolean;
   lead: boolean; // 主 Agent
   canWrite: boolean; // 能不能放开改文件
+  own: boolean; // 和直接连在 Aleph 上的是同一个
 }
 
 export interface HoModel {

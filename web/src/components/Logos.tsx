@@ -79,3 +79,12 @@ export function HostowerLogo({ size, className }: Props) {
     </svg>
   );
 }
+
+// Tile 是列表里垫着标志或图标的小方块；自带底色的标志铺满它。
+export function Tile({ icon: Icon, big }: { icon: IconType; big?: boolean }) {
+  return (
+    <span className={big ? "set-tile set-tile-big" : "set-tile"} aria-hidden>
+      <Icon size={big ? 26 : 18} strokeWidth={1.8} />
+    </span>
+  );
+}

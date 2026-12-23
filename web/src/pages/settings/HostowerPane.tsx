@@ -188,12 +188,13 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
 
 // ---------- 用 Hostower 一键开启 Agent 接口 ----------
 
-// Hostower 的“一键开启 Agent 接口”页面传回来的结果，只取连上它要用的。结果里没有密钥，密钥是 Aleph 自己生成的那份；
-// 是哪台主机、哪个实例也不取。
+// Hostower 的“一键开启 Agent 接口”页面传回来的结果，只取连上它要用的。结果里没有密钥，密钥是 Aleph 自己生成的那份。
+// host 是它在哪台主机上：记下来，才知道和 Hostower 会话里的哪个助手是同一个。哪个实例不取。
 export interface LinkResult {
   ok: boolean;
   error?: string;
   kind?: string;
+  host?: string;
   port?: number;
   url?: string;
 }
@@ -246,6 +247,7 @@ function linkAgent(
           ok: !!m.ok,
           error: m.error,
           kind: m.kind,
+          host: typeof m.host === "string" ? m.host : undefined,
           port: m.port,
           url: m.url,
         });

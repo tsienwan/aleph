@@ -8,9 +8,9 @@ import { HostowerLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { ago, t } from "../../i18n";
 import { ChatSheet } from "./ChatSheet";
-import { HostowerSheet, whoLine } from "./HostowerThread";
+import { HostowerSheet, isOwn, whoLine } from "./HostowerThread";
 import { hoKey, mergeRows } from "./hochat";
-import { AGENT_LOGOS, AGENT_NAMES } from "./names";
+import { AGENT_LOGOS, kindLogo, ownName } from "./names";
 import type { Hostower } from "./useHostower";
 
 interface ListProps {
@@ -131,7 +131,7 @@ export function ChatList({ list, hs, current, onPick, onRenamed, onRemoved }: Li
                   title={ho.title || t("新对话")}
                   on={hoKey(ho.id) === current}
                   q={word}
-                  logo={HostowerLogo}
+                  logo={isOwn(ho.peers, hs.agents) ? kindLogo(ho.peers[0].kind) : HostowerLogo}
                   sub={
                     <>
                       {ho.waiting ? <ShieldAlert size={13} className="chats-wait" aria-hidden /> : live ? <LoaderCircle size={12} className="spin" aria-hidden /> : ho.bad ? <TriangleAlert size={12} aria-hidden /> : null}
@@ -165,7 +165,7 @@ export function ChatList({ list, hs, current, onPick, onRenamed, onRemoved }: Li
                 sub={
                   <>
                     {x.running && <LoaderCircle size={12} className="spin" aria-hidden />}
-                    {words(AGENT_NAMES[agent], x.running ? t("正在回答…") : ago(word && x.at ? x.at : x.updated), !!word && (x.n ?? 0) > 1 && t("{n} 处", { n: x.n! }))}
+                    {words(ownName(agent, hs.agents), x.running ? t("正在回答…") : ago(word && x.at ? x.at : x.updated), !!word && (x.n ?? 0) > 1 && t("{n} 处", { n: x.n! }))}
                   </>
                 }
                 onPick={onPick}

@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { Tile } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { useFit } from "../../components/fit";
 import { Sheet } from "../../components/Sheet";
@@ -55,18 +56,34 @@ export function Menu({ label, icon, value, className = "", children }: { label: 
   );
 }
 
-// Option 是菜单里的一项：打勾固定在最左边一列，名字从同一条线开始；side 是右边靠右对齐的一句小字。
+// Option 是菜单里的一项：名字都从同一条线开始，选中的在最右边打勾；side 是勾前面的一句小字，tag 是名字后面的小标签。
 // 名字和说明写不下就折行，不截断。
-export function Option({ on, title, hint, side, icon: Icon, disabled, onPick }: { on: boolean; title: string; hint?: string; side?: string; icon?: IconType; disabled?: boolean; onPick: () => void }) {
+export function Option({ on, title, tag, hint, side, icon, disabled, onPick }: { on: boolean; title: string; tag?: string; hint?: string; side?: string; icon?: IconType; disabled?: boolean; onPick: () => void }) {
   return (
     <button type="button" role="menuitemradio" aria-checked={on} disabled={disabled} className={`mpick-opt ${on ? "mpick-on" : ""}`} onClick={onPick}>
-      <span className="mpick-tick">{on && <Check size={16} strokeWidth={2.4} aria-hidden />}</span>
-      {Icon && <Icon size={18} aria-hidden />}
+      {icon && <Tile icon={icon} />}
       <span className="mpick-opt-text">
-        <span>{title}</span>
+        <span className="mpick-name">
+          {title}
+          {tag && <span className="mpick-tag">{tag}</span>}
+        </span>
         {hint && <small>{hint}</small>}
       </span>
       {side && <span className="mpick-side">{side}</span>}
+      <span className="mpick-tick">{on && <Check size={17} strokeWidth={2.4} aria-hidden />}</span>
+    </button>
+  );
+}
+
+// Action 是菜单最下面的一件事，和上面的选项隔开。
+export function Action({ icon: Icon, title, hint, disabled, onPick }: { icon: IconType; title: string; hint: string; disabled?: boolean; onPick: () => void }) {
+  return (
+    <button type="button" role="menuitem" className="mpick-opt mpick-act" disabled={disabled} onClick={onPick}>
+      <Tile icon={Icon} />
+      <span className="mpick-opt-text">
+        <span>{title}</span>
+        <small>{hint}</small>
+      </span>
     </button>
   );
 }

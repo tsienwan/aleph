@@ -1,11 +1,13 @@
-import { Brain, Eye, PencilLine, Sparkles } from "lucide-react";
+import { Brain, Eye, Merge, PencilLine, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { AgentKind, HoAgent, ModelPick, Peer } from "../../api";
+import { toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { peerKey, samePeer } from "./hochat";
 import type { Choices } from "./hochat";
-import { Group, Menu, Option } from "./Menu";
+import { Action, Group, Menu, Option } from "./Menu";
 import { EFFORTS } from "./Messages";
-import { AGENT_LOGOS, AGENT_NAMES, kindLogo, kindName, peerName } from "./names";
+import { AGENT_LOGOS, AGENT_NAMES, kindLogo, kindName, ownName, peerName, twinOf } from "./names";
 import type { Hostower } from "./useHostower";
 
 // 输入框里的几个菜单：选 Agent（两边的放在一起）；经 Hostower 聊时选模型、思考强度、能不能改文件。
@@ -18,53 +20,80 @@ const mode = (write: boolean) => {
 
 const effortName = (e: string) => t(EFFORTS[e] ?? e);
 
-// WhoMenu 选新对话跟谁聊：先是直接连在 Aleph 上的，再是 Hostower 上的。不在线的列出来，但不能选。
+const MANY_KEY = "aleph.chat.many"; // 上次有没有得选：助手的清单还没读到时，先按它决定放不放这个按钮，免得一会儿有一会儿没有
+
+// WhoMenu 选新对话跟谁聊：先是直接连在 Aleph 上的，再是 Hostower 上的；两边连的是同一个时可以合并成一项。
+// 不在线的列出来，但不能选。只有一个能聊的就不放这个菜单。
 export function WhoMenu({ own, agent, hs, peer, onAgent, onPeer }: { own: AgentKind[]; agent: AgentKind; hs: Hostower; peer: Peer | null; onAgent: (a: AgentKind) => void; onPeer: (p: HoAgent) => void }) {
-  const list = hs.agents ?? [];
-  if (!hs.on && own.length < 2) return null;
+  const [busy, setBusy] = useState(false);
+  const far = (hs.agents ?? []).filter((a) => !a.own);
+  // 直接连着的还没合并，Hostower 里又正好只有一个同类的：问一句是不是同一个。有好几个时到设置里选
+  const twins = far.filter((a) => own.includes(a.kind as AgentKind) && !twinOf(a.kind as AgentKind, hs.agents) && far.filter((x) => x.kind === a.kind).length === 1);
+  const twin = twins.find((a) => a.kind === (peer?.kind ?? agent)) ?? twins[0]; // 先问正选着的那个
+  const known = !hs.on || !!hs.agents;
+  const many = own.length + far.length > 1;
+  useEffect(() => {
+    if (known) localStorage.setItem(MANY_KEY, many ? "1" : "");
+  }, [known, many]);
+  if (!many && (known || (own.length > 0 && !hs.trouble && !localStorage.getItem(MANY_KEY)))) return null;
   const Logo = peer ? kindLogo(peer.kind) : AGENT_LOGOS[agent];
-  const mine = (close: () => void) =>
-    own.map((a) => (
-      <Option
-        key={a}
-        on={!peer && a === agent}
-        icon={AGENT_LOGOS[a]}
-        title={AGENT_NAMES[a]}
-        onPick={() => {
-          onAgent(a);
-          close();
-        }}
-      />
-    ));
   return (
-    <Menu label={t("选择 Agent")} icon={<Logo size={14} aria-hidden />} value={peer ? peerName(peer, hs.agents) : AGENT_NAMES[agent]} className="mpick-who">
-      {(close) =>
-        !hs.on ? (
-          mine(close)
-        ) : (
-          <>
-            {own.length > 0 && <Group label={t("直接连在 Aleph 上")}>{mine(close)}</Group>}
-            <Group label="Hostower">
-              {list.map((a) => (
-                <Option
-                  key={peerKey(a)}
-                  on={!!peer && samePeer(peer, a)}
-                  icon={kindLogo(a.kind)}
-                  title={a.name || kindName(a.kind)}
-                  hint={[a.name && kindName(a.kind), a.host].filter(Boolean).join(" · ")}
-                  side={!a.online ? t("不在线") : a.lead ? t("主 Agent") : undefined}
-                  disabled={!a.online}
-                  onPick={() => {
-                    onPeer(a);
-                    close();
-                  }}
-                />
-              ))}
-              {list.length === 0 && <p className="mpick-hint">{hs.agents ? t("Hostower 上还没有能聊的助手。") : hs.trouble ? t("没读到 Hostower 上有哪些助手。") : t("正在读取…")}</p>}
-            </Group>
-          </>
-        )
-      }
+    <Menu label={t("选择 Agent")} icon={<Logo size={14} aria-hidden />} value={peer ? peerName(peer, hs.agents) : ownName(agent, hs.agents)} className="mpick-who">
+      {(close) => (
+        <>
+          {own.map((a) => {
+            const same = twinOf(a, hs.agents);
+            return (
+              <Option
+                key={a}
+                on={!peer && a === agent}
+                icon={AGENT_LOGOS[a]}
+                title={ownName(a, hs.agents)}
+                tag={same?.lead ? t("主 Agent") : undefined}
+                hint={same ? [same.name && AGENT_NAMES[a], same.host].filter(Boolean).join(" · ") : far.length > 0 ? t("直接连接") : undefined}
+                onPick={() => {
+                  onAgent(a);
+                  close();
+                }}
+              />
+            );
+          })}
+          {far.map((a) => (
+            <Option
+              key={peerKey(a)}
+              on={!!peer && samePeer(peer, a)}
+              icon={kindLogo(a.kind)}
+              title={a.name || kindName(a.kind)}
+              tag={a.lead ? t("主 Agent") : undefined}
+              hint={[a.name && kindName(a.kind), a.host].filter(Boolean).join(" · ")}
+              side={a.online ? undefined : t("不在线")}
+              disabled={!a.online}
+              onPick={() => {
+                onPeer(a);
+                close();
+              }}
+            />
+          ))}
+          {!known && <p className="mpick-hint">{hs.trouble ? t("没读到 Hostower 上有哪些助手。") : t("正在读取…")}</p>}
+          {twin && (
+            <Action
+              icon={Merge}
+              title={t("和 {host} 上的合并", { host: twin.host })}
+              hint={t("两边是同一个 {name} 时用，合并后只列一个", { name: AGENT_NAMES[twin.kind as AgentKind] })}
+              disabled={busy}
+              onPick={async () => {
+                setBusy(true);
+                const ok = await hs.merge(twin, true);
+                setBusy(false);
+                if (!ok) return;
+                if (peer && samePeer(peer, twin)) onAgent(twin.kind as AgentKind);
+                toast.ok(t("合并好了。要分开，到“设置 → {name}”里关掉。", { name: AGENT_NAMES[twin.kind as AgentKind] }));
+                close();
+              }}
+            />
+          )}
+        </>
+      )}
     </Menu>
   );
 }

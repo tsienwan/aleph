@@ -2,6 +2,7 @@ import { BookOpen, FileText, Film } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { MediaKind } from "../../api";
+import { Tile } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { k, t } from "../../i18n";
 import type { ThemeChoice } from "../../theme";
@@ -54,13 +55,7 @@ export function dirCount(n: number): string {
 
 // ---------- 小零件 ----------
 
-export function Tile({ icon: Icon, big }: { icon: IconType; big?: boolean }) {
-  return (
-    <span className={big ? "set-tile set-tile-big" : "set-tile"} aria-hidden>
-      <Icon size={big ? 26 : 18} strokeWidth={1.8} />
-    </span>
-  );
-}
+export { Tile };
 
 // Status 用圆点加文字表达连没连上：连上是实心点，没连上是空心圈，不只靠颜色。
 export function Status({ ok, children }: { ok: boolean; children: ReactNode }) {

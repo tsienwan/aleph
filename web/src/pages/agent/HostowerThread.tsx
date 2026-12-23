@@ -7,7 +7,7 @@ import { HostowerLogo } from "../../components/Logos";
 import { CopyButton, Markdown } from "../../components/Markdown";
 import { Sheet } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { isOpen, stateKind } from "./hochat";
+import { isOpen, samePeer, stateKind } from "./hochat";
 import { MadeFiles } from "./Made";
 import { EFFORTS, UserMsg } from "./Messages";
 import { kindLogo, kindName, peerName } from "./names";
@@ -207,8 +207,13 @@ export function HostowerThread({ hs }: { hs: Hostower }) {
   );
 }
 
+// isOwn 是只跟一个助手聊、它又和直接连着的合并了的会话。
+export const isOwn = (peers: Peer[], agents: HoAgent[] | null) => peers.length === 1 && !!agents?.some((a) => a.own && samePeer(a, peers[0]));
+
 // whoLine 是一个会话跟谁聊的：一个就写名字和主机，几个就写有几个。
+// 和直接连着的合并了的，写它是在 Hostower 里聊的，好和 Aleph 自己的会话分清。
 export function whoLine(peers: Peer[], agents: HoAgent[] | null): string {
+  if (isOwn(peers, agents)) return `${peerName(peers[0], agents)} · Hostower`;
   return peers.length === 1 ? `${peerName(peers[0], agents)} · ${peers[0].host}` : t("{n} 个助手", { n: peers.length });
 }
 

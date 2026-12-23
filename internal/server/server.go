@@ -288,6 +288,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/hosts/tasks/{id}/cancel", hw.cancel)
 	// Hostower 里的会话，见 hostchats.go。
 	api.HandleFunc("GET /api/v1/hostower/agents", hw.linkAgents)
+	api.HandleFunc("PUT /api/v1/hostower/agents/own", hw.linkMerge)
 	api.HandleFunc("GET /api/v1/hostower/models", hw.linkModels)
 	api.HandleFunc("GET /api/v1/hostower/chats", hw.linkChats)
 	api.HandleFunc("POST /api/v1/hostower/chats", hw.linkSend)

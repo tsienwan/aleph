@@ -156,7 +156,7 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     if (p) localStorage.setItem(PEER_KEY, peerKey(p));
     else localStorage.removeItem(PEER_KEY);
   }, []);
-  const online = agents?.filter((a) => a.online);
+  const online = agents?.filter((a) => a.online && !a.own); // 合并了的就用直接连着的那个，不再经 Hostower 开新对话
   // 用上次选的；它不在了或者不在线就不用，没有别的可选时用第一个在线的
   const kept = picked && (online ? online.find((a) => samePeer(a, picked)) : picked);
   const peer: Peer | null = (on && (kept || (alone && online?.[0]))) || null;
@@ -239,6 +239,19 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     }
   };
 
+  // merge 把 Hostower 里的这个助手和直接连着的合并，或者分开
+  const merge = (p: Peer, on: boolean) =>
+    post("PUT", "/hostower/agents/own", { host: p.host, kind: p.kind, on }).then(
+      () => {
+        setAgents((l) => l && l.map((a) => (a.kind === p.kind ? { ...a, own: on && a.host === p.host } : a)));
+        return true;
+      },
+      (e: Error) => {
+        toast.error(e.message);
+        return false;
+      },
+    );
+
   const running = isBusy(chat);
   return {
     on,
@@ -250,6 +263,7 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     id,
     peer,
     setPeer,
+    merge,
     peers,
     choices,
     pick,

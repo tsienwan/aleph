@@ -10,6 +10,7 @@ import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { HermesModels } from "./HermesModels";
 import { HostowerRow } from "./HostowerPane";
+import { SameAgent } from "./SameAgent";
 import type { LinkResult } from "./HostowerPane";
 import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
 
@@ -206,8 +207,8 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
   // fresh 是 Hostower 刚换上的网关令牌：只在这个页面里留着给你复制，Aleph 的后端不会再把它交给浏览器。
   const [fresh, setFresh] = useState<string | null>(null);
 
-  const connect = async (u: string, k: string) =>
-    (await send<Record<string, AgentConf>>("PUT", path, { url: u, key: k }))[spec.kind];
+  const connect = async (u: string, k: string, host = "") =>
+    (await send<Record<string, AgentConf>>("PUT", path, { url: u, key: k, host }))[spec.kind];
 
   // linked 是 Hostower 开好以后：有地址就直接连（Agent 刚重启，连不上就隔几秒再试），
   // 没有地址（Agent 监听在所有地址上）就把密钥填好，让你补一个 Aleph 能访问到的地址。
@@ -232,7 +233,7 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
     setError(null);
     for (let i = 0; i < 10; i++) {
       try {
-        setSaved(await connect(r.url, k));
+        setSaved(await connect(r.url, k, r.host));
         setMode(null);
         setKey("");
         setNote(null);
@@ -480,6 +481,7 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
       )}
       {conf.error && <ErrorLine error={conf.error} />}
       {spec.kind === "hermes" && <HermesModels />}
+      <SameAgent kind={spec.kind} name={spec.name} />
       <Danger
         title={t("断开连接")}
         hint={t("聊天记录留着，重新连上还能看")}
