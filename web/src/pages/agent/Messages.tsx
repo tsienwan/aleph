@@ -2,13 +2,14 @@ import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, CircleHelp, FilePenLi
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { send } from "../../api";
-import type { Attachment, ChatMessage, RunView, ToolUse } from "../../api";
+import type { Attachment, ChatMessage, Made, RunView, ToolUse } from "../../api";
 import { BrandMark } from "../../components/BrandMark";
 import { CopyButton, Markdown } from "../../components/Markdown";
 import { parseDraft, platformName } from "../../draft";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
 import { k, t } from "../../i18n";
+import { MadeFiles } from "./Made";
 
 export const MAX_FILE = 20 << 20;
 export const MAX_FILES = 10;
@@ -101,7 +102,11 @@ function Thinking({ text, live }: { text: string; live: boolean }) {
   );
 }
 
-export function Answer({ m, live, waiting }: { m: { text: string; think?: string; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean }) {
+// 还在写的回答里，交文件的记号（MEDIA:路径）先不显示；写完以后后端会去掉它，换成下面的文件
+const marks = /^[ \t\-*•>`"'_]*MEDIA:.*$\n?/gim;
+
+export function Answer({ m, live, waiting }: { m: { text: string; made?: Made[]; at?: number; think?: string; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean }) {
+  const text = live ? m.text.replace(marks, "") : m.text;
   const thinking = !!live && !m.text && !m.tools?.some((x) => !x.done);
   return (
     <div className="msg msg-agent">
@@ -111,8 +116,8 @@ export function Answer({ m, live, waiting }: { m: { text: string; think?: string
       <div className="msg-body">
         {m.think ? <Thinking text={m.think} live={thinking} /> : null}
         {!!m.tools?.length && <ToolGroup tools={m.tools} />}
-        {m.text ? (
-          <Markdown text={m.text} />
+        {text ? (
+          <Markdown text={text} />
         ) : live && !waiting && !m.think ? (
           <p className="typing" aria-label={t("正在回答…")}>
             <span />
@@ -120,6 +125,7 @@ export function Answer({ m, live, waiting }: { m: { text: string; think?: string
             <span />
           </p>
         ) : null}
+        {!!m.made?.length && <MadeFiles made={m.made} at={m.at ?? 0} />}
         {m.state === "cancelled" && <p className="msg-note">{t("已停止")}</p>}
         {m.error && (
           <p className="msg-error" role="alert">

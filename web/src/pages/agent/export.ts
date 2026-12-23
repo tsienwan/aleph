@@ -19,6 +19,7 @@ export function toMarkdown(chat: Chat): string {
     out.push(`## ${m.role === "user" ? t("我") : agent}${m.at ? ` · ${time(m.at)}` : ""}`, "");
     if (m.text) out.push(m.text.trim(), "");
     if (m.files?.length) out.push(...m.files.map((f) => `- ${t("附件：{name}", { name: `${f.name} (${humanSize(f.size)})` })}`), "");
+    if (m.made?.length) out.push(...m.made.map((f) => `- ${t("附件：{name}", { name: f.file ? `${f.name} (${humanSize(f.file.size)})` : f.name })}`), "");
     if (m.tools?.length) out.push(...m.tools.map((x) => `- ${t("用了工具：{name}", { name: x.preview ? `${x.tool} — ${x.preview.replace(/\s+/g, " ").slice(0, 200)}` : x.tool })}`), "");
     if (m.error) out.push(`> ${m.error}`, "");
   }

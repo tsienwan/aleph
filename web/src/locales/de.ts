@@ -1483,6 +1483,19 @@ const dict: Record<string, string> = {
   "error.no_snapshot": "Diese Sicherung gibt es nicht. Vielleicht wurde sie schon gelöscht.",
   "error.restore_failed": "Die Wiederherstellung brach mittendrin ab. Mit der eben angelegten Kopie kommst du zurück.",
   "error.weak_backup_password": "Das Sicherungspasswort braucht mindestens 10 Zeichen.",
+  "打开 {name}": "{name} öffnen",
+  "正在从 Hermes 取来…": "Wird von Hermes geholt …",
+  "点一下取来看": "Tippen, um die Datei zu holen",
+  "文件已经不在 Hermes 那边了": "Die Datei ist bei Hermes nicht mehr vorhanden",
+  "超过 20 MB，取不过来": "Über 20 MB, zu groß zum Holen",
+  "没取到，点一下再试": "Nicht geklappt. Tippen, um es erneut zu versuchen",
+  "这个文件打不开，可能加了密码，或者内容坏了。可以下载以后用别的软件看。": "Diese Datei lässt sich nicht öffnen. Vielleicht ist sie passwortgeschützt oder beschädigt. Du kannst sie herunterladen und in einer anderen App öffnen.",
+  "这个文件是空的。": "Diese Datei ist leer.",
+  "这张表是空的。": "Dieses Tabellenblatt ist leer.",
+  "这张表有 {r} 行 {c} 列，只显示了前 {mr} 行、前 {mc} 列。完整内容请下载。": "Dieses Tabellenblatt hat {r} Zeilen und {c} Spalten. Angezeigt werden nur die ersten {mr} Zeilen und {mc} Spalten. Lade die Datei herunter, um alles zu sehen.",
+  "工作表": "Tabellenblätter",
+  "备注": "Notizen",
+  "error.made_not_found": "In dieser Antwort kommt die Datei nicht vor.",
 };
 
 export default dict;

@@ -1,5 +1,5 @@
 import { ChevronLeft, FilePenLine, MessageSquare } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { get, send, useBoot } from "../api";
 import type { AgentKind, Attachment, Chat, ChatMessage, ChatSummary, ModelOptions, ModelPick } from "../api";
@@ -17,6 +17,7 @@ import { netBack } from "../net";
 import { t } from "../i18n";
 import { ChatHead, ChatList } from "./agent/ChatList";
 import { AGENT_NAMES, Composer, Welcome } from "./agent/Composer";
+import { MadeSlot, useMade } from "./agent/Made";
 import { Answer, ApprovalCard, Bubble, QuestionCard, UserMsg } from "./agent/Messages";
 import { useRun } from "./agent/useRun";
 
@@ -161,6 +162,8 @@ export default function Agent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [awaitTitle, chat?.id]);
 
+  const fetchMade = useMade(chat, setChat, setError);
+
   const renamed = (id: string, title: string) => {
     setChat((c) => (c && c.id === id ? { ...c, title, title_by: "user" } : c));
     setList((l) => l && l.map((x) => (x.id === id ? { ...x, title, title_by: "user" } : x)));
@@ -184,6 +187,12 @@ export default function Agent() {
     // 会话列表不滚；iPhone 从主屏幕打开时页面总比 innerHeight 高一截，没有内容也硬滚会让画面和点按的位置错开
     if (near.current && (chat || pending || run)) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, run?.question, pending]);
+
+  // 回答里的图片取来以后会变高：本来在底部就跟着往下滚
+  const grow = useCallback(() => {
+    if (near.current) window.scrollTo({ top: document.documentElement.scrollHeight });
+  }, []);
+  const madeSlot = useMemo(() => ({ fetch: fetchMade, grow }), [fetchMade, grow]);
 
   const go = (id: string) => {
     haptic("tap");
@@ -318,9 +327,11 @@ export default function Agent() {
               {opening && !error && <Loading />}
               {fresh && <Welcome agent={AGENT_NAMES[agent]} onPick={(text) => setSeed({ text, n: Date.now() })} />}
               <DraftSlot.Provider value={slotFor(false)}>
-                {messages.map((m, i) => (
-                  <Bubble key={i} m={m} />
-                ))}
+                <MadeSlot.Provider value={madeSlot}>
+                  {messages.map((m, i) => (
+                    <Bubble key={i} m={m} />
+                  ))}
+                </MadeSlot.Provider>
               </DraftSlot.Provider>
               {pending && <UserMsg text={pending.text} files={pending.files} draft={draft || undefined} sending />}
               {run && run.state === "running" && (

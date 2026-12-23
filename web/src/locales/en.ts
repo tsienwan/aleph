@@ -1543,6 +1543,19 @@ const en: Record<string, string> = {
   "error.no_snapshot": "That backup doesn't exist. It may have been deleted already.",
   "error.restore_failed": "The restore stopped halfway. You can go back with the copy that was just saved.",
   "error.weak_backup_password": "The backup password needs at least 10 characters.",
+  "打开 {name}": "Open {name}",
+  "正在从 Hermes 取来…": "Fetching from Hermes…",
+  "点一下取来看": "Tap to fetch and view",
+  "文件已经不在 Hermes 那边了": "This file is no longer on Hermes",
+  "超过 20 MB，取不过来": "Over 20 MB, too large to fetch",
+  "没取到，点一下再试": "Couldn't fetch it. Tap to try again",
+  "这个文件打不开，可能加了密码，或者内容坏了。可以下载以后用别的软件看。": "This file can't be opened. It may be password-protected or damaged. You can download it and open it in another app.",
+  "这个文件是空的。": "This file is empty.",
+  "这张表是空的。": "This sheet is empty.",
+  "这张表有 {r} 行 {c} 列，只显示了前 {mr} 行、前 {mc} 列。完整内容请下载。": "This sheet has {r} rows and {c} columns. Only the first {mr} rows and {mc} columns are shown. Download the file to see everything.",
+  "工作表": "Sheets",
+  "备注": "Notes",
+  "error.made_not_found": "This reply doesn't mention that file.",
 };
 
 export default en;

@@ -359,12 +359,21 @@ export interface ModelOptions {
   efforts: string[];
 }
 
+// Made 是 Agent 在回答里交给你的一个文件；file 有值时已经取来了。
+export interface Made {
+  path: string;
+  name: string;
+  file?: Attachment;
+  state?: string; // loading 正在取；没取来的原因：gone 不在了、big 太大、failed 没取成；空的是还没取
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   think?: string;
   tools?: ToolUse[];
   files?: Attachment[];
+  made?: Made[];
   error?: string;
   state?: string;
   draft?: "xiaohongshu" | "douyin" | "other"; // 这一条要 Agent 写成哪个平台的发布草稿

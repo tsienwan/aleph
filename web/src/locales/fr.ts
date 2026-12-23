@@ -1483,6 +1483,19 @@ const dict: Record<string, string> = {
   "error.no_snapshot": "Cette sauvegarde n'existe pas. Elle a peut-être déjà été supprimée.",
   "error.restore_failed": "La restauration s'est interrompue. Vous pouvez revenir à la copie gardée juste avant.",
   "error.weak_backup_password": "Le mot de passe de la sauvegarde doit avoir au moins 10 caractères.",
+  "打开 {name}": "Ouvrir {name}",
+  "正在从 Hermes 取来…": "Récupération depuis Hermes…",
+  "点一下取来看": "Toucher pour récupérer le fichier",
+  "文件已经不在 Hermes 那边了": "Le fichier n’est plus chez Hermes",
+  "超过 20 MB，取不过来": "Plus de 20 Mo, trop volumineux",
+  "没取到，点一下再试": "Échec. Toucher pour réessayer",
+  "这个文件打不开，可能加了密码，或者内容坏了。可以下载以后用别的软件看。": "Impossible d’ouvrir ce fichier. Il est peut-être protégé par un mot de passe ou endommagé. Vous pouvez le télécharger et l’ouvrir dans une autre application.",
+  "这个文件是空的。": "Ce fichier est vide.",
+  "这张表是空的。": "Cette feuille est vide.",
+  "这张表有 {r} 行 {c} 列，只显示了前 {mr} 行、前 {mc} 列。完整内容请下载。": "Cette feuille compte {r} lignes et {c} colonnes. Seules les {mr} premières lignes et les {mc} premières colonnes sont affichées. Téléchargez le fichier pour tout voir.",
+  "工作表": "Feuilles",
+  "备注": "Notes",
+  "error.made_not_found": "Cette réponse ne mentionne pas ce fichier.",
 };
 
 export default dict;

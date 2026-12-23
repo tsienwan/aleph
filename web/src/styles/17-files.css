@@ -1,0 +1,533 @@
+/* ---------- 会话里 Agent 交来的文件 ---------- */
+
+.made {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+/* 图片都按原来的比例显示，不裁边：几张时一行一行排，同一行一样高（--r 是宽高比，图片取来后由 Made.tsx 给） */
+.made-images {
+  --tall: 96px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 600px;
+}
+
+.made-image {
+  display: block;
+  flex: var(--r) 1 calc(var(--r) * var(--tall));
+  max-width: min(100%, calc(var(--r) * var(--tall) * 2));
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--chip);
+  cursor: zoom-in;
+}
+
+.made-image img {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--r);
+  object-fit: contain;
+}
+
+.made-one .made-image {
+  flex: none;
+  max-width: 100%;
+}
+
+.made-one .made-image img {
+  width: auto;
+  max-width: 100%;
+  max-height: min(420px, 56vh);
+  aspect-ratio: auto;
+}
+
+@media (min-width: 640px) {
+  .made-images {
+    --tall: 150px;
+  }
+}
+
+.made-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-width: 460px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.made-card {
+  display: flex;
+  min-width: 0;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.made-open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.made-open:disabled {
+  cursor: default;
+}
+
+.made-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--acc-soft);
+  color: var(--acc-text);
+}
+
+.made-text {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 文件名不截断，长了就换行 */
+.made-text strong {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.made-text small {
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.made-side {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  color: var(--dim);
+}
+
+.made-down {
+  width: 52px;
+  border-left: 1px solid var(--line);
+}
+
+@media (hover: hover) {
+  .made-open:not(:disabled):hover,
+  .made-down:hover {
+    background: var(--chip);
+  }
+
+  .made-down:hover {
+    color: var(--text);
+  }
+}
+
+/* ---------- 预览里的文档：黑底上放一张跟随深浅色的纸 ---------- */
+
+.preview-scroll {
+  align-self: stretch;
+  justify-self: stretch;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.preview-paper {
+  box-sizing: border-box;
+  max-width: 820px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 40px 48px 56px;
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 15.5px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+:root[data-theme="light"] .preview-paper {
+  background: #fff;
+}
+
+/* 透明底的矢量图放在黑底上会看不见，垫一层白 */
+.preview-paint {
+  background: #fff;
+}
+
+.doc > * {
+  margin: 0;
+}
+
+.doc > * + * {
+  margin-top: 10px;
+}
+
+.doc p {
+  min-height: 1em;
+  white-space: pre-wrap;
+}
+
+.doc h2,
+.doc h3 {
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+.doc h2 {
+  font-size: 26px;
+}
+
+.doc * + h3 {
+  margin-top: 24px;
+}
+
+.doc-h2 {
+  font-size: 21px;
+}
+
+.doc-h3 {
+  font-size: 18px;
+}
+
+.doc-h4 {
+  font-size: 16px;
+}
+
+.doc-item {
+  display: flex;
+  gap: 0.6em;
+}
+
+.doc-item + .doc-item {
+  margin-top: 4px;
+}
+
+.doc-mark {
+  flex: none;
+  min-width: 1em;
+  color: var(--dim);
+}
+
+.doc-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.doc-table {
+  overflow-x: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.doc-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.doc-table td {
+  min-width: 72px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.doc-table tr:first-child td {
+  border-top: 0;
+}
+
+.doc-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.doc-table td:first-child {
+  border-left: 0;
+}
+
+.doc-table td:last-child {
+  border-right: 0;
+}
+
+.doc-table p {
+  margin: 0;
+}
+
+.doc-empty {
+  padding: 48px 16px;
+  color: var(--dim);
+  text-align: center;
+}
+
+/* 表格：表头和行号固定，自己上下左右滚 */
+.preview-sheets {
+  align-self: stretch;
+  justify-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 12px;
+}
+
+.sheet-box {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  --sheet: var(--card);
+  background: var(--sheet);
+  color: var(--text);
+}
+
+.sheet-more {
+  mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+}
+
+:root[data-theme="light"] .sheet-box {
+  --sheet: #fff;
+}
+
+.sheet-table {
+  width: max-content;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.sheet-table th,
+.sheet-table td {
+  padding: 7px 12px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.sheet-table td {
+  min-width: 56px;
+  max-width: 360px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.sheet-table .sheet-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sheet-table th {
+  position: sticky;
+  z-index: 1;
+  background: linear-gradient(var(--chip), var(--chip)) var(--sheet);
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sheet-table thead th {
+  top: 0;
+  z-index: 2;
+}
+
+.sheet-table tbody th {
+  left: 0;
+}
+
+.sheet-table thead th:first-child {
+  left: 0;
+  z-index: 3;
+}
+
+.preview-sheets .preview-note {
+  padding: 0 8px;
+}
+
+.sheet-tabs {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.sheet-tab {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f5f5f7;
+  font-size: 13.5px;
+}
+
+.sheet-tab[aria-selected="true"] {
+  background: #f5f5f7;
+  color: #0f0f0f;
+  font-weight: 600;
+}
+
+/* PPT：一页一页往下排，页里的字号和间距都按页宽换算（cqw） */
+.slides {
+  display: grid;
+  gap: 22px;
+  /* 一整页要能在屏幕里看全 */
+  max-width: min(1080px, calc((100dvh - 150px) * 16 / 9));
+  margin: 0 auto;
+}
+
+.slides section {
+  min-width: 0;
+}
+
+.slide {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  border-radius: 6px;
+  container-type: inline-size;
+  color: #000;
+}
+
+.slide-back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.slide-shape,
+.slide-line {
+  position: absolute;
+}
+
+.slide-line {
+  overflow: visible;
+}
+
+.slide-look {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.slide-look img {
+  position: absolute;
+  max-width: none;
+}
+
+.slide-text {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+.slide p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.slide-bullet {
+  display: inline-block;
+}
+
+.slide-table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.slide-table td {
+  border: 0.08cqw solid rgba(127, 127, 127, 0.35);
+  vertical-align: middle;
+}
+
+.slide-no {
+  margin: 8px 0 0;
+  color: rgba(245, 245, 247, 0.6);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.slide-notes {
+  margin-top: 8px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(245, 245, 247, 0.9);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.slide-notes strong {
+  color: rgba(245, 245, 247, 0.6);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.slide-notes p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .preview-paper {
+    padding: 24px 18px 40px;
+    font-size: 15px;
+  }
+
+  .doc h2 {
+    font-size: 22px;
+  }
+
+  .doc-h2 {
+    font-size: 19px;
+  }
+
+  .doc-h3 {
+    font-size: 17px;
+  }
+}
