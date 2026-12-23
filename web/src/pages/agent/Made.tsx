@@ -44,12 +44,15 @@ const ICONS: [RegExp, LucideIcon][] = [
 // MadeSlot 是 Agent 页给消息里的文件用的：点了“取来”去取，图片画好以后页面跟着滚。
 export const MadeSlot = createContext<{ fetch: (at: number, path: string) => void; grow: () => void } | null>(null);
 
+const srcOf = (m: Made) => m.url ?? fileURL(m.file!.id);
+
 function view(m: Made): ViewFile {
   const f = m.file!;
-  return { name: m.name, size: f.size, kind: kindOf(f.type), url: fileURL(f.id), download: fileURL(f.id), type: f.type };
+  return { name: m.name, size: f.size, kind: kindOf(f.type), url: srcOf(m), download: srcOf(m), type: f.type };
 }
 
-export function MadeFiles({ made, at }: { made: Made[]; at: number }) {
+// from 是从哪里取；onFetch 是自己去取（Hostower 的会话），取到了返回这个文件的类型，能看的接着就打开。
+export function MadeFiles({ made, at = 0, from = "Hermes", onFetch }: { made: Made[]; at?: number; from?: string; onFetch?: (path: string) => Promise<string | null> }) {
   const slot = useContext(MadeSlot);
   const [open, setOpen] = useState<string | null>(null);
   const [broken, setBroken] = useState<Record<string, boolean>>({});
@@ -63,6 +66,14 @@ export function MadeFiles({ made, at }: { made: Made[]; at: number }) {
     haptic("tap");
     setOpen(m.path);
   };
+  const fetchOne = async (path: string) => {
+    if (!onFetch) return slot?.fetch(at, path);
+    haptic("tap");
+    const type = await onFetch(path);
+    if (!type) return;
+    setBroken((b) => ({ ...b, [path]: false }));
+    if (kindOf(type)) setOpen(path);
+  };
   return (
     <div className="made">
       {images.length > 0 && (
@@ -70,7 +81,7 @@ export function MadeFiles({ made, at }: { made: Made[]; at: number }) {
           {images.map((m) => (
             <button key={m.path} type="button" className="made-image" style={{ "--r": ratios[m.path] ?? 4 / 3 } as CSSProperties} onClick={() => show(m)} aria-label={t("打开 {name}", { name: m.name })} title={m.name}>
               <img
-                src={fileURL(m.file!.id)}
+                src={srcOf(m)}
                 alt={m.name}
                 decoding="async"
                 onLoad={(e) => {
@@ -88,7 +99,7 @@ export function MadeFiles({ made, at }: { made: Made[]; at: number }) {
         <ul className="made-files">
           {rest.map((m) => (
             <li key={m.path}>
-              <Card m={m} broken={!!broken[m.path]} onOpen={() => show(m)} onFetch={() => slot?.fetch(at, m.path)} />
+              <Card m={m} broken={!!broken[m.path]} onOpen={() => show(m)} from={from} onFetch={() => fetchOne(m.path)} />
             </li>
           ))}
         </ul>
@@ -96,8 +107,8 @@ export function MadeFiles({ made, at }: { made: Made[]; at: number }) {
       {cur && (
         <Viewer
           file={view(cur)}
-          prev={near(-1) && fileURL(near(-1)!.file!.id)}
-          next={near(1) && fileURL(near(1)!.file!.id)}
+          prev={near(-1) && srcOf(near(-1)!)}
+          next={near(1) && srcOf(near(1)!)}
           at={i}
           total={images.length > 1 && i >= 0 ? images.length : undefined}
           onPrev={() => near(-1) && setOpen(near(-1)!.path)}
@@ -109,15 +120,15 @@ export function MadeFiles({ made, at }: { made: Made[]; at: number }) {
   );
 }
 
-function note(m: Made): string {
-  if (m.state === "loading") return t("正在从 Hermes 取来…");
-  if (m.state === "gone") return t("文件已经不在 Hermes 那边了");
+function note(m: Made, from: string): string {
+  if (m.state === "loading") return t("正在从 {from} 取来…", { from });
+  if (m.state === "gone") return t("文件已经不在 {from} 那边了", { from });
   if (m.state === "big") return t("超过 20 MB，取不过来");
   if (m.state === "failed") return t("没取到，点一下再试");
   return t("点一下取来看");
 }
 
-function Card({ m, broken, onOpen, onFetch }: { m: Made; broken: boolean; onOpen: () => void; onFetch: () => void }) {
+function Card({ m, broken, from, onOpen, onFetch }: { m: Made; broken: boolean; from: string; onOpen: () => void; onFetch: () => void }) {
   const Icon = ICONS.find(([re]) => re.test(m.name))?.[1] ?? FileIcon;
   const kind = m.name.split(".").pop()!.toUpperCase();
   const file = broken ? undefined : m.file;
@@ -136,17 +147,17 @@ function Card({ m, broken, onOpen, onFetch }: { m: Made; broken: boolean; onOpen
     return (
       <div className="made-card">
         <button type="button" className="made-open" disabled={busy || m.state === "big"} onClick={onFetch}>
-          {body(note(m), busy ? <LoaderCircle size={20} className="spin" aria-hidden /> : bad ? <TriangleAlert size={20} strokeWidth={1.8} aria-hidden /> : undefined)}
+          {body(note(m, from), busy ? <LoaderCircle size={20} className="spin" aria-hidden /> : bad ? <TriangleAlert size={20} strokeWidth={1.8} aria-hidden /> : undefined)}
           {!busy && m.state !== "big" && <span className="made-side">{bad ? <RotateCw size={17} strokeWidth={1.9} aria-hidden /> : <Download size={18} strokeWidth={1.9} aria-hidden />}</span>}
         </button>
       </div>
     );
   }
-  const info = `${kind} · ${humanSize(file.size)}`;
+  const info = [kind, file.size > 0 && humanSize(file.size)].filter(Boolean).join(" · ");
   // 看不了的类型，整张卡片就是下载
   if (!kindOf(file.type))
     return (
-      <a className="made-card made-open" href={fileURL(file.id)} download={m.name}>
+      <a className="made-card made-open" href={srcOf(m)} download={m.name}>
         {body(info)}
         <span className="made-side">
           <Download size={18} strokeWidth={1.9} aria-hidden />
@@ -158,7 +169,7 @@ function Card({ m, broken, onOpen, onFetch }: { m: Made; broken: boolean; onOpen
       <button type="button" className="made-open" onClick={onOpen} aria-label={t("打开 {name}", { name: m.name })}>
         {body(info)}
       </button>
-      <a className="made-side made-down" href={fileURL(file.id)} download={m.name} aria-label={t("下载")} title={t("下载")}>
+      <a className="made-side made-down" href={srcOf(m)} download={m.name} aria-label={t("下载")} title={t("下载")}>
         <Download size={18} strokeWidth={1.9} aria-hidden />
       </a>
     </div>

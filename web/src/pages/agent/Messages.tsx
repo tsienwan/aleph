@@ -22,8 +22,8 @@ export function size(n: number): string {
   return `${n} B`;
 }
 
-// 思考强度：值是 Hermes 认的写法，空的表示用默认。
-export const EFFORTS: Record<string, string> = { "": k("默认思考"), none: k("不思考"), low: k("少想"), medium: k("适中"), high: k("多想"), xhigh: k("深入思考"), max: k("尽力思考") };
+// 思考强度：值是各家 Agent 认的写法，空的表示用默认。
+export const EFFORTS: Record<string, string> = { "": k("默认思考"), none: k("不思考"), minimal: k("略想一下"), low: k("少想"), medium: k("适中"), high: k("多想"), xhigh: k("深入思考"), max: k("尽力思考"), ultra: k("极限思考") };
 
 // tidy 整理工具的输出：统一换行、去掉首尾空行、连着的空行只留一行。
 function tidy(s: string | undefined): string {

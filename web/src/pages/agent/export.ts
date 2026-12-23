@@ -3,7 +3,7 @@ import type { Chat } from "../../api";
 import { humanSize } from "../../files";
 import { t } from "../../i18n";
 import { fileName, saveFile } from "../../save";
-import { AGENT_NAMES } from "./Composer";
+import { AGENT_NAMES } from "./names";
 
 // exportChat 把一个会话存成 Markdown：标题、每一条说了什么、附件的名字、用过的工具。附件本身不在里面。
 export async function exportChat(id: string): Promise<boolean> {

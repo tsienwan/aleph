@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -228,7 +229,7 @@ func (c *Client) ChatFile(ctx context.Context, id string, turn int, p Peer, path
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, MaxChatFile+1))
 	if err != nil {
-		return nil, fmt.Errorf("连不上 Hostower：%w", err)
+		return nil, unreachable(err)
 	}
 	if len(data) > MaxChatFile {
 		return nil, &Error{http.StatusRequestEntityTooLarge, "文件超过 20 MB"}
@@ -255,6 +256,14 @@ func notNil[T any](l []T) []T {
 	return l
 }
 
+// unreachable 是没连上时的说明：会话页上直接显示，去掉里面那一长串请求地址。
+func unreachable(err error) error {
+	if u := (*url.Error)(nil); errors.As(err, &u) {
+		err = u.Err
+	}
+	return fmt.Errorf("连不上 Hostower：%w", err)
+}
+
 // link 调一次会话入口，把回应解到 out 里。
 func (c *Client) link(ctx context.Context, method, path string, q url.Values, body, out any) error {
 	res, err := c.linkDo(ctx, c.hc, method, path, q, body)
@@ -265,7 +274,7 @@ func (c *Client) link(ctx context.Context, method, path string, q url.Values, bo
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxChatBody+1))
 	switch {
 	case err != nil:
-		return fmt.Errorf("连不上 Hostower：%w", err)
+		return unreachable(err)
 	case len(b) > maxChatBody:
 		return &Error{http.StatusBadGateway, "这个会话太大了，到 Hostower 里看"}
 	case !strings.HasPrefix(res.Header.Get("Content-Type"), "application/json"):
@@ -303,7 +312,7 @@ func (c *Client) linkDo(ctx context.Context, hc *http.Client, method, path strin
 	}
 	res, err := hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("连不上 Hostower：%w", err)
+		return nil, unreachable(err)
 	}
 	if res.StatusCode == http.StatusOK {
 		return res, nil

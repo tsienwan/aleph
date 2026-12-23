@@ -92,8 +92,7 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
         <div className="preview-title">
           <strong className="ellipsis">{file.name}</strong>
           <span>
-            {humanSize(file.size)}
-            {!!total && ` · ${(at ?? 0) + 1} / ${total}`}
+            {[file.size > 0 && humanSize(file.size), !!total && `${(at ?? 0) + 1} / ${total}`].filter(Boolean).join(" · ")}
           </span>
         </div>
         {kind === "pdf" && (

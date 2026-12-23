@@ -359,11 +359,87 @@ export interface ModelOptions {
   efforts: string[];
 }
 
+// ---------- Hostower 的会话 ----------
+// 会话只存在 Hostower，Aleph 每次现取（internal/server/hostchats.go），字段名和 Hostower 的一样。
+
+export interface Peer {
+  host: string;
+  kind: string; // claude、codex、agy、openclaw、hermes
+}
+
+export interface HoAgent extends Peer {
+  title: string;
+  name: string; // 在 Hostower 登记的名字，可能没有
+  duty: string;
+  container: boolean;
+  online: boolean;
+  lead: boolean; // 主 Agent
+  canWrite: boolean; // 能不能放开改文件
+}
+
+export interface HoModel {
+  id: string;
+  name: string;
+  efforts: string[] | null; // null 是不知道，空的是调不了
+}
+
+export interface HoModels {
+  caps: {
+    model: string;
+    providers: { id: string; name: string; expired: boolean; auth: string; models: HoModel[] }[];
+    follow: string[]; // 不指定模型时能选的思考强度
+  } | null; // null：Hostower 还没读过这个助手有哪些模型
+  efforts: string[];
+}
+
+export interface HoBrief {
+  id: string;
+  title: string;
+  lead: boolean;
+  peers: Peer[];
+  at: string;
+  open: string[]; // 还没答完的请求
+  waiting: boolean; // 里面有在等批准的
+  bad: boolean; // 最后一条没成功
+  url?: string;
+}
+
+export interface HoReply extends Peer {
+  request: string;
+  state: string;
+  text: string;
+  files: string[];
+}
+
+export interface HoTurn {
+  at: string;
+  text: string;
+  write: boolean;
+  provider: string;
+  model: string;
+  effort: string;
+  summary: boolean; // 让一个助手汇总上一条的几份回复
+  replies: HoReply[];
+}
+
+export interface HoChat {
+  id: string;
+  title: string;
+  lead: boolean;
+  peers: Peer[];
+  at: string;
+  turns: HoTurn[];
+  waiting: { id: string; level: string; expiresAt?: string; approve_url?: string }[];
+  mine: boolean; // 没答完的那条是从 Aleph 发的，可以停
+  url?: string;
+}
+
 // Made 是 Agent 在回答里交给你的一个文件；file 有值时已经取来了。
 export interface Made {
   path: string;
   name: string;
   file?: Attachment;
+  url?: string; // 取内容的地址；没有时按 file.id 从 Aleph 的附件里取
   state?: string; // loading 正在取；没取来的原因：gone 不在了、big 太大、failed 没取成；空的是还没取
 }
 

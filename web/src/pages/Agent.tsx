@@ -16,13 +16,19 @@ import { haptic } from "../haptics";
 import { netBack } from "../net";
 import { t } from "../i18n";
 import { ChatHead, ChatList } from "./agent/ChatList";
-import { AGENT_NAMES, Composer, Welcome } from "./agent/Composer";
+import { Composer, Welcome } from "./agent/Composer";
+import { hoID } from "./agent/hochat";
+import { HostowerHead, HostowerThread } from "./agent/HostowerThread";
+import { HostowerTools, WhoMenu } from "./agent/HostowerTools";
 import { MadeSlot, useMade } from "./agent/Made";
 import { Answer, ApprovalCard, Bubble, QuestionCard, UserMsg } from "./agent/Messages";
+import { AGENT_NAMES, peerName } from "./agent/names";
+import { useHostower } from "./agent/useHostower";
 import { useRun } from "./agent/useRun";
 
-// 和 Agent（目前是 Hermes）聊天。手机上会话列表和对话是两屏（?c=会话编号 进入对话，?c=new 是新对话），
-// 电脑上左右两栏。回答由 Aleph 的后端从 Hermes 读，页面订阅后端的事件流；切到后台再回来会重新订阅，接着显示。
+// 和 Agent 聊天：直接连在 Aleph 上的 Hermes、OpenClaw、Codex，还有经 Hostower 聊的各台主机上的助手（?c=h.编号，见 useHostower）。
+// 手机上会话列表和对话是两屏（?c=会话编号 进入对话，?c=new 是新对话），电脑上左右两栏。
+// 回答由 Aleph 的后端从 Hermes 读，页面订阅后端的事件流；切到后台再回来会重新订阅，接着显示。
 // Agent 的回答、思考过程、工具的预览和审批内容都来自远端：Markdown 组件只生成元素，其余按纯文本显示。
 
 const AGENT_KEY = "aleph.chat.agent";
@@ -46,7 +52,8 @@ export default function Agent() {
   const [pending, setPending] = useState<{ text: string; files: Attachment[] } | null>(null); // 刚发出、还没出现在记录里的那条
   const [error, setError] = useState<string | null>(null);
   const agents = (["hermes", "openclaw", "codex"] as AgentKind[]).filter((a) => boot?.services?.[a]);
-  const connected = agents.length > 0;
+  const hs = useHostower(!!boot?.services?.hostower_chats, agents.length === 0, current, (key) => setParams({ c: key }, { replace: true }));
+  const connected = agents.length > 0 || hs.on;
   const [newAgent, setNewAgent] = useState<AgentKind>(() => (localStorage.getItem(AGENT_KEY) as AgentKind) || "hermes");
   // 已有的对话固定用它开始时的 Agent；新对话用选的那个（没连上就换成连上的第一个）。
   const fixed = !!chat && chat.id === current;
@@ -64,6 +71,7 @@ export default function Agent() {
     localStorage.setItem(pickKey(agent), JSON.stringify(p));
   };
   const chooseAgent = (a: AgentKind) => {
+    hs.setPeer(null);
     setNewAgent(a);
     localStorage.setItem(AGENT_KEY, a);
   };
@@ -94,7 +102,7 @@ export default function Agent() {
   useEffect(() => {
     const again = () => {
       if (connected) loadList();
-      if (current && current !== "new") loadChat(current);
+      if (current && current !== "new" && !hoID(current)) loadChat(current);
     };
     window.addEventListener(netBack, again);
     return () => window.removeEventListener(netBack, again);
@@ -112,7 +120,7 @@ export default function Agent() {
     setError(null);
     if (ownNav.current) ownNav.current = false;
     else setDraft("");
-    if (!current || current === "new") {
+    if (!current || current === "new" || hoID(current)) {
       setChat(null);
       setRunID(null);
       setPending(null);
@@ -129,6 +137,9 @@ export default function Agent() {
     if (chat?.model && (chat.model.model || chat.model.effort)) setPicks((x) => ({ ...x, [chat.agent ?? "hermes"]: chat.model as ModelPick }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatID]);
+
+  const peer = hs.peer; // 新对话选的是 Hostower 上的哪个助手
+  const viaHo = !!hs.id || (current === "new" && !!peer);
 
   // 小葵的反应：一轮回答结束时按结果演一下（只演这一页上看着它结束的那一轮）
   const [cue, setCue] = useState<{ c: Cue; n: number; secs?: number } | null>(null);
@@ -185,8 +196,8 @@ export default function Agent() {
   }, []);
   useEffect(() => {
     // 会话列表不滚；iPhone 从主屏幕打开时页面总比 innerHeight 高一截，没有内容也硬滚会让画面和点按的位置错开
-    if (near.current && (chat || pending || run)) window.scrollTo({ top: document.documentElement.scrollHeight });
-  }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, run?.question, pending]);
+    if (near.current && (chat || pending || run || hs.chat || hs.sending !== null)) window.scrollTo({ top: document.documentElement.scrollHeight });
+  }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, run?.question, pending, hs.chat, hs.sending]);
 
   // 回答里的图片取来以后会变高：本来在底部就跟着往下滚
   const grow = useCallback(() => {
@@ -231,6 +242,11 @@ export default function Agent() {
       setCue({ c: "failed", n: Date.now() });
       return false;
     }
+  };
+
+  const sendHo = (text: string) => {
+    near.current = true;
+    return hs.send(text);
   };
 
   const stop = async () => {
@@ -281,19 +297,26 @@ export default function Agent() {
   }, [textLen]);
   useEffect(() => () => window.clearTimeout(quiet.current), []);
 
+  useEffect(() => {
+    if (hs.cue) setCue(hs.cue);
+  }, [hs.cue]);
+
   const inChat = !!current;
   const running = !!runID && (!run || run.state === "running");
   const messages = chat?.messages ?? [];
-  const opening = inChat && current !== "new" && chat?.id !== current && !pending; // 点开了一个会话，内容还没取回来
-  const fresh = inChat && !opening && messages.length === 0 && !pending && !run;
+  const opening = inChat && current !== "new" && (hs.id ? !hs.chat : chat?.id !== current && !pending); // 点开了一个会话，内容还没取回来
+  const nobody = current === "new" && agents.length === 0 && !peer; // 只接了 Hostower，那边又没有在线的助手
+  const fresh = inChat && !opening && !nobody && !hs.id && messages.length === 0 && !pending && !run && hs.sending === null;
+  const mute = nobody || (!!hs.id && !hs.chat && !!hs.error); // 没人能聊，或者这个会话打不开：不放一个用不了的输入框
   // 小葵的持续状态：等你批准 > 工具在跑 > 在出字 > 在想（刚发出、还没有任何输出）
   const live = run && run.state === "running" ? run : null;
-  const mood: Mood = live && linkDown ? "wait" : live?.approval || live?.question ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : "idle";
+  const mood: Mood = live && linkDown ? "wait" : live?.approval || live?.question ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : hs.asking ? "ask" : hs.running || hs.sending !== null ? "think" : "idle";
+  const problem = error ?? hs.error;
 
   if (boot && !connected)
     return (
       <div className="page">
-        <Empty icon={MessageSquare} to="/settings/hermes" title={t("还没有连接 Agent")} hint={t("在设置里连接 Hermes、OpenClaw 或 Codex，就能在这里和 Agent 对话。")} action={t("去设置")} />
+        <Empty icon={MessageSquare} to="/settings/hermes" title={t("还没有连接 Agent")} hint={t("在设置里连接 Hermes、OpenClaw、Codex，或者填上 Hostower 的会话令牌，就能在这里和 Agent 对话。")} action={t("去设置")} />
       </div>
     );
 
@@ -311,7 +334,7 @@ export default function Agent() {
             {error}
           </p>
         ) : (
-          <ChatList list={list} current={current} onPick={go} onRenamed={renamed} onRemoved={removed} />
+          <ChatList list={list} hs={hs} current={current} onPick={go} onRenamed={renamed} onRemoved={removed} />
         )}
       </aside>
       <section className={fresh ? "agent-main agent-fresh" : "agent-main"} aria-label={t("对话")}>
@@ -321,11 +344,13 @@ export default function Agent() {
               <button type="button" className="icon-btn agent-back" aria-label={t("返回")} onClick={() => go("")}>
                 <ChevronLeft size={22} aria-hidden />
               </button>
-              <ChatHead key={current} chat={chat && chat.id === current ? chat : null} onRenamed={renamed} onRemoved={removed} />
+              {hs.id ? <HostowerHead key={current} hs={hs} /> : <ChatHead key={current} chat={chat && chat.id === current ? chat : null} onRenamed={renamed} onRemoved={removed} />}
             </header>
             <div className="thread">
-              {opening && !error && <Loading />}
-              {fresh && <Welcome agent={AGENT_NAMES[agent]} onPick={(text) => setSeed({ text, n: Date.now() })} />}
+              {(opening || (nobody && !hs.agents && !hs.trouble)) && !problem && <Loading />}
+              {fresh && <Welcome agent={viaHo && peer ? peerName(peer, hs.agents) : AGENT_NAMES[agent]} remote={viaHo} onPick={(text) => setSeed({ text, n: Date.now() })} />}
+              {nobody && (hs.agents || hs.trouble) && <p className="ho-nobody">{hs.agents ? t("Hostower 上没有在线的助手，现在开不了新对话。") : `${t("没读到 Hostower 上有哪些助手。")}${hs.trouble}`}</p>}
+              <HostowerThread hs={hs} />
               <DraftSlot.Provider value={slotFor(false)}>
                 <MadeSlot.Provider value={madeSlot}>
                   {messages.map((m, i) => (
@@ -341,28 +366,30 @@ export default function Agent() {
               )}
               {run && run.state === "running" && <ApprovalCard key={run.approval?.id} run={run} onError={setError} />}
               {run && run.state === "running" && !run.approval && <QuestionCard key={run.question?.id} run={run} onError={setError} />}
-              {error && (
+              {problem && (
                 <p className="form-error" role="alert">
-                  {error}
+                  {problem}
                 </p>
               )}
             </div>
-            <Composer
-              running={running}
-              stopping={!!run?.stopping}
-              agent={agent}
-              agents={fixed ? [] : agents}
-              onAgent={chooseAgent}
-              pick={pick}
-              options={options}
-              onPick={setPick}
-              onSend={sendText}
-              onStop={stop}
-              seed={seed}
-              draft={draft}
-              onDraft={setDraft}
-              stage={sunnyOn ? <Companion mood={mood} cue={cue} tool={live?.tools.findLast((x) => !x.done)?.tool} ctx={{ idle: !pending && !runID && !linkDown && !error && (fresh || !!chat), fresh, runId: runID }} /> : undefined}
-            />
+            {!mute && (
+              <Composer
+                running={hs.id ? hs.running : running}
+                stopping={hs.id ? hs.stopping : !!run?.stopping}
+                agent={agent}
+                who={current === "new" && <WhoMenu own={agents} agent={agent} hs={hs} peer={peer} onAgent={chooseAgent} onPeer={hs.setPeer} />}
+                remote={viaHo ? <HostowerTools choices={hs.choices} pick={hs.pick} onPick={hs.setPick} canWrite={hs.canWrite} write={hs.write} onWrite={hs.setWrite} /> : undefined}
+                pick={pick}
+                options={options}
+                onPick={setPick}
+                onSend={viaHo ? sendHo : sendText}
+                onStop={hs.id ? (hs.chat?.mine ? hs.stop : undefined) : stop}
+                seed={seed}
+                draft={draft}
+                onDraft={setDraft}
+                stage={sunnyOn ? <Companion mood={mood} cue={cue} tool={live?.tools.findLast((x) => !x.done)?.tool} ctx={{ idle: !pending && !runID && !hs.running && hs.sending === null && !linkDown && !problem && (fresh || !!chat || !!hs.chat), fresh, runId: runID ?? (hs.running && hs.chat ? `${hs.chat.id}#${hs.chat.turns.length}` : null) }} /> : undefined}
+              />
+            )}
           </>
         ) : (
           <div className="agent-pick">

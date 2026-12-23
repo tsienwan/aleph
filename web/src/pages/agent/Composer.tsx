@@ -1,4 +1,4 @@
-import { ArrowUp, Brain, Check, ChevronDown, Clapperboard, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, Brain, Clapperboard, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AgentKind, Attachment, ModelOptions, ModelPick } from "../../api";
@@ -8,12 +8,10 @@ import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
 import { takeHandoff } from "../../companion/talk";
 import { FilePick } from "../../components/FilePick";
-import { CodexLogo, HermesLogo, OpenClawLogo } from "../../components/Logos";
-import type { IconType } from "../../components/Logos";
-import { useFit } from "../../components/fit";
-import { Sheet, toast } from "../../components/Sheet";
-import { useMedia } from "../../components/ui";
+import { toast } from "../../components/Sheet";
 import { k, t, tError } from "../../i18n";
+import { MAX_TEXT, length } from "./hochat";
+import { Group, Menu, Option } from "./Menu";
 import { EFFORTS, MAX_FILE, MAX_FILES, fileURL, isImage, size } from "./Messages";
 
 // 正在传或者传好了的附件。
@@ -47,74 +45,9 @@ function uploadOne(file: File, onProgress: (f: number) => void): Promise<Attachm
   });
 }
 
-// Menu 是输入框里的一个选项按钮：手机上点开是从底部升起的弹窗（和别处一样），电脑上是贴着按钮的小菜单，点外面就关。
-function Menu({ label, icon, value, className = "", children }: { label: string; icon: React.ReactNode; value: string; className?: string; children: (close: () => void) => React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const wide = useMedia("(min-width: 900px)");
-  const box = useRef<HTMLDivElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
-  useFit(pop, open && wide);
-  // 选项多的时候，一打开就能看见现在选的是哪个（弹窗在自己的 effect 里显示，比这里早，量得到位置）
-  useEffect(() => {
-    const el = pop.current;
-    const on = open && el?.querySelector<HTMLElement>(".mpick-on");
-    if (el && on) el.scrollTop = on.offsetTop - (el.clientHeight - on.offsetHeight) / 2;
-  }, [open]);
-  useEffect(() => {
-    if (!open || !wide) return;
-    const off = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("pointerdown", off);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", off);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open, wide]);
-  return (
-    <div className={`mpick ${className}`} ref={box}>
-      <button type="button" className="mpick-btn" aria-haspopup={wide ? "menu" : "dialog"} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
-        {icon}
-        <span className="ellipsis">{value}</span>
-        <ChevronDown size={14} aria-hidden />
-      </button>
-      {open && wide && (
-        <div className="mpick-menu" ref={pop} role="menu" aria-label={label}>
-          {children(() => setOpen(false))}
-        </div>
-      )}
-      {open && !wide && (
-        <Sheet title={label} onClose={() => setOpen(false)}>
-          <div className="mpick-sheet" ref={pop} role="menu" aria-label={label}>
-            {children(() => setOpen(false))}
-          </div>
-        </Sheet>
-      )}
-    </div>
-  );
-}
-
-function Option({ on, title, hint, icon: Icon, onPick }: { on: boolean; title: string; hint?: string; icon?: IconType; onPick: () => void }) {
-  return (
-    <button type="button" role="menuitemradio" aria-checked={on} className={`mpick-opt ${on ? "mpick-on" : ""}`} onClick={onPick}>
-      {Icon && <Icon size={18} aria-hidden />}
-      <span className="mpick-opt-text">
-        <span className="ellipsis">{title}</span>
-        {hint && <small className="ellipsis">{hint}</small>}
-      </span>
-      {on && <Check size={15} aria-hidden />}
-    </button>
-  );
-}
-
 function shortModel(m: string): string {
   return m.includes("/") ? m.slice(m.lastIndexOf("/") + 1) : m;
 }
-
-export const AGENT_NAMES: Record<AgentKind, string> = { hermes: "Hermes", openclaw: "OpenClaw", codex: "Codex" };
-const AGENT_LOGOS: Record<AgentKind, IconType> = { hermes: HermesLogo, openclaw: OpenClawLogo, codex: CodexLogo };
 
 // 按现在几点打招呼。
 function greeting(): string {
@@ -129,13 +62,14 @@ function greeting(): string {
 // 空对话里的几条建议：点了只是放进输入框，可以改完再发。
 const STARTERS = [
   { icon: Gauge, label: k("看看服务器状态"), text: k("看看我的服务器现在怎么样：CPU、内存、磁盘和流量。") },
-  { icon: Clapperboard, label: k("找一部片子"), text: k("帮我找一下这部片子的下载资源：") },
+  { icon: Clapperboard, label: k("找一部片子"), text: k("帮我找一下这部片子的下载资源："), own: true },
   { icon: HardDrive, label: k("看看磁盘空间"), text: k("看看哪些目录最占磁盘空间，给我清理的建议，先别删。") },
   { icon: ListChecks, label: k("整理成要点"), text: k("把下面这段文字整理成几条要点：") },
 ];
 
 // Welcome 是空对话的开场：标志、问候、几条建议，像 Claude、ChatGPT 那样不用一个大图标占地方。
-export function Welcome({ agent, onPick }: { agent: string; onPick: (text: string) => void }) {
+// remote 是经 Hostower 聊的助手：没有找片子的本事，也不能发文件。
+export function Welcome({ agent, remote, onPick }: { agent: string; remote: boolean; onPick: (text: string) => void }) {
   return (
     <div className="thread-empty">
       <h3 className="hello">
@@ -144,14 +78,14 @@ export function Welcome({ agent, onPick }: { agent: string; onPick: (text: strin
       </h3>
       <p className="hello-sub">{t("想聊点什么，还是有件事要交给 {agent}？", { agent })}</p>
       <div className="starters">
-        {STARTERS.map((s) => (
+        {STARTERS.filter((s) => !remote || !s.own).map((s) => (
           <button key={s.label} type="button" className="starter" onClick={() => onPick(t(s.text))}>
             <s.icon size={16} strokeWidth={1.8} aria-hidden />
             <span>{t(s.label)}</span>
           </button>
         ))}
       </div>
-      <p className="hello-note">{t("可以发图片和文件；Agent 要做危险的事时会先停下来问你。")}</p>
+      <p className="hello-note">{remote ? t("会话存在 Hostower，两边都能接着聊；要批准的事到 Hostower 里批准。") : t("可以发图片和文件；Agent 要做危险的事时会先停下来问你。")}</p>
     </div>
   );
 }
@@ -160,8 +94,8 @@ export function Composer({
   running,
   stopping,
   agent,
-  agents,
-  onAgent,
+  who,
+  remote,
   pick,
   options,
   onPick,
@@ -175,19 +109,18 @@ export function Composer({
   running: boolean;
   stopping: boolean;
   agent: AgentKind;
-  agents: AgentKind[]; // 能换成哪些 Agent；只有新对话能换
-  onAgent: (a: AgentKind) => void;
+  who?: ReactNode; // 选 Agent 的菜单；只有新对话能换
+  remote?: ReactNode; // 经 Hostower 聊时换成这几个菜单；那边不收附件，也没有草稿
   pick: ModelPick;
   options: ModelOptions | null;
   onPick: (p: ModelPick) => void;
   onSend: (text: string, files: Attachment[]) => Promise<boolean>;
-  onStop: () => void;
+  onStop?: () => void; // 没有就是这一条不能在这里停
   seed?: { text: string; n: number } | null; // 点了空对话里的建议：把这句话放进输入框
   draft: Platform | ""; // 要 Agent 写成哪个平台的发布草稿
   onDraft: (p: Platform | "") => void;
   stage?: ReactNode; // 站在输入框上沿的小葵（关掉时没有）
 }) {
-  const AgentLogo = AGENT_LOGOS[agent];
   const [text, setText] = useState(takeHandoff);
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -209,7 +142,14 @@ export function Composer({
     }
   }, [seed]);
 
+  const away = !!remote;
+  const kept = away && uploads.length > 0;
+  useEffect(() => {
+    if (kept) toast.error(t("经 Hostower 聊时不能带附件。加好的文件先留着，换回来还在。"));
+  }, [kept]);
+
   const add = (list: FileList | File[]) => {
+    if (away) return toast.error(t("经 Hostower 聊时不能带附件。"));
     const files = Array.from(list);
     const room = MAX_FILES - uploads.length;
     if (files.length > room) toast.error(t("一条消息最多带 10 个文件。"));
@@ -228,17 +168,19 @@ export function Composer({
     }
   };
 
-  const loading = uploads.some((u) => !u.file && !u.error);
-  const ready = uploads.filter((u) => u.file).map((u) => u.file as Attachment);
-  const canSend = (!!text.trim() || ready.length > 0) && !loading && !busy && !running;
+  const loading = !away && uploads.some((u) => !u.file && !u.error);
+  const ready = away ? [] : uploads.filter((u) => u.file).map((u) => u.file as Attachment);
+  const chars = away ? length(text.trim()) : 0;
+  const over = chars > MAX_TEXT;
+  const canSend = (!!text.trim() || ready.length > 0) && !loading && !busy && !running && !over;
 
   const submit = async () => {
     if (!canSend) return;
     haptic("tap");
     setBusy(true);
     if (await onSend(text.trim(), ready)) {
-      setText("");
-      setUploads([]);
+      setText((now) => (now === text ? "" : now)); // 等着的时候又写了别的，就留着
+      if (!away) setUploads([]);
     }
     setBusy(false);
   };
@@ -272,7 +214,7 @@ export function Composer({
       }}
     >
       {stage}
-      {uploads.length > 0 && (
+      {!away && uploads.length > 0 && (
         <ul className="tray" aria-label={t("附件")}>
           {uploads.map((u) => (
             <li key={u.key} className={`tray-item ${u.error ? "tray-bad" : ""}`} title={u.error || u.name}>
@@ -315,115 +257,108 @@ export function Composer({
         }}
       />
       <div className="composer-bar">
-        <FilePick
-          className="composer-tool"
-          label={t("添加图片或文件")}
-          onPick={(e) => {
-            if (e.target.files) add(e.target.files);
-            e.target.value = "";
-          }}
-        >
-          <Paperclip size={18} aria-hidden />
-        </FilePick>
-        {agents.length > 1 && (
-          <Menu label={t("选择 Agent")} icon={<AgentLogo size={14} aria-hidden />} value={AGENT_NAMES[agent]}>
-            {(close) =>
-              agents.map((a) => (
-                <Option
-                  key={a}
-                  on={a === agent}
-                  icon={AGENT_LOGOS[a]}
-                  title={AGENT_NAMES[a]}
-                  onPick={() => {
-                    onAgent(a);
-                    close();
-                  }}
-                />
-              ))
-            }
-          </Menu>
+        {!away && (
+          <FilePick
+            className="composer-tool"
+            label={t("添加图片或文件")}
+            onPick={(e) => {
+              if (e.target.files) add(e.target.files);
+              e.target.value = "";
+            }}
+          >
+            <Paperclip size={18} aria-hidden />
+          </FilePick>
         )}
-        <Menu label={claw ? t("选择助手") : t("选择模型")} icon={<Sparkles size={14} aria-hidden />} value={modelName}>
-          {(close) => (
-            <>
-              <Option
-                on={!pick.model}
-                title={claw ? t("默认助手") : t("默认模型")}
-                hint={claw ? t("用 OpenClaw 的默认助手") : cx ? t("用节点上设定的模型") : t("用 Hermes 里设好的模型")}
-                onPick={() => {
-                  onPick({ ...pick, provider: "", model: "" });
-                  close();
-                }}
-              />
-              {providers.map((p) => (
-                <div key={p.id} className="mpick-group">
-                  <p className="mpick-label">{p.name}</p>
-                  {p.models.map((m) => (
+        {who}
+        {remote ?? (
+          <>
+            <Menu label={claw ? t("选择助手") : t("选择模型")} icon={<Sparkles size={14} aria-hidden />} value={modelName}>
+              {(close) => (
+                <>
+                  <Option
+                    on={!pick.model}
+                    title={claw ? t("默认助手") : t("默认模型")}
+                    hint={claw ? t("用 OpenClaw 的默认助手") : cx ? t("用节点上设定的模型") : t("用 Hermes 里设好的模型")}
+                    onPick={() => {
+                      onPick({ ...pick, provider: "", model: "" });
+                      close();
+                    }}
+                  />
+                  {providers.map((p) => (
+                    <Group key={p.id} label={p.name}>
+                      {p.models.map((m) => (
+                        <Option
+                          key={m}
+                          on={pick.provider === p.id && pick.model === m}
+                          title={shortModel(m)}
+                          hint={m !== shortModel(m) ? m : undefined}
+                          onPick={() => {
+                            onPick({ ...pick, provider: p.id, model: m });
+                            close();
+                          }}
+                        />
+                      ))}
+                    </Group>
+                  ))}
+                  {options && providers.length === 0 && <p className="mpick-hint">{claw ? t("OpenClaw 只有默认助手。") : cx ? t("Codex 的模型在节点上设定（启动节点时的 -model）。") : t("Hermes 没有给出别的模型可选。")}</p>}
+                  {providers.length < all.length && <p className="mpick-hint">{t("别的服务商没有列出来，要用可以在“设置 → Hermes”里打开。")}</p>}
+                </>
+              )}
+            </Menu>
+            {efforts.length > 0 && (
+              <Menu label={t("思考强度")} icon={<Brain size={14} aria-hidden />} value={t(EFFORTS[pick.effort ?? ""] ?? EFFORTS[""])}>
+                {(close) =>
+                  ["", ...efforts].map((v) => (
                     <Option
-                      key={m}
-                      on={pick.provider === p.id && pick.model === m}
-                      title={shortModel(m)}
-                      hint={m !== shortModel(m) ? m : undefined}
+                      key={v}
+                      on={(pick.effort ?? "") === v}
+                      title={t(EFFORTS[v] ?? v)}
+                      hint={v === "" ? t("用模型自己的默认") : undefined}
                       onPick={() => {
-                        onPick({ ...pick, provider: p.id, model: m });
+                        onPick({ ...pick, effort: v });
+                        close();
+                      }}
+                    />
+                  ))
+                }
+              </Menu>
+            )}
+            <Menu label={t("写成发布草稿")} icon={<FilePenLine size={14} aria-hidden />} value={draft ? platformName(draft) : t("草稿")} className={draft ? "mpick-lit" : "mpick-quiet"}>
+              {(close) => (
+                <>
+                  <Option
+                    on={!draft}
+                    title={t("不写草稿")}
+                    hint={t("普通对话")}
+                    onPick={() => {
+                      onDraft("");
+                      close();
+                    }}
+                  />
+                  {PLATFORMS.map((p) => (
+                    <Option
+                      key={p}
+                      on={draft === p}
+                      title={platformName(p)}
+                      hint={t("先写成草稿卡片，你确认之后才发布")}
+                      onPick={() => {
+                        onDraft(p);
                         close();
                       }}
                     />
                   ))}
-                </div>
-              ))}
-              {options && providers.length === 0 && <p className="mpick-hint">{claw ? t("OpenClaw 只有默认助手。") : cx ? t("Codex 的模型在节点上设定（启动节点时的 -model）。") : t("Hermes 没有给出别的模型可选。")}</p>}
-              {providers.length < all.length && <p className="mpick-hint">{t("别的服务商没有列出来，要用可以在“设置 → Hermes”里打开。")}</p>}
-            </>
-          )}
-        </Menu>
-        {efforts.length > 0 && (
-        <Menu label={t("思考强度")} icon={<Brain size={14} aria-hidden />} value={t(EFFORTS[pick.effort ?? ""] ?? EFFORTS[""])}>
-          {(close) =>
-            ["", ...efforts].map((v) => (
-              <Option
-                key={v}
-                on={(pick.effort ?? "") === v}
-                title={t(EFFORTS[v] ?? v)}
-                hint={v === "" ? t("用模型自己的默认") : undefined}
-                onPick={() => {
-                  onPick({ ...pick, effort: v });
-                  close();
-                }}
-              />
-            ))
-          }
-        </Menu>
+                </>
+              )}
+            </Menu>
+          </>
         )}
-        <Menu label={t("写成发布草稿")} icon={<FilePenLine size={14} aria-hidden />} value={draft ? platformName(draft) : t("草稿")} className={draft ? "mpick-lit" : "mpick-quiet"}>
-          {(close) => (
-            <>
-              <Option
-                on={!draft}
-                title={t("不写草稿")}
-                hint={t("普通对话")}
-                onPick={() => {
-                  onDraft("");
-                  close();
-                }}
-              />
-              {PLATFORMS.map((p) => (
-                <Option
-                  key={p}
-                  on={draft === p}
-                  title={platformName(p)}
-                  hint={t("先写成草稿卡片，你确认之后才发布")}
-                  onPick={() => {
-                    onDraft(p);
-                    close();
-                  }}
-                />
-              ))}
-            </>
-          )}
-        </Menu>
         <span className="composer-gap" />
-        {running ? (
+        {chars > MAX_TEXT * 0.9 && (
+          <span className={over ? "composer-count composer-over" : "composer-count"} role={over ? "alert" : undefined} title={t("一条消息最多 {n} 字", { n: MAX_TEXT })}>
+            {chars} / {MAX_TEXT}
+          </span>
+        )}
+        {running && onStop ? (
           <button type="button" className="composer-btn composer-stop" disabled={stopping} aria-label={t("停下")} title={t("停下")} onClick={onStop}>
             <Square size={13} fill="currentColor" aria-hidden />
           </button>

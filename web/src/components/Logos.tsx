@@ -1,5 +1,7 @@
 import { useId } from "react";
 import type { ComponentType, CSSProperties } from "react";
+import antigravityURL from "../assets/brands/antigravity.svg?url";
+import claudeURL from "../assets/brands/claude.svg?url";
 import codexURL from "../assets/brands/codex.png?url";
 import hermesURL from "../assets/brands/hermes.png?url";
 import lumiboxURL from "../assets/brands/lumibox.svg?url";
@@ -11,6 +13,8 @@ import openclawURL from "../assets/brands/openclaw.svg?url";
 //   OpenClaw —— 官网的龙虾
 //   Hostower —— 自家的灯塔；和 Hostower 页面上一样，深色主题下塔身是白的，浅色主题下是深色的，所以画成内联的 SVG
 //   Lumibox —— 自家的玻璃方块
+//   Claude Code、Antigravity CLI —— 经 Hostower 聊的助手，和 Hostower 应用目录里的是同一份
+//     （前者来自 Simple Icons，CC0；后者照官网的图标做的，颜色和原图接近但不完全一样）
 // 名称和标志是各自所有者的商标，这里只用来标明是哪个服务，不表示所有者认可或赞助本项目。
 
 // IconType 是能当图标用的组件：lucide 的图标和这里的标志都符合。
@@ -36,6 +40,9 @@ export const CodexLogo = (p: Props) => <Full {...p} src={codexURL} />;
 
 export const OpenClawLogo = ({ size, className }: Props) => <img className={cls("logo", className)} style={box(size)} src={openclawURL} alt="" draggable={false} aria-hidden />;
 export const LumiboxLogo = ({ size, className }: Props) => <img className={cls("logo logo-wide", className)} style={box(size)} src={lumiboxURL} alt="" draggable={false} aria-hidden />;
+
+export const ClaudeLogo = ({ size, className }: Props) => <img className={cls("logo", className)} style={box(size)} src={claudeURL} alt="" draggable={false} aria-hidden />;
+export const AntigravityLogo = ({ size, className }: Props) => <img className={cls("logo", className)} style={box(size)} src={antigravityURL} alt="" draggable={false} aria-hidden />;
 
 export function HostowerLogo({ size, className }: Props) {
   // 同一页上有好几个，渐变和裁剪的编号不能重复

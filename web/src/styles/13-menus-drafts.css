@@ -357,6 +357,11 @@
 }
 
 @media (max-width: 599px) {
+  /* 只剩图标了，不能再被旁边的挤窄 */
+  .mpick-quiet {
+    flex: none;
+  }
+
   .mpick-quiet .mpick-btn > .ellipsis,
   .mpick-quiet .mpick-btn > svg:last-child {
     display: none;

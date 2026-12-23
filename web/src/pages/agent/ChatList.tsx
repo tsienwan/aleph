@@ -1,13 +1,21 @@
-import { Ellipsis, LoaderCircle, PencilLine, Plus, Search, X } from "lucide-react";
+import { Ellipsis, LoaderCircle, PencilLine, Plus, Search, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { get } from "../../api";
-import type { Chat, ChatHit, ChatSummary } from "../../api";
+import type { Chat, ChatHit, ChatSummary, HoBrief } from "../../api";
+import { HostowerLogo } from "../../components/Logos";
+import type { IconType } from "../../components/Logos";
 import { ago, t } from "../../i18n";
 import { ChatSheet } from "./ChatSheet";
-import { AGENT_NAMES } from "./Composer";
+import { HostowerSheet, whoLine } from "./HostowerThread";
+import { hoKey, mergeRows } from "./hochat";
+import { AGENT_LOGOS, AGENT_NAMES } from "./names";
+import type { Hostower } from "./useHostower";
 
 interface ListProps {
   list: ChatSummary[] | null;
+  hs: Hostower; // Hostower 那边的会话，和 Aleph 自己的按时间排在一起
   current: string | null;
   onPick: (id: string) => void;
   onRenamed: (id: string, title: string) => void;
@@ -46,19 +54,44 @@ function Mark({ text, q }: { text: string; q: string }) {
   );
 }
 
-export function ChatList({ list, current, onPick, onRenamed, onRemoved }: ListProps) {
+// Line 是列表里的一行：标题，下面是跟谁聊的、什么状态，右边是“更多”。
+function Line({ id, title, on, q, logo: Logo, sub, snip, onPick, onMore }: { id: string; title: string; on: boolean; q: string; logo: IconType; sub: ReactNode; snip?: ReactNode; onPick: (id: string) => void; onMore: () => void }) {
+  return (
+    <li className={on ? "chats-row chats-on" : "chats-row"}>
+      <button type="button" className="chats-item" aria-current={on ? "page" : undefined} onClick={() => onPick(id)}>
+        <span className="chats-name ellipsis">{q ? <Mark text={title} q={q} /> : title}</span>
+        {snip}
+        <span className="chats-sub">
+          <Logo size={14} aria-hidden />
+          {sub}
+        </span>
+      </button>
+      <button type="button" className="icon-btn chats-more" onClick={onMore} aria-label={t("“{name}”的更多操作", { name: title })} title={t("更多")} aria-haspopup="dialog">
+        <Ellipsis size={18} strokeWidth={2} aria-hidden />
+      </button>
+    </li>
+  );
+}
+
+const words = (...x: (string | false | undefined)[]) => <span className="ellipsis">{x.filter(Boolean).join(" · ")}</span>;
+
+export function ChatList({ list, hs, current, onPick, onRenamed, onRemoved }: ListProps) {
   const [more, setMore] = useState<ChatSummary | null>(null);
+  const [moreHo, setMoreHo] = useState<HoBrief | null>(null);
   const [q, setQ] = useState("");
   const word = q.trim();
   const hits = useFind(word);
-  const rows: (ChatSummary & Partial<ChatHit>)[] | null = word ? hits : list;
+  const own: (ChatSummary & Partial<ChatHit>)[] | null = word ? hits : list;
+  const far = hs.list ?? [];
+  // Hostower 那边没有按内容找的接口，只按标题找
+  const rows = own && mergeRows(own, word ? far.filter((x) => x.title.toLowerCase().includes(word.toLowerCase())) : far);
   return (
     <nav className="chats" aria-label={t("会话")}>
       <button type="button" className="chats-new" onClick={() => onPick("new")}>
         <Plus size={18} aria-hidden />
         {t("新对话")}
       </button>
-      {list && list.length >= searchFrom && (
+      {list && list.length + far.length >= searchFrom && (
         <div className="search chats-find" role="search">
           <Search size={17} strokeWidth={1.8} aria-hidden />
           <input type="search" enterKeyHint="search" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("在聊过的内容里找")} aria-label={t("在聊过的内容里找")} />
@@ -69,35 +102,81 @@ export function ChatList({ list, current, onPick, onRenamed, onRemoved }: ListPr
           )}
         </div>
       )}
+      {hs.on && hs.trouble && (
+        <p className="chats-trouble" role="status">
+          <TriangleAlert size={15} aria-hidden />
+          <span>
+            {t("Hostower 的会话没读到。")}
+            {hs.trouble} <Link to="/settings/hostower">{t("去设置")}</Link>
+          </span>
+        </p>
+      )}
       {rows === null ? (
         <p className="dim chats-hint">{t("正在读取…")}</p>
       ) : rows.length === 0 ? (
-        <p className="dim chats-hint">{word ? t("没有聊过“{q}”。", { q: word }) : t("还没有对话。")}</p>
+        hs.on && !hs.list && !hs.trouble ? (
+          <p className="dim chats-hint">{t("正在读取…")}</p>
+        ) : (
+          <p className="dim chats-hint">{word ? t("没有聊过“{q}”。", { q: word }) : t("还没有对话。")}</p>
+        )
       ) : (
         <ul>
-          {rows.map((c) => (
-            <li key={c.id} className={c.id === current ? "chats-row chats-on" : "chats-row"}>
-              <button type="button" className="chats-item" aria-current={c.id === current ? "page" : undefined} onClick={() => onPick(c.id)}>
-                <span className="chats-name ellipsis">{word ? <Mark text={c.title || t("新对话")} q={word} /> : c.title || t("新对话")}</span>
-                {word && c.snippet && (
-                  <span className="chats-snip">
-                    {c.role === "user" && `${t("我")}${t("：")}`}
-                    <Mark text={c.snippet} q={word} />
-                  </span>
-                )}
-                <span className="chats-sub ellipsis">
-                  {c.running && <LoaderCircle size={12} className="spin" aria-hidden />}
-                  {[AGENT_NAMES[c.agent ?? "hermes"], c.running ? t("正在回答…") : ago(word && c.at ? c.at : c.updated), word && (c.n ?? 0) > 1 && t("{n} 处", { n: c.n! })].filter(Boolean).join(" · ")}
-                </span>
-              </button>
-              <button type="button" className="icon-btn chats-more" onClick={() => setMore(c)} aria-label={t("“{name}”的更多操作", { name: c.title || t("新对话") })} title={t("更多")} aria-haspopup="dialog">
-                <Ellipsis size={18} strokeWidth={2} aria-hidden />
-              </button>
-            </li>
-          ))}
+          {rows.map(({ own: c, ho }) => {
+            if (ho) {
+              const live = ho.open.length > 0;
+              return (
+                <Line
+                  key={hoKey(ho.id)}
+                  id={hoKey(ho.id)}
+                  title={ho.title || t("新对话")}
+                  on={hoKey(ho.id) === current}
+                  q={word}
+                  logo={HostowerLogo}
+                  sub={
+                    <>
+                      {ho.waiting ? <ShieldAlert size={13} className="chats-wait" aria-hidden /> : live ? <LoaderCircle size={12} className="spin" aria-hidden /> : ho.bad ? <TriangleAlert size={12} aria-hidden /> : null}
+                      {/* 状态写在前面：主机名长时截掉的是后面的 */}
+                      {ho.waiting ? words(t("等你批准"), whoLine(ho.peers, hs.agents)) : live ? words(t("正在回答…"), whoLine(ho.peers, hs.agents)) : words(ho.bad && t("没有做成"), whoLine(ho.peers, hs.agents), ago(Date.parse(ho.at) / 1000))}
+                    </>
+                  }
+                  onPick={onPick}
+                  onMore={() => setMoreHo(ho)}
+                />
+              );
+            }
+            const x: ChatSummary & Partial<ChatHit> = c;
+            const agent = x.agent ?? "hermes";
+            return (
+              <Line
+                key={x.id}
+                id={x.id}
+                title={x.title || t("新对话")}
+                on={x.id === current}
+                q={word}
+                logo={AGENT_LOGOS[agent]}
+                snip={
+                  word && x.snippet ? (
+                    <span className="chats-snip">
+                      {x.role === "user" && `${t("我")}${t("：")}`}
+                      <Mark text={x.snippet} q={word} />
+                    </span>
+                  ) : undefined
+                }
+                sub={
+                  <>
+                    {x.running && <LoaderCircle size={12} className="spin" aria-hidden />}
+                    {words(AGENT_NAMES[agent], x.running ? t("正在回答…") : ago(word && x.at ? x.at : x.updated), !!word && (x.n ?? 0) > 1 && t("{n} 处", { n: x.n! }))}
+                  </>
+                }
+                onPick={onPick}
+                onMore={() => setMore(x)}
+              />
+            );
+          })}
         </ul>
       )}
       {more && <ChatSheet chat={more} onRenamed={(title) => onRenamed(more.id, title)} onRemoved={() => onRemoved(more.id)} onClose={() => setMore(null)} />}
+      {moreHo && <HostowerSheet chat={moreHo} onClose={() => setMoreHo(null)} />}
     </nav>
   );
 }
