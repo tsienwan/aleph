@@ -65,7 +65,7 @@ function useHideOnScroll() {
   }, [pathname]);
 }
 
-// DownloadButton：顶栏的下载图标。有任务在跑时外面一圈是总进度，角上是任务数；点开是下载任务页。
+// DownloadButton：有下载任务在跑时才出现在顶栏，外面一圈是总进度，角上是任务数；点开是下载任务页。平时从电脑侧栏或文件页进去。
 // 只有有任务在跑时才每 5 秒刷新一次，页面在后台时不刷新；换页面时也会重新读一次。
 function DownloadButton() {
   const { pathname } = useLocation();
@@ -81,18 +81,17 @@ function DownloadButton() {
     const id = window.setInterval(() => document.visibilityState === "visible" && setRev((n) => n + 1), 5000);
     return () => window.clearInterval(id);
   }, [live.length]);
-  const label = live.length > 0 ? t("下载任务：{n} 个进行中", { n: live.length }) : t("下载任务");
+  if (live.length === 0) return null;
+  const label = t("下载任务：{n} 个进行中", { n: live.length });
   return (
     <Link to="/downloads" className="ib" aria-label={label} title={label}>
-      {live.length > 0 && (
-        // 进度环用 SVG 属性画，不用内联样式（内容安全策略不允许）
-        <svg className="ring" viewBox="0 0 36 36" aria-hidden>
-          <circle cx="18" cy="18" r="16" pathLength="100" className="ring-track" />
-          <circle cx="18" cy="18" r="16" pathLength="100" className="ring-value" strokeDasharray={`${Math.max(2, Math.round(frac * 100))} 100`} />
-        </svg>
-      )}
+      {/* 进度环用 SVG 属性画，不用内联样式（内容安全策略不允许） */}
+      <svg className="ring" viewBox="0 0 36 36" aria-hidden>
+        <circle cx="18" cy="18" r="16" pathLength="100" className="ring-track" />
+        <circle cx="18" cy="18" r="16" pathLength="100" className="ring-value" strokeDasharray={`${Math.max(2, Math.round(frac * 100))} 100`} />
+      </svg>
       <Download size={20} strokeWidth={1.8} aria-hidden />
-      {live.length > 0 && <span className="badge">{live.length}</span>}
+      <span className="badge">{live.length}</span>
     </Link>
   );
 }
@@ -296,7 +295,7 @@ function Guide() {
 function backKind(pathname: string): "all" | "mobile" | null {
   if (pathname.startsWith("/title/")) return "all";
   if (pathname === "/history") return "all";
-  if (pathname === "/search" || pathname === "/downloads") return "mobile";
+  if (pathname === "/search" || pathname === "/downloads" || pathname === "/settings") return "mobile";
   return null;
 }
 
@@ -322,7 +321,8 @@ function BackButton({ only }: { only: "all" | "mobile" }) {
 }
 
 // Shell 是带导航的那一层：手机上是顶栏 + 底部页签，电脑上是顶栏 + 左侧栏。
-// 一件事只有一个入口：搜索在顶栏（手机是放大镜，电脑是中间的搜索框）；设置在手机顶栏最右边（每一页都有，位置不变）、电脑侧栏底部。
+// 手机顶栏每一页只固定放铃铛和搜索，位置不变；不常用的设置只在首页有，下载只在有任务时出现，都排在它们左边。
+// 电脑上搜索是中间的搜索框，设置和下载任务在侧栏底部。
 export function Shell({ children }: { children: ReactNode }) {
   useHideOnScroll();
   const { pathname } = useLocation();
@@ -351,13 +351,15 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
         <span className="top-sp" />
         <DownloadButton />
+        {pathname === "/" && (
+          <Link to="/settings" className="ib only-mobile" aria-label={t("设置")} title={t("设置")}>
+            <SettingsIcon size={20} strokeWidth={1.8} aria-hidden />
+          </Link>
+        )}
         <BellButton />
         <Link to="/search" className="ib only-mobile" aria-label={t("搜索")} title={t("搜索")}>
           <Search size={20} strokeWidth={1.8} aria-hidden />
         </Link>
-        <NavLink to="/settings" className="ib only-mobile" aria-label={t("设置")} title={t("设置")}>
-          <SettingsIcon size={20} strokeWidth={1.8} aria-hidden />
-        </NavLink>
       </header>
       <Guide />
       <main className="main">{children}</main>
