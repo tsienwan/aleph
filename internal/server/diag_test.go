@@ -46,8 +46,8 @@ func TestDiagnostics(t *testing.T) {
 	}
 	h.st.Update(func(s *store.State) { s.Hosts = true })
 	out, _ := run()
-	if len(out.Checks) != 8 {
-		t.Fatalf("应该有 8 项检查：%+v", out.Checks)
+	if len(out.Checks) != 9 {
+		t.Fatalf("应该有 9 项检查：%+v", out.Checks)
 	}
 	for _, c := range out.Checks {
 		if c.State != "off" {

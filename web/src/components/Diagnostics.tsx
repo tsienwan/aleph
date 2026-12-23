@@ -11,7 +11,7 @@ import { ask, toast } from "./Sheet";
 type State = "ok" | "warn" | "fail" | "off";
 
 interface Check {
-  id: "lumibox" | "indexer" | "hostower_metrics" | "hostower_mcp" | "hermes" | "openclaw" | "codex" | "ffmpeg";
+  id: "lumibox" | "indexer" | "hostower_metrics" | "hostower_mcp" | "hostower_chats" | "hermes" | "openclaw" | "codex" | "ffmpeg";
   state: State;
   ms?: number;
   code?: string;
@@ -36,6 +36,7 @@ const names: Record<Check["id"], () => string> = {
   indexer: () => t("资源搜索"),
   hostower_metrics: () => t("Hostower 主机状态（指标令牌）"),
   hostower_mcp: () => t("Hostower 派任务（MCP 令牌）"),
+  hostower_chats: () => t("Hostower 会话（会话令牌）"),
   hermes: () => "Hermes",
   openclaw: () => "OpenClaw",
   codex: () => t("Codex 节点"),
@@ -95,6 +96,9 @@ function detail(c: Check): string {
       break;
     case "hostower_mcp":
       parts.push(t("令牌能用；Hostower 会把这次检查记进审计"));
+      break;
+    case "hostower_chats":
+      parts.push(t("{n} 个会话", { n: Number(f.chats ?? 0) }));
       break;
     case "openclaw":
       parts.push(t("{n} 个助手", { n: Number(f.agents ?? 0) }));

@@ -201,7 +201,7 @@ func (a *attachments) save(name, typ string, data []byte) (store.Attachment, err
 	return m, err
 }
 
-// serveAttachment 发出附件内容：能显示的图片、能播放的音频和视频直接给，别的一律下载，并且不让浏览器把它当网页执行。
+// serveAttachment 发出附件内容，响应头见 fileHeaders。
 func serveAttachment(w http.ResponseWriter, r *http.Request, at *attachments, m store.Attachment) {
 	f, err := os.Open(at.path(m.ID))
 	if err != nil {
@@ -209,18 +209,22 @@ func serveAttachment(w http.ResponseWriter, r *http.Request, at *attachments, m 
 		return
 	}
 	defer f.Close()
-	h := w.Header()
+	fileHeaders(w.Header(), m.Name, m.Type)
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// fileHeaders 设好发出一个文件的响应头：能显示的图片、能播放的音频和视频直接给，别的一律下载，并且不让浏览器把它当网页执行。
+func fileHeaders(h http.Header, name, typ string) {
 	h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	h.Set("Cache-Control", "private, max-age=3600")
 	disp := "attachment"
-	if inlineImages[m.Type] || inlineMedia[m.Type] {
-		h.Set("Content-Type", m.Type)
+	if inlineImages[typ] || inlineMedia[typ] {
+		h.Set("Content-Type", typ)
 		disp = "inline"
 	} else {
 		h.Set("Content-Type", "application/octet-stream")
 	}
-	h.Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": m.Name}))
-	http.ServeContent(w, r, "", time.Time{}, f)
+	h.Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": name}))
 }
 
 // file 给 Aleph 自己的页面看附件（要登录）。

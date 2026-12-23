@@ -166,6 +166,18 @@ func (h *ho) checkMCP(ctx context.Context) diagCheck {
 	})
 }
 
+func (h *ho) checkLink(ctx context.Context) diagCheck {
+	c, conf := h.client()
+	if conf.URL == "" || conf.ChatToken == "" {
+		return off("hostower_chats")
+	}
+	return timed(ctx, "hostower_chats", hoFail, func(ctx context.Context, d *diagCheck) error {
+		list, err := c.Chats(ctx)
+		d.Facts["chats"] = len(list)
+		return err
+	})
+}
+
 func (c *chat) checkHermes(ctx context.Context) diagCheck {
 	cl, ok := c.client()
 	if !ok {
@@ -268,7 +280,7 @@ func (d diag) handle(w http.ResponseWriter, r *http.Request) {
 		d.a.checkLumibox, d.a.checkIndexer, d.ch.checkHermes, d.ch.checkClaw, d.ch.checkCodex, d.a.checkFFmpeg,
 	}
 	if d.a.o.Store.Get().Hosts {
-		checks = slices.Insert(checks, 2, d.hw.checkMetrics, d.hw.checkMCP)
+		checks = slices.Insert(checks, 2, d.hw.checkMetrics, d.hw.checkMCP, d.hw.checkLink)
 	}
 	out := make([]diagCheck, len(checks))
 	var wg sync.WaitGroup

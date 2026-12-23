@@ -1,0 +1,365 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/tsienwan/aleph/internal/hostower"
+)
+
+// Hostower 里“Agent 协作”的会话：在 Aleph 的会话页里看、接着说。会话只存在 Hostower，这里每次现取，什么都不落盘。
+//   - 用的是单独的会话令牌，令牌只在后端。从这里发出去的消息，Hostower 按 AI 发起处理，照常判级；
+//     要批准时只能去 Hostower 的网页上，这里只给链接（用保存的地址拼，不用回应里带的）。
+//   - 主机收起来、部署时禁用了主机时，这里一次都不去问 Hostower。
+//   - 回复里提到的文件由后端转发，按内容认类型，响应头和聊天附件一样；Hostower 每读一次都写审计，所以取来以后先放在内存里一小会儿。
+
+const (
+	maxLinkText   = 4000 // Hostower 一条消息最长多少字
+	maxLinkAgents = 20
+	linkFileTTL   = 10 * time.Minute
+	maxLinkFiles  = 64 << 20 // 内存里最多放多少字节的文件
+)
+
+// link 返回会话接口用的客户端和 Hostower 的地址；没连、没填会话令牌、主机收起来时写好错误，返回 nil。
+func (h *ho) link(w http.ResponseWriter) (*hostower.Client, string) {
+	if h.locked(w) {
+		return nil, ""
+	}
+	c := h.o.Store.Watched()
+	switch {
+	case c.URL == "":
+		writeErr(w, http.StatusConflict, "hostower_not_connected", "还没有连接 Hostower。")
+		return nil, ""
+	case c.ChatToken == "":
+		writeErr(w, http.StatusConflict, "hostower_no_token", "还没有填这个功能需要的 Hostower 令牌。")
+		return nil, ""
+	}
+	return hostower.New(c.URL, "", "", c.ChatToken), c.URL
+}
+
+// linkFail 把会话接口的错误变成接口错误：Hostower 说得出原因的（找不到、还没答完、不让这么做）各有各的代码，别的和 hoFail 一样。
+func linkFail(w http.ResponseWriter, err error) {
+	var he *hostower.Error
+	if !errors.As(err, &he) || errors.Is(err, hostower.ErrNoLink) {
+		hoFail(w, err)
+		return
+	}
+	switch he.Status {
+	case http.StatusBadRequest, http.StatusForbidden:
+		writeErr(w, he.Status, "hostower_refused", "Hostower："+he.Message)
+	case http.StatusNotFound:
+		writeErr(w, http.StatusNotFound, "hostower_gone", "Hostower 里已经没有它了。")
+	case http.StatusConflict:
+		writeErr(w, http.StatusConflict, "hostower_chat_busy", "上一条还没答完，等它结束再发。")
+	case http.StatusRequestEntityTooLarge:
+		writeErr(w, http.StatusRequestEntityTooLarge, "hostower_file_too_large", "文件超过 20 MB，到主机上取。")
+	case http.StatusTooManyRequests:
+		writeErr(w, http.StatusTooManyRequests, "hostower_too_many", "问 Hostower 太频繁了，等一分钟再试。")
+	default:
+		hoFail(w, err)
+	}
+}
+
+func chatURL(base, id string) string {
+	if !okLinkID(id) {
+		return ""
+	}
+	return base + "/agents?chat=" + id
+}
+
+// okLinkID 判断 Hostower 的会话编号能不能放进地址里。
+func okLinkID(id string) bool {
+	return id != "" && len(id) <= 128 && strings.Trim(id, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_") == ""
+}
+
+func linkID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := r.PathValue("id")
+	if !okLinkID(id) {
+		writeErr(w, http.StatusBadRequest, "bad_id", "会话编号不对。")
+		return "", false
+	}
+	return id, true
+}
+
+func okPeer(p hostower.Peer) bool {
+	return p.Host != "" && p.Kind != "" && len(p.Host) <= 256 && len(p.Kind) <= 64
+}
+
+type linkWait struct {
+	hostower.LinkWait
+	ApproveURL string `json:"approve_url,omitempty"`
+}
+
+// linkView 是给页面的一个会话：等批准的请求带上去批准的地址，会话带上在 Hostower 里打开的地址。
+type linkView struct {
+	*hostower.LinkChat
+	Waits []linkWait `json:"waiting"`
+	URL   string     `json:"url,omitempty"`
+}
+
+func linkViewOf(base string, c *hostower.LinkChat) linkView {
+	v := linkView{LinkChat: c, Waits: []linkWait{}, URL: chatURL(base, c.ID)}
+	for _, x := range c.Waits {
+		v.Waits = append(v.Waits, linkWait{x, approveURL(base, x.ID)})
+	}
+	return v
+}
+
+func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
+	c, _ := h.link(w)
+	if c == nil {
+		return
+	}
+	list, err := c.ChatAgents(r.Context())
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": list})
+}
+
+func (h *ho) linkModels(w http.ResponseWriter, r *http.Request) {
+	p := hostower.Peer{Host: r.URL.Query().Get("host"), Kind: r.URL.Query().Get("kind")}
+	if !okPeer(p) {
+		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+		return
+	}
+	c, _ := h.link(w)
+	if c == nil {
+		return
+	}
+	m, err := c.ChatModels(r.Context(), p)
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (h *ho) linkChats(w http.ResponseWriter, r *http.Request) {
+	c, base := h.link(w)
+	if c == nil {
+		return
+	}
+	list, err := c.Chats(r.Context())
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	type brief struct {
+		hostower.LinkBrief
+		URL string `json:"url,omitempty"`
+	}
+	out := make([]brief, len(list))
+	for i, b := range list {
+		out[i] = brief{b, chatURL(base, b.ID)}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chats": out})
+}
+
+func (h *ho) linkChat(w http.ResponseWriter, r *http.Request) {
+	id, ok := linkID(w, r)
+	if !ok {
+		return
+	}
+	c, base := h.link(w)
+	if c == nil {
+		return
+	}
+	v, err := c.Chat(r.Context(), id)
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chat": linkViewOf(base, v)})
+}
+
+func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Chat     string          `json:"chat"`
+		Agents   []hostower.Peer `json:"agents"`
+		Text     string          `json:"text"`
+		Write    bool            `json:"write"`
+		Provider string          `json:"provider"`
+		Model    string          `json:"model"`
+		Effort   string          `json:"effort"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Text = strings.TrimSpace(in.Text)
+	if n := utf8.RuneCountInString(in.Text); n == 0 || n > maxLinkText {
+		writeErr(w, http.StatusBadRequest, "bad_message", "消息不能为空，也不能太长。")
+		return
+	}
+	if max(len(in.Provider), len(in.Model), len(in.Effort)) > 200 {
+		writeErr(w, http.StatusBadRequest, "bad_model", "选的模型或思考强度不对。")
+		return
+	}
+	m := hostower.LinkMessage{Chat: in.Chat, Text: in.Text, Write: in.Write, Provider: in.Provider, Model: in.Model, Effort: in.Effort}
+	if in.Chat != "" {
+		if !okLinkID(in.Chat) {
+			writeErr(w, http.StatusBadRequest, "bad_id", "会话编号不对。")
+			return
+		}
+	} else {
+		for _, p := range in.Agents {
+			if !okPeer(p) {
+				m.Agents = nil
+				break
+			}
+			m.Agents = append(m.Agents, p.Host+"/"+p.Kind)
+		}
+		if len(m.Agents) == 0 || len(m.Agents) > maxLinkAgents {
+			writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+			return
+		}
+	}
+	c, base := h.link(w)
+	if c == nil {
+		return
+	}
+	// 页面断开了也要等到结果：消息这时候多半已经发出去了。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 40*time.Second)
+	defer cancel()
+	v, warn, err := c.Send(ctx, m)
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	out := map[string]any{"chat": linkViewOf(base, v)}
+	if warn != "" {
+		out["warning"] = "Hostower：" + warn
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *ho) linkStop(w http.ResponseWriter, r *http.Request) {
+	id, ok := linkID(w, r)
+	if !ok {
+		return
+	}
+	c, base := h.link(w)
+	if c == nil {
+		return
+	}
+	v, err := c.Stop(r.Context(), id)
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chat": linkViewOf(base, v)})
+}
+
+// ---------- 文件 ----------
+
+type linkFile struct {
+	key, name, typ string
+	data           []byte
+	at             time.Time
+}
+
+// linkFiles 是刚从 Hostower 取来的文件，只在内存里，linkFileTTL 以后丢掉。
+// 看一个文件浏览器会来问好几次（先问类型，再取内容；放视频时一段一段地取），不能每次都让 Hostower 到主机上重读一遍。
+type linkFiles struct {
+	mu   sync.Mutex
+	list []*linkFile // 旧的在前
+}
+
+func (c *linkFiles) get(key string) *linkFile {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, f := range c.list {
+		if f.key == key && time.Since(f.at) < linkFileTTL {
+			return f
+		}
+	}
+	return nil
+}
+
+func (c *linkFiles) put(f *linkFile) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	total := len(f.data)
+	keep := []*linkFile{f}
+	for i := len(c.list) - 1; i >= 0; i-- { // 从新的开始留，放不下的旧的丢掉
+		x := c.list[i]
+		if total += len(x.data); x.key == f.key || total > maxLinkFiles || time.Since(x.at) >= linkFileTTL {
+			total -= len(x.data)
+			continue
+		}
+		keep = append([]*linkFile{x}, keep...)
+	}
+	c.list = keep
+	time.AfterFunc(linkFileTTL, func() { c.drop(f) })
+}
+
+func (c *linkFiles) drop(f *linkFile) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, x := range c.list {
+		if x == f {
+			c.list = append(c.list[:i:i], c.list[i+1:]...)
+			return
+		}
+	}
+}
+
+func (c *linkFiles) clear() {
+	c.mu.Lock()
+	c.list = nil
+	c.mu.Unlock()
+}
+
+// linkFile 发出回复里提到的一个文件。带 info=1 时只回它叫什么、多大、是什么类型，页面据此决定怎么显示。
+func (h *ho) linkFile(w http.ResponseWriter, r *http.Request) {
+	id, ok := linkID(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	p, at := hostower.Peer{Host: q.Get("host"), Kind: q.Get("kind")}, q.Get("path")
+	turn, err := strconv.Atoi(q.Get("turn"))
+	if err != nil || turn < 0 || !okPeer(p) || at == "" || len(at) > 1024 {
+		writeErr(w, http.StatusBadRequest, "bad_file", "文件的位置不对。")
+		return
+	}
+	c, base := h.link(w)
+	if c == nil {
+		return
+	}
+	key := strings.Join([]string{base, id, strconv.Itoa(turn), p.Host, p.Kind, at}, "\x00")
+	f := h.files.get(key)
+	if f == nil {
+		h.mu.Lock()
+		gen := h.gen
+		h.mu.Unlock()
+		data, err := c.ChatFile(r.Context(), id, turn, p, at)
+		if err != nil {
+			linkFail(w, err)
+			return
+		}
+		name := path.Base(at)
+		f = &linkFile{key: key, name: name, typ: fileType(name, data), data: data, at: time.Now()}
+		h.mu.Lock()
+		if gen == h.gen { // 取的时候换了连接就不留
+			h.files.put(f)
+		}
+		h.mu.Unlock()
+	}
+	if q.Get("info") == "1" {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]any{"name": f.name, "size": len(f.data), "type": f.typ})
+		return
+	}
+	fileHeaders(w.Header(), f.name, f.typ)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.data))
+}

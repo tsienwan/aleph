@@ -15,7 +15,8 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// Hostower 的对接。Aleph 在 Hostower 眼里是一个 AI 助手（用 MCP 令牌），不是人：
+// Hostower 的对接：主机状态、派任务和连接设置在这里，会话在 hostchats.go。
+// Aleph 在 Hostower 眼里是一个 AI 助手（用 MCP 令牌），不是人：
 // 它能看主机、提交命令、查自己提交的请求、取消还没批准的请求，但不能批准任何请求。
 // L1、L2 要到 Hostower 的网页上批准（L3 要所有者当场验证），所以这里只给出“去 Hostower 批准”的链接，
 // 回到 Aleph 时再查一次结果。主机状态走只读的指标令牌，不经过 MCP，所以可以定时刷新。
@@ -36,13 +37,14 @@ type ho struct {
 	gen     int // 换一次连接设置加一：换之前发出去的请求，回来的结果不要
 	// 最近一次读到的主机状态，hostsTTL 内直接复用，免得每个打开的页面都去抓一次。
 	hosts []hostower.Host
+	files linkFiles // 会话里刚取来的文件，见 hostchats.go
 }
 
 func newHO(o Options) *ho { return &ho{o: o} }
 
 func (h *ho) client() (*hostower.Client, store.Hostower) {
 	c := h.o.Store.Hostower()
-	return hostower.New(c.URL, c.MetricsToken, c.MCPToken), c
+	return hostower.New(c.URL, c.MetricsToken, c.MCPToken, c.ChatToken), c
 }
 
 func (h *ho) reset() {
@@ -50,6 +52,7 @@ func (h *ho) reset() {
 	h.hosts, h.at = nil, time.Time{}
 	h.gen++
 	h.mu.Unlock()
+	h.files.clear()
 }
 
 func (h *ho) demo() bool {
@@ -62,6 +65,8 @@ func hoFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, hostower.ErrNoToken):
 		writeErr(w, http.StatusConflict, "hostower_no_token", "还没有填这个功能需要的 Hostower 令牌。")
+	case errors.Is(err, hostower.ErrNoLink):
+		writeErr(w, http.StatusBadGateway, "hostower_no_link", hostower.ErrNoLink.Message+"。")
 	case errors.As(err, &he) && (he.Status == http.StatusUnauthorized || he.Status == http.StatusForbidden):
 		writeErr(w, http.StatusBadGateway, "hostower_unauthorized", "Hostower："+he.Message)
 	case errors.As(err, &he):
@@ -79,6 +84,7 @@ func hostowerView(c store.Hostower) map[string]any {
 		"url":       c.URL,
 		"metrics":   c.MetricsToken != "",
 		"mcp":       c.MCPToken != "",
+		"chats":     c.ChatToken != "",
 	}}
 }
 
@@ -95,14 +101,15 @@ func (h *ho) locked(w http.ResponseWriter) bool {
 	return true
 }
 
-// connect 保存地址和令牌。两个令牌至少填一个；保存前分别试一次，不对就不保存。
+// connect 保存地址和令牌。三个令牌至少填一个；保存前分别试一次，不对就不保存。
 // 留空表示沿用已保存的那个，但地址变了就必须重填，免得改个地址就把令牌发到别处去。
 func (h *ho) connect(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		URL          string `json:"url"`
 		MetricsToken string `json:"metrics_token"`
 		MCPToken     string `json:"mcp_token"`
-		Clear        string `json:"clear"` // "metrics" 或 "mcp"：去掉其中一个令牌
+		ChatToken    string `json:"chat_token"`
+		Clear        string `json:"clear"` // "metrics"、"mcp" 或 "chat"：去掉其中一个令牌
 	}
 	if h.locked(w) || !readJSON(w, r, &in) {
 		return
@@ -113,7 +120,7 @@ func (h *ho) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := h.o.Store.Hostower()
-	next := store.Hostower{URL: base, MetricsToken: strings.TrimSpace(in.MetricsToken), MCPToken: strings.TrimSpace(in.MCPToken)}
+	next := store.Hostower{URL: base, MetricsToken: strings.TrimSpace(in.MetricsToken), MCPToken: strings.TrimSpace(in.MCPToken), ChatToken: strings.TrimSpace(in.ChatToken)}
 	if cur.URL == base {
 		if next.MetricsToken == "" && in.Clear != "metrics" {
 			next.MetricsToken = cur.MetricsToken
@@ -121,18 +128,21 @@ func (h *ho) connect(w http.ResponseWriter, r *http.Request) {
 		if next.MCPToken == "" && in.Clear != "mcp" {
 			next.MCPToken = cur.MCPToken
 		}
+		if next.ChatToken == "" && in.Clear != "chat" {
+			next.ChatToken = cur.ChatToken
+		}
 	}
-	if next.MetricsToken == "" && next.MCPToken == "" {
-		writeErr(w, http.StatusBadRequest, "hostower_token_required", "至少填一个令牌：指标令牌用来看主机状态，MCP 令牌用来派任务。")
+	if next.MetricsToken == "" && next.MCPToken == "" && next.ChatToken == "" {
+		writeErr(w, http.StatusBadRequest, "hostower_token_required", "至少填一个令牌：指标令牌看主机状态，MCP 令牌派任务，会话令牌接会话。")
 		return
 	}
-	if len(next.MetricsToken) > 512 || len(next.MCPToken) > 512 {
+	if max(len(next.MetricsToken), len(next.MCPToken), len(next.ChatToken)) > 512 {
 		writeErr(w, http.StatusBadRequest, "bad_token", "令牌太长了。")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	c := hostower.New(base, next.MetricsToken, next.MCPToken)
+	c := hostower.New(base, next.MetricsToken, next.MCPToken, next.ChatToken)
 	if next.MetricsToken != "" && next.MetricsToken != cur.MetricsToken {
 		if _, err := c.Metrics(ctx); err != nil {
 			hoFail(w, err)
@@ -142,6 +152,12 @@ func (h *ho) connect(w http.ResponseWriter, r *http.Request) {
 	if next.MCPToken != "" && next.MCPToken != cur.MCPToken {
 		// list_requests 是只读的，用它确认令牌能用（Hostower 会把这次调用记进审计）。
 		if _, err := c.Call(ctx, "list_requests", map[string]any{"limit": 1}); err != nil {
+			hoFail(w, err)
+			return
+		}
+	}
+	if next.ChatToken != "" && next.ChatToken != cur.ChatToken {
+		if _, err := c.Chats(ctx); err != nil {
 			hoFail(w, err)
 			return
 		}

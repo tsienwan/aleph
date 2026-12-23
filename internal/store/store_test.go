@@ -111,6 +111,30 @@ func TestMigratePushEvents(t *testing.T) {
 	}
 }
 
+// 会话令牌：以前连着 Hostower 的升级以后是没填，填上以后加密落盘。
+func TestMigrateChatToken(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"version":21,"hosts":true,"hostower":{"url":"https://hostower.example.com","metrics_token":"","mcp_token":""}}`), 0o600)
+	s, err := Open(dir, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Hostower()
+	if h.URL != "https://hostower.example.com" || h.ChatToken != "" {
+		t.Fatalf("升级后不对：%+v", h)
+	}
+	h.ChatToken = "htc_plain"
+	if err := s.SetHostower(h); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "config.json")); strings.Contains(string(b), "htc_plain") {
+		t.Fatal("会话令牌没有加密")
+	}
+	if s, err = Open(dir, "x"); err != nil || s.Hostower().ChatToken != "htc_plain" {
+		t.Fatalf("重新打开读不回会话令牌：%v", err)
+	}
+}
+
 // 主机的开关：已经连着 Hostower 的升级以后照样看得到，没连的收起来。
 func TestMigrateHosts(t *testing.T) {
 	for conf, want := range map[string]bool{`{}`: false, `{"url":"https://hostower.example.com"}`: true} {

@@ -125,6 +125,12 @@ var migrations = []func(raw map[string]any){
 		u, _ := h["url"].(string)
 		raw["hosts"] = u != ""
 	},
+	// 21 → 22：加上连 Hostower 会话用的令牌。
+	func(raw map[string]any) {
+		if h, _ := raw["hostower"].(map[string]any); h != nil {
+			h["chat_token"] = ""
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -173,13 +179,15 @@ func (l Lumibox) Root() string {
 	return "/"
 }
 
-// Hostower 是到 Hostower 的连接。URL 为空表示没有连接；两个令牌各管一件事，落盘时都是密文：
+// Hostower 是到 Hostower 的连接。URL 为空表示没有连接；三个令牌各管一件事，落盘时都是密文：
 // MetricsToken 是 Hostower 的指标令牌（htm_…），只能读 /metrics，用来看主机状态；
-// MCPToken 是 Hostower 的 MCP 令牌，用来提交命令、查结果。没填的那一个对应的功能就不可用。
+// MCPToken 是 Hostower 的 MCP 令牌，用来提交命令、查结果；
+// ChatToken 是 Hostower 的会话令牌（htc_…），用来看和接着说“Agent 协作”里的会话。没填的那一个对应的功能就不可用。
 type Hostower struct {
 	URL          string `json:"url"`
 	MetricsToken string `json:"metrics_token"`
 	MCPToken     string `json:"mcp_token"`
+	ChatToken    string `json:"chat_token"`
 }
 
 // Hermes 是到 Hermes Agent 接口服务的连接。
@@ -415,7 +423,7 @@ func fresh() State {
 
 // secrets 是设置里落盘时要加密的那几项。
 func (s *State) secrets() []*string {
-	return []*string{&s.Lumibox.Token, &s.Auth.TOTPSecret, &s.Hostower.MetricsToken, &s.Hostower.MCPToken, &s.Hermes.Key, &s.OpenClaw.Key,
+	return []*string{&s.Lumibox.Token, &s.Auth.TOTPSecret, &s.Hostower.MetricsToken, &s.Hostower.MCPToken, &s.Hostower.ChatToken, &s.Hermes.Key, &s.OpenClaw.Key,
 		&s.Meta.TMDBKey, &s.Push.Key, &s.Codex.Key, &s.Sunny.Key, &s.Sunny.Eye.Key, &s.Indexer.Key, &s.Backup.Password}
 }
 

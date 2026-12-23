@@ -74,7 +74,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 			out["remux"] = a.rx.available()
 			out["hosts"] = st.Hosts
 			out["no_hosts"] = o.Store.HostsDisabled()
-			out["services"] = map[string]bool{"lumibox": st.Lumibox.URL != "", "hostower": st.Hostower.URL != "" || (o.Demo && st.Lumibox.URL == ""), "hermes": st.Hermes.URL != "", "openclaw": st.OpenClaw.URL != "", "codex": st.Codex.URL != "", "sunny": st.Sunny.URL != "", "sunny_eye": st.Sunny.Eye.Model != ""}
+			out["services"] = map[string]bool{"lumibox": st.Lumibox.URL != "", "hostower": st.Hostower.URL != "" || (o.Demo && st.Lumibox.URL == ""), "hostower_chats": st.Hosts && st.Hostower.URL != "" && st.Hostower.ChatToken != "", "hermes": st.Hermes.URL != "", "openclaw": st.OpenClaw.URL != "", "codex": st.Codex.URL != "", "sunny": st.Sunny.URL != "", "sunny_eye": st.Sunny.Eye.Model != ""}
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
@@ -286,6 +286,14 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/hosts/tasks", hw.submit)
 	api.HandleFunc("GET /api/v1/hosts/tasks/{id}", hw.task)
 	api.HandleFunc("POST /api/v1/hosts/tasks/{id}/cancel", hw.cancel)
+	// Hostower 里的会话，见 hostchats.go。
+	api.HandleFunc("GET /api/v1/hostower/agents", hw.linkAgents)
+	api.HandleFunc("GET /api/v1/hostower/models", hw.linkModels)
+	api.HandleFunc("GET /api/v1/hostower/chats", hw.linkChats)
+	api.HandleFunc("POST /api/v1/hostower/chats", hw.linkSend)
+	api.HandleFunc("GET /api/v1/hostower/chats/{id}", hw.linkChat)
+	api.HandleFunc("POST /api/v1/hostower/chats/{id}/stop", hw.linkStop)
+	api.HandleFunc("GET /api/v1/hostower/chats/{id}/file", hw.linkFile)
 	use := &activity{}
 	if o.Updater != nil {
 		up := &updates{o: o, u: o.Updater}
