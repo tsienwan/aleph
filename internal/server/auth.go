@@ -2,8 +2,10 @@ package server
 
 import (
 	"cmp"
+	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/hex"
 	"log"
 	"net"
@@ -29,6 +31,10 @@ const (
 	maxSessions = 30
 	// touchEvery：会话的“最近使用”隔多久才写一次盘。每张封面都是一个请求，不能每次都写。
 	touchEvery = 10 * 60
+	// maxTries 是没见过的地址合起来连着能输错几次密码，用掉的每分钟补回一次。
+	maxTries = 30
+	// failForget：一个地址这么久没有再输错，就从头数。
+	failForget = time.Hour
 )
 
 // authn 是登录：首次设置、密码加动态码、Passkey、会话。只有一个账号，就是所有者。
@@ -43,11 +49,18 @@ type authn struct {
 	setupCode string
 	pending   *pendingSetup
 	rebind    *pendingSetup // 正在换的验证器；password 里放的是哪个会话在换
-	ceremony  map[string]ceremony
-	// 失败的次数和锁定到什么时候。只有一个账号，所以不分来源。
-	// 登录和“登录以后再输一次动态码”分开算：不然外人在登录页上乱试，就能让已经登录的所有者改不了设置。
-	logins limiter
+	// ceremony 是正在添加的 Passkey。登录用的不放在这里：谁都能点 Passkey 登录，存着就能被人塞满、挤掉（见 newTicket）。
+	ceremony map[string]ceremony
+	seal     []byte                        // 给 Passkey 登录的编号签名用，只在内存里，重启就换
+	used     map[[ticketLen]byte]time.Time // 登录成功过的编号，记到过期为止
+
+	// 失败的次数和锁定到什么时候。首次设置、登录、“登录以后再输一次动态码”分开算：
+	// 不然外人在登录页上乱试，就能让已经登录的所有者改不了设置。
+	setups limiter
 	steps  limiter
+	// 登录按来源的地址分开算：合在一起算的话，外人隔一会儿错一次，就能让所有者一直用不了密码。
+	from  map[string]*limiter
+	tries budget
 	// stepUp 记着哪些会话（按会话令牌的哈希）刚刚当场输过动态码、到什么时候为止。
 	// 只放在内存里：服务重启后要重新输入。
 	stepUp map[string]time.Time
@@ -59,6 +72,21 @@ type authn struct {
 type limiter struct {
 	failures int
 	until    time.Time
+	last     time.Time // 最近一次失败
+}
+
+// budget 是没见过的地址合起来还能试几次：不停换地址的人，每个地址都锁不住他。
+// 用完了只是变慢（每分钟补回一次），不整个锁上一段时间，那样又成了谁都能把所有者关在外面。
+type budget struct {
+	used float64
+	at   time.Time
+}
+
+// left 先把过去这段时间补回来，再说还能不能试。
+func (b *budget) left(now time.Time) bool {
+	b.used = max(0, b.used-now.Sub(b.at).Minutes())
+	b.at = now
+	return b.used <= maxTries-1
 }
 
 type pendingSetup struct {
@@ -69,12 +97,12 @@ type pendingSetup struct {
 
 type ceremony struct {
 	challenge []byte
-	register  bool
 	expires   time.Time
 }
 
 func newAuthn(o Options) *authn {
-	a := &authn{o: o, ceremony: map[string]ceremony{}, stepUp: map[string]time.Time{}, touched: map[string]int64{}}
+	a := &authn{o: o, ceremony: map[string]ceremony{}, seal: auth.Random(32), used: map[[ticketLen]byte]time.Time{},
+		from: map[string]*limiter{}, stepUp: map[string]time.Time{}, touched: map[string]int64{}}
 	if o.Store.Get().Auth.Password == "" {
 		a.setupCode = auth.B64.EncodeToString(auth.Random(9))
 		log.Printf("还没有设置登录。打开 Aleph 完成首次设置，设置码：%s", a.setupCode)
@@ -252,10 +280,14 @@ func (a *authn) throttled(w http.ResponseWriter, l *limiter) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if time.Now().Before(l.until) {
-		writeErr(w, http.StatusTooManyRequests, "too_many_attempts", "失败次数太多，过一会儿再试。")
+		tooMany(w)
 		return true
 	}
 	return false
+}
+
+func tooMany(w http.ResponseWriter) {
+	writeErr(w, http.StatusTooManyRequests, "too_many_attempts", "失败次数太多，过一会儿再试。")
 }
 
 // attempt 记下一次核对的结果。连续失败 5 次后锁 1 分钟，之后每多失败一次翻倍，最多 15 分钟。
@@ -267,10 +299,39 @@ func (a *authn) attempt(l *limiter, ok bool) {
 		return
 	}
 	l.failures++
+	l.last = time.Now()
 	if l.failures >= 5 {
 		lock := time.Minute << min(l.failures-5, 4)
-		l.until = time.Now().Add(min(lock, 15*time.Minute))
+		l.until = l.last.Add(min(lock, 15*time.Minute))
 	}
+}
+
+// sourceOf 是登录失败按什么算同一个来源：IPv4 是地址，IPv6 是前 64 位（一户人家、一台服务器分到的是一整段，换后半截不花力气）。
+// 看不出地址的（本机，或者反向代理没有报）都算同一个。
+func sourceOf(addr string) string {
+	ip := net.ParseIP(addr)
+	if ip == nil || ip.To4() != nil {
+		return addr
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String()
+}
+
+// source 给出这个来源的失败次数，known 说以前有没有从那里登录成功过。顺手清掉很久没有再输错的（还没错过的也清，所以记不了多少）。
+// 调用方要拿着 a.check。
+func (a *authn) source(r *http.Request, log []store.Login) (l *limiter, known bool) {
+	from, now := sourceOf(clientAddr(r)), time.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, x := range a.from {
+		if now.Sub(x.last) > failForget {
+			delete(a.from, k)
+		}
+	}
+	if l = a.from[from]; l == nil {
+		l = &limiter{}
+		a.from[from] = l
+	}
+	return l, slices.ContainsFunc(log, func(x store.Login) bool { return x.OK && sourceOf(x.From) == from })
 }
 
 func (a *authn) setupBegin(w http.ResponseWriter, r *http.Request) {
@@ -283,7 +344,7 @@ func (a *authn) setupBegin(w http.ResponseWriter, r *http.Request) {
 	}
 	a.check.Lock()
 	defer a.check.Unlock()
-	if a.throttled(w, &a.logins) {
+	if a.throttled(w, &a.setups) {
 		return
 	}
 	a.mu.Lock()
@@ -294,7 +355,7 @@ func (a *authn) setupBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ok := subtle.ConstantTimeCompare([]byte(strings.TrimSpace(in.Code)), []byte(code)) == 1
-	a.attempt(&a.logins, ok)
+	a.attempt(&a.setups, ok)
 	if !ok {
 		writeErr(w, http.StatusForbidden, "bad_setup_code", "设置码不对。它打印在 Aleph 的启动日志里。")
 		return
@@ -320,7 +381,7 @@ func (a *authn) setupFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	a.check.Lock()
 	defer a.check.Unlock()
-	if a.throttled(w, &a.logins) {
+	if a.throttled(w, &a.setups) {
 		return
 	}
 	a.mu.Lock()
@@ -331,7 +392,7 @@ func (a *authn) setupFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	step, ok := auth.CheckTOTP(p.secret, in.Code, time.Now(), 0)
-	a.attempt(&a.logins, ok)
+	a.attempt(&a.setups, ok)
 	if !ok {
 		writeErr(w, http.StatusForbidden, "bad_code", "动态码不对。")
 		return
@@ -359,16 +420,25 @@ func (a *authn) login(w http.ResponseWriter, r *http.Request) {
 	}
 	a.check.Lock()
 	defer a.check.Unlock()
-	if a.throttled(w, &a.logins) {
+	au := a.o.Store.Get().Auth
+	l, known := a.source(r, au.Log)
+	if a.throttled(w, l) {
 		return
 	}
-	au := a.o.Store.Get().Auth
+	// 登录成功过的地址不占合计的次数：别人换着地址乱试时，所有者在常用的地方照样进得来。
+	if !known && !a.tries.left(time.Now()) {
+		tooMany(w)
+		return
+	}
 	// 密码和动态码一起核对，失败时不说是哪一个不对。
 	okPassword := au.Password != "" && len(in.Password) <= 256 && auth.CheckPassword(au.Password, in.Password)
 	use, recovery, okCode := second(au, in.Code, time.Now())
 	ok := okPassword && okCode
-	a.attempt(&a.logins, ok)
+	a.attempt(l, ok)
 	if !ok {
+		if !known {
+			a.tries.used++
+		}
 		a.failed(r)
 		writeErr(w, http.StatusForbidden, "bad_login", "密码或动态码不对。")
 		return
@@ -396,8 +466,8 @@ func (a *authn) logout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// newCeremony 记下一次 Passkey 注册或登录的挑战值，返回它的编号。
-func (a *authn) newCeremony(register bool) (string, []byte) {
+// newCeremony 记下一次添加 Passkey 的挑战值，返回它的编号。
+func (a *authn) newCeremony() (string, []byte) {
 	id, challenge := auth.B64.EncodeToString(auth.Random(12)), auth.Random(32)
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -410,20 +480,70 @@ func (a *authn) newCeremony(register bool) (string, []byte) {
 	if len(a.ceremony) >= 64 { // 没完成的太多时全部作废，免得被人拿来占内存
 		clear(a.ceremony)
 	}
-	a.ceremony[id] = ceremony{challenge: challenge, register: register, expires: now.Add(ceremonyTTL)}
+	a.ceremony[id] = ceremony{challenge: challenge, expires: now.Add(ceremonyTTL)}
 	return id, challenge
 }
 
 // takeCeremony 取出并作废一个挑战值：每个只能用一次。
-func (a *authn) takeCeremony(id string, register bool) ([]byte, bool) {
+func (a *authn) takeCeremony(id string) ([]byte, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c, ok := a.ceremony[id]
 	delete(a.ceremony, id)
-	if !ok || c.register != register || time.Now().After(c.expires) {
+	if !ok || time.Now().After(c.expires) {
 		return nil, false
 	}
 	return c.challenge, true
+}
+
+// ticketLen 是登录编号里除了签名的部分：16 字节随机数，8 字节过期时间。
+const ticketLen = 24
+
+// ticket 是核对过的一次 Passkey 登录。
+type ticket struct {
+	key       [ticketLen]byte
+	challenge []byte
+}
+
+func (a *authn) sign(what string, b []byte) []byte {
+	m := hmac.New(sha256.New, a.seal)
+	m.Write([]byte(what))
+	m.Write(b)
+	return m.Sum(nil)
+}
+
+// newTicket 开始一次 Passkey 登录：编号自带过期时间和签名，挑战值从编号算出来，两样都不用存。
+// 没登录的人也能开始，存着的话，他多点几次就能占满、把所有者正在用的那一份挤掉。
+func (a *authn) newTicket() (string, []byte) {
+	b := binary.BigEndian.AppendUint64(auth.Random(16), uint64(time.Now().Add(ceremonyTTL).Unix()))
+	return auth.B64.EncodeToString(append(b, a.sign("ticket", b)...)), a.sign("challenge", b[:ticketLen])
+}
+
+// ticket 核对交回来的编号：是这里开出去的、没过期、没有用它登录过。
+func (a *authn) ticket(id string) (ticket, bool) {
+	raw, err := auth.B64.DecodeString(id)
+	if err != nil || len(raw) != ticketLen+sha256.Size {
+		return ticket{}, false
+	}
+	b := raw[:ticketLen]
+	if !hmac.Equal(raw[ticketLen:], a.sign("ticket", b)) || time.Now().Unix() >= int64(binary.BigEndian.Uint64(b[16:])) {
+		return ticket{}, false
+	}
+	t := ticket{key: [ticketLen]byte(b), challenge: a.sign("challenge", b)}
+	_, used := a.used[t.key]
+	return t, !used
+}
+
+// spend 记下这一份已经登录成功，截到它的人不能再交一次。按解出来的内容记：同一份编号有好几种写法。
+// 只记成功的，外人塞不满。和 ticket 一样，调用方要拿着 a.check。
+func (a *authn) spend(t ticket) {
+	now := time.Now()
+	for k, until := range a.used {
+		if now.After(until) {
+			delete(a.used, k)
+		}
+	}
+	a.used[t.key] = now.Add(ceremonyTTL)
 }
 
 // credentialIn 是浏览器交回来的凭据（PublicKeyCredential 里用到的字段，都是 base64url）。
@@ -450,7 +570,7 @@ func decode(fields ...string) ([][]byte, bool) {
 }
 
 func (a *authn) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
-	id, challenge := a.newCeremony(false)
+	id, challenge := a.newTicket()
 	writeJSON(w, http.StatusOK, map[string]any{"ceremony": id, "options": map[string]any{
 		"challenge":        auth.B64.EncodeToString(challenge),
 		"rpId":             a.expect(r, nil).RPID,
@@ -470,7 +590,7 @@ func (a *authn) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	bad := func() {
 		writeErr(w, http.StatusForbidden, "bad_passkey", "这个 Passkey 登录不了。")
 	}
-	challenge, ok := a.takeCeremony(in.Ceremony, false)
+	t, ok := a.ticket(in.Ceremony)
 	raw, ok2 := decode(in.ClientDataJSON, in.AuthenticatorData, in.Signature)
 	if !ok || !ok2 {
 		bad()
@@ -488,11 +608,12 @@ func (a *authn) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pub, _ := auth.B64.DecodeString(found.PublicKey)
-	count, err := a.expect(r, challenge).VerifyAssertion(auth.Credential{PublicKey: pub, SignCount: found.SignCount}, raw[0], raw[1], raw[2])
+	count, err := a.expect(r, t.challenge).VerifyAssertion(auth.Credential{PublicKey: pub, SignCount: found.SignCount}, raw[0], raw[1], raw[2])
 	if err != nil {
 		bad()
 		return
 	}
+	a.spend(t)
 	err = a.startSession(w, r, "passkey", func(au *store.Auth) {
 		for i := range au.Passkeys {
 			if au.Passkeys[i].ID == in.ID {
@@ -535,7 +656,7 @@ func (a *authn) passkeyAddBegin(w http.ResponseWriter, r *http.Request) {
 	for _, p := range au.Passkeys {
 		exclude = append(exclude, map[string]string{"type": "public-key", "id": p.ID})
 	}
-	id, challenge := a.newCeremony(true)
+	id, challenge := a.newCeremony()
 	writeJSON(w, http.StatusOK, map[string]any{"ceremony": id, "options": map[string]any{
 		"challenge":              auth.B64.EncodeToString(challenge),
 		"rp":                     map[string]string{"name": "Aleph", "id": a.expect(r, nil).RPID},
@@ -553,7 +674,7 @@ func (a *authn) passkeyAddFinish(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	challenge, ok := a.takeCeremony(in.Ceremony, true)
+	challenge, ok := a.takeCeremony(in.Ceremony)
 	raw, ok2 := decode(in.ClientDataJSON, in.AttestationObject)
 	if !ok || !ok2 {
 		writeErr(w, http.StatusBadRequest, "bad_passkey", "这次添加已经过期，请再试一次。")
