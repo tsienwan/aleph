@@ -484,7 +484,12 @@ func (c *chat) get(w http.ResponseWriter, r *http.Request) {
 	c.dress(&ch)
 	c.mu.Lock()
 	runID := c.busy[ch.ID]
+	ru := c.runs[runID]
 	c.mu.Unlock()
+	// 回答已经存进会话、这一轮正在收尾：两样都给的话，页面上同一条回答会出现两遍，还一直写着“正在回答”。
+	if n := len(ch.Messages); ru != nil && ru.done() && n > 0 && ch.Messages[n-1].Role == "assistant" {
+		runID = ""
+	}
 	writeBig(w, r, map[string]any{"chat": ch, "run": runID})
 }
 

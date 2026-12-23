@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tsienwan/aleph/internal/hermes"
+	"github.com/tsienwan/aleph/internal/store"
 )
 
 // liveRun 起一个只有事件流接口的服务，里面有一轮正在回答的 r1。
@@ -219,4 +220,51 @@ func TestStreamDeltaLong(t *testing.T) {
 	}
 	now, _ := ru.snapshot()
 	sameView(t, *l.last, now)
+}
+
+// 回答存进会话以后、收尾之前读会话：不能既给出这条回答，又说这一轮还在跑，不然页面上会出现两遍。
+func TestChatReadWhileWrapping(t *testing.T) {
+	chats, err := store.OpenChats(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ru := &run{view: RunView{ID: "r1", Chat: "c1", State: "running"}, changed: make(chan struct{})}
+	c := &chat{o: Options{Chats: chats}, runs: map[string]*run{"r1": ru}, busy: map[string]string{"c1": "r1"}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /chats/{id}", c.get)
+	read := func() (run string, n int) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", "/chats/c1", nil))
+		var out struct {
+			Chat store.Chat
+			Run  string
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err, rec.Body)
+		}
+		return out.Run, len(out.Chat.Messages)
+	}
+	put := func(roles ...string) {
+		t.Helper()
+		ch := store.Chat{ID: "c1", Agent: "hermes"}
+		for _, r := range roles {
+			ch.Messages = append(ch.Messages, store.Message{Role: r, Text: "一段话"})
+		}
+		if err := chats.Put(ch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("user", "assistant", "user")
+	if run, n := read(); run != "r1" || n != 3 {
+		t.Fatalf("还在回答时要说出是哪一轮：%q，%d 条", run, n)
+	}
+	ru.update(func(v *RunView) { v.State = "completed" })
+	if run, _ := read(); run != "r1" {
+		t.Fatalf("答完了但还没存进会话时，页面要靠这一轮拿到结尾：%q", run)
+	}
+	put("user", "assistant", "user", "assistant")
+	if run, n := read(); run != "" || n != 4 {
+		t.Fatalf("已经存进会话了，不该再说还在跑：%q，%d 条", run, n)
+	}
 }
