@@ -548,6 +548,11 @@
   color: var(--dim);
 }
 
+/* 一条里面的段落、下一级列表和代码 */
+.md li > :is(p, ul, ol, figure, blockquote, .md-table) {
+  margin: 6px 0 0;
+}
+
 .md a {
   color: var(--acc-text);
   text-decoration: underline;

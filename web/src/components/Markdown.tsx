@@ -2,6 +2,8 @@ import { Check, CloudDownload, Copy } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { t } from "../i18n";
+import { blocks } from "../md";
+import type { Block } from "../md";
 
 // Markdown 把 Agent 的回答画成 React 元素。回答来自模型，也可能转述了网页、命令输出这些远端内容，
 // 所以只认一小套写法（段落、标题、列表、引用、表格、代码块、行内代码、粗体、斜体、链接），一律生成元素、
@@ -64,103 +66,6 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
       </pre>
     </figure>
   );
-}
-
-type Block =
-  | { kind: "p"; text: string }
-  | { kind: "h"; level: number; text: string }
-  | { kind: "code"; lang: string; text: string }
-  | { kind: "quote"; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
-  | { kind: "table"; head: string[]; rows: string[][] }
-  | { kind: "hr" };
-
-const rowRe = /^\s*\|.*\|\s*$/;
-const ruleRe = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
-
-function cells(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
-}
-
-function blocks(src: string): Block[] {
-  const lines = src.replace(/\r\n?/g, "\n").split("\n");
-  const out: Block[] = [];
-  let para: string[] = [];
-  const flush = () => {
-    if (para.length) out.push({ kind: "p", text: para.join("\n") });
-    para = [];
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const fence = /^\s*(```|~~~)\s*([\w+#.-]*)/.exec(line);
-    if (fence) {
-      flush();
-      const body: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].trimStart().startsWith(fence[1])) body.push(lines[i++]);
-      out.push({ kind: "code", lang: fence[2], text: body.join("\n") });
-      continue;
-    }
-    if (!line.trim()) {
-      flush();
-      continue;
-    }
-    // 表格：| a | b | 下面跟一行 | --- | --- |
-    if (rowRe.test(line) && i + 1 < lines.length && ruleRe.test(lines[i + 1])) {
-      flush();
-      const head = cells(line);
-      const rows: string[][] = [];
-      i += 2;
-      while (i < lines.length && rowRe.test(lines[i])) rows.push(cells(lines[i++]));
-      i--;
-      out.push({ kind: "table", head, rows });
-      continue;
-    }
-    const h = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (h) {
-      flush();
-      out.push({ kind: "h", level: h[1].length, text: h[2] });
-      continue;
-    }
-    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
-      flush();
-      out.push({ kind: "hr" });
-      continue;
-    }
-    if (/^\s*>/.test(line)) {
-      flush();
-      const body: string[] = [];
-      while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ""));
-      i--;
-      out.push({ kind: "quote", text: body.join("\n") });
-      continue;
-    }
-    const item = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line);
-    if (item) {
-      flush();
-      const ordered = /\d/.test(item[1]);
-      const items: string[] = [item[2]];
-      i++;
-      while (i < lines.length) {
-        const m = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
-        if (m && /\d/.test(m[1]) === ordered) items.push(m[2]);
-        else if (lines[i].trim() && /^\s{2,}/.test(lines[i])) items[items.length - 1] += "\n" + lines[i].trim();
-        else break;
-        i++;
-      }
-      i--;
-      out.push({ kind: "list", ordered, items });
-      continue;
-    }
-    para.push(line);
-  }
-  flush();
-  return out;
 }
 
 function safeHref(url: string): string | null {
@@ -255,11 +160,12 @@ function lines(text: string, key: string): ReactNode[] {
   return text.split("\n").flatMap((l, i) => (i === 0 ? inline(l, `${key}-${i}`) : [<br key={`${key}-br${i}`} />, ...inline(l, `${key}-${i}`)]));
 }
 
-export function Markdown({ text }: { text: string }) {
+// Blocks 画一段文字里的各块；列表的每一条里面还可以有好几块，所以会套着用。
+function Blocks({ list }: { list: Block[] }) {
   const draft = useContext(DraftSlot);
   return (
-    <div className="md">
-      {blocks(text).map((b, i) => {
+    <>
+      {list.map((b, i) => {
         const k = `b${i}`;
         switch (b.kind) {
           case "p":
@@ -300,10 +206,16 @@ export function Markdown({ text }: { text: string }) {
           case "list": {
             const Tag = b.ordered ? "ol" : "ul";
             return (
-              <Tag key={k}>
-                {b.items.map((it, j) => (
-                  <li key={j}>{lines(it, `${k}-${j}`)}</li>
-                ))}
+              <Tag key={k} start={b.ordered && b.start !== 1 ? b.start : undefined}>
+                {b.items.map((it, j) => {
+                  const [head, ...rest] = blocks(it);
+                  return (
+                    <li key={j}>
+                      {head?.kind === "p" ? lines(head.text, `${k}-${j}`) : head && <Blocks list={[head]} />}
+                      {rest.length > 0 && <Blocks list={rest} />}
+                    </li>
+                  );
+                })}
               </Tag>
             );
           }
@@ -311,6 +223,14 @@ export function Markdown({ text }: { text: string }) {
             return <hr key={k} />;
         }
       })}
+    </>
+  );
+}
+
+export function Markdown({ text }: { text: string }) {
+  return (
+    <div className="md">
+      <Blocks list={blocks(text)} />
     </div>
   );
 }
