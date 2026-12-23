@@ -10,7 +10,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 
 名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
 
-目前版本：**v0.9.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
+目前版本：**v0.10.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
 
 ## 功能
 

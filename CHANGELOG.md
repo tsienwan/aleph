@@ -2,6 +2,29 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.10.0 (2026-12-24)
+
+- Chats are now listed by who you talk to: one row per agent, with the last message, the time and a blue dot for new replies. Open one to continue its latest topic, or start a new topic for something else. Messages you haven't sent are kept, and you can retry one that failed.
+- Create an agent right in Aleph: give it a name and a look, and describe its personality and what it takes care of. It lives in a Hermes managed by Hostower and has its own instructions, memory and topics. Agents in the same Hermes ask each other when something belongs to a teammate. Requires Hostower v0.39.0.
+- On the page for creating an agent, "Create" stays at the top right, so you don't have to scroll down to find it. What you've typed is kept if you leave halfway or if creating the agent fails.
+- Group chats: put several Hostower assistants in one group. Everyone answers what you say; mention someone with `@` and only they answer. You can rename groups and topics.
+- Search inside a chat, or search the text of all chats from the top of the list. "Library" collects the files each agent has given you, with the date and time.
+- "Assign task" is gone from the Hosts page: just tell an agent what you want done. The Hostower MCP token you entered is deleted when you upgrade, and you can revoke it in Hostower. "Waiting for your approval" under the bell now comes from the chats, so Aleph no longer asks Hostower every minute.
+- You can pick Sunny up in chats too, and set her at the edge of the screen or put her away.
+- A new look: the phone's bottom bar, the input box, buttons and dialogs are clear glass; grays are neutral; on a computer, the button that collapses the sidebar is the last row of the sidebar; tooltips share one style.
+- When you open a file or a book, its name is centered at the top, next to the button for switching episodes or volumes. The back button is always at the top left on phones and above the content on a computer.
+- Fixed: when you switched chats quickly, the earlier one could load late and replace the one you were reading. A message that fails to send after you leave the chat is now put back in the input box instead of being lost.
+- If the run that publishes a draft is cut short, you can now confirm the draft again. Aleph first reminds you to check whether it already went out.
+- Signing in is more robust: someone guessing passwords can no longer lock you out (failed attempts are counted per address), and other people repeatedly starting a passkey sign-in can no longer make yours fail.
+- When you sign out a device, sign out all other devices or change your password, those devices stop getting notifications too. Backups no longer include the devices that get notifications; after restoring on a new server, turn notifications on again on each device.
+- Commands an agent asks you to approve are now shown in full, with the total length noted for long ones. If one is too long to show in full, you can only deny it.
+- Signing out now clears attachments and covers from the browser cache. If you're offline and sign-out can't go through, Aleph tells you instead of appearing signed out.
+- When a draft contains code blocks, confirming it no longer lets the rest of the draft be read as your own message to the agent.
+- Uses far less data: while an answer is being written, only the new text is sent instead of the whole answer again and again. A 6,000-character answer with 12 tool calls went from about 12 MB to about 0.3 MB. Chats, media libraries and file listings are now compressed too.
+- Very long chats open faster: on a simulated phone, a 200-message chat shows its content in about 2.5 seconds instead of about 4. Safari most likely sees no change.
+- Fixed: if Aleph restarts while an agent is answering, the page no longer stays stuck on "Answering…" and recovers within a few seconds of reconnecting. The unfinished answer can't be recovered, so send your message again.
+- Fixed: right after an answer finished, it could occasionally show up twice while the list kept saying "Answering…".
+
 ## v0.9.0 (2026-12-23)
 
 - Screenshots Hermes takes now show up in the chat. They were saved in a hidden folder that Aleph refused to read. Folders with keys and logins are still never read.
