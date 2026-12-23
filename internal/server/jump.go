@@ -226,10 +226,12 @@ func around(text, q string) string {
 func (c *chat) summaries() []chatSummary {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := []chatSummary{}
+	out, last := []chatSummary{}, c.o.Chats.Last()
 	for _, ch := range c.o.Chats.List() {
 		_, running := c.busy[ch.ID]
-		out = append(out, chatSummary{ID: ch.ID, Agent: ch.Agent, Bot: ch.Bot, Title: ch.Title, TitleBy: ch.TitleBy, Updated: ch.Updated, Running: running})
+		m := last[ch.ID]
+		out = append(out, chatSummary{Last: chatLine(m), Bad: m.State == "failed" || m.Error != "",
+			ID: ch.ID, Agent: ch.Agent, Bot: ch.Bot, Title: ch.Title, TitleBy: ch.TitleBy, Updated: ch.Updated, Running: running})
 	}
 	return out
 }

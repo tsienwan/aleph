@@ -188,6 +188,8 @@ export async function clearAll() {
   running.forEach((c) => c.abort());
   commit([]);
   localStorage.removeItem("aleph.progress.late"); // 没来得及补报的进度（player.tsx）
+  localStorage.removeItem("aleph.chat.draft"); // 写了一半的话（pages/agent/Composer.tsx）
+  localStorage.removeItem("aleph.bot.form"); // 新建智能体时填的（pages/agent/botform.ts）
   navigator.serviceWorker?.controller?.postMessage("clear");
   if ("caches" in window) await caches.delete(CACHE);
 }

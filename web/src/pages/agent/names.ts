@@ -1,8 +1,7 @@
 import type { AgentKind, Bot, HoAgent, Peer } from "../../api";
-import { faceIcon } from "../../components/BotFace";
 import { AntigravityLogo, ClaudeLogo, CodexLogo, HermesLogo, HostowerLogo, OpenClawLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
-import { samePeer } from "./hochat";
+import { peerKey, samePeer } from "./hochat";
 
 // 直接连在 Aleph 上的几种 Agent。
 export const AGENT_NAMES: Record<AgentKind, string> = { hermes: "Hermes", openclaw: "OpenClaw", codex: "Codex" };
@@ -19,7 +18,6 @@ const KINDS: Record<string, { name: string; logo: IconType }> = {
 export const kindName = (kind: string) => KINDS[kind]?.name ?? kind;
 export const kindLogo = (kind: string) => KINDS[kind]?.logo ?? HostowerLogo;
 const findPeer = (p: Peer, agents: HoAgent[] | null) => agents?.find((a) => samePeer(a, p));
-export const peerLogo = (p: Peer, agents: HoAgent[] | null) => (p.profile ? faceIcon(findPeer(p, agents)?.face ?? p.face) : kindLogo(p.kind));
 
 // peerName 是一个助手的称呼：在 Hostower 登记过名字的用那个名字，没有就用它是哪一种。
 // 和直接连在 Aleph 上的合并了的，两边叫同一个名字。
@@ -27,6 +25,19 @@ export function peerName(p: Peer, agents: HoAgent[] | null): string {
   const a = findPeer(p, agents);
   if (p.profile) return a?.name || p.name || p.profile;
   return a?.name || (a?.own ? AGENT_NAMES[a.kind as AgentKind] : kindName(p.kind));
+}
+
+// nthOf 是同一台主机上重名的第几个（按编号排，不随聊天先后变）；不重名是空的。
+export function nthOf(p: Peer, all: Peer[], agents: HoAgent[] | null): string {
+  const name = peerName(p, agents);
+  const same = [...new Set([p, ...all].filter((x) => x.host === p.host && peerName(x, agents) === name).map(peerKey))].sort();
+  return same.length > 1 ? `·${same.indexOf(peerKey(p)) + 1}` : "";
+}
+
+// tellApart 是群里重名时用来分清的那几个字：主机名，同一台主机上还重名的再写第几个。不重名是空的。
+export function tellApart(p: Peer, peers: Peer[], agents: HoAgent[] | null): string {
+  const name = peerName(p, agents);
+  return peers.some((x) => !samePeer(x, p) && peerName(x, agents) === name) ? p.host + nthOf(p, agents ?? peers, agents) : "";
 }
 
 // twinOf 是直接连着的这个 Agent 在 Hostower 里的那一个；没合并就没有。

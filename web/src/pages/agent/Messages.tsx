@@ -1,16 +1,18 @@
-import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, CircleHelp, FilePenLine, FileText, LoaderCircle, Send, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
-import { createContext, useContext, useState } from "react";
+import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, CircleHelp, CircleSlash, FilePenLine, FileText, LoaderCircle, MessagesSquare, RotateCcw, Send, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
+import { createContext, useContext, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { send } from "../../api";
-import type { Attachment, ChatMessage, Made, RunView, ToolUse } from "../../api";
-import { BotFace } from "../../components/BotFace";
-import { BrandMark } from "../../components/BrandMark";
+import type { Attachment, Bot, ChatMessage, Made, RunView, ToolUse } from "../../api";
+import { At } from "../../components/At";
 import { CopyButton, Markdown } from "../../components/Markdown";
 import { parseDraft, platformName } from "../../draft";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
 import { k, t } from "../../i18n";
+import { askOf, bubbles, isDraft } from "./hochat";
 import { MadeFiles } from "./Made";
+import { PeerFace } from "./PersonFace";
 
 export const MAX_FILE = 20 << 20;
 export const MAX_FILES = 10;
@@ -31,19 +33,25 @@ function tidy(s: string | undefined): string {
   return (s ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+// Speaker 是正在和谁聊：它在干活时，底下放的是它的头像；mate 说出它问过的队友叫什么。
+export const Speaker = createContext<{ kind: string; bot?: Pick<Bot, "face">; mate: (profile: string) => string }>({ kind: "hermes", mate: (x) => x });
+
 function ToolLine({ tool }: { tool: ToolUse }) {
   const [open, setOpen] = useState(false);
-  const preview = tidy(tool.preview);
+  const { mate } = useContext(Speaker);
+  const asked = askOf(tool.preview);
+  const preview = asked ? asked.text : tidy(tool.preview);
   const result = tidy(tool.result);
   const detail = preview || result;
   const summary = preview.split("\n", 1)[0];
   const icon = !tool.done ? <LoaderCircle size={14} className="spin" aria-hidden /> : tool.error ? <TriangleAlert size={14} aria-hidden /> : <Check size={14} aria-hidden />;
+  const Icon = asked ? MessagesSquare : Wrench;
   return (
     <li className={`tool ${tool.error ? "tool-bad" : ""}`}>
       <button type="button" className="tool-head" aria-expanded={open} disabled={!detail} onClick={() => setOpen(!open)}>
-        <Wrench size={14} aria-hidden />
+        <Icon size={14} aria-hidden />
         <span className="tool-title">
-          <span className="tool-name">{tool.tool || t("工具")}</span>
+          <span className={asked ? "tool-name tool-ask" : "tool-name"}>{asked ? t("问了 {name}", { name: mate(asked.profile) }) : tool.tool || t("工具")}</span>
           {summary && <span className="tool-sum ellipsis">{summary}</span>}
         </span>
         {tool.done && tool.duration ? <span className="tool-time">{t("{s} 秒", { s: tool.duration.toFixed(1) })}</span> : null}
@@ -59,90 +67,127 @@ function ToolLine({ tool }: { tool: ToolUse }) {
   );
 }
 
-// ToolGroup 把一轮里调用的工具收成一行：默认收起，只写调用了几次、有没有出错，点开才逐条列出。
-function ToolGroup({ tools }: { tools: ToolUse[] }) {
+// Steps 是这一次怎么做的：思考过程、问过哪些队友、用过的工具。平时收成一行小字，点开才看得到细的。
+// 正在做的那一样写在底下（Live），这里只数做完的。
+function Steps({ think, tools, live }: { think?: string; tools: ToolUse[]; live?: boolean }) {
   const [open, setOpen] = useState(false);
-  const running = tools.find((x) => !x.done);
-  const failed = tools.filter((x) => x.error).length;
+  const { mate } = useContext(Speaker);
+  const done = live ? tools.filter((x) => x.done) : tools;
+  const asks = done.map((x) => askOf(x.preview)).filter((x) => !!x);
+  const mates = [...new Set(asks.map((x) => mate(x.profile)))];
+  const used = done.length - asks.length;
+  const bad = tools.filter((x) => x.error).length;
+  const Icon = mates.length ? MessagesSquare : think ? Brain : Wrench;
+  const label = [think && t("思考过程"), mates.length > 0 && t("问了 {name}", { name: mates.join(t("、")) }), used > 0 && (used === 1 ? t("用了 1 次工具") : t("用了 {n} 次工具", { n: used }))].filter(Boolean).join(" · ");
+  if (!label) return null;
   return (
-    <div className={`tools-group ${open ? "tools-open" : ""}`}>
-      <button type="button" className="tools-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {running ? <LoaderCircle size={15} className="spin" aria-hidden /> : <Wrench size={15} aria-hidden />}
-        <span className="tools-count">{running ? t("正在调用工具") : tools.length === 1 ? t("调用了 1 次工具") : t("调用了 {n} 次工具", { n: tools.length })}</span>
-        {failed > 0 && (
-          <span className="tools-bad">
-            <TriangleAlert size={13} aria-hidden />
-            {t("{n} 次出错", { n: failed })}
-          </span>
-        )}
-        <ChevronDown size={16} className="tools-chev" aria-hidden />
+    <div className={open ? "steps open" : "steps"} data-nofind>
+      <button type="button" className="steps-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon size={14} aria-hidden />
+        <span>{label}</span>
+        {bad > 0 && <span className="steps-bad">{t("{n} 次出错", { n: bad })}</span>}
+        <ChevronDown size={14} className="steps-chev" aria-hidden />
       </button>
       {open && (
-        <ul className="tools" aria-label={t("工具")}>
-          {tools.map((x, i) => (
-            <ToolLine key={x.id || i} tool={x} />
-          ))}
-        </ul>
+        <div className="steps-body">
+          {think && <div className="think-body">{think}</div>}
+          {tools.length > 0 && (
+            <ul className="tools" aria-label={t("工具")}>
+              {tools.map((x, i) => (
+                <ToolLine key={x.id || i} tool={x} />
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
-// Thinking 是模型的思考过程：默认收起，正在想的时候标题会动。
-function Thinking({ text, live }: { text: string; live: boolean }) {
-  const [open, setOpen] = useState(false);
+// Live 是它正在干活：底下冒出会动的头像，旁边写着在做什么。
+export function Live({ children, face }: { children: ReactNode; face?: ReactNode }) {
+  const { kind, bot } = useContext(Speaker);
   return (
-    <div className={`think ${open ? "think-open" : ""}`}>
-      <button type="button" className="think-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Brain size={15} aria-hidden />
-        <span className={live ? "think-live" : ""}>{live ? t("正在思考…") : t("思考过程")}</span>
-        <ChevronRight size={15} className="think-chev" aria-hidden />
-      </button>
-      {open && <div className="think-body">{text}</div>}
+    <p className="live-line" role="status" data-nofind>
+      {face ?? <PeerFace kind={kind} bot={bot} size={30} mood="busy" />}
+      <span className="live-text">{children}</span>
+    </p>
+  );
+}
+
+function doing(m: { text: string; tools?: ToolUse[] }, mate: (x: string) => string): ReactNode {
+  const now = m.tools?.findLast((x) => !x.done);
+  if (!now) return m.text ? t("正在回答…") : t("正在思考…");
+  const asked = askOf(now.preview);
+  if (asked) return t("正在问 {name}", { name: mate(asked.profile) });
+  return (
+    <>
+      {t("正在用工具")} <code>{tidy(now.preview).split("\n", 1)[0] || now.tool}</code>
+    </>
+  );
+}
+
+// Bubbles 是它说的话：一条回复按段落拆成几个气泡；发布草稿有自己的卡片，不再套一层底色。
+export function Bubbles({ text }: { text: string }) {
+  const parts = useMemo(() => bubbles(text), [text]);
+  return parts.map((x, i) => (
+    <div key={i} className={`bub${isDraft(x) ? " bub-bare" : x.length > 400 || /^\s*(\||`{3}|~{3})/m.test(x) ? " bub-wide" : ""}`}>
+      <Markdown text={x} />
+    </div>
+  ));
+}
+
+// Fail 是没做成的那一条：说清怎么了，最后一条还能再试一次。
+// recheck 是确认发布没成时那份草稿的编号：照着旧稿再发会绕过确认，还可能发重，只能回草稿里再确认。
+export function Fail({ text, calm, out, onRetry, recheck }: { text: string; calm?: boolean; out?: string; onRetry?: () => void; recheck?: string }) {
+  const Icon = calm ? CircleSlash : TriangleAlert;
+  return (
+    <div className={calm ? "bub bub-end" : "bub bub-end bub-bad"} role={calm ? undefined : "alert"}>
+      <p>
+        <Icon size={15} strokeWidth={2} aria-hidden />
+        <span>{text}</span>
+      </p>
+      {out && <pre className="ho-out">{out}</pre>}
+      {onRetry && (
+        <button type="button" className="btn btn-soft btn-sm" onClick={onRetry} data-nofind>
+          <RotateCcw size={14} strokeWidth={2.2} aria-hidden />
+          {t("再试一次")}
+        </button>
+      )}
+      {recheck && (
+        <Link className="btn btn-soft btn-sm" to={`/drafts/${encodeURIComponent(recheck)}`} data-nofind>
+          <FilePenLine size={14} strokeWidth={2.2} aria-hidden />
+          {t("去草稿里再确认")}
+        </Link>
+      )}
     </div>
   );
 }
 
-// BotSlot 是正在和哪个智能体聊：回答前面放它的头像，不是智能体就放 Aleph 的标志。
-export const BotSlot = createContext<{ face?: string } | undefined>(undefined);
+// 气泡下面的小按钮：平时不显，鼠标移过来、或者是最后一条时才有
+export const Under = ({ text }: { text: string }) => (
+  <div className="reply-acts" data-nofind>
+    <CopyButton text={text} label={t("复制回答")} bare />
+  </div>
+);
 
 // 还在写的回答里，交文件的记号（MEDIA:路径）先不显示；写完以后后端会去掉它，换成下面的文件
 const marks = /^[ \t\-*•>`"'_]*MEDIA:.*$\n?/gim;
 
-export function Answer({ m, live, waiting }: { m: { text: string; made?: Made[]; at?: number; think?: string; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean }) {
+export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: string; made?: Made[]; at?: number; think?: string; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean; onRetry?: () => void; recheck?: string }) {
+  const { mate } = useContext(Speaker);
   const text = live ? m.text.replace(marks, "") : m.text;
-  const thinking = !!live && !m.text && !m.tools?.some((x) => !x.done);
-  const bot = useContext(BotSlot);
+  const stopped = m.state === "cancelled";
+  const bad = !live && (!!m.error || m.state === "failed");
   return (
-    <div className="msg msg-agent">
-      <span className={bot ? "msg-avatar bot-avatar" : "msg-avatar"} aria-hidden>
-        {bot ? <BotFace face={bot.face} size={26} live={!!live} mood={live ? "busy" : "idle"} /> : <BrandMark size={24} live={!!live} />}
-      </span>
-      <div className="msg-body">
-        {m.think ? <Thinking text={m.think} live={thinking} /> : null}
-        {!!m.tools?.length && <ToolGroup tools={m.tools} />}
-        {text ? (
-          <Markdown text={text} />
-        ) : live && !waiting && !m.think ? (
-          <p className="typing" aria-label={t("正在回答…")}>
-            <span />
-            <span />
-            <span />
-          </p>
-        ) : null}
-        {!!m.made?.length && <MadeFiles made={m.made} at={m.at ?? 0} />}
-        {m.state === "cancelled" && <p className="msg-note">{t("已停止")}</p>}
-        {m.error && (
-          <p className="msg-error" role="alert">
-            {m.error}
-          </p>
-        )}
-        {!live && m.text && (
-          <div className="msg-actions">
-            <CopyButton text={m.text} label={t("复制回答")} bare />
-          </div>
-        )}
-      </div>
+    <div className="reply" data-mark={m.at ? `a${m.at}` : undefined}>
+      <Steps think={m.think} tools={m.tools ?? []} live={live} />
+      {text.trim() && <Bubbles text={text} />}
+      {!!m.made?.length && <MadeFiles made={m.made} at={m.at ?? 0} />}
+      {stopped && !m.error && <Fail calm text={t("已停止")} onRetry={onRetry} recheck={recheck} />}
+      {bad && <Fail calm={stopped} text={m.error || t("没有做成")} onRetry={onRetry} recheck={recheck} />}
+      {live && !waiting && <Live>{doing(m, mate)}</Live>}
+      {!live && m.text && <Under text={m.text} />}
     </div>
   );
 }
@@ -171,6 +216,8 @@ function Files({ files }: { files: Attachment[] }) {
 
 // 确认发布草稿时 Aleph 代你发的那条：整块草稿太长，显示成一张小卡片，点开是那份草稿。
 const confirmRe = /^我确认发布这份草稿（编号 (d_[0-9a-f]+)）/;
+// confirmOf 是这条在确认发布哪份草稿；不是确认发布的就没有。
+export const confirmOf = (text: string) => confirmRe.exec(text)?.[1];
 
 function ConfirmedMsg({ id, text }: { id: string; text: string }) {
   const fence = /(?:```|~~~)draft\n([\s\S]*?)\n(?:```|~~~)\s*$/.exec(text);
@@ -191,13 +238,17 @@ function ConfirmedMsg({ id, text }: { id: string; text: string }) {
   );
 }
 
-export function UserMsg({ text, files, sending, draft }: { text: string; files?: Attachment[]; sending?: boolean; draft?: Platform }) {
-  const confirmed = confirmRe.exec(text);
-  if (confirmed) return <ConfirmedMsg id={confirmed[1]} text={text} />;
+export function UserMsg({ text, files, sending, draft, at }: { text: string; files?: Attachment[]; sending?: boolean; draft?: Platform; at?: number }) {
+  const confirmed = confirmOf(text);
+  if (confirmed) return <ConfirmedMsg id={confirmed} text={text} />;
   return (
-    <div className={`msg msg-user ${sending ? "msg-sending" : ""}`}>
+    <div className={`msg msg-user ${sending ? "msg-sending" : ""}`} data-mark={at ? `a${at}` : undefined}>
       {!!files?.length && <Files files={files} />}
-      {text && <p className="msg-bubble">{text}</p>}
+      {text && (
+        <p className="msg-bubble">
+          <At text={text} />
+        </p>
+      )}
       {draft && (
         <span className="msg-draft">
           <FilePenLine size={13} aria-hidden /> {t("写成{p}草稿", { p: platformName(draft) })}
@@ -207,9 +258,9 @@ export function UserMsg({ text, files, sending, draft }: { text: string; files?:
   );
 }
 
-export function Bubble({ m }: { m: ChatMessage }) {
-  if (m.role === "user") return <UserMsg text={m.text} files={m.files} draft={m.draft} />;
-  return <Answer m={m} />;
+export function Bubble({ m, onRetry, recheck }: { m: ChatMessage; onRetry?: () => void; recheck?: string }) {
+  if (m.role === "user") return <UserMsg text={m.text} files={m.files} draft={m.draft} at={m.at} />;
+  return <Answer m={m} onRetry={onRetry} recheck={recheck} />;
 }
 
 // 最常见的两种：Hermes 给的说明是一大段英文，换成一句话。

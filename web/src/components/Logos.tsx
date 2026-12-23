@@ -4,12 +4,13 @@ import antigravityURL from "../assets/brands/antigravity.svg?url";
 import claudeURL from "../assets/brands/claude.svg?url";
 import codexURL from "../assets/brands/codex.png?url";
 import hermesURL from "../assets/brands/hermes.png?url";
+import hermesDarkURL from "../assets/brands/hermes-dark.png?url";
 import lumiboxURL from "../assets/brands/lumibox.svg?url";
 import openclawURL from "../assets/brands/openclaw.svg?url";
 
-// 接在 Aleph 上的几个服务的标志，都是各家的原图，不改形状、不改颜色（Codex 的黑白跟着深浅色走）、不描边，随程序打包，不从外部地址加载：
-//   Hermes —— NousResearch/hermes-agent 桌面应用的图标，缩到 144 像素（官方本来就是黑白的）
-//   Codex —— OpenAI 官方的 Codex 编辑器扩展的图标，缩到 144 像素；原图是黑底白花，浅色主题下反过来，成白底黑花（OpenAI 的标志本来就有这两种）
+// 接在 Aleph 上的几个服务的标志，都是各家的原图，不改形状、不改颜色（Codex 的黑白跟着深浅色走），不带底色和框，随程序打包，不从外部地址加载：
+//   Hermes —— NousResearch/hermes-agent 桌面应用的图标，去掉外面的底，缩到 240 像素。官方本来就有深浅两张：深色的那张沿着头发有一圈白线
+//   Codex —— OpenAI 官方的 Codex 编辑器扩展的图标，去掉外面的底；深色主题下是白花，浅色主题下是黑花（OpenAI 的标志本来就有这两种）
 //   OpenClaw —— 官网的龙虾
 //   Hostower —— 自家的灯塔；和 Hostower 页面上一样，深色主题下塔身是白的，浅色主题下是深色的，所以画成内联的 SVG
 //   Lumibox —— 自家的玻璃方块
@@ -26,17 +27,14 @@ type Props = { size?: number; className?: string };
 const box = (size = 24) => ({ "--logo": `${size + 2}px` }) as CSSProperties;
 const cls = (base: string, more?: string) => (more ? `${base} ${more}` : base);
 
-// Full 是自带底色的标志：铺满整个圆角方块，外面只有一条很淡的边。
-function Full({ src, size, className }: Props & { src: string }) {
-  return (
-    <span className={cls("logo logo-full", className)} style={box(size)} aria-hidden>
-      <img src={src} alt="" draggable={false} />
-    </span>
-  );
-}
-
-export const HermesLogo = (p: Props) => <Full {...p} src={hermesURL} />;
-export const CodexLogo = ({ className, ...p }: Props) => <Full {...p} className={cls("logo-codex", className)} src={codexURL} />;
+// 两张都放着，跟着主题只显示一张
+export const HermesLogo = ({ size, className }: Props) => (
+  <span className={cls("logo logo-duo", className)} style={box(size)} aria-hidden>
+    <img src={hermesURL} alt="" draggable={false} />
+    <img src={hermesDarkURL} alt="" draggable={false} />
+  </span>
+);
+export const CodexLogo = ({ size, className }: Props) => <img className={cls("logo logo-codex", className)} style={box(size)} src={codexURL} alt="" draggable={false} aria-hidden />;
 
 export const OpenClawLogo = ({ size, className }: Props) => <img className={cls("logo", className)} style={box(size)} src={openclawURL} alt="" draggable={false} aria-hidden />;
 export const LumiboxLogo = ({ size, className }: Props) => <img className={cls("logo logo-wide", className)} style={box(size)} src={lumiboxURL} alt="" draggable={false} aria-hidden />;

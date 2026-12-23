@@ -1,5 +1,5 @@
-// Hostower 会话里那些纯函数的检查：构建时用 Node 直接跑。
-import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, length, mergeRows, outcome, parsePeer, peerKey, peerQuery, pollDelay, samePeer, stateKind } from "../src/pages/agent/hochat.ts";
+// 会话页里那些纯函数的检查：构建时用 Node 直接跑。
+import { anyOnline, askOf, botState, bubbles, choicesOf, firstSeen, fixPick, groupKey, hoID, hoKey, isBusy, keyOf, lastPick, length, linkKey, mentioned, outcome, parsePeer, peerKey, peerQuery, plainLine, pollDelay, samePeer, seeTopics, stateKind } from "../src/pages/agent/hochat.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -23,8 +23,42 @@ eq("最后一条的结果", [["ok", "ok"], ["ok", "failed"], ["ok", "denied"], [
 eq("沿用上一条的模型，汇总不算", lastPick(chat({ s: ["ok"], model: "a" }, { s: ["ok"], model: "b", summary: true })).model, "a");
 eq("一分钟以后放慢", [0, 59_999, 60_000].map(pollDelay), [2500, 2500, 5000]);
 
-const rows = mergeRows([{ id: "旧", updated: 100 }, { id: "新", updated: 300 }] as never, [{ id: "中", at: new Date(200_000).toISOString() }, { id: "没时间", at: "x" }] as never);
-eq("两边按时间混排", rows.map((r) => (r.own ?? r.ho).id), ["新", "中", "旧", "没时间"]);
+const names = [{ host: "a", kind: "hermes", own: true }, { host: "a", kind: "hermes", profile: "x", own: true }, { host: "b", kind: "hermes" }, { host: "b", kind: "codex" }] as never;
+const at = (host: string, kind: string, profile?: string) => ({ host, kind, ...(profile && { profile }) });
+eq("合并了的和它里面的智能体，两边算同一个人", [keyOf([at("a", "hermes")], names, ["hermes"]), keyOf([at("a", "hermes", "x")], names, ["hermes"]), keyOf([at("a", "hermes", "删掉了")], names, ["hermes"])], ["hermes", "hermes#x", "hermes#删掉了"]);
+eq("别的主机上的、没直接连着的还是经 Hostower", [keyOf([at("b", "hermes")], names, ["hermes"]), keyOf([at("a", "hermes")], names, []), keyOf([at("a", "hermes")], null, ["hermes"])], ["b/hermes", "a/hermes", "a/hermes"]);
+eq("群和先后无关", groupKey([at("b", "codex"), at("a", "hermes", "x")]), keyOf([at("a", "hermes", "x"), at("b", "codex")], names, ["hermes"]));
+eq("Hostower 的写法", [linkKey(at("a", "hermes", "x")), linkKey(at("a", "codex"))], ["a/hermes/x", "a/codex"]);
+
+const lit = [{ ...at("a", "codex"), online: true }, { ...at("b", "codex"), online: false }, { ...at("c", "codex"), online: false }] as never;
+eq("群里还有一个在线就能发，都不在线才不行", [["a", "b"], ["b", "c"], ["b"], ["b", "没登记"]].map((hosts) => anyOnline(hosts.map((h) => at(h, "codex")), lit)), [true, false, false, true]);
+eq("名单没读到时当它在线", anyOnline([at("b", "codex")], null), true);
+eq("智能体：能聊、合并关掉了、删掉了", [botState("x", names), botState("x", [at("a", "hermes"), at("a", "hermes", "x")] as never), botState("y", names), botState("x", null)], ["own", "apart", "gone", "own"]);
+
+const tp = (...l: [string, string][]) => l.map(([id, mark]) => ({ id, mark }));
+const own = seeTopics(null, tp(["c1", "5"]), false, null);
+eq("第一次用：已有的都算看过", own, { c1: "5" });
+const both = seeTopics(own, tp(["c1", "6"], ["h.a", "9"], ["h.b", "3"]), true, null);
+eq("后接上 Hostower：那边已有的算看过，这边的照旧", both, { "h.": "1", c1: "5", "h.a": "9", "h.b": "3" });
+eq("还没记下之前也不标成没看过", [firstSeen(null, "c1"), firstSeen(own, "c1"), firstSeen(own, "h.a"), firstSeen(both, "h.新的")], [true, false, true, false]);
+eq("接上以后才有的算没看过，删掉的丢掉", seeTopics(both, tp(["c1", "6"], ["h.a", "9"], ["h.c", "1"]), true, null), { "h.": "1", c1: "5", "h.a": "9" });
+const off = seeTopics(both, tp(["c1", "6"]), false, "c1");
+eq("“主机”关着时那边的留着", off, { "h.": "1", "h.a": "9", "h.b": "3", c1: "6" });
+eq("再打开：没变的还是看过，变了的才有新回复", seeTopics(off, tp(["c1", "6"], ["h.a", "9"], ["h.b", "4"]), true, null), { "h.": "1", c1: "6", "h.a": "9", "h.b": "3" });
+
+eq("一段一个气泡，列表跟着前一段", bubbles("好的。\n\n先看三个：\n\n1. 甲\n2. 乙\n\n---\n\n要不要写？"), ["好的。", "先看三个：\n\n1. 甲\n2. 乙", "要不要写？"]);
+eq("代码里的空行不拆", bubbles("运行：\n\n```sh\na\n\nb\n```\n\n好了"), ["运行：\n\n```sh\na\n\nb\n```", "好了"]);
+eq("带标题的、段落多的不拆", [bubbles("# 标题\n\n一\n\n二").length, bubbles("一\n\n二\n\n三\n\n四\n\n五\n\n六\n\n七").length], [1, 1]);
+eq("草稿自己一个", bubbles("写好了：\n\n```draft\n标题\n\n正文\n```\n\n要改告诉我"), ["写好了：", "```draft\n标题\n\n正文\n```", "要改告诉我"]);
+eq("还没写完的代码", bubbles("看：\n\n```sh\na\n\nb"), ["看：\n\n```sh\na\n\nb"]);
+eq("压成一行", plainLine("## 好\n\n- **甲**：`x`\n- [链接](https://example.com)\n\n| a | b |\n| --- | --- |"), "好 甲：x 链接 a b");
+
+const m3 = [{ key: "1", label: "小红" }, { key: "2", label: "小红书编辑" }, { key: "3", label: "行情" }];
+eq("点名认最长的", [mentioned("@小红书编辑 写一条", m3)?.map((x) => x.key), mentioned("大家好", m3), mentioned("@小红 @小红书编辑 @行情", m3)], [["2"], null, null]);
+const m4 = [{ key: "1", label: "Kate" }, { key: "2", label: "Bob" }, { key: "3", label: "bob" }, { key: "4", label: "C++·a.b" }] as never[];
+eq("点名不用打对大小写，两个只差大小写的才分", ["@kate 在吗", "@bob", "@Bob", "@BOB", "@c++·A.B 看看"].map((x) => mentioned(x, m4 as { key: string; label: string }[] as never[])?.map((y: { key: string }) => y.key) ?? null), [["1"], ["3"], ["2"], null, ["4"]]);
+eq("去问队友", askOf("hermes -p stock-9f8e7d chat --in ~ -c aleph-c1-xhs-1 --create-if-missing -Q --query-file - <<'EOF'\n来自队友「甲」：看看\n今天的公告\nEOF"), { profile: "stock-9f8e7d", text: "来自队友「甲」：看看\n今天的公告" });
+eq("别的命令不是去问", [askOf("hermes status"), askOf("ls hermes -p"), askOf(undefined)], [null, null, null]);
 
 const models = (caps: unknown, efforts = ["low", "high"]) => ({ caps, efforts }) as never;
 const prov = (id: string, ms: [string, string[] | null][], more = {}) => ({ id, name: id.toUpperCase(), expired: false, auth: "key", models: ms.map(([id, efforts]) => ({ id, name: "", efforts })), ...more });

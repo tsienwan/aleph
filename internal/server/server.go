@@ -59,6 +59,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	a := newLB(o)
 	hw := newHO(o)
 	ch := newChat(o)
+	ch.team = hw.teamNote
 	su := newSunny(o)
 	au := newAuthn(o)
 
@@ -226,6 +227,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("DELETE /api/v1/settings/codex", au.fresh(ch.disconnectCodex))
 	api.HandleFunc("GET /api/v1/chats", ch.list)
 	api.HandleFunc("GET /api/v1/chats/search", ch.find)
+	api.HandleFunc("GET /api/v1/chats/library", ch.library)
 	api.HandleFunc("POST /api/v1/chats/send", ch.send)
 	api.HandleFunc("GET /api/v1/drafts", ch.listDrafts)
 	api.HandleFunc("POST /api/v1/drafts", ch.createDraft)
@@ -293,9 +295,15 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/hostower/agents", hw.linkAgents)
 	api.HandleFunc("PUT /api/v1/hostower/agents/own", hw.linkMerge)
 	api.HandleFunc("GET /api/v1/hostower/models", hw.linkModels)
+	api.HandleFunc("POST /api/v1/hostower/bots", hw.linkBotCreate)
+	api.HandleFunc("GET /api/v1/hostower/bots/{host}/{profile}", hw.linkBot)
+	api.HandleFunc("GET /api/v1/hostower/library", hw.linkLibrary)
+	api.HandleFunc("GET /api/v1/hostower/chats/search", hw.linkFind)
 	api.HandleFunc("GET /api/v1/hostower/chats", hw.linkChats)
 	api.HandleFunc("POST /api/v1/hostower/chats", hw.linkSend)
 	api.HandleFunc("GET /api/v1/hostower/chats/{id}", hw.linkChat)
+	api.HandleFunc("PUT /api/v1/hostower/chats/{id}/title", hw.linkTitle)
+	api.HandleFunc("PUT /api/v1/hostower/groups", hw.linkGroup)
 	api.HandleFunc("POST /api/v1/hostower/chats/{id}/stop", hw.linkStop)
 	api.HandleFunc("GET /api/v1/hostower/chats/{id}/file", hw.linkFile)
 	use := &activity{}

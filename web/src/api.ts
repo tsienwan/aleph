@@ -386,6 +386,7 @@ export interface HoAgent extends Peer {
   lead: boolean; // 主 Agent
   canWrite: boolean; // 能不能放开改文件
   own: boolean; // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里
+  url?: string; // 智能体在 Hostower 里的设定页：改和删都在那里
 }
 
 export interface HoModel {
@@ -412,7 +413,38 @@ export interface HoBrief {
   open: string[]; // 还没答完的请求
   waiting: boolean; // 里面有在等批准的
   bad: boolean; // 最后一条没成功
+  last: string; // 最后一句
   url?: string;
+}
+
+// HoHit 是在 Hostower 的会话里找到的一处：turn 是第几条，-1 是只有标题里有；who 是哪个助手说的，空的是自己说的。
+export interface HoHit extends HoBrief {
+  turn: number;
+  who: string;
+  text: string;
+  n: number;
+}
+
+// HoFile 是一个助手在某个会话的第几条里交出来的文件。
+export interface HoFile extends Peer {
+  chat: string;
+  title: string;
+  turn: number;
+  at: string;
+  path: string;
+}
+
+// BotJob 是新建智能体的进度：pending 等批准，running 正在建，ready 建好了，denied 没有批准，failed 没建成。
+export interface BotJob {
+  host: string;
+  kind: string;
+  profile: string;
+  name: string;
+  face: string;
+  state: "pending" | "running" | "ready" | "denied" | "failed";
+  error?: string;
+  wait?: { id: string; level: string; expiresAt?: string; approve_url?: string };
+  tier_url?: string; // Hostower 里设档位的地方
 }
 
 export interface HoReply extends Peer {
@@ -420,6 +452,7 @@ export interface HoReply extends Peer {
   state: string;
   text: string;
   files: string[];
+  asked?: string[]; // 答的时候找过哪些队友（智能体的编号）
 }
 
 export interface HoTurn {
@@ -430,6 +463,7 @@ export interface HoTurn {
   model: string;
   effort: string;
   summary: boolean; // 让一个助手汇总上一条的几份回复
+  auto?: boolean; // 定时工作到点自动发的
   replies: HoReply[];
 }
 
@@ -494,6 +528,16 @@ export interface ChatSummary {
   title_by?: "auto" | "user"; // 标题是谁起的：没有是第一条消息，auto 是 Agent 起的，user 是你改的
   updated: number;
   running: boolean;
+  last?: string; // 最后一句
+  bad?: boolean; // 最后一条没成功
+}
+
+// ChatFile 是 Agent 在自己的某个会话里交出来的文件。
+export interface ChatFile {
+  chat: string;
+  title: string;
+  at: number;
+  made: Made;
 }
 
 // ChatHit 是在聊过的内容里搜到的一个会话：snippet 是最近命中的那一段，n 是一共命中几条（只有标题对上时是 0）。

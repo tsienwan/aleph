@@ -16,7 +16,7 @@ import (
 	"github.com/tsienwan/aleph/internal/httpx"
 )
 
-// Hostower 的会话入口（/chatlink/v1）：把“Agent 协作”里的会话接过来看、接着说。会话只存在 Hostower，这里不存。
+// Hostower 的会话入口（/chatlink/v1）：把“助手”里的会话接过来看、接着说，也能在那边的 Hermes 里新建智能体。会话只存在 Hostower，这里不存。
 // 字段名跟 Hostower 回的一样，只留认识的。
 
 const (
@@ -109,9 +109,10 @@ type LinkBrief struct {
 	Open    []string  `json:"open"`
 	Waiting bool      `json:"waiting"`
 	Bad     bool      `json:"bad"`
+	Last    string    `json:"last"` // 最后一句
 }
 
-// LinkReply 是一个助手对一条消息的回复。
+// LinkReply 是一个助手对一条消息的回复。Asked 是它答的时候找过哪些队友（智能体的编号）。
 type LinkReply struct {
 	Host    string     `json:"host"`
 	Kind    string     `json:"kind"`
@@ -122,9 +123,11 @@ type LinkReply struct {
 	Start   *time.Time `json:"start,omitempty"`
 	End     *time.Time `json:"end,omitempty"`
 	Files   []string   `json:"files"`
+	Asked   []string   `json:"asked,omitempty"`
 }
 
-// LinkTurn 是发出去的一条消息和各个助手的回复。Summary 表示这一条是让一个助手汇总上一条的几份回复。
+// LinkTurn 是发出去的一条消息和各个助手的回复。Summary 表示这一条是让一个助手汇总上一条的几份回复；
+// To 是群聊里点了名的那几个（Peer.Key），空的是都回答；Auto 是定时工作到点自动发的。
 type LinkTurn struct {
 	At       time.Time   `json:"at"`
 	Text     string      `json:"text"`
@@ -133,6 +136,8 @@ type LinkTurn struct {
 	Model    string      `json:"model"`
 	Effort   string      `json:"effort"`
 	Summary  bool        `json:"summary"`
+	To       []string    `json:"to,omitempty"`
+	Auto     bool        `json:"auto,omitempty"`
 	Replies  []LinkReply `json:"replies"`
 }
 
@@ -156,9 +161,11 @@ type LinkChat struct {
 }
 
 // LinkMessage 是要发出去的一条消息。Chat 为空就新开一个会话，这时 Agents 是选的助手（Peer.Key）。
+// To 是群聊里只要哪几个回答；空的是都回答。
 type LinkMessage struct {
 	Chat     string   `json:"chat,omitempty"`
 	Agents   []string `json:"agents,omitempty"`
+	To       []string `json:"to,omitempty"`
 	Text     string   `json:"text"`
 	Write    bool     `json:"write"`
 	Provider string   `json:"provider,omitempty"`
@@ -169,13 +176,114 @@ type LinkMessage struct {
 // ErrNoLink 表示那边没有会话入口：版本太旧，或者这个地址不是 Hostower。
 var ErrNoLink = &Error{http.StatusNotFound, "这个 Hostower 还没有会话接入，先把它升级到新版本"}
 
+// LinkCan 是那边的版本让这里做什么：直接新建智能体、改会话和群的名字。
+type LinkCan struct {
+	NewBots bool `json:"newBots"`
+	Names   bool `json:"names"`
+}
+
 // ChatAgents 列出能选来聊天的助手。
-func (c *Client) ChatAgents(ctx context.Context) ([]ChatAgent, error) {
+func (c *Client) ChatAgents(ctx context.Context) ([]ChatAgent, LinkCan, error) {
 	var out struct {
 		Agents []ChatAgent `json:"agents"`
+		LinkCan
 	}
 	err := c.link(ctx, http.MethodGet, "/agents", url.Values{"bots": {"1"}}, nil, &out)
-	return notNil(out.Agents), err
+	return notNil(out.Agents), out.LinkCan, err
+}
+
+// NewBot 是要新建的智能体，放进 Host 那台主机的容器版 Hermes 里。Retry 是上次没建成的那个的编号。
+type NewBot struct {
+	Host     string `json:"host"`
+	Name     string `json:"name"`
+	Duty     string `json:"duty"`
+	Persona  string `json:"persona"`
+	Face     string `json:"face"`
+	Retry    string `json:"retry,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+}
+
+// BotJob 是新建的进度。State：pending 等批准、running 正在做、ready 建好了、denied 没有批准、failed 没做成。
+type BotJob struct {
+	Host    string    `json:"host"`
+	Kind    string    `json:"kind"`
+	Profile string    `json:"profile"`
+	Name    string    `json:"name"`
+	Face    string    `json:"face"`
+	State   string    `json:"state"`
+	Error   string    `json:"error,omitempty"`
+	Wait    *LinkWait `json:"wait,omitempty"`
+}
+
+// CreateBot 新建一个智能体，立即返回；进度用 BotJob 查。
+func (c *Client) CreateBot(ctx context.Context, b NewBot) (*BotJob, error) {
+	return c.botJob(ctx, http.MethodPost, "/bots", b)
+}
+
+// BotJob 查新建的进度。
+func (c *Client) BotJob(ctx context.Context, host, profile string) (*BotJob, error) {
+	return c.botJob(ctx, http.MethodGet, "/bots/"+url.PathEscape(host)+"/"+url.PathEscape(profile), nil)
+}
+
+func (c *Client) botJob(ctx context.Context, method, path string, body any) (*BotJob, error) {
+	var out struct {
+		Bot BotJob `json:"bot"`
+	}
+	if err := c.link(ctx, method, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out.Bot, nil
+}
+
+// LinkHit 是在会话里找到的一处。Turn 是第几条，-1 是只有标题里有；Who 是哪个助手说的，空的是自己说的；N 是一共几处。
+type LinkHit struct {
+	LinkBrief
+	Turn int    `json:"turn"`
+	Who  string `json:"who"`
+	Text string `json:"text"`
+	N    int    `json:"n"`
+}
+
+// FindChats 在会话里找内容。
+func (c *Client) FindChats(ctx context.Context, word string) ([]LinkHit, error) {
+	var out struct {
+		Chats []LinkHit `json:"chats"`
+	}
+	if err := c.link(ctx, http.MethodGet, "/chats/search", url.Values{"q": {word}}, nil, &out); err != nil {
+		return nil, err
+	}
+	for i := range out.Chats {
+		b := &out.Chats[i]
+		b.Peers, b.Open = notNil(b.Peers), notNil(b.Open)
+	}
+	return notNil(out.Chats), nil
+}
+
+// LinkFile 是一个助手在某个会话的第几条里交出来的文件。
+type LinkFile struct {
+	Chat    string    `json:"chat"`
+	Title   string    `json:"title"`
+	Turn    int       `json:"turn"`
+	At      time.Time `json:"at"`
+	Host    string    `json:"host"`
+	Kind    string    `json:"kind"`
+	Profile string    `json:"profile,omitempty"`
+	Path    string    `json:"path"`
+}
+
+// Library 列出这几个助手交出来的文件；给几个就是只看正好由它们组成的群聊。
+func (c *Client) Library(ctx context.Context, peers []Peer) ([]LinkFile, error) {
+	q := url.Values{}
+	for _, p := range peers {
+		q.Add("key", p.Key())
+	}
+	var out struct {
+		Files []LinkFile `json:"files"`
+	}
+	err := c.link(ctx, http.MethodGet, "/library", q, nil, &out)
+	return notNil(out.Files), err
 }
 
 // ChatModels 读一个助手能选的模型和思考强度。
@@ -195,19 +303,41 @@ func (c *Client) ChatModels(ctx context.Context, p Peer) (*ChatModels, error) {
 	return &out, nil
 }
 
-// Chats 列出会话。
-func (c *Client) Chats(ctx context.Context) ([]LinkBrief, error) {
+// Chats 列出会话，和给群起过的名字：成员的 Key 排好序用 + 连起来 → 名字。
+func (c *Client) Chats(ctx context.Context) ([]LinkBrief, map[string]string, error) {
 	var out struct {
-		Chats []LinkBrief `json:"chats"`
+		Chats  []LinkBrief       `json:"chats"`
+		Groups map[string]string `json:"groups"`
 	}
 	if err := c.link(ctx, http.MethodGet, "/chats", nil, nil, &out); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for i := range out.Chats {
 		b := &out.Chats[i]
 		b.Peers, b.Open = notNil(b.Peers), notNil(b.Open)
 	}
-	return notNil(out.Chats), nil
+	if out.Groups == nil {
+		out.Groups = map[string]string{}
+	}
+	return notNil(out.Chats), out.Groups, nil
+}
+
+// Retitle 给一个会话改名，返回改成了什么。
+func (c *Client) Retitle(ctx context.Context, id, title string) (string, error) {
+	var out struct {
+		Title string `json:"title"`
+	}
+	err := c.link(ctx, http.MethodPut, "/chats/"+url.PathEscape(id)+"/title", nil, map[string]any{"title": title}, &out)
+	return out.Title, err
+}
+
+// NameGroup 给几个助手的群起名或改名；名字空的是回到写成员的名字。
+func (c *Client) NameGroup(ctx context.Context, peers []Peer, name string) (string, error) {
+	var out struct {
+		Name string `json:"name"`
+	}
+	err := c.link(ctx, http.MethodPut, "/groups", nil, map[string]any{"peers": peers, "name": name}, &out)
+	return out.Name, err
 }
 
 // Chat 读一个会话。

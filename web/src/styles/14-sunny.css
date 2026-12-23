@@ -1,4 +1,4 @@
-/* 小葵（Sunny）：站在 Agent 输入框上沿的 3D 角色（src/companion/）。
+/* 小葵（Sunny）：平时站在 Agent 输入框上沿的 3D 角色（src/companion/），按住能拎到屏幕边上。
    画布是输入框的子元素：输入框自己是一个层叠上下文，画布 z-index 1，压不住它里面向上弹出的菜单（z-index 20）。
    画布往下伸进输入框 70px（脚下的地面就是输入框上沿，src/companion/sunny.ts 的 GROUND），往上留够举手、跳起来的空间。
    画布不接收点击：点到她身上由脚本自己判断（戳一下），点到下面的按钮、输入框照常。 */
@@ -120,6 +120,18 @@
   }
 }
 
+/* 屏幕太矮（手机横着拿）时她不站在输入框上，也就不用留位置 */
+@media (max-height: 479.98px) {
+  .agent-sunny .thread,
+  .agent-sunny .agent-fresh .thread {
+    padding-bottom: 20px;
+  }
+
+  .composer .sunny-stage {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sunny-stage,
   .sunny-say {
@@ -132,6 +144,40 @@
 /* Agent 输入框里借给她的位置：不占地方，画布直接相对输入框摆 */
 .sunny-slot {
   display: contents;
+}
+
+/* 站在输入框上时盖在她身上的那块，按住能拎起来；她先让开时它也不挡着 */
+.sunny-grab {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 1;
+  cursor: grab;
+  pointer-events: none;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sunny-grab.on {
+  pointer-events: auto;
+}
+
+.sunny-stage:is(.sunny-away, .sunny-hide, .sunny-over) ~ .sunny-grab {
+  pointer-events: none;
+}
+
+/* 输入框上的单子打开时，盖在站到页面上的她前面 */
+@media (min-width: 900px) {
+  .agent-main > .composer:has(.mpick-menu) {
+    z-index: 27;
+  }
+}
+
+/* 和她聊天时，Agent 的输入框先让开：同一屏只留一个能打字的地方 */
+body:has(.sunny-chat) .agent-main > .composer {
+  visibility: hidden;
 }
 
 /* 盖满屏幕但不接收点击；画布伸到屏幕外的部分在这里裁掉 */
@@ -171,6 +217,11 @@
 
 .sunny-stage.sunny-off {
   opacity: 0;
+}
+
+/* 模型还没摆好第一个姿势：先不露出来，摆好了直接换上，不淡入 */
+.sunny-stage.sunny-wait {
+  visibility: hidden;
 }
 
 @media (min-width: 900px) {
@@ -435,10 +486,10 @@
   padding: 0 12px;
   border: 0;
   border-radius: 16px;
-  background: var(--pop);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 4px 12px rgba(0, 0, 0, 0.2);
+  background: var(--glass-2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: var(--glass-rim);
   color: var(--text);
   cursor: pointer;
   font: inherit;
@@ -478,10 +529,10 @@
   gap: 4px;
   padding: 4px;
   border-radius: 24px;
-  background: var(--pop);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 10px 30px rgba(0, 0, 0, 0.35);
+  background: var(--glass-2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: var(--glass-rim), var(--glass-lift);
 }
 
 .sunny-cap textarea {
@@ -533,10 +584,8 @@
   min-width: 190px;
   padding: 6px;
   border-radius: 14px;
-  background: var(--pop);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 16px 40px -12px rgba(0, 0, 0, 0.5);
+  background: var(--pop); /* 它在玻璃里面，糊不到后面的页面：用实色 */
+  box-shadow: var(--glass-rim), var(--glass-lift);
 }
 
 @media (min-width: 900px) {

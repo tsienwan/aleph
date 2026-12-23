@@ -60,14 +60,15 @@ function view(m: Made): ViewFile {
 }
 
 // from 是从哪里取；onFetch 是自己去取（Hostower 的会话），取到了返回这个文件的类型，能看的接着就打开。
-export function MadeFiles({ made, at = 0, from = "Hermes", onFetch }: { made: Made[]; at?: number; from?: string; onFetch?: (path: string) => Promise<string | null> }) {
+// when 只有资料库给：一样大的缩略图加卡片，每个后面写上什么时候交的。
+export function MadeFiles({ made, at = 0, from = "Hermes", onFetch, when }: { made: Made[]; at?: number; from?: string; onFetch?: (path: string) => Promise<string | null>; when?: (path: string) => string }) {
   const slot = useContext(MadeSlot);
   const [open, setOpen] = useState<string | null>(null);
   const [broken, setBroken] = useState<Record<string, boolean>>({});
   const [ratios, setRatios] = useState<Record<string, number>>({}); // 每张图的宽高比，用来排得一样高
   const images = made.filter((m) => m.file && isImage(m.file.type) && !broken[m.path]);
   const rest = made.filter((m) => !images.includes(m));
-  const rich = rest.length <= maxFaces; // 文件一多就只排卡片
+  const rich = !when && rest.length <= maxFaces; // 文件一多就只排卡片
   const cur = made.find((m) => m.path === open && m.file);
   const i = cur ? images.indexOf(cur) : -1;
   const near = (d: number) => (i >= 0 ? images[i + d] : undefined);
@@ -85,7 +86,18 @@ export function MadeFiles({ made, at = 0, from = "Hermes", onFetch }: { made: Ma
   };
   return (
     <div className="made">
-      {images.length > 0 && (
+      {when && images.length > 0 && (
+        <div className="shelf-pics">
+          {images.map((m) => (
+            <button key={m.path} type="button" className="shelf-pic" onClick={() => show(m)} aria-label={t("打开 {name}", { name: m.name })} title={m.name}>
+              <img src={srcOf(m)} alt="" loading="lazy" decoding="async" onError={() => setBroken((b) => ({ ...b, [m.path]: true }))} />
+              <strong>{m.name}</strong>
+              <small>{when(m.path)}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {!when && images.length > 0 && (
         <div className={images.length === 1 ? "made-images made-one" : "made-images"}>
           {images.map((m) => (
             <button key={m.path} type="button" className="made-image" style={{ "--r": ratios[m.path] ?? 4 / 3 } as CSSProperties} onClick={() => show(m)} aria-label={t("打开 {name}", { name: m.name })} title={m.name}>
@@ -108,7 +120,7 @@ export function MadeFiles({ made, at = 0, from = "Hermes", onFetch }: { made: Ma
         <ul className={rest.length > 1 && rich ? "made-files made-many" : "made-files"}>
           {rest.map((m) => (
             <li key={m.path}>
-              <Card key={m.file?.id ?? m.url} m={m} rich={rich} broken={!!broken[m.path]} onOpen={() => show(m)} from={from} onFetch={() => fetchOne(m.path)} />
+              <Card key={m.file?.id ?? m.url} m={m} rich={rich} broken={!!broken[m.path]} when={when?.(m.path)} onOpen={() => show(m)} from={from} onFetch={() => fetchOne(m.path)} />
             </li>
           ))}
         </ul>
@@ -148,6 +160,8 @@ const PdfThumb = lazy(() => import("../../components/PdfPreview").then((m) => ({
 function Face({ m, kind, onOpen, onFail }: { m: Made; kind: ViewKind; onOpen: () => void; onFail: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
+  const slot = useContext(MadeSlot);
+  useEffect(() => slot?.grow(), []); // eslint-disable-line react-hooks/exhaustive-deps -- 多出这一块卡片就变高了，本来在底部的跟着往下滚
   useEffect(() => {
     const seen = new IntersectionObserver((l) => l.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "300px" });
     if (box.current) seen.observe(box.current);
@@ -163,7 +177,7 @@ function Face({ m, kind, onOpen, onFail }: { m: Made; kind: ViewKind; onOpen: ()
   );
 }
 
-function Card({ m, broken, rich, from, onOpen, onFetch }: { m: Made; broken: boolean; rich: boolean; from: string; onOpen: () => void; onFetch: () => void }) {
+function Card({ m, broken, rich, from, when, onOpen, onFetch }: { m: Made; broken: boolean; rich: boolean; from: string; when?: string; onOpen: () => void; onFetch: () => void }) {
   const Icon = ICONS.find(([re]) => re.test(m.name))?.[1] ?? FileIcon;
   const kind = m.name.includes(".") ? m.name.split(".").pop()!.toUpperCase() : "";
   const [plain, setPlain] = useState(false); // 画不出来的只留卡片
@@ -184,13 +198,13 @@ function Card({ m, broken, rich, from, onOpen, onFetch }: { m: Made; broken: boo
     return (
       <div className="made-card">
         <button type="button" className="made-open" disabled={busy || stuck} onClick={onFetch}>
-          {body(note(m, from), busy ? <LoaderCircle size={20} className="spin" aria-hidden /> : bad ? <TriangleAlert size={20} strokeWidth={1.8} aria-hidden /> : undefined)}
+          {body(when && !busy && !bad && !broken ? [kind, when].filter(Boolean).join(" · ") : note(m, from), busy ? <LoaderCircle size={20} className="spin" aria-hidden /> : bad ? <TriangleAlert size={20} strokeWidth={1.8} aria-hidden /> : undefined)}
           {!busy && !stuck && <span className="made-side">{bad ? <RotateCw size={17} strokeWidth={1.9} aria-hidden /> : <Download size={18} strokeWidth={1.9} aria-hidden />}</span>}
         </button>
       </div>
     );
   }
-  const info = [kind, file.size > 0 && humanSize(file.size)].filter(Boolean).join(" · ");
+  const info = [kind, file.size > 0 && humanSize(file.size), when].filter(Boolean).join(" · ");
   const as = kindOf(file.type);
   // 看不了的类型，整张卡片就是下载
   if (!as)

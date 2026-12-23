@@ -18,7 +18,7 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// Hostower 里“Agent 协作”的会话：在 Aleph 的会话页里看、接着说。会话只存在 Hostower，这里每次现取，什么都不落盘。
+// Hostower 里“助手”的会话（新建智能体、找内容和资料库在 hostbots.go）：在 Aleph 的会话页里看、接着说。会话只存在 Hostower，这里每次现取，什么都不落盘。
 //   - 用的是单独的会话令牌，令牌只在后端。从这里发出去的消息，Hostower 按 AI 发起处理，照常判级；
 //     要批准时只能去 Hostower 的网页上，这里只给链接（用保存的地址拼，不用回应里带的）。
 //   - 主机收起来、部署时禁用了主机时，这里一次都不去问 Hostower。
@@ -126,22 +126,28 @@ func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	list, err := c.ChatAgents(r.Context())
+	list, can, err := c.ChatAgents(r.Context())
 	if err != nil {
 		linkFail(w, err)
 		return
 	}
+	h.team.set(base, list)
 	type agent struct {
 		hostower.ChatAgent
-		Own bool `json:"own"` // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里，能直接和它说话
+		Own bool   `json:"own"`           // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里，能直接和它说话
+		URL string `json:"url,omitempty"` // 智能体在 Hostower 里的设定页：改和删都在那里
 	}
 	hosts, out := h.o.Store.AgentHosts(), make([]agent, len(list))
 	for i, a := range list {
-		out[i] = agent{a, a.Host != "" && hosts[a.Kind] == a.Host}
+		out[i] = agent{ChatAgent: a, Own: a.Host != "" && hosts[a.Kind] == a.Host}
+		if a.Profile != "" {
+			out[i].URL = base + "/agents?view=bot&id=" + url.QueryEscape(a.Host+"/"+a.Profile)
+		}
 	}
-	v := map[string]any{"agents": out}
+	v := map[string]any{"agents": out, "names": can.Names}
 	if slices.ContainsFunc(list, func(a hostower.ChatAgent) bool { return a.Kind == "hermes" && a.Container }) {
-		v["new_bot"] = base + "/agents?view=bot" // 智能体在 Hostower 里建
+		// new_bots：能直接在这里建；旧一点的 Hostower 不行，只能打开它的新建页
+		v["new_bots"], v["new_bot"] = can.NewBots, base+"/agents?view=bot"
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -196,7 +202,7 @@ func (h *ho) linkChats(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	list, err := c.Chats(r.Context())
+	list, groups, err := c.Chats(r.Context())
 	if err != nil {
 		linkFail(w, err)
 		return
@@ -209,7 +215,71 @@ func (h *ho) linkChats(w http.ResponseWriter, r *http.Request) {
 	for i, b := range list {
 		out[i] = brief{b, chatURL(base, b.ID)}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chats": out})
+	writeJSON(w, http.StatusOK, map[string]any{"chats": out, "groups": groups})
+}
+
+const (
+	maxLinkTitle = 80 // 会话名最长多少个字
+	maxLinkGroup = 40 // 群名最长多少个字
+)
+
+// linkTitle 给存在 Hostower 的会话改名，那边看到的也是新名字。
+func (h *ho) linkTitle(w http.ResponseWriter, r *http.Request) {
+	id, ok := linkID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Title string `json:"title"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Title = strings.Join(strings.Fields(in.Title), " ")
+	if n := utf8.RuneCountInString(in.Title); n == 0 || n > maxLinkTitle {
+		writeErr(w, http.StatusBadRequest, "bad_title", "标题不能为空，最长 80 个字。")
+		return
+	}
+	c, _ := h.link(w)
+	if c == nil {
+		return
+	}
+	title, err := c.Retitle(r.Context(), id, in.Title)
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"title": title})
+}
+
+// linkGroup 给几个助手的群起名或改名，名字存在 Hostower；空的是回到写成员的名字。
+func (h *ho) linkGroup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Peers []hostower.Peer `json:"peers"`
+		Name  string          `json:"name"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Name = strings.Join(strings.Fields(in.Name), " ")
+	if utf8.RuneCountInString(in.Name) > maxLinkGroup {
+		writeErr(w, http.StatusBadRequest, "bad_group_name", "群名最长 40 个字。")
+		return
+	}
+	if len(in.Peers) < 2 || len(in.Peers) > maxLinkAgents || slices.ContainsFunc(in.Peers, func(p hostower.Peer) bool { return !okPeer(p) }) {
+		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+		return
+	}
+	c, _ := h.link(w)
+	if c == nil {
+		return
+	}
+	name, err := c.NameGroup(r.Context(), in.Peers, in.Name)
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": name})
 }
 
 func (h *ho) linkChat(w http.ResponseWriter, r *http.Request) {
@@ -233,6 +303,7 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Chat     string          `json:"chat"`
 		Agents   []hostower.Peer `json:"agents"`
+		To       []hostower.Peer `json:"to"` // 群聊里只要哪几个回答
 		Text     string          `json:"text"`
 		Write    bool            `json:"write"`
 		Provider string          `json:"provider"`
@@ -269,6 +340,13 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
 			return
 		}
+	}
+	for _, p := range in.To {
+		if !okPeer(p) || len(in.To) > maxLinkAgents {
+			writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+			return
+		}
+		m.To = append(m.To, p.Key())
 	}
 	c, base := h.link(w)
 	if c == nil {

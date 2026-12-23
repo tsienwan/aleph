@@ -3,6 +3,7 @@
 export type Mode = "stand" | "edge" | "tucked"; // 站着 | 从屏幕边探出半个头 | 收起来只剩小把手
 export type Side = "left" | "right";
 export type Cat = "video" | "comic" | "novel" | "page";
+type Where = Cat | "chat"; // chat 是和 Agent 对话的页面：没存过位置就是站在输入框上
 
 /** x、y 是脚底在屏幕里的位置（比例）；探头和收起时只看 side 和 y（露出来那部分中间的高度）。 */
 export interface Spot {
@@ -26,7 +27,7 @@ function load(): Saved {
 }
 
 // 手机横过来时高度很小，单独记（默认收起），不影响竖着时的位置
-const slot = (cat: Cat) => (window.innerHeight < 500 ? `${cat}-low` : cat);
+const slot = (cat: Where) => (window.innerHeight < 500 ? `${cat}-low` : cat);
 const wide = () => window.innerWidth >= 900;
 
 export function defaultSpot(cat: Cat): Spot {
@@ -39,9 +40,10 @@ export function defaultSpot(cat: Cat): Spot {
   return cat === "page" ? { mode: "edge", side: "right", x: 1, y: 0.62 } : { mode: "tucked", side: "right", x: 1, y: 0.45 };
 }
 
-export const spotOf = (cat: Cat): Spot => load().at[slot(cat)] ?? defaultSpot(cat);
+export const savedSpot = (cat: Where): Spot | null => load().at[slot(cat)] ?? null;
+export const spotOf = (cat: Cat): Spot => savedSpot(cat) ?? defaultSpot(cat);
 
-export function saveSpot(cat: Cat, s: Spot | null) {
+export function saveSpot(cat: Where, s: Spot | null) {
   const m = load();
   if (s) m.at[slot(cat)] = s;
   else delete m.at[slot(cat)];

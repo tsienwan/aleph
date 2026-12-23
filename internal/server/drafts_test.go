@@ -97,6 +97,20 @@ func TestDrafts(t *testing.T) {
 	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`"}`); rec.Code != http.StatusConflict {
 		t.Fatalf("确认过的不能再确认：%d", rec.Code)
 	}
+	// 那一轮没做成时，在页面上看过提醒再确认一次：指纹照样要对上，发回去的还是同一份
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+old+`","again":true}`); rec.Code != http.StatusConflict {
+		t.Fatalf("再确认时旧指纹也不行：%d", rec.Code)
+	}
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`","again":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("再确认一次失败：%d %s", rec.Code, rec.Body)
+	}
+	waitIdle(t, h, sent.Chat)
+	f.mu.Lock()
+	third := f.inputs[2]
+	f.mu.Unlock()
+	if third != second {
+		t.Fatalf("再确认发回去的应该和上次一样：%s", third)
+	}
 
 	// 标记已发布：链接只认网址；发好的不能再改
 	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", `{"link":"javascript:x"}`); rec.Code != http.StatusBadRequest {
@@ -107,6 +121,9 @@ func TestDrafts(t *testing.T) {
 	}
 	if rec := h.do("PUT", "/api/v1/drafts/"+id, card); rec.Code != http.StatusConflict {
 		t.Fatalf("发好的不能再改：%d", rec.Code)
+	}
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`","again":true}`); rec.Code != http.StatusConflict {
+		t.Fatalf("发好的不能再确认：%d", rec.Code)
 	}
 	if rec := h.do("DELETE", "/api/v1/drafts/"+id, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("删除失败：%d", rec.Code)

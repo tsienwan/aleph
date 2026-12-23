@@ -1,0 +1,213 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/tsienwan/aleph/internal/hostower"
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// 经 Hostower 的会话入口：新建智能体、在会话里找内容、资料库；还有告诉 Hermes 它有哪些队友。
+//   - 新建的命令由 Hostower 拼、照常判级。要不要批准看那边给这个会话令牌设的档位；这里不能批准，只给去批准的链接。
+//   - 改和删智能体只能在 Hostower 的网页上做，这里给链接。
+
+const (
+	maxBotName    = 80
+	maxBotDuty    = 500
+	maxBotPersona = 8000
+	maxTeam       = 12
+)
+
+// botJobView 是给页面的进度：等批准的带上去批准的地址，都用保存的地址拼。
+type botJobView struct {
+	*hostower.BotJob
+	Wait *linkWait `json:"wait,omitempty"`
+	// TierURL 是 Hostower 里设档位的地方：给会话令牌设成“自动”，以后新建就不用每次批准。
+	TierURL string `json:"tier_url,omitempty"`
+}
+
+func botJobOf(base string, b *hostower.BotJob) botJobView {
+	v := botJobView{BotJob: b}
+	if b.Wait != nil {
+		v.Wait, v.TierURL = &linkWait{*b.Wait, approveURL(base, b.Wait.ID)}, base+"/settings?tab=security"
+	}
+	return v
+}
+
+// botLinkFail：新建时的 409 和 429 说的不是会话，另外说清楚。
+func botLinkFail(w http.ResponseWriter, err error) {
+	var he *hostower.Error
+	if errors.As(err, &he) {
+		switch he.Status {
+		case http.StatusConflict:
+			writeErr(w, http.StatusConflict, "hostower_refused", "Hostower："+he.Message)
+			return
+		case http.StatusTooManyRequests:
+			writeErr(w, http.StatusTooManyRequests, "bot_too_many", "这一小时新建得太多了，过一会儿再来。")
+			return
+		}
+	}
+	linkFail(w, err)
+}
+
+func (h *ho) linkBotCreate(w http.ResponseWriter, r *http.Request) {
+	var in hostower.NewBot
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Name, in.Duty, in.Persona = strings.TrimSpace(in.Name), strings.TrimSpace(in.Duty), strings.TrimSpace(in.Persona)
+	b := store.Bot{Profile: in.Retry, Name: in.Name, Face: in.Face}
+	if in.Retry == "" {
+		b.Profile = "new"
+	}
+	if !b.Ok() || !okPeer(hostower.Peer{Host: in.Host, Kind: "hermes"}) || utf8.RuneCountInString(in.Name) > maxBotName ||
+		utf8.RuneCountInString(in.Duty) > maxBotDuty || utf8.RuneCountInString(in.Persona) > maxBotPersona {
+		writeErr(w, http.StatusBadRequest, "bad_bot", "名字不能空着，几样内容也不能太长。")
+		return
+	}
+	if max(len(in.Provider), len(in.Model), len(in.Effort)) > 200 {
+		writeErr(w, http.StatusBadRequest, "bad_model", "选的模型或思考强度不对。")
+		return
+	}
+	c, base := h.link(w)
+	if c == nil {
+		return
+	}
+	// 页面断开了也要等到结果：这时候多半已经提交了。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 40*time.Second)
+	defer cancel()
+	b2, err := c.CreateBot(ctx, in)
+	if err != nil {
+		botLinkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bot": botJobOf(base, b2)})
+}
+
+func (h *ho) linkBot(w http.ResponseWriter, r *http.Request) {
+	p := hostower.Peer{Host: r.PathValue("host"), Kind: "hermes", Profile: r.PathValue("profile")}
+	if !okPeer(p) || p.Profile == "" {
+		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+		return
+	}
+	c, base := h.link(w)
+	if c == nil {
+		return
+	}
+	b, err := c.BotJob(r.Context(), p.Host, p.Profile)
+	if err != nil {
+		botLinkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bot": botJobOf(base, b)})
+}
+
+func (h *ho) linkFind(w http.ResponseWriter, r *http.Request) {
+	word := strings.TrimSpace(r.URL.Query().Get("q"))
+	if word == "" || utf8.RuneCountInString(word) > 100 {
+		writeJSON(w, http.StatusOK, map[string]any{"chats": []any{}})
+		return
+	}
+	c, _ := h.link(w)
+	if c == nil {
+		return
+	}
+	list, err := c.FindChats(r.Context(), word)
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chats": list})
+}
+
+// linkLibrary 的 key 是“主机/种类[/编号]”，和 Hostower 的写法一样；几个就是群聊的。
+func (h *ho) linkLibrary(w http.ResponseWriter, r *http.Request) {
+	var peers []hostower.Peer
+	for _, k := range r.URL.Query()["key"] {
+		x := strings.Split(k, "/")
+		if len(x) == 2 {
+			x = append(x, "")
+		}
+		if len(x) != 3 || !okPeer(hostower.Peer{Host: x[0], Kind: x[1], Profile: x[2]}) || len(peers) == maxLinkAgents {
+			peers = nil
+			break
+		}
+		peers = append(peers, hostower.Peer{Host: x[0], Kind: x[1], Profile: x[2]})
+	}
+	if len(peers) == 0 {
+		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+		return
+	}
+	c, _ := h.link(w)
+	if c == nil {
+		return
+	}
+	list, err := c.Library(r.Context(), peers)
+	if err != nil {
+		linkFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": list})
+}
+
+// ---------- 队友 ----------
+
+// team 是上次从 Hostower 读到的智能体名单。发消息时不去问 Hostower，只用这一份：打开会话页时都会读一次。
+type team struct {
+	mu   sync.Mutex
+	base string
+	list []hostower.ChatAgent
+}
+
+func (t *team) set(base string, list []hostower.ChatAgent) {
+	t.mu.Lock()
+	t.base, t.list = base, slices.DeleteFunc(slices.Clone(list), func(a hostower.ChatAgent) bool { return a.Kind != "hermes" || a.Profile == "" })
+	t.mu.Unlock()
+}
+
+// teamNote 告诉直接连着的 Hermes（me 为空），或者它里面的智能体 me：同一个 Hermes 里有哪些队友、怎么找。没有队友时是空的。
+// 找队友用的是 Hermes 自己的命令行，话只在它的容器里走；队友收到的话里没有这份名单，所以不会互相问个没完。
+// 每个会话里每一对队友各用一条会话：前面问过什么记得住，不同会话不混。写法和 Hostower 里的一样，改的时候两边一起改。
+func (h *ho) teamNote(me *store.Bot, chat string) string {
+	conf := h.o.Store.Watched()
+	host := h.o.Store.AgentHosts()["hermes"]
+	if conf.URL == "" || conf.ChatToken == "" || host == "" {
+		return ""
+	}
+	h.team.mu.Lock()
+	defer h.team.mu.Unlock()
+	if h.team.base != conf.URL {
+		return ""
+	}
+	list, n := "", 0
+	for _, a := range h.team.list {
+		if a.Host != host || a.Profile == me.ID() || !store.OkProfile(a.Profile) || n == maxTeam {
+			continue
+		}
+		n++
+		list += "- 「" + clip(strings.Join(strings.Fields(a.Name), " "), 40) + "」（编号 " + a.Profile + "）"
+		if d := strings.Join(strings.Fields(a.Duty), " "); d != "" {
+			list += "：" + clip(d, 80)
+		}
+		list += "\n"
+	}
+	if list == "" {
+		return ""
+	}
+	who, from := "hermes", ""
+	if me != nil {
+		who, from = me.Profile, "「"+me.Name+"」"
+	}
+	return "\n\n你有这些队友，各有自己的专长和记忆：\n" + list +
+		"需要谁的专长，或者用户让你去问谁、交给谁时，自己在终端里运行下面这一段（换掉编号和内容，超时设成 600 秒），等它答完再接着做：\n" +
+		"hermes -p 编号 chat --in ~ -c aleph-" + chat + "-" + who + " --create-if-missing -Q --query-file - <<'EOF'\n" +
+		"来自队友" + from + "：要它做什么，带上它需要知道的背景\nEOF\n" +
+		"它看不到这段对话。自己能答好的就不要问；用了谁的结果，在回答里说一声。"
+}

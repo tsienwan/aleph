@@ -1,16 +1,14 @@
-import { Ellipsis, ExternalLink, PencilLine, ShieldAlert, TriangleAlert } from "lucide-react";
+import { CalendarClock, ExternalLink, PencilLine, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { get } from "../../api";
-import type { HoAgent, HoBrief, HoChat, HoReply, HoTurn, Made, Peer } from "../../api";
-import { Act, Acts } from "../../components/Acts";
-import { HostowerLogo } from "../../components/Logos";
-import { CopyButton, Markdown } from "../../components/Markdown";
-import { Sheet } from "../../components/Sheet";
+import type { HoAgent, HoChat, HoReply, HoTurn, Made, Peer } from "../../api";
 import { t } from "../../i18n";
-import { isOpen, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
+import { isBusy, isOpen, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
 import { MadeFiles } from "./Made";
-import { EFFORTS, UserMsg } from "./Messages";
-import { kindName, peerLogo, peerName } from "./names";
+import { Bubbles, Fail, Live, Under, UserMsg } from "./Messages";
+import { peerName, tellApart } from "./names";
+import { stampOf } from "./people";
+import { PeerFace, faceOf } from "./PersonFace";
 import type { Hostower } from "./useHostower";
 
 // Hostower 的一个会话：你说的话、每个助手的回复、等批准时的卡片。
@@ -43,19 +41,28 @@ function stateText(state: string): string {
 
 const inline = /\.(png|jpe?g|gif|webp)$/i; // 图片直接显示；别的点开才去取：Hostower 每读一次文件都要到主机上去，还要写审计
 
-function Files({ chat, turn, r }: { chat: string; turn: number; r: HoReply }) {
+// auto 为 false 时图片也先不取：资料库里一下子列出很多，点了哪个才取哪个。
+export function Files({ chat, turn, r }: { chat: string; turn: number; r: HoReply }) {
+  const list = useMemo(() => r.files.map((path) => ({ chat, turn, host: r.host, kind: r.kind, profile: r.profile, path })), [chat, turn, r]);
+  return <FarFiles list={list} />;
+}
+
+// FarFiles 是在 Hostower 那边的一组文件：可以来自几条回答，取的时候要说清是哪一条里的。when 见 MadeFiles。
+export function FarFiles({ list, when }: { list: (Peer & { chat: string; turn: number; path: string })[]; when?: (i: number) => string }) {
   const [got, setGot] = useState<Record<string, Pick<Made, "file" | "state">>>({});
-  const path = (p: string) => `/hostower/chats/${encodeURIComponent(chat)}/file?${new URLSearchParams({ turn: String(turn), ...peerQuery(r), path: p })}`;
-  const made = r.files.map((p): Made => {
-    const name = p.split(/[\\/]/).pop() || p;
-    return { path: p, name, url: `/api/v1${path(p)}`, ...(got[p] ?? (inline.test(name) ? { file: { id: p, name, size: 0, type: "image/png" } } : {})) };
+  const items = list.map((f) => ({ id: `${f.turn} ${f.host}/${f.kind}/${f.profile ?? ""} ${f.path}`, url: `/hostower/chats/${encodeURIComponent(f.chat)}/file?${new URLSearchParams({ turn: String(f.turn), ...peerQuery(f), path: f.path })}`, f }));
+  const made = items.map(({ id, url, f }): Made => {
+    const name = f.path.split(/[\\/]/).pop() || f.path;
+    return { path: id, name, url: `/api/v1${url}`, ...(got[id] ?? (inline.test(name) ? { file: { id, name, size: 0, type: "image/png" } } : {})) };
   });
-  const take = async (p: string) => {
-    const put = (v: Pick<Made, "file" | "state">) => setGot((x) => ({ ...x, [p]: v }));
+  const take = async (id: string) => {
+    const it = items.find((x) => x.id === id);
+    if (!it) return null;
+    const put = (v: Pick<Made, "file" | "state">) => setGot((x) => ({ ...x, [id]: v }));
     put({ state: "loading" });
     try {
-      const f = await get<{ name: string; size: number; type: string }>(`${path(p)}&info=1`);
-      put({ file: { id: p, ...f } });
+      const f = await get<{ name: string; size: number; type: string }>(`${it.url}&info=1`);
+      put({ file: { id, ...f } });
       return f.type;
     } catch (e) {
       const code = (e as { code?: string }).code;
@@ -63,73 +70,60 @@ function Files({ chat, turn, r }: { chat: string; turn: number; r: HoReply }) {
       return null;
     }
   };
-  return <MadeFiles made={made} from={r.host} onFetch={take} />;
+  return <MadeFiles made={made} from={list[0].host} onFetch={take} when={when && ((id) => when(items.findIndex((x) => x.id === id)))} />;
 }
 
-function Reply({ chat, turn, r, agents, named }: { chat: HoChat; turn: number; r: HoReply; agents: HoAgent[] | null; named: boolean }) {
+function Reply({ chat, turn, r, agents, group, onRetry }: { chat: HoChat; turn: number; r: HoReply; agents: HoAgent[] | null; group: boolean; onRetry?: () => void }) {
   const kind = stateKind(r.state);
   // 回复里只有编号；它已经删掉时，名字和头像用会话里记着的
   const who = chat.peers.find((p) => samePeer(p, r)) ?? r;
-  const Logo = peerLogo(who, agents);
-  if (kind === "wait" && !named && chat.waiting.length > 0) return null; // 下面的卡片已经说了
-  const name = peerName(who, agents);
+  if (kind === "wait" && !group && chat.waiting.length > 0) return null; // 下面的卡片已经说了
+  const face = (size: number, busy = false) => <PeerFace kind={who.kind} bot={faceOf(who, agents)} size={size} mood={busy ? "busy" : undefined} />;
+  const where = group && tellApart(who, chat.peers, agents);
+  const asked = r.asked?.map((id) => peerName({ host: r.host, kind: r.kind, profile: id }, agents)).join(t("、"));
   return (
-    <div className="msg msg-agent">
-      <span className="msg-avatar ho-avatar" aria-hidden>
-        <Logo size={24} />
-      </span>
-      <div className="msg-body">
-        {named && (
-          <p className="ho-who">
-            <span className="ho-who-logo">
-              <Logo size={16} />
-            </span>
-            <strong>{name}</strong>
-            <span>{[name !== kindName(r.kind) && (r.profile ? t("智能体") : kindName(r.kind)), r.host].filter(Boolean).join(" · ")}</span>
-          </p>
-        )}
-        {kind === "wait" && <p className="msg-note">{t("等你批准")}</p>}
-        {kind === "run" && (
-          <p className="typing" aria-label={t("正在回答…")}>
-            <span />
-            <span />
-            <span />
-          </p>
-        )}
-        {kind === "ok" && (r.text ? <Markdown text={r.text} /> : <p className="msg-note">{t("做完了，没有回复内容。")}</p>)}
-        {kind === "calm" && <p className="msg-note">{stateText(r.state)}</p>}
-        {kind === "bad" && (
-          <p className="ho-bad">
-            <TriangleAlert size={16} aria-hidden />
-            <span>{stateText(r.state)}</span>
-          </p>
-        )}
-        {(kind === "calm" || kind === "bad") && r.text && <pre className="ho-out">{r.text}</pre>}
-        {r.files.length > 0 && <Files chat={chat.id} turn={turn} r={r} />}
-        {r.text && !isOpen(r.state) && (
-          <div className="msg-actions">
-            <CopyButton text={r.text} label={t("复制回答")} bare />
-          </div>
-        )}
-      </div>
+    <div className={group ? "reply reply-named" : "reply"} data-mark={`t${turn}`}>
+      {group && (
+        <p className="reply-who" data-nofind>
+          {face(28, kind === "run")}
+          <strong>{peerName(who, agents)}</strong>
+          {where && <small>{where}</small>}
+        </p>
+      )}
+      {asked && kind !== "run" && (
+        <p className="steps-line" data-nofind>
+          {t("问了 {name}", { name: asked })}
+        </p>
+      )}
+      {kind === "wait" && <p className="reply-note">{t("等你批准")}</p>}
+      {kind === "run" && (group ? <p className="reply-note">{t("正在回答…")}</p> : <Live face={face(30, true)}>{t("正在回答…")}</Live>)}
+      {kind === "ok" && (r.text ? <Bubbles text={r.text} /> : <p className="bub bub-end">{t("做完了，没有回复内容。")}</p>)}
+      {(kind === "calm" || kind === "bad") && <Fail calm={kind === "calm"} text={stateText(r.state)} out={r.text} onRetry={onRetry} />}
+      {r.files.length > 0 && <Files chat={chat.id} turn={turn} r={r} />}
+      {kind === "ok" && r.text && !isOpen(r.state) && <Under text={r.text} />}
     </div>
   );
 }
 
-function Said({ turn }: { turn: HoTurn }) {
-  const used = [turn.model, turn.effort && t(EFFORTS[turn.effort] ?? turn.effort)].filter(Boolean).join(" · ");
+// Said 是你说的话；到点自己发的定时工作不是你说的，画成中间一小段。
+function Said({ turn, at }: { turn: HoTurn; at: number }) {
+  if (turn.auto)
+    return (
+      <div className="said-auto" data-mark={`t${at}`}>
+        <span>
+          <CalendarClock size={13} aria-hidden />
+          {t("定时工作")} · {stampOf(Date.parse(turn.at) / 1000)}
+        </span>
+        <p>{turn.text}</p>
+      </div>
+    );
   return (
-    <div className="ho-said">
+    <div className="ho-said" data-mark={`t${at}`}>
       <UserMsg text={turn.summary ? t("把上面的回复汇总成一份。") : turn.text} />
-      {(turn.write || used) && (
+      {turn.write && (
         <p className="ho-used">
-          {turn.write && (
-            <span className="ho-write">
-              <PencilLine size={12} aria-hidden />
-              {t("可改文件")}
-            </span>
-          )}
-          {used && <span>{used}</span>}
+          <PencilLine size={12} aria-hidden />
+          {t("可改文件")}
         </p>
       )}
     </div>
@@ -146,7 +140,7 @@ function WaitCard({ chat, agents }: { chat: HoChat; agents: HoAgent[] | null }) 
     return r && (chat.peers.find((p) => samePeer(p, r)) ?? r);
   };
   return (
-    <div className="approval" role="group" aria-label={t("在等你批准")}>
+    <div className="approval" role="group" aria-label={t("在等你批准")} data-nofind>
       <div className="approval-head">
         <span className="approval-icon" aria-hidden>
           <ShieldAlert size={18} />
@@ -161,7 +155,7 @@ function WaitCard({ chat, agents }: { chat: HoChat; agents: HoAgent[] | null }) 
             <li key={w.id}>
               <span className={`lv lv-${w.level}`}>{w.level}</span>
               <span className="ho-wait-text">
-                {p && <strong>{[peerName(p, agents), p.host].join(" · ")}</strong>}
+                {p && <strong>{[peerName(p, agents), tellApart(p, chat.peers, agents) || p.host].join(" · ")}</strong>}
                 {w.expiresAt && <small>{t("{time} 以前有效", { time: clock(w.expiresAt) })}</small>}
               </span>
               {w.approve_url && (
@@ -178,20 +172,26 @@ function WaitCard({ chat, agents }: { chat: HoChat; agents: HoAgent[] | null }) 
   );
 }
 
-export function HostowerThread({ hs }: { hs: Hostower }) {
+// onRetry 把没做成的那条再发一次；群聊里只再问那一个。
+export function HostowerThread({ hs, onRetry }: { hs: Hostower; onRetry?: (turn: HoTurn, r: HoReply) => void }) {
   const { chat, agents } = hs;
-  const many = (chat?.peers.length ?? 0) > 1;
+  const group = (chat?.peers.length ?? 0) > 1;
   const turns = useMemo(
     () =>
-      chat?.turns.map((x, i) => (
-        <div key={i} className="ho-turn">
-          <Said turn={x} />
-          {x.replies.map((r) => (
-            <Reply key={peerKey(r)} chat={chat} turn={i} r={r} agents={agents} named={many} />
-          ))}
-        </div>
-      )),
-    [chat, agents, many],
+      chat?.turns.map((x, i) => {
+        const sec = Date.parse(x.at) / 1000;
+        const last = i === chat.turns.length - 1 && !isBusy(chat) && !x.summary;
+        return (
+          <div key={i} className="turn">
+            {!x.auto && (i === 0 || sec - Date.parse(chat.turns[i - 1].at) / 1000 > 3600) && <time className="stamp">{stampOf(sec)}</time>}
+            <Said turn={x} at={i} />
+            {x.replies.map((r) => (
+              <Reply key={peerKey(r)} chat={chat} turn={i} r={r} agents={agents} group={group} onRetry={last && onRetry ? () => onRetry(x, r) : undefined} />
+            ))}
+          </div>
+        );
+      }),
+    [chat, agents, group, onRetry],
   );
   return (
     <>
@@ -199,7 +199,7 @@ export function HostowerThread({ hs }: { hs: Hostower }) {
       {hs.sending !== null && <UserMsg text={hs.sending} sending />}
       {chat && chat.waiting.length > 0 && <WaitCard chat={chat} agents={agents} />}
       {chat && hs.running && !chat.mine && (
-        <p className="ho-elsewhere">
+        <p className="ho-elsewhere" data-nofind>
           {t("这一条不是从 Aleph 发的，要停下来得到 Hostower 里停。")}
           {chat.url && (
             <a href={chat.url} target="_blank" rel="noopener noreferrer">
@@ -209,54 +209,5 @@ export function HostowerThread({ hs }: { hs: Hostower }) {
         </p>
       )}
     </>
-  );
-}
-
-// isOwn 是只跟一个助手聊、它又和直接连着的合并了的会话。
-export const isOwn = (peers: Peer[], agents: HoAgent[] | null) => peers.length === 1 && !!agents?.some((a) => a.own && samePeer(a, peers[0]));
-
-// whoLine 是一个会话跟谁聊的：一个就写名字和主机，几个就写有几个。
-// 和直接连着的合并了的，写它是在 Hostower 里聊的，好和 Aleph 自己的会话分清。
-export function whoLine(peers: Peer[], agents: HoAgent[] | null): string {
-  if (isOwn(peers, agents)) return `${peerName(peers[0], agents)} · Hostower`;
-  return peers.length === 1 ? `${peerName(peers[0], agents)} · ${peers[0].host}` : t("{n} 个助手", { n: peers.length });
-}
-
-// HostowerHead 是对话顶上那一行。标题在 Hostower 里改，这里只能打开那边。
-export function HostowerHead({ hs }: { hs: Hostower }) {
-  const [open, setOpen] = useState(false);
-  const c = hs.chat ?? hs.brief;
-  const title = c?.title || t("对话");
-  return (
-    <>
-      <div className="ho-head">
-        <h2 className="ellipsis" title={title}>
-          {title}
-        </h2>
-        {c && (
-          <p>
-            <HostowerLogo size={12} />
-            <span className="ellipsis">{whoLine(c.peers, hs.agents)}</span>
-          </p>
-        )}
-      </div>
-      {c && (
-        <button type="button" className="icon-btn" onClick={() => setOpen(true)} aria-label={t("“{name}”的更多操作", { name: title })} title={t("更多")} aria-haspopup="dialog">
-          <Ellipsis size={20} aria-hidden />
-        </button>
-      )}
-      {open && c && <HostowerSheet chat={c} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-
-// HostowerSheet 是这类会话的“更多”：改名和删除都在 Hostower 里做。
-export function HostowerSheet({ chat, onClose }: { chat: HoBrief | HoChat; onClose: () => void }) {
-  return (
-    <Sheet narrow title={chat.title || t("对话")} sub={t("会话存在 Hostower，改名和删除都在那边。")} onClose={onClose}>
-      <Acts>
-        <Act icon={ExternalLink} label={t("在 Hostower 上打开")} href={chat.url} onClick={onClose} />
-      </Acts>
-    </Sheet>
   );
 }

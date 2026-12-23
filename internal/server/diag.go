@@ -172,7 +172,7 @@ func (h *ho) checkLink(ctx context.Context) diagCheck {
 		return off("hostower_chats")
 	}
 	return timed(ctx, "hostower_chats", hoFail, func(ctx context.Context, d *diagCheck) error {
-		list, err := c.Chats(ctx)
+		list, _, err := c.Chats(ctx)
 		d.Facts["chats"] = len(list)
 		return err
 	})

@@ -38,6 +38,7 @@ type ho struct {
 	// 最近一次读到的主机状态，hostsTTL 内直接复用，免得每个打开的页面都去抓一次。
 	hosts []hostower.Host
 	files linkFiles // 会话里刚取来的文件，见 hostchats.go
+	team  team      // 直接连着的 Hermes 里有哪些智能体，见 hostbots.go
 }
 
 func newHO(o Options) *ho { return &ho{o: o} }
@@ -53,6 +54,7 @@ func (h *ho) reset() {
 	h.gen++
 	h.mu.Unlock()
 	h.files.clear()
+	h.team.set("", nil)
 }
 
 func (h *ho) demo() bool {
@@ -157,7 +159,7 @@ func (h *ho) connect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if next.ChatToken != "" && next.ChatToken != cur.ChatToken {
-		if _, err := c.Chats(ctx); err != nil {
+		if _, _, err := c.Chats(ctx); err != nil {
 			hoFail(w, err)
 			return
 		}

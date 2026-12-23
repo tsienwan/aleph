@@ -397,21 +397,23 @@ func TestHostsHidden(t *testing.T) {
 		t.Fatal("新装的、没连 Hostower 的默认不显示主机")
 	}
 	var calls atomic.Int32
-	pending := `{"requests":[{"id":"r1","state":"pending","intent":"重启","createdAt":"2026-12-23T00:00:00Z","targets":[{"host":"web-1"}]}]}`
+	chat := `{"id":"ch-1","title":"重启","waiting":[{"id":"r1","level":"L1"}]}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		if r.URL.Path == "/metrics" {
 			io.WriteString(w, "hostower_host_up{host=\"web-1\"} 1\n")
 			return
 		}
-		var in struct{ ID any }
-		json.NewDecoder(r.Body).Decode(&in)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": in.ID, "result": map[string]any{"content": []any{map[string]any{"type": "text", "text": pending}}}})
+		if r.URL.Path == "/chatlink/v1/chats/ch-1" {
+			io.WriteString(w, chat)
+			return
+		}
+		io.WriteString(w, `{"chats":[{"id":"ch-1","title":"重启","waiting":true}]}`)
 	}))
 	t.Cleanup(srv.Close)
 	verifyNow(h)
-	if rec := h.do("PUT", "/api/v1/settings/hostower", `{"url":"`+srv.URL+`","metrics_token":"m","mcp_token":"p"}`); rec.Code != http.StatusOK {
+	if rec := h.do("PUT", "/api/v1/settings/hostower", `{"url":"`+srv.URL+`","metrics_token":"m","chat_token":"p"}`); rec.Code != http.StatusOK {
 		t.Fatalf("连接 Hostower：%d %s", rec.Code, rec.Body)
 	}
 	if !shown() {
@@ -435,7 +437,7 @@ func TestHostsHidden(t *testing.T) {
 	if calls.Load() != before {
 		t.Fatal("收起来以后还在问 Hostower")
 	}
-	if h.st.Hostower().MCPToken != "p" {
+	if h.st.Hostower().ChatToken != "p" {
 		t.Fatal("连接要留着")
 	}
 	h.do("PUT", "/api/v1/settings/hosts", `{"on":true}`)
@@ -466,7 +468,7 @@ func TestHostsDisabled(t *testing.T) {
 	h := newHarness(t)
 	verifyNow(h)
 	h.st.Update(func(st *store.State) { // 禁用之前就连着的也一样不能用
-		st.Hosts, st.Hostower = true, store.Hostower{URL: srv.URL, MetricsToken: "mine", MCPToken: "p"}
+		st.Hosts, st.Hostower = true, store.Hostower{URL: srv.URL, MetricsToken: "mine", ChatToken: "p"}
 	})
 	h.st.DisableHosts()
 	before := calls.Load()

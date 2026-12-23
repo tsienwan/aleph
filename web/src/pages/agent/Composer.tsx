@@ -1,9 +1,9 @@
-import { ArrowUp, Brain, Clapperboard, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, AtSign, Brain, Clapperboard, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useLocation } from "react-router-dom";
 import type { AgentKind, Attachment, ModelOptions, ModelPick } from "../../api";
-import { BotFace } from "../../components/BotFace";
-import { BrandMark } from "../../components/BrandMark";
 import { PLATFORMS, platformName } from "../../draft";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
@@ -12,8 +12,11 @@ import { FilePick } from "../../components/FilePick";
 import { toast } from "../../components/Sheet";
 import { k, t, tError } from "../../i18n";
 import { MAX_TEXT, length } from "./hochat";
+import type { Member } from "./hochat";
 import { Group, Menu, Option } from "./Menu";
 import { EFFORTS, MAX_FILE, MAX_FILES, fileURL, isImage, size } from "./Messages";
+import { PersonFace } from "./PersonFace";
+import type { Person } from "./people";
 
 // 正在传或者传好了的附件。
 interface Upload {
@@ -50,16 +53,6 @@ function shortModel(m: string): string {
   return m.includes("/") ? m.slice(m.lastIndexOf("/") + 1) : m;
 }
 
-// 按现在几点打招呼。
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h >= 5 && h < 11) return t("早上好");
-  if (h >= 11 && h < 13) return t("中午好");
-  if (h >= 13 && h < 18) return t("下午好");
-  if (h >= 18 && h < 23) return t("晚上好");
-  return t("夜深了");
-}
-
 // 空对话里的几条建议：点了只是放进输入框，可以改完再发。
 const STARTERS = [
   { icon: Gauge, label: k("看看服务器状态"), text: k("看看我的服务器现在怎么样：CPU、内存、磁盘和流量。") },
@@ -68,44 +61,63 @@ const STARTERS = [
   { icon: ListChecks, label: k("整理成要点"), text: k("把下面这段文字整理成几条要点：") },
 ];
 
-// Welcome 是空对话的开场：标志、问候、几条建议，像 Claude、ChatGPT 那样不用一个大图标占地方。
-// remote 是经 Hostower 聊的助手：没有找片子的本事，也不能发文件。
-// bot 是智能体：放它的头像、名字和它负责什么；那几条找片子、写草稿的建议不一定归它管，就不放了。
-export function Welcome({ agent, bot, remote, onPick }: { agent: string; bot?: { face?: string; duty?: string }; remote: boolean; onPick: (text: string) => void }) {
-  if (bot)
-    return (
-      <div className="thread-empty bot-hello">
-        <BotFace face={bot.face} size={88} live follow />
-        <h3>{agent}</h3>
-        <p className="hello-sub">{bot.duty || t("想聊点什么，还是有件事要交给 {agent}？", { agent })}</p>
-        <p className="hello-note">{remote ? t("会话存在 Hostower，两边都能接着聊；要批准的事到 Hostower 里批准。") : t("可以发图片和文件；Agent 要做危险的事时会先停下来问你。")}</p>
-      </div>
-    );
+// Welcome 是新话题的开场：是谁、它负责什么。手机上顶上已经有大头像和名字，就不再放一遍（样式里管）。
+// 几条建议只给直接连着的和主机上的助手：智能体各有各的事，那几条不一定归它管。
+export function Welcome({ p, onPick }: { p: Person; onPick: (text: string) => void }) {
+  const far = !p.agent;
+  const bot = !!p.bot || !!p.peers[0]?.profile;
+  const group = p.peers.length > 1;
   return (
-    <div className="thread-empty">
-      <h3 className="hello">
-        <BrandMark size={34} />
-        <span>{greeting()}</span>
-      </h3>
-      <p className="hello-sub">{t("想聊点什么，还是有件事要交给 {agent}？", { agent })}</p>
-      <div className="starters">
-        {STARTERS.filter((s) => !remote || !s.own).map((s) => (
-          <button key={s.label} type="button" className="starter" onClick={() => onPick(t(s.text))}>
-            <s.icon size={16} strokeWidth={1.8} aria-hidden />
-            <span>{t(s.label)}</span>
-          </button>
-        ))}
-      </div>
-      <p className="hello-note">{remote ? t("会话存在 Hostower，两边都能接着聊；要批准的事到 Hostower 里批准。") : t("可以发图片和文件；Agent 要做危险的事时会先停下来问你。")}</p>
+    <div className="hello">
+      <PersonFace p={p} size={92} mood={p.online ? "idle" : "sleep"} follow />
+      <h3>{p.name}</h3>
+      <p className="hello-sub">{group ? t("你说一句大家都回答；输入 @ 选一个，就只有它回答。") : p.duty || t("想聊点什么，还是有件事要交给 {agent}？", { agent: p.name })}</p>
+      {!bot && !group && (
+        <div className="starters">
+          {STARTERS.filter((s) => !far || !s.own).map((s) => (
+            <button key={s.label} type="button" className="starter" onClick={() => onPick(t(s.text))}>
+              <s.icon size={16} strokeWidth={1.8} aria-hidden />
+              <span>{t(s.label)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="hello-note">{far ? t("会话存在 Hostower，两边都能接着聊；要批准的事到 Hostower 里批准。") : t("可以发图片和文件；Agent 要做危险的事时会先停下来问你。")}</p>
     </div>
   );
 }
 
+// ---------- 写了一半的话 ----------
+
+// 按话题记在这台设备上，切走再回来还在；只留最近写的，退出登录时一起清掉（offline.ts）。
+const DRAFTS = "aleph.chat.draft";
+const KEEP = 40;
+function drafts(): Record<string, string> {
+  try {
+    return (JSON.parse(localStorage.getItem(DRAFTS) ?? "{}") as Record<string, string>) ?? {};
+  } catch {
+    return {};
+  }
+}
+function keepDraft(id: string, text: string) {
+  const all = drafts();
+  if ((all[id] ?? "") === text) return;
+  delete all[id];
+  if (text.trim()) all[id] = text;
+  localStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-KEEP))));
+}
+
+// 没发出去的那条怎么放回现在开着的输入框：等的时候可能离开过这一页，再回来已经是另一个框了
+let takeBack: ((id: string, text: string) => boolean) | null = null;
+
 export function Composer({
+  id,
+  born,
+  hint,
   running,
   stopping,
   agent,
-  who,
+  members,
   remote,
   pick,
   options,
@@ -117,10 +129,13 @@ export function Composer({
   onDraft,
   stage,
 }: {
+  id: string; // 写了一半的话记在谁名下：话题的编号，新话题是“new:和谁”
+  born: string; // 刚从这里发出去的新话题：id 换成它时，框里正写着的留着
+  hint: string; // 框里的提示
   running: boolean;
   stopping: boolean;
   agent: AgentKind;
-  who?: ReactNode; // 选 Agent 的菜单；只有新对话能换
+  members?: Member[]; // 群聊里能点名的人
   remote?: ReactNode; // 经 Hostower 聊时换成这几个菜单；那边不收附件，也没有草稿
   pick: ModelPick;
   options: ModelOptions | null;
@@ -132,7 +147,7 @@ export function Composer({
   onDraft: (p: Platform | "") => void;
   stage?: ReactNode; // 站在输入框上沿的小葵（关掉时没有）
 }) {
-  const [text, setText] = useState(takeHandoff);
+  const [text, setText] = useState(() => [takeHandoff(), drafts()[id]].filter(Boolean).join("\n\n"));
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [drag, setDrag] = useState(false);
@@ -143,8 +158,45 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
+  // 换了话题：写着的记在原来那个名下，换上这个的。输入框一直是同一个，手机键盘不会收起来
+  const at = useRef(id);
+  const latest = useRef(text);
+  latest.current = text;
+  useLayoutEffect(() => {
+    const was = at.current;
+    if (was === id) return;
+    at.current = id;
+    if (id === born) return keepDraft(was, "");
+    keepDraft(was, latest.current);
+    setText([takeHandoff(), drafts()[id]].filter(Boolean).join("\n\n"));
+    setUploads([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  // 从小葵那里把问题带过来时已经在新对话里：id 没变，接在写着的前面
+  const { key: visit } = useLocation();
+  useLayoutEffect(() => {
+    const said = takeHandoff();
+    if (said) setText((s) => [said, s].filter(Boolean).join("\n\n"));
+  }, [visit]);
   useEffect(() => {
-    if (!seed) return;
+    const timer = window.setTimeout(() => keepDraft(at.current, text), 300);
+    return () => window.clearTimeout(timer);
+  }, [text, id]);
+  useEffect(() => () => keepDraft(at.current, latest.current), []);
+  useEffect(() => {
+    takeBack = (id, was) => {
+      if (at.current !== id) return false;
+      setText((now) => [was, now].filter((x) => x.trim()).join("\n\n"));
+      return true;
+    };
+    return () => {
+      takeBack = null;
+    };
+  }, []);
+  const seen = useRef(seed?.n); // 重新打开时不再填一次以前点过的，会盖掉存着的草稿
+  useEffect(() => {
+    if (!seed || seen.current === seed.n) return;
+    seen.current = seed.n;
     setText(seed.text);
     const el = box.current;
     if (el) {
@@ -154,11 +206,6 @@ export function Composer({
   }, [seed]);
 
   const away = !!remote;
-  const kept = away && uploads.length > 0;
-  useEffect(() => {
-    if (kept) toast.error(t("经 Hostower 聊时不能带附件。加好的文件先留着，换回来还在。"));
-  }, [kept]);
-
   const add = (list: FileList | File[]) => {
     if (away) return toast.error(t("经 Hostower 聊时不能带附件。"));
     const files = Array.from(list);
@@ -189,11 +236,59 @@ export function Composer({
     if (!canSend) return;
     haptic("tap");
     setBusy(true);
-    if (await onSend(text.trim(), ready)) {
-      setText((now) => (now === text ? "" : now)); // 等着的时候又写了别的，就留着
-      if (!away) setUploads([]);
+    const from = id;
+    const was = { text, uploads };
+    // 发出去就清空，接着写下一句；没发出去再放回来，等的时候又写了的接在后面。没开着这个话题就存成它的草稿
+    setText("");
+    setUploads([]);
+    if (!(await onSend(text.trim(), ready))) {
+      if (takeBack?.(from, was.text)) setUploads((now) => [...was.uploads, ...now]);
+      else keepDraft(from, [was.text, drafts()[from] ?? ""].filter((x) => x.trim()).join("\n\n"));
     }
     setBusy(false);
+  };
+
+  // 点名：光标前面是“@几个字”时列出成员
+  const [call, setCall] = useState<{ from: number; word: string } | null>(null);
+  const [pickAt, setPickAt] = useState(0);
+  const look = () => {
+    const el = box.current;
+    if (!members || !el) return;
+    const m = /(?:^|[^A-Za-z0-9._-])@([^\s@]*)$/.exec(el.value.slice(0, el.selectionStart));
+    const next = m ? { from: el.selectionStart - m[1].length - 1, word: m[1].toLowerCase() } : null;
+    setCall((o) => (o?.from === next?.from && o?.word === next?.word ? o : next));
+  };
+  const names = useMemo(() => {
+    if (!call || !members) return [];
+    // 名字已经打全的排在最前面，回车选的就是这个人，不会变成名字更长的那一个；只剩这个人时不用再选
+    const whole = (m: Member) => Number(m.label.toLowerCase() === call.word);
+    const list = members.filter((m) => m.label.toLowerCase().includes(call.word)).sort((a, b) => whole(b) - whole(a));
+    return list.length === 1 && whole(list[0]) ? [] : list;
+  }, [call, members]);
+  useEffect(() => setPickAt(0), [call?.word]);
+  const caret = (i: number) =>
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(i, i);
+      look();
+    });
+  const put = (m: Member) => {
+    const end = box.current!.selectionStart;
+    const head = `${text.slice(0, call!.from)}@${m.label} `;
+    setText(head + text.slice(end).replace(/^ /, ""));
+    setCall(null);
+    caret(head.length);
+  };
+  const atSign = () => {
+    const el = box.current!;
+    const i = el.selectionStart;
+    const add = i > 0 && !/\s$/.test(text.slice(0, i)) ? " @" : "@";
+    setText(text.slice(0, i) + add + text.slice(el.selectionEnd));
+    caret(i + add.length);
+  };
+  const place = () => {
+    const r = box.current!.closest(".composer")!.getBoundingClientRect();
+    return { left: r.left, bottom: window.innerHeight - r.top + 8, maxWidth: r.width, maxHeight: Math.min(300, r.top - 20) };
   };
 
   const all = options?.providers ?? [];
@@ -245,14 +340,31 @@ export function Composer({
           ))}
         </ul>
       )}
+      {names.length > 0 &&
+        createPortal(
+          <div className="at-pop" role="listbox" aria-label={t("点名")} style={place()}>
+            {names.map((m, i) => (
+              <button key={m.key} type="button" role="option" aria-selected={i === pickAt} className={i === pickAt ? "on" : ""} onPointerDown={(e) => e.preventDefault()} onPointerEnter={() => setPickAt(i)} onClick={() => put(m)}>
+                {m.face}
+                <span>{m.label}</span>
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
       <textarea
         ref={box}
         rows={1}
         value={text}
-        placeholder={t("给 Agent 发消息")}
-        aria-label={t("给 Agent 发消息")}
+        placeholder={hint}
+        aria-label={hint}
         enterKeyHint="send"
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          look();
+        }}
+        onSelect={look}
+        onBlur={() => setCall(null)}
         onPaste={(e) => {
           if (e.clipboardData.files.length) {
             e.preventDefault();
@@ -260,6 +372,14 @@ export function Composer({
           }
         }}
         onKeyDown={(e) => {
+          if (names.length && !e.nativeEvent.isComposing) {
+            const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? names.length - 1 : 0;
+            const yes = e.key === "Enter" || e.key === "Tab";
+            if (step || yes || e.key === "Escape") e.preventDefault();
+            if (step) return setPickAt((pickAt + step) % names.length);
+            if (yes) return put(names[pickAt]);
+            if (e.key === "Escape") return setCall(null);
+          }
           // 电脑上 Enter 发送、Shift+Enter 换行；手机上回车就是换行，用按钮发送。
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(hover: hover)").matches) {
             e.preventDefault();
@@ -280,10 +400,14 @@ export function Composer({
             <Paperclip size={18} aria-hidden />
           </FilePick>
         )}
-        {who}
+        {members && (
+          <button type="button" className="composer-tool" onClick={atSign} title={t("点名：@ 谁就只有谁回答")} aria-label={t("点名：@ 谁就只有谁回答")}>
+            <AtSign size={18} aria-hidden />
+          </button>
+        )}
         {remote ?? (
           <>
-            <Menu label={claw ? t("选择助手") : t("选择模型")} icon={<Sparkles size={14} aria-hidden />} value={modelName}>
+            <Menu label={claw ? t("选择助手") : t("选择模型")} icon={<Sparkles size={14} aria-hidden />} value={modelName} className={pick.model ? "" : "mpick-def"}>
               {(close) => (
                 <>
                   <Option
@@ -317,7 +441,7 @@ export function Composer({
               )}
             </Menu>
             {efforts.length > 0 && (
-              <Menu label={t("思考强度")} icon={<Brain size={14} aria-hidden />} value={t(EFFORTS[pick.effort ?? ""] ?? EFFORTS[""])}>
+              <Menu label={t("思考强度")} icon={<Brain size={14} aria-hidden />} value={t(EFFORTS[pick.effort ?? ""] ?? EFFORTS[""])} className={pick.effort ? "" : "mpick-def"}>
                 {(close) =>
                   ["", ...efforts].map((v) => (
                     <Option

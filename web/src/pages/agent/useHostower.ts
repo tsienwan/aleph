@@ -3,17 +3,18 @@ import { get, send as post } from "../../api";
 import type { HoAgent, HoBrief, HoChat, HoModels, ModelPick, Peer } from "../../api";
 import type { Cue } from "../../companion/sunny";
 import { toast } from "../../components/Sheet";
+import { t } from "../../i18n";
 import { netBack } from "../../net";
-import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, outcome, parsePeer, peerKey, peerQuery, pollDelay, samePeer, stateKind } from "./hochat";
+import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, outcome, peerKey, peerQuery, pollDelay, samePeer, stateKind } from "./hochat";
 import type { Choices } from "./hochat";
 
-// useHostower 管 Hostower 那边的会话：列表、开着的这一个、发送、停下，还有新对话选了哪个助手、用什么模型。
+// Hostower 那边的会话：useHoList 管会话列表和有哪些助手，useHoChat 管开着的这一个（或者正要开的新话题）、发送、停下、用什么模型。
 // 会话只在 Hostower，没有事件流：没答完时隔几秒问一次，页面看不见时不问，回到前台马上问。
 // 每个请求记着是为哪个会话、第几个发出的：已经换了会话、或者后发的先回来了，旧的结果就丢掉。
 
-const PEER_KEY = "aleph.chat.peer";
 const pickKey = (k: string) => `aleph.chat.model.h.${k}`;
 const visible = () => document.visibilityState === "visible";
+const none: Peer[] = [];
 
 function savedPick(k: string): ModelPick {
   try {
@@ -23,74 +24,120 @@ function savedPick(k: string): ModelPick {
   }
 }
 
-export type Hostower = ReturnType<typeof useHostower>;
+// lostNote 是发出后去看别的了、结果没发出去时说的话：写的字放回了输入框，附件和“再试一次”的没有。
+export const lostNote = (why: string, retry: boolean, files: boolean) =>
+  retry ? t("刚才那条没有发出去。{why}", { why }) : files ? t("刚才那条没有发出去，附件要重新加。{why}", { why }) : t("刚才那条没有发出去，已经放回输入框。{why}", { why });
 
-// alone 是一个直接连在 Aleph 上的 Agent 都没有：新对话就用 Hostower 上的。
-export function useHostower(on: boolean, alone: boolean, current: string | null, open: (key: string) => void) {
-  const id = on ? hoID(current) : null;
+export type HoList = ReturnType<typeof useHoList>;
+export type Hostower = ReturnType<typeof useHoChat>;
+
+export function useHoList(on: boolean) {
   const [list, setList] = useState<HoBrief[] | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [agents, setAgents] = useState<HoAgent[] | null>(null);
-  const [newBot, setNewBot] = useState<string | null>(null); // 在 Hostower 里新建智能体的地址；那边没有能放它的 Hermes 就没有
-  const [got, setGot] = useState<HoChat | null>(null);
-  const [failed, setFailed] = useState<{ at: string | null; text: string; read?: boolean } | null>(null); // read：是读会话时出的错，再读到就收起来
-  const [sending, setSending] = useState<{ at: string | null; text: string } | null>(null);
-  const [stopping, setStopping] = useState(false);
-  const [cue, setCue] = useState<{ c: Cue; n: number } | null>(null);
+  const [agentsTrouble, setAgentsTrouble] = useState<string | null>(null); // 只有助手名单没读到
+  const [groups, setGroups] = useState<Record<string, string>>({}); // 起过的群名：成员的 linkKey 排好序用 + 连起来 → 名字
+  const [names, setNames] = useState(false); // 那边的版本让不让这里改会话和群的名字
+  const [maker, setMaker] = useState<{ here: boolean; url: string } | null>(null); // 能不能新建智能体：here 是直接在这里建，不然只能去 url；没有能放它的 Hermes 就是 null
 
-  const here = useRef(current); // 现在开着的是哪个
-  const last = useRef<HoChat | null>(null); // 最后拿到的那一份，给定时器看
-  const asked = useRef(0);
-  const taken = useRef(0);
-  const again = useRef<(() => void) | null>(null); // 刚发出一条，从头开始问
-  useEffect(() => {
-    here.current = current;
-    setFailed(null);
-  }, [current]);
-
-  // ---------- 列表和助手 ----------
   const listAsked = useRef(0);
-  const loadList = useCallback(() => {
+  const load = useCallback(() => {
     const me = ++listAsked.current;
-    get<{ chats: HoBrief[] }>("/hostower/chats").then(
+    get<{ chats: HoBrief[]; groups: Record<string, string> }>("/hostower/chats").then(
       (d) => {
         if (me !== listAsked.current) return;
         setList(d.chats);
+        setGroups(d.groups);
         setTrouble(null);
       },
       (e: Error) => me === listAsked.current && setTrouble(e.message),
     );
   }, []);
-  const loadAgents = useCallback(() => {
-    get<{ agents: HoAgent[]; new_bot?: string }>("/hostower/agents").then(
-      (d) => {
-        setNewBot(d.new_bot ?? null);
-        setAgents([...d.agents].sort((a, b) => Number(b.online) - Number(a.online) || Number(b.lead) - Number(a.lead)));
-      },
-      () => null, // 读不到时列表顶上已经说了原因
-    );
-  }, []);
-  const fresh = current === "new";
+  const loadAgents = useCallback(
+    () =>
+      get<{ agents: HoAgent[]; names: boolean; new_bot?: string; new_bots?: boolean }>("/hostower/agents").then(
+        (d) => {
+          setNames(d.names);
+          setMaker(d.new_bot ? { here: !!d.new_bots, url: d.new_bot } : null);
+          setAgents([...d.agents].sort((a, b) => Number(b.online) - Number(a.online) || Number(b.lead) - Number(a.lead)));
+          setAgentsTrouble(null);
+          return d.agents;
+        },
+        (e: Error) => {
+          setAgentsTrouble(e.message);
+          return null;
+        },
+      ),
+    [],
+  );
+  // 助手会上线、下线，也可能刚在 Hostower 里改了名字：回到前台时都再读一次。定时工作到点自己会发，会话列表也一样
   useEffect(() => {
     if (!on) return;
-    loadList();
-    window.addEventListener(netBack, loadList);
-    return () => window.removeEventListener(netBack, loadList);
-  }, [on, loadList]);
-  useEffect(() => {
-    if (!on) return;
-    loadAgents(); // 开新对话时再读一次：助手可能刚上线
-    if (!fresh) return;
-    const back = () => visible() && loadAgents(); // 去 Hostower 新建了智能体再回来，马上就能选
+    const both = () => {
+      load();
+      loadAgents();
+    };
+    const back = () => visible() && both();
+    both();
+    window.addEventListener(netBack, both);
     document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, [on, fresh, loadAgents]);
+    return () => {
+      window.removeEventListener(netBack, both);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [on, load, loadAgents]);
   const waiting = !!list?.some((x) => x.open.length > 0);
   useEffect(() => {
     if (!on || !waiting) return;
-    const timer = window.setInterval(() => visible() && loadList(), 10_000);
+    const timer = window.setInterval(() => visible() && load(), 10_000);
     return () => window.clearInterval(timer);
-  }, [on, waiting, loadList]);
+  }, [on, waiting, load]);
+
+  // merge 把 Hostower 里的这个助手和直接连着的合并，或者分开
+  const merge = (p: Peer, own: boolean) =>
+    post("PUT", "/hostower/agents/own", { host: p.host, kind: p.kind, on: own }).then(
+      () => {
+        loadAgents();
+        return true;
+      },
+      (e: Error) => {
+        toast.error(e.message);
+        return false;
+      },
+    );
+  // nameGroup 给群起名或改名；空的是回到写成员的名字
+  const nameGroup = useCallback(
+    async (peers: Peer[], name: string) => {
+      await post("PUT", "/hostower/groups", { peers: peers.map(peerQuery), name });
+      load();
+    },
+    [load],
+  );
+  return { on, list, groups, names, trouble: trouble ?? agentsTrouble, agents, maker, load, loadAgents, merge, nameGroup };
+}
+
+// fresh 是正要开的新话题里有谁（空的是这个话题不经 Hostower）。
+export function useHoChat({ on, agents, load: loadList, list }: HoList, current: string | null, fresh: Peer[], open: (key: string) => void) {
+  const id = on ? hoID(current) : null;
+  const spot = current === "new" ? `new ${fresh.map(peerKey).join("+")}` : current; // 和不同的人开新话题，出的错、正在发的那条各是各的
+  const [got, setGot] = useState<HoChat | null>(null);
+  const [failed, setFailed] = useState<{ at: string | null; text: string; read?: boolean } | null>(null); // read：是读会话时出的错，再读到就收起来
+  const [sending, setSending] = useState<{ at: string | null; text: string; n: number } | null>(null); // n 是发的时候已经有几轮
+  const [stopping, setStopping] = useState(false);
+  const [cue, setCue] = useState<{ c: Cue; n: number } | null>(null);
+
+  const here = useRef<string | null | undefined>(spot); // 现在开着的是哪个；离开这一页以后哪个都不是
+  const last = useRef<HoChat | null>(null); // 最后拿到的那一份，给定时器看
+  const asked = useRef(0);
+  const taken = useRef(0);
+  const again = useRef<(() => void) | null>(null); // 刚发出一条，从头开始问
+  useEffect(() => {
+    here.current = spot;
+    setFailed(null);
+    return () => {
+      here.current = undefined;
+    };
+  }, [spot]);
 
   // ---------- 开着的会话 ----------
   const take = useCallback(
@@ -152,26 +199,14 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
   }, [id, take]);
   // 离开以后不留着：再打开要重新读，别的地方可能又说了几句
   useEffect(() => {
-    if (id || fresh) return;
+    if (id || current === "new") return;
     last.current = null;
     setGot(null);
-  }, [id, fresh]);
+  }, [id, current]);
   const chat = got && got.id === id ? got : null;
 
-  // ---------- 新对话选的助手 ----------
-  const [picked, setPicked] = useState<Peer | null>(() => parsePeer(localStorage.getItem(PEER_KEY)));
-  const setPeer = useCallback((p: Peer | null) => {
-    setPicked(p && { ...peerQuery(p), name: p.name, face: p.face });
-    if (p) localStorage.setItem(PEER_KEY, peerKey(p));
-    else localStorage.removeItem(PEER_KEY);
-  }, []);
-  const online = agents?.filter((a) => a.online && !a.own); // 合并了的就用直接连着的那个，不再经 Hostower 开新对话
-  // 用上次选的；它不在了或者不在线就不用，没有别的可选时用第一个在线的
-  const kept = picked && (online ? online.find((a) => samePeer(a, picked)) : picked);
-  const peer: Peer | null = (on && (kept || (alone && online?.[0]))) || null;
-
   // ---------- 模型、思考强度、改文件 ----------
-  const peers = useMemo(() => (chat ? chat.peers : fresh && peer ? [peer] : []), [chat, fresh, peer]);
+  const peers = chat ? chat.peers : id ? none : fresh;
   const names = peers.map(peerKey).join("\n");
   const [models, setModels] = useState<Record<string, HoModels>>({});
   useEffect(() => {
@@ -191,9 +226,9 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     const all = peers.map((p) => models[peerKey(p)]);
     return all.length > 0 && all.every(Boolean) ? choicesOf(all) : null;
   }, [peers, models]);
-  const key = chat ? chat.id : peers[0] ? peerKey(peers[0]) : "";
+  const key = chat ? chat.id : peers.map(peerKey).sort().join("+");
   const [picks, setPicks] = useState<Record<string, ModelPick>>({});
-  const [writeFor, setWriteFor] = useState(""); // 放开了改文件的是哪个会话（或新对话选的哪个助手）；换到别的就又是只读
+  const [writeFor, setWriteFor] = useState(""); // 放开了改文件的是哪个会话（或正要和谁开新话题）；换到别的就又是只读
   useEffect(() => {
     setWriteFor((k) => (current === hoKey(k) ? k : "")); // 离开会话再回来也从只读开始
   }, [current]);
@@ -207,15 +242,16 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
   const write = canWrite && writeFor === key;
 
   // ---------- 发送和停下 ----------
-  const send = async (text: string): Promise<boolean> => {
-    const from = current;
+  // to 是群聊里只要哪几个回答
+  const send = async (text: string, to?: Peer[], retry = false): Promise<boolean> => {
+    const from = spot;
     const me = ++asked.current;
     setFailed(null);
-    setSending({ at: from, text });
+    setSending({ at: from, text, n: chat?.turns.length ?? 0 });
     // 模型清单还没读到时照原来选的发，由 Hostower 判断能不能用；读到了就只发现在能选的
     const p = choices === null ? { provider: raw.provider ?? "", model: raw.model ?? "", effort: raw.effort ?? "" } : pick;
     try {
-      const d = await post<{ chat: HoChat; warning?: string }>("POST", "/hostower/chats", { ...(id ? { chat: id } : { agents: peers.map(peerQuery) }), text, write, provider: p.provider, model: p.model, effort: p.effort });
+      const d = await post<{ chat: HoChat; warning?: string }>("POST", "/hostower/chats", { ...(id ? { chat: id } : { agents: peers.map(peerQuery) }), text, write, provider: p.provider, model: p.model, effort: p.effort, ...(to && { to: to.map(peerQuery) }) });
       if (d.warning) toast.error(d.warning);
       loadList();
       if (here.current !== from) return true; // 等的时候已经去看别的了
@@ -226,9 +262,10 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
       open(hoKey(d.chat.id));
       return true;
     } catch (e) {
+      if (here.current !== from) return toast.error(lostNote((e as Error).message, retry, false)), false; // 出的错写在那个会话里，现在看不到
       setFailed({ at: from, text: (e as Error).message });
       setCue({ c: "failed", n: Date.now() });
-      if (here.current === from) again.current?.(); // 可能其实发出去了，或者别处正在问：再读一次
+      again.current?.(); // 可能其实发出去了，或者别处正在问：再读一次
       return false;
     } finally {
       setSending((x) => (x?.at === from ? null : x));
@@ -240,40 +277,28 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     setStopping(true);
     try {
       const d = await post<{ chat: HoChat }>("POST", `/hostower/chats/${encodeURIComponent(id)}/stop`);
-      if (here.current === current) take(me, d.chat);
+      if (here.current === spot) take(me, d.chat);
     } catch (e) {
-      setFailed({ at: current, text: (e as Error).message });
+      setFailed({ at: spot, text: (e as Error).message });
     } finally {
       setStopping(false);
     }
   };
 
-  // merge 把 Hostower 里的这个助手和直接连着的合并，或者分开
-  const merge = (p: Peer, on: boolean) =>
-    post("PUT", "/hostower/agents/own", { host: p.host, kind: p.kind, on }).then(
-      () => {
-        setAgents((l) => l && l.map((a) => (a.kind === p.kind ? { ...a, own: on && a.host === p.host } : a)));
-        return true;
-      },
-      (e: Error) => {
-        toast.error(e.message);
-        return false;
-      },
-    );
-
   const running = isBusy(chat);
+  // 发送还没回来时重新读过（换走再换回来、切到后台再回来）：会话里已经有这一条，就不再画一遍
+  const inIt = !!sending && !!chat?.turns.slice(sending.n).some((x) => !x.auto && x.text.trim() === sending.text.trim());
+  // renamed：给开着的会话改好名了
+  const renamed = (title: string) => {
+    setGot((c) => (c && c.id === id ? { ...c, title } : c));
+    loadList();
+  };
   return {
-    on,
-    list,
-    trouble,
+    renamed,
     agents,
-    newBot,
     brief: list?.find((x) => x.id === id) ?? null, // 内容还没取回来时，标题先用列表里的
     chat,
     id,
-    peer,
-    setPeer,
-    merge,
     peers,
     choices,
     pick,
@@ -281,8 +306,8 @@ export function useHostower(on: boolean, alone: boolean, current: string | null,
     canWrite,
     write,
     setWrite: (v: boolean) => setWriteFor(v ? key : ""),
-    error: failed && failed.at === current ? failed.text : null,
-    sending: sending && sending.at === current ? sending.text : null,
+    error: failed && failed.at === spot ? failed.text : null,
+    sending: sending && sending.at === spot && !inIt ? sending.text : null,
     running,
     asking: !!chat?.turns.at(-1)?.replies.some((r) => stateKind(r.state) === "wait"),
     stopping,

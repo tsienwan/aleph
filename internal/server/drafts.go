@@ -235,18 +235,20 @@ func (c *chat) updateDraft(w http.ResponseWriter, r *http.Request) {
 
 // confirmDraft 是你确认发布：把草稿原样发回给原来那个对话里的 Agent，让它发布。
 // 页面送来的 ver 必须和草稿现在的内容指纹一致，免得确认的是另一个页面上改之前的样子。
+// 已经交给 Agent 一次的，要带着 again 才再发：那一轮中途断了时用；没刷新的旧页面不会带，不会重发。
 func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 	d, ok := c.draftOf(w, r)
 	if !ok {
 		return
 	}
 	var in struct {
-		Ver string `json:"ver"`
+		Ver   string `json:"ver"`
+		Again bool   `json:"again"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if d.Status != "draft" {
+	if d.Status != "draft" && !(d.Status == "confirmed" && in.Again) {
 		writeErr(w, http.StatusConflict, "draft_not_editable", "这份草稿已经确认过了。")
 		return
 	}

@@ -62,84 +62,10 @@
   list-style: none;
 }
 
-.chats-new {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 44px;
-  margin-bottom: 10px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--chip);
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.chats-new:active {
-  background: var(--chip-2);
-}
-
 /* 一行是一个圆角块，行和行之间留缝：选中和按下的底色各是各的，不连成一片 */
 .chats ul {
   display: grid;
   gap: 4px;
-}
-
-.chats-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  margin: 0 -10px;
-  border-radius: 14px;
-  transition: background 0.15s var(--ease);
-}
-
-.chats-item {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-  min-height: 58px;
-  align-content: center;
-  padding: 8px 0 8px 14px;
-  border: 0;
-  border-radius: inherit;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.chats-row:has(.chats-item:active) {
-  background: var(--chip);
-}
-
-.chats-name {
-  font-size: 15.5px;
-  line-height: 1.4;
-}
-
-.chats-sub {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  color: var(--dim);
-  font-size: 12.5px;
-  line-height: 1.4;
-}
-
-.chats-sub > svg {
-  flex: none;
-}
-
-.chats-wait {
-  color: var(--warn);
 }
 
 /* Hostower 的会话没读到：一行小字，不占大块地方，自己的会话照常列在下面 */
@@ -162,38 +88,6 @@
 .chats-trouble a {
   color: var(--acc-text);
   white-space: nowrap;
-}
-
-.chats-more {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  margin-right: 4px;
-  color: var(--dim);
-}
-
-/* 选中的：底色、左边一道短竖线、标题加粗 */
-.chats-on {
-  position: relative;
-  background: var(--chip);
-}
-
-.chats-on::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  width: 3px;
-  height: 20px;
-  border-radius: 3px;
-  background: var(--text);
-}
-
-.chats-on .chats-name {
-  font-weight: 650;
-}
-
-.chats-hint {
-  padding: 12px 4px;
 }
 
 .spin {
@@ -223,43 +117,6 @@
   }
 }
 
-/* 对话的标题行 */
-.agent-head {
-  position: sticky;
-  top: calc(var(--topbar) + var(--safe-t));
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: -8px calc(-1 * var(--gutter)) 4px;
-  padding: 6px calc(var(--gutter) - 6px);
-  background: var(--bg);
-  transition: top 0.25s var(--ease);
-}
-
-/* 顶栏收起时标题贴到最上面；上面状态栏那一截也盖住，字不会从后面透出来 */
-:root[data-topbar="hidden"] .agent-head {
-  top: var(--safe-t);
-}
-
-.agent-head::before {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 100%;
-  left: 0;
-  height: var(--safe-t);
-  background: inherit;
-}
-
-.agent-head h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-}
-
 /* 消息：参照 Claude 的排版——你说的话是右边一个浅色气泡，Agent 的回答不加框、左边一个小标记，正文行距宽一些 */
 .thread {
   display: flex;
@@ -267,37 +124,6 @@
   flex-direction: column;
   gap: 26px;
   padding: 8px 0 20px;
-}
-
-.thread-empty {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  margin: auto 0;
-  padding: 40px 16px;
-  color: var(--dim);
-  text-align: center;
-}
-
-.thread-empty p {
-  margin: 0;
-}
-
-.thread-empty p:first-of-type {
-  color: var(--text);
-  font-size: 17px;
-  font-weight: 600;
-}
-
-.thread-mark {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  margin-bottom: 6px;
-  border-radius: 14px;
-  background: var(--acc-soft);
-  color: var(--acc-text);
 }
 
 .msg {
@@ -377,53 +203,6 @@
   font-size: 12px;
 }
 
-.msg-agent {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 12px;
-  font-size: 15.5px;
-  line-height: 1.7;
-}
-
-.msg-avatar {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: var(--acc-soft);
-  color: var(--acc-text);
-}
-
-.msg-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  min-width: 0;
-  padding-top: 2px;
-}
-
-.msg-note {
-  margin: 0;
-  color: var(--dim);
-  font-size: 13px;
-}
-
-.msg-error {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--red) 14%, transparent);
-  color: var(--text);
-  font-size: 13px;
-}
-
-.msg-actions {
-  display: flex;
-  gap: 4px;
-  margin-top: -4px;
-}
-
 /* 复制按钮：代码框右上角和回答下面都用它 */
 .copy-btn {
   display: inline-flex;
@@ -492,41 +271,6 @@
     opacity: 1;
     transform: translateY(-3px);
   }
-}
-
-/* 思考过程：一行可以点开的标题，展开后是左边一道竖线的浅色文字 */
-.think-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--dim);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.think-head:hover {
-  color: var(--text);
-}
-
-.think-chev {
-  transition: transform 0.15s;
-}
-
-.think-open .think-chev {
-  transform: rotate(90deg);
-}
-
-.think-live {
-  background: linear-gradient(90deg, var(--dim) 0%, var(--text) 50%, var(--dim) 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 1.6s linear infinite;
 }
 
 @keyframes shimmer {
@@ -945,17 +689,15 @@
   margin-top: auto;
   padding: 10px 10px 8px;
   border-radius: 24px;
-  background: color-mix(in srgb, var(--pop) 92%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow:
-    0 8px 28px rgba(0, 0, 0, 0.22),
-    inset 0 0 0 1px var(--line);
+  background: var(--glass-2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: var(--glass-rim);
 }
 
 .composer-drag {
   box-shadow:
-    0 8px 28px rgba(0, 0, 0, 0.22),
+    var(--glass-rim),
     inset 0 0 0 2px var(--acc-text);
 }
 
@@ -1107,9 +849,7 @@
   padding: 6px;
   border-radius: 16px;
   background: var(--pop);
-  box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.3),
-    inset 0 0 0 1px var(--line);
+  box-shadow: var(--glass-rim), var(--glass-lift);
 }
 
 /* 分组只靠一行小标题和留白，不画线；标题和选项的名字从同一条线开始 */
@@ -1221,43 +961,10 @@
   white-space: nowrap;
 }
 
-/* 选 Agent：每项带标志，两行字，比选模型的高一点 */
-.mpick-who .mpick-menu {
-  min-width: 268px;
-}
-
 .mpick-opt:has(> .set-tile) {
   gap: 12px;
   min-height: 52px;
   padding-block: 8px;
-}
-
-.mpick-who .mpick-opt:not(.mpick-act) .mpick-opt-text > span {
-  font-weight: 600;
-}
-
-/* 最下面要做的一件事：和选项隔一条线；选项多得要滚时它停在底边，一直看得见 */
-.mpick-opt + .mpick-act {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  margin-top: 13px;
-  background: var(--pop);
-  box-shadow:
-    0 -7px 0 var(--pop),
-    0 8px 0 var(--pop);
-}
-
-.mpick-opt + .mpick-act:hover:not(:disabled) {
-  background: linear-gradient(var(--chip), var(--chip)) var(--pop);
-}
-
-.mpick-opt + .mpick-act::before {
-  content: "";
-  position: absolute;
-  inset: -7px 10px auto;
-  height: 1px;
-  background: var(--line);
 }
 
 /* 手机上在底部弹窗里：标题不动，只有选项滚；行高够手指点，按服务商分组 */
@@ -1303,10 +1010,6 @@
 .mpick-sheet .mpick-hint {
   margin: 12px var(--row-pad) 4px;
   font-size: 13px;
-}
-
-.mpick-sheet .mpick-act::before {
-  inset-inline: var(--row-pad);
 }
 
 @media (max-width: 520px) {
@@ -1414,12 +1117,13 @@
   .agent-side,
   .agent-in .agent-side {
     position: sticky;
-    top: calc(var(--topbar) + var(--safe-t) + 12px);
+    top: calc(var(--topbar) + var(--safe-t) + 16px);
     display: block;
     justify-self: end;
-    width: 280px;
-    margin-right: 32px;
-    max-height: calc(100dvh - var(--topbar) - var(--safe-t) - 24px);
+    width: 292px;
+    margin-right: 26px;
+    padding: 4px 6px; /* 自己会滚，按钮的细边伸到外面一点，别被裁掉 */
+    max-height: calc(100dvh - var(--topbar) - var(--safe-t) - 32px);
     overflow-y: auto;
   }
 
@@ -1443,87 +1147,10 @@
     gap: 8px;
     color: var(--dim);
   }
-
-  .agent-back {
-    display: none;
-  }
-
-  .agent-head,
-  :root[data-topbar="hidden"] .agent-head {
-    top: calc(var(--topbar) + var(--safe-t));
-    margin: -6px 0 4px;
-    padding: 10px 0;
-  }
-
-  .agent-head h2 {
-    font-size: 20px;
-  }
-
-  .chats-row {
-    margin: 0;
-    border-radius: 12px;
-  }
-
-  .chats-item {
-    min-height: 52px;
-    padding-left: 14px;
-  }
-
-  .chats-name {
-    font-size: 14px;
-  }
-
-  .chats-sub {
-    font-size: 12px;
-  }
-
-  .chats-more {
-    width: 32px;
-    height: 32px;
-    margin-right: 8px;
-  }
-
-  .chats-row:not(.chats-on):hover {
-    background: color-mix(in srgb, var(--chip) 60%, transparent);
-  }
-
-  /* 有鼠标时，“更多”移到那一行上才显出来；选中的那行一直在 */
-  @media (hover: hover) {
-    .chats-row:not(:hover, :focus-within, .chats-on) .chats-more {
-      opacity: 0;
-    }
-  }
-
-  .msg-agent {
-    font-size: 16px;
-  }
-
-  /* 电脑上输入框是实色的，外面一圈页面底色，滚动的内容不会从它后面透出来 */
-  .composer {
-    background: var(--pop);
-    box-shadow:
-      0 0 0 20px var(--bg),
-      0 8px 28px 20px var(--bg),
-      inset 0 0 0 1px var(--line);
-  }
-
-  .composer-drag {
-    box-shadow:
-      0 0 0 20px var(--bg),
-      inset 0 0 0 2px var(--acc-text);
-  }
 }
 
 /* 窄屏：回答不留头像那一栏，省出宽度 */
 @media (max-width: 520px) {
-  .msg-agent {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .msg-avatar {
-    display: none;
-  }
 
   .approval {
     margin-left: 0;
@@ -1546,8 +1173,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .spin,
-  .typing span,
-  .think-live {
+  .typing span {
     animation: none;
   }
 }
@@ -1564,15 +1190,34 @@
   overflow-wrap: anywhere;
 }
 
-/* 顶栏的返回键：不在页签里的页面才有。手机上它取代左上角的品牌标志，电脑上排在侧栏开关后面。 */
-.top-back {
-  margin-left: -6px;
+/* 返回键（components/Back.tsx）：手机上取代左上角的品牌标志；电脑上是内容最上面的一块，和内容左边对齐 */
+.page-back {
+  display: none;
 }
 
 @media (max-width: 899.98px) {
-  .brand-back,
-  .brand-back-mobile {
+  .brand-back {
     display: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .top-back {
+    display: none;
+  }
+
+  .page-back {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    width: fit-content;
+    height: 36px;
+    margin: 0 0 14px;
+    padding: 0 16px 0 9px;
+    border-radius: 18px;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 550;
   }
 }
 

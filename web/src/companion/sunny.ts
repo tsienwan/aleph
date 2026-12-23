@@ -74,6 +74,7 @@ export type Mood = "idle" | "think" | "talk" | "tool" | "ask" | "wait";
 export type Cue = "done" | "ok" | "failed" | "stopped";
 // 在别的页面时的样子：站着 | 坐在小窗上沿 | 陪你看上面（左边）的画面 | 从屏幕左右边探出半个头 | 被拎着
 export type Form = "stand" | "sit" | "watch" | "edge-left" | "edge-right" | "held";
+const SHORT = 480; // 能看的地方比这还矮：她站在输入框上会把正文全占掉（14-sunny.css 里的留白也按这个收）
 const FREE_GROUND = 44; // 自己那块小画布里，脚底离画布底边多高
 // 被拎着时按钟摆摆：手指在后领上方。
 const HANG = 0.95; // 挂点离脚底（身高的比例）
@@ -268,8 +269,9 @@ export class Sunny {
     this.mo2 = new MutationObserver(this.onHide);
   }
 
-  /** dock 站到一个输入框上；null 是离开输入框，回到自己的小画布里。画布节点由外面搬，搬完再叫这个。 */
-  dock(composer: HTMLElement | null) {
+  /** dock 站到一个输入框上；null 是离开输入框，回到自己的小画布里。画布节点由外面搬，搬完再叫这个。
+   *  at 是从手里放下来的时候落在输入框的哪里；不给就站在左边。 */
+  dock(composer: HTMLElement | null, at?: number) {
     const prev = this.composer;
     if (prev !== composer) {
       prev?.removeEventListener("focusin", this.onViewport);
@@ -290,14 +292,17 @@ export class Sunny {
     this.away = this.hidden = false;
     this.host.classList.remove("sunny-away", "sunny-hide");
     this.dropT = this.drop = 0;
+    this.down = null;
+    if (this.form === "held") this.landed();
     this.form = "stand";
     this.rollT = this.roll = this.yawT = 0;
     if (composer) this.mood = "idle";
     this.resize();
-    this.X = this.homeX();
-    if (this.mixer) this.perform(async () => this.play("idle", 0));
+    this.X = at === undefined ? this.homeX() : Math.min(Math.max(at, this.homeX()), Math.max(this.homeX(), this.rightX()));
+    if (this.mixer) this.perform(async (g) => (at === undefined || this.calm ? this.play("idle", 0) : this.once("land", 0.08, g)));
     this.touched();
     this.onHide();
+    this.onViewport();
     this.wake();
     if (this.body) this.redraw();
   }
@@ -316,6 +321,10 @@ export class Sunny {
 
   get height() {
     return this.CH;
+  }
+  /** at 她站在画布的哪里（离左边多远）。 */
+  get at() {
+    return this.X;
   }
   get size() {
     return { w: this.W, h: this.H, ground: this.ground };
@@ -590,7 +599,7 @@ export class Sunny {
       case "wait":
         this.perform(async () => {
           this.play("idle", 0.32);
-        });
+        }, this.peeking); // 探着头时脸照样朝屏幕里
         break;
     }
   }
@@ -960,9 +969,12 @@ export class Sunny {
   peek(f: "edge-left" | "edge-right") {
     return PEEK[f].into;
   }
-  /** snap：不用慢慢歪过去，直接到位。 */
+  /** snap：不用慢慢歪过去、转过去，直接到位。 */
   snap() {
     this.roll = this.rollT;
+    if (this.form !== "edge-left" && this.form !== "edge-right") return;
+    this.yaw = this.yawT = PEEK[this.form].yaw * RAD;
+    this.yawV = 0;
   }
   /** 陪你看的时候朝哪边转（弧度，负的是她往屏幕左边看）、抬多少头。 */
   private watchYaw = -0.42;
@@ -1065,12 +1077,12 @@ export class Sunny {
     if (this.visible) this.touched(); // 切出去一会儿再回来，不要马上打哈欠
     this.wake();
   };
-  // 手机键盘弹起来、屏幕上只剩一小块时先让开（淡出、不画），键盘收起再回来
+  // 手机键盘弹起来、横着拿，屏幕上只剩一小块时先让开（淡出、不画），键盘收起、转回来再出来
   private onViewport = () => {
     const vv = window.visualViewport;
     if (!this.composer) return;
     const typing = document.activeElement?.tagName === "TEXTAREA" && this.composer.contains(document.activeElement);
-    const away = !!vv && vv.height < 480 && typing;
+    const away = !!vv && vv.height < SHORT && (typing || window.innerHeight < SHORT);
     if (away === this.away) return;
     this.away = away;
     if (away) this.chat.cancel();
@@ -1086,7 +1098,12 @@ export class Sunny {
     const box = this.composer;
     if (!box) return;
     const doc = document.documentElement;
-    const reading = doc.scrollHeight - (window.innerHeight + window.scrollY) > 240; // 往上翻看历史：她会压在正文上
+    const up = doc.scrollHeight - (window.innerHeight + window.scrollY);
+    const reading = up > 240; // 往上翻看历史：她会压在正文上
+    // 往上翻一点、正文到她身后了：那块能拎的不接收点击，链接和按钮照样点得到
+    const talk = box.parentElement?.querySelector(".thread");
+    const end = talk ? talk.getBoundingClientRect().bottom - parseFloat(getComputedStyle(talk).paddingBottom) : -Infinity;
+    this.host.classList.toggle("sunny-over", end > box.getBoundingClientRect().top - this.CH);
     const menu = !!box?.querySelector(".mpick-menu");
     const hidden = reading || menu;
     if (hidden === this.hidden) return;

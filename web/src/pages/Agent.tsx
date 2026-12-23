@@ -1,38 +1,51 @@
-import { ChevronLeft, FilePenLine, MessageSquare } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MessageSquare } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { get, send, useBoot } from "../api";
-import type { AgentKind, Attachment, Bot, Chat, ChatMessage, ChatSummary, ModelOptions, ModelPick, Peer } from "../api";
+import type { AgentKind, Attachment, Bot, BotJob, Chat, ChatMessage, ChatSummary, HoReply, HoTurn, ModelOptions, ModelPick, Peer } from "../api";
 import { Companion } from "../companion/Companion";
+import { ctl } from "../companion/ctl";
 import { usePref } from "../companion/prefs";
 import type { Cue, Mood } from "../companion/sunny";
 import { DraftCard } from "../components/DraftCard";
 import { Loading } from "../components/Loading";
 import { DraftSlot } from "../components/Markdown";
-import { Empty } from "../components/ui";
+import { toast } from "../components/Sheet";
+import { Empty, useMedia } from "../components/ui";
 import { parseDraft } from "../draft";
 import type { Platform } from "../draft";
 import { haptic } from "../haptics";
 import { netBack } from "../net";
 import { t } from "../i18n";
-import { ChatHead, ChatList } from "./agent/ChatList";
+import { backForm, openForms, pullForm } from "./agent/botform";
+import { ChatSheet } from "./agent/ChatSheet";
 import { Composer, Welcome } from "./agent/Composer";
-import { hoID, samePeer } from "./agent/hochat";
-import { HostowerHead, HostowerThread } from "./agent/HostowerThread";
-import { HostowerTools, WhoMenu } from "./agent/HostowerTools";
+import { GroupSheet, LibrarySheet, ProfileSheet, useLibrary } from "./agent/Extras";
+import { FindBar } from "./agent/FindBar";
+import type { FindIn } from "./agent/FindBar";
+import { botKey, hoID, keyOf, mentioned, peerKey, samePeer } from "./agent/hochat";
+import { HostowerThread } from "./agent/HostowerThread";
+import { HostowerTools } from "./agent/HostowerTools";
 import { MadeSlot, useMade } from "./agent/Made";
-import { Answer, ApprovalCard, BotSlot, Bubble, QuestionCard, UserMsg } from "./agent/Messages";
-import { botNow, ownBots, ownName, peerName, toBot } from "./agent/names";
-import { useHostower } from "./agent/useHostower";
+import { Answer, ApprovalCard, Bubble, QuestionCard, Speaker, UserMsg, confirmOf } from "./agent/Messages";
+import { botNow, ownBots, peerName, tellApart } from "./agent/names";
+import { NewBot } from "./agent/NewBot";
+import { groupOf, newGroup, peopleOf, stampOf, useUnread } from "./agent/people";
+import type { Person } from "./agent/people";
+import { PeopleList } from "./agent/PeopleList";
+import type { Hit } from "./agent/PeopleList";
+import { PeerFace, faceOf } from "./agent/PersonFace";
+import { TalkHead, merged } from "./agent/TalkHead";
+import { lostNote, useHoChat, useHoList } from "./agent/useHostower";
 import { useRun } from "./agent/useRun";
 
-// 和 Agent 聊天：直接连在 Aleph 上的 Hermes、OpenClaw、Codex，还有经 Hostower 聊的各台主机上的助手（?c=h.编号，见 useHostower）。
-// 手机上会话列表和对话是两屏（?c=会话编号 进入对话，?c=new 是新对话），电脑上左右两栏。
+// 和 Agent 聊天，按“和谁聊”排：直接连在 Aleph 上的 Hermes、OpenClaw、Codex，Hermes 里的智能体，还有经 Hostower 聊的各台主机上的助手。
+// 左边一人一行，和同一个人的几个会话是几个话题。手机上列表和对话是两屏，电脑上左右两栏。
+// 网址：?c=会话编号（Hostower 的是 h.编号）；?w=谁&c=new 是和他开新话题；只有 ?w= 时打开最近的那个话题；?make= 是新建智能体。
 // 回答由 Aleph 的后端从 Hermes 读，页面订阅后端的事件流；切到后台再回来会重新订阅，接着显示。
 // Agent 的回答、思考过程、工具的预览和审批内容都来自远端：Markdown 组件只生成元素，其余按纯文本显示。
 
-const AGENT_KEY = "aleph.chat.agent";
-const BOT_KEY = "aleph.chat.bot"; // 新对话选的是 Hermes 里的哪个智能体（编号）
+const NOBODY: Peer[] = [];
 // 选过的模型、能选的模型都按“和谁聊”分开记：Hermes 里的每个智能体各记各的
 const slotOf = (a: AgentKind, b?: Bot) => (b ? `${a}.${b.profile}` : a);
 const pickKey = (a: string) => (a === "hermes" ? "aleph.chat.model" : `aleph.chat.model.${a}`);
@@ -50,46 +63,91 @@ export default function Agent() {
   const [params, setParams] = useSearchParams();
   const current = params.get("c");
   const [list, setList] = useState<ChatSummary[] | null>(null);
-  const [chat, setChat] = useState<Chat | null>(null);
-  const [runID, setRunID] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ text: string; files: Attachment[] } | null>(null); // 刚发出、还没出现在记录里的那条
+  const [got, setChat] = useState<Chat | null>(null); // 最后读回来的会话和它正在跑的那一轮；页面上用的是下面的 chat、runID
+  const [gotRun, setRunID] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ text: string; files: Attachment[]; draft: Platform | "" } | null>(null); // 刚发出、还没出现在记录里的那条
   const [error, setError] = useState<string | null>(null);
-  const agents = (["hermes", "openclaw", "codex"] as AgentKind[]).filter((a) => boot?.services?.[a]);
-  const hs = useHostower(!!boot?.services?.hostower_chats, agents.length === 0, current, (key) => setParams({ c: key }, { replace: true }));
-  const connected = agents.length > 0 || hs.on;
-  const [newAgent, setNewAgent] = useState<AgentKind>(() => (localStorage.getItem(AGENT_KEY) as AgentKind) || "hermes");
-  // 已有的对话固定用它开始时的 Agent；新对话用选的那个（没连上就换成连上的第一个）。
+  const { hermes, openclaw, codex, hostower_chats } = boot?.services ?? {};
+  const own = useMemo(() => [hermes && "hermes", openclaw && "openclaw", codex && "codex"].filter((x): x is AgentKind => !!x), [hermes, openclaw, codex]);
+  const hl = useHoList(!!hostower_chats);
+  const connected = own.length > 0 || hl.on;
+  const wide = useMedia("(min-width: 900px)");
+
+  // ---------- 和谁聊 ----------
+  const people = useMemo(() => peopleOf(own, hl.agents, list ?? [], hl.list ?? [], hl.groups), [own, hl.agents, list, hl.list, hl.groups]);
+  const ready = (!!list || !!error) && (!hl.on || (!!hl.list && !!hl.agents) || !!hl.trouble);
+  const who = params.get("w");
+  const make = params.get("make");
+  // 正要开的新话题是和谁：没写的是第一个人。名单读全了、或者直接连着 Hermes（它总排第一）才定，免得写到一半换了人
+  const sure = ready || own.includes("hermes");
+  const starting = useMemo(
+    () => (current !== "new" ? undefined : who ? (people.find((p) => p.key === who) ?? groupOf(who, people, hl.groups)) : sure ? people.find((p) => !p.gone) : undefined),
+    [current, who, people, hl.groups, sure],
+  );
+  const far = starting && !starting.agent ? starting.peers : NOBODY;
+  const born = useRef(""); // 刚从这里发出去的新话题
+  // 只认现在开着的这个：换了话题，上一个的内容就不再画。刚发出第一条时，网址晚一步才换成它的编号，那一下也算
+  const chat = got && (got.id === current || (current === "new" && got.id === born.current)) ? got : null;
+  const held = useRef(got); // 发出去回来时，看手上的还是不是发之前那一份
+  held.current = got;
+  const runID = chat && gotRun;
+  const hs = useHoChat(hl, current, far, (key) => {
+    born.current = key;
+    setParams({ c: key }, { replace: true });
+  });
   const fixed = !!chat && chat.id === current;
-  const agent: AgentKind = fixed ? (chat.agent ?? "hermes") : agents.includes(newAgent) ? newAgent : (agents[0] ?? "hermes");
-  const [newBot, setNewBot] = useState(() => localStorage.getItem(BOT_KEY) ?? "");
-  const bots = agents.includes("hermes") ? ownBots(hs.agents) : [];
-  const picked = bots.find((x) => x.profile === newBot && x.online);
-  const bot: Bot | undefined = fixed ? chat.bot && botNow(chat.bot, hs.agents) : agent === "hermes" && picked ? toBot(picked) : undefined;
+  const person = useMemo<Person | undefined>(() => {
+    if (!current || current === "new") return starting;
+    const known = people.find((p) => p.topics.some((x) => x.id === current));
+    if (known) return known;
+    if (fixed) return people.find((p) => p.key === (chat.bot ? botKey(chat.bot.profile) : (chat.agent ?? "hermes")));
+    return hs.chat ? people.find((p) => p.key === keyOf(hs.chat!.peers, hl.agents, own)) : undefined;
+  }, [current, starting, people, fixed, chat, hs.chat, hl.agents, own]);
+  const group = !!person && person.peers.length > 1;
+  const unread = useUnread(people, !!list && (!hl.on || !!hl.list), hl.on, current);
+  // 正在看的地方：几个人的新话题各算各的
+  const spot = current === "new" ? `new:${person?.key ?? ""}` : current;
+  const here = useRef<string | null | undefined>(spot); // 请求回来时看还开着没有；离开这一页以后哪个都不是
+  useLayoutEffect(() => {
+    here.current = spot;
+    return () => {
+      here.current = undefined;
+    };
+  }, [spot]);
+  const files = useLibrary(person, hl.on);
+
+  // 只说了和谁：打开最近的那个话题，没有就开新的。电脑上什么都没说时打开第一个人
+  const landing = !current && !make ? (who ?? (wide ? people[0]?.key : undefined)) : undefined;
+  const lost = current === "new" && !!who && !starting; // 要找的人不在了
+  const settle = current === "new" && !who ? starting?.key : undefined; // 新话题没写和谁：定下来以后写进网址，名单再怎么排都不换人
+  useEffect(() => {
+    if (settle) setParams({ w: settle, c: "new" }, { replace: true });
+  }, [settle, setParams]);
+  useEffect(() => {
+    if (!ready) return;
+    if (lost) return setParams({}, { replace: true });
+    if (!landing) return;
+    const last = people.find((p) => p.key === landing)?.topics[0];
+    setParams(last ? { c: last.id } : { w: landing, c: "new" }, { replace: true });
+  }, [ready, landing, lost, people, setParams]);
+
+  // 已有的对话固定用它开始时的 Agent；新话题用正在看的这个人
+  const agent: AgentKind = fixed ? (chat.agent ?? "hermes") : (person?.agent ?? own[0] ?? "hermes");
+  const bot: Bot | undefined = fixed ? chat.bot && botNow(chat.bot, hl.agents) : person?.bot;
   const slot = slotOf(agent, bot);
   const [optionsOf, setOptionsOf] = useState<Record<string, ModelOptions>>({});
   const options = optionsOf[slot] ?? null;
   const [picks, setPicks] = useState<Record<string, ModelPick>>({});
   const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
   const [draft, setDraft] = useState<Platform | "">("");
-  const ownNav = useRef(false); // 新对话发出第一条后换到它的编号：这不算换对话，草稿开关不复位
+  const [find, setFind] = useState<(FindIn & { at: string }) | null>(null); // 在聊天中查找；at 是在哪个话题里
+  const [sheet, setSheet] = useState<"library" | "profile" | "group" | "rename" | "remove" | null>(null);
   const pick = picks[slot] ?? savedPick(slot);
 
   const setPick = (p: ModelPick) => {
     setPicks((x) => ({ ...x, [slot]: p }));
     localStorage.setItem(pickKey(slot), JSON.stringify(p));
   };
-  const choosePeer = (p: Peer | null) => {
-    setError(null); // 上一个发不出去的报错和换的这个无关
-    hs.setPeer(p);
-  };
-  const chooseAgent = (a: AgentKind, b?: Bot) => {
-    choosePeer(null);
-    setNewAgent(a);
-    localStorage.setItem(AGENT_KEY, a);
-    setNewBot(b?.profile ?? "");
-    localStorage.setItem(BOT_KEY, b?.profile ?? "");
-  };
-
   const loadList = useCallback(() => {
     get<{ chats: ChatSummary[] }>("/chats").then(
       (d) => setList(d.chats),
@@ -97,14 +155,23 @@ export default function Agent() {
     );
   }, []);
 
+  const owed = useRef(""); // 刚发了一条、发完还没读到的话题
   const loadChat = useCallback((id: string) => {
     get<{ chat: Chat; run: string }>(`/chats/${encodeURIComponent(id)}`).then(
       (d) => {
+        if (here.current !== id) return; // 等的时候已经去看别的了
+        owed.current = "";
+        setError(null);
         setChat(d.chat);
         setRunID(d.run || null);
         setPending(null);
       },
-      (e: Error) => setError(e.message),
+      (e: Error) => {
+        if (here.current !== id) return;
+        setError(e.message);
+        if (owed.current !== id) return setPending(null);
+        window.setTimeout(() => owed.current === id && here.current === id && loadChat(id), 4000); // 刚发的那条已经收下了：留着，过几秒再读
+      },
     );
   }, []);
 
@@ -122,7 +189,7 @@ export default function Agent() {
     return () => window.removeEventListener(netBack, again);
   }, [connected, current, loadList, loadChat]);
 
-  const agentOn = agents.includes(agent);
+  const agentOn = own.includes(agent);
   useEffect(() => {
     if (!agentOn || optionsOf[slot]) return;
     const done = (o: ModelOptions) => setOptionsOf((x) => ({ ...x, [slot]: o }));
@@ -132,8 +199,13 @@ export default function Agent() {
 
   useEffect(() => {
     setError(null);
-    if (ownNav.current) ownNav.current = false;
-    else setDraft("");
+    owed.current = "";
+    setSheet((x) => (x === "rename" || x === "remove" ? null : x)); // 改名、删除问的是刚才那个话题
+    if (born.current !== current) {
+      born.current = ""; // 只在刚发出去那一下有用：以后再回到它就是普通的换话题
+      setDraft(""); // 新话题发出第一条后换到它的编号：不算换话题，草稿开关不复位
+      setPending(null);
+    }
     if (!current || current === "new" || hoID(current)) {
       setChat(null);
       setRunID(null);
@@ -143,7 +215,7 @@ export default function Agent() {
     if (chat?.id !== current) loadChat(current);
     // 只在换会话时读；同一个会话的更新由回答结束时触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, loadChat]);
+  }, [spot, loadChat]);
 
   // 打开一个会话时，沿用它上次选的模型。
   const chatID = chat?.id;
@@ -152,16 +224,13 @@ export default function Agent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatID]);
 
-  const peer = hs.peer; // 新对话选的是 Hostower 上的哪个助手
-  const viaHo = !!hs.id || (current === "new" && !!peer);
-  // 新对话选的是智能体：开场放它的头像和它负责什么
-  const chosen = viaHo ? hs.agents?.find((a) => a.profile && peer && samePeer(a, peer)) : bot && picked;
-  const hello = chosen && { face: chosen.face, duty: chosen.duty };
+  const viaHo = !!hs.id || (current === "new" && !!person && !person.agent);
 
   // 小葵的反应：一轮回答结束时按结果演一下（只演这一页上看着它结束的那一轮）
   const [cue, setCue] = useState<{ c: Cue; n: number; secs?: number } | null>(null);
   const watched = useRef<{ id: string; at: number } | null>(null);
   const sunnyOn = usePref("show");
+  const sunnyHome = useSyncExternalStore(ctl.subscribe, () => ctl.snapshot().home); // 站在输入框上时，对话最后几行给她让出位置
   const [talking, setTalking] = useState(false); // 最近一小会儿里回答的字还在往外冒
 
   const [run, linkDown] = useRun(runID, () => {
@@ -196,13 +265,16 @@ export default function Agent() {
     setChat((c) => (c && c.id === id ? { ...c, title, title_by: "user" } : c));
     setList((l) => l && l.map((x) => (x.id === id ? { ...x, title, title_by: "user" } : x)));
   };
-  // 列表里删掉的正好是开着的那个，就回到没选会话的样子
+  // 删掉开着的话题：接着看和这个人的上一个，没有了就是新话题
   const removed = (id: string) => {
     setList((l) => l && l.filter((x) => x.id !== id));
-    if (id === current) setParams({});
+    if (here.current !== id) return; // 等的时候已经去看别的了
+    const next = person?.topics.find((x) => x.id !== id);
+    setParams(next ? { c: next.id } : person && !person.gone ? { w: person.key, c: "new" } : {}, { replace: true });
   };
 
   // 新内容出来时，如果本来就在底部附近，跟着滚到整页最底下，最后几行才不会被输入框挡住。
+  const thread = useRef<HTMLDivElement>(null);
   const near = useRef(true);
   useEffect(() => {
     const onScroll = () => {
@@ -216,23 +288,110 @@ export default function Agent() {
     if (near.current && (chat || pending || run || hs.chat || hs.sending !== null)) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, run?.question, pending, hs.chat, hs.sending]);
 
-  // 回答里的图片取来以后会变高：本来在底部就跟着往下滚
+  // 回答里的图片、文件取来以后会变高：本来在底部就跟着往下滚
   const grow = useCallback(() => {
     if (near.current) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, []);
   const madeSlot = useMemo(() => ({ fetch: fetchMade, grow }), [fetchMade, grow]);
 
-  const go = (id: string) => {
+  const go = (to: { w?: string; c?: string; make?: string }) => {
     haptic("tap");
-    setParams(id ? { c: id } : {});
+    near.current = true;
+    setParams(to);
     if (window.scrollY > 0) window.scrollTo({ top: 0 });
   };
+  const openPerson = (p: Person) => {
+    if (p.key === person?.key && current) return;
+    go(p.topics[0] ? { c: p.topics[0].id } : { w: p.key, c: "new" });
+  };
+  const openHit = (h: Hit, word: string) => {
+    go({ c: h.id });
+    if (h.mark) setFind({ at: h.id, word, mark: h.mark });
+  };
 
-  const sendText = async (text: string, files: Attachment[]) => {
+  // ---------- 新建智能体 ----------
+  const [arrive, setArrive] = useState<Peer | null>(null); // 刚建好的，等它出现在名单里就去和它聊
+  const landed = arrive && people.find((p) => p.peers.length === 1 && samePeer(p.peers[0], arrive));
+  const { loadAgents } = hl;
+  useEffect(() => {
+    if (!arrive) return;
+    if (!make) return setArrive(null); // 没等它出现就去看别的了：不拽回来
+    if (landed) {
+      setArrive(null);
+      setParams({ w: landed.key, c: "new" }, { replace: true });
+      return;
+    }
+    void loadAgents();
+    const timer = window.setInterval(loadAgents, 2500);
+    return () => window.clearInterval(timer);
+  }, [arrive, make, landed, loadAgents, setParams]);
+  // 没建好就去看别的了：接着问，建好了、没建成都说一声，名单也跟着更新。正开着进度的那一个由它自己问
+  useEffect(() => {
+    if (!hl.on) return;
+    let stop = false;
+    const asking = new Set<string>();
+    const misses = new Map<string, number>();
+    let round = 0;
+    const settle = (k: string, bot: BotJob) => {
+      if (bot.state === "pending" || bot.state === "running") return;
+      void loadAgents();
+      if (bot.state === "ready") {
+        pullForm(k);
+        return toast.ok(t("{name} 建好了", { name: bot.name }));
+      }
+      backForm(k, bot);
+      toast.error(t("{name} 没有建成，填好的还在，点“新建”接着改。{why}", { name: bot.name, why: bot.error ?? "" }));
+    };
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      round++;
+      for (const k of openForms()) {
+        if (k === make || asking.has(k) || round % Math.min(2 ** (misses.get(k) ?? 0), 16)) continue; // 一直连不上就隔得越来越久
+        const [host, profile] = [k.slice(0, k.indexOf("/")), k.slice(k.indexOf("/") + 1)];
+        asking.add(k);
+        get<{ bot: BotJob }>(`/hostower/bots/${encodeURIComponent(host)}/${encodeURIComponent(profile)}`)
+          .then(
+            ({ bot }) => {
+              misses.delete(k);
+              if (!stop) settle(k, bot);
+            },
+            async (e: Error & { code?: string }) => {
+              misses.set(k, (misses.get(k) ?? 0) + 1);
+              if (stop || e.code !== "hostower_gone") return;
+              // 那边已经没有这次的记录了：名单里有它就是建好了
+              const list = await loadAgents();
+              if (stop || !list) return;
+              const a = list.find((x) => x.host === host && x.profile === profile);
+              const name = (a ? pullForm(k) : backForm(k))?.name ?? profile;
+              if (a) toast.ok(t("{name} 建好了", { name: a.name || name }));
+              else toast.error(t("查不到 {name} 建得怎么样了，过一会儿看看名单里有没有它。", { name }));
+            },
+          )
+          .finally(() => asking.delete(k));
+      }
+    }, 4000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, [hl.on, make, loadAgents]);
+  // 正看着一个建到哪里时再点“新建”，是另外建一个：换一张表单。跟着网址一起换，免得新表单先拿着旧的编号去问
+  const [shown, setShown] = useState({ make, nth: 0 });
+  if (shown.make !== make) setShown({ make, nth: shown.nth + (make === "bot" && shown.make ? 1 : 0) });
+  const newBot = () => go({ make: "bot" });
+  const making = useMemo<Peer | null>(() => {
+    const i = make?.indexOf("/") ?? -1;
+    return i > 0 ? { host: make!.slice(0, i), kind: "hermes", profile: make!.slice(i + 1) } : null;
+  }, [make]);
+
+  // retry 是没做成的那条再发一次：不是从输入框来的，没发出去也不放回输入框
+  const sendText = async (text: string, files: Attachment[], as: Platform | "" = draft, retry = false) => {
+    const from = spot;
+    const was = held.current;
     setError(null);
-    setPending({ text, files });
+    setPending({ text, files, draft: as });
     near.current = true;
-    const mine: ChatMessage = { role: "user", text, files, at: 0, draft: draft || undefined };
+    const mine: ChatMessage = { role: "user", text, files, at: 0, draft: as || undefined };
     try {
       const r = await send<{ chat: string; run: string }>("POST", "/chats/send", {
         chat: current && current !== "new" ? current : "",
@@ -241,20 +400,27 @@ export default function Agent() {
         text,
         files: files.map((f) => f.id),
         model: pick,
-        draft,
+        draft: as,
       });
+      if (here.current !== from) return loadList(), true; // 等的时候已经去看别的了
+      loadList();
       if (r.chat !== current) {
         setChat({ id: r.chat, agent, bot, title: text || files[0]?.name || "", created: 0, updated: 0, model: pick, messages: [mine] });
-        ownNav.current = true;
+        born.current = r.chat;
         setParams({ c: r.chat }, { replace: true });
+      } else if (was?.id === r.chat && held.current === was) {
+        setChat({ ...was, messages: [...was.messages, mine] });
       } else {
-        setChat((c) => (c ? { ...c, messages: [...c.messages, mine] } : c));
+        // 会话还没读到，或者等的时候重新读过（里面可能已经有这一条）：再读一次，正在跑的那一轮跟着回来
+        owed.current = r.chat;
+        loadChat(r.chat);
+        return true;
       }
       setPending(null);
       setRunID(r.run);
-      loadList();
       return true;
     } catch (e) {
+      if (here.current !== from) return toast.error(lostNote((e as Error).message, retry, files.length > 0)), false;
       setPending(null);
       setError((e as Error).message);
       setCue({ c: "failed", n: Date.now() });
@@ -262,10 +428,22 @@ export default function Agent() {
     }
   };
 
+  // 群聊里能点名的人；点了谁就只有谁回答
+  const members = useMemo(() => (group && viaHo ? person.peers.map((x) => ({ key: peerKey(x), label: [peerName(x, hl.agents), tellApart(x, person.peers, hl.agents)].filter(Boolean).join("·"), peer: x, face: <PeerFace kind={x.kind} bot={faceOf(x, hl.agents)} size={26} /> })) : undefined), [group, viaHo, person, hl.agents]);
   const sendHo = (text: string) => {
     near.current = true;
-    return hs.send(text);
+    return hs.send(text, members && mentioned(text, members)?.map((m) => m.peer));
   };
+  // 没做成的那条再发一次
+  const again = useRef({ mine: (_: ChatMessage) => {}, far: (_: HoTurn, __: HoReply) => {} });
+  again.current = {
+    mine: (m) => void sendText(m.text, m.files ?? [], m.draft ?? "", true),
+    far: (x, r) => {
+      near.current = true;
+      void hs.send(x.text, group ? [{ host: r.host, kind: r.kind, profile: r.profile }] : undefined, true);
+    },
+  };
+  const retryFar = useCallback((x: HoTurn, r: HoReply) => again.current.far(x, r), []);
 
   const stop = async () => {
     if (!runID) return;
@@ -278,10 +456,15 @@ export default function Agent() {
   };
 
   // draft 代码块画成草稿卡片；正在写的那一条先不让存，等写完
-  const slotFor = (live: boolean) => (text: string) => {
-    const d = parseDraft(text);
-    return d ? <DraftCard draft={d} chat={chat?.id ?? null} live={live} /> : null;
-  };
+  const slotFor = useCallback(
+    (live: boolean) => (text: string) => {
+      const d = parseDraft(text);
+      return d ? <DraftCard draft={d} chat={chatID ?? null} live={live} /> : null;
+    },
+    [chatID],
+  );
+  const slotDone = useMemo(() => slotFor(false), [slotFor]);
+  const slotLive = useMemo(() => slotFor(true), [slotFor]);
 
   useEffect(() => {
     if (!run) return;
@@ -319,13 +502,38 @@ export default function Agent() {
     if (hs.cue) setCue(hs.cue);
   }, [hs.cue]);
 
-  const inChat = !!current;
+  const inChat = !!current || !!make;
   const running = !!runID && (!run || run.state === "running");
-  const messages = chat?.messages ?? [];
-  const opening = inChat && current !== "new" && (hs.id ? !hs.chat : chat?.id !== current && !pending); // 点开了一个会话，内容还没取回来
-  const nobody = current === "new" && agents.length === 0 && !peer; // 只接了 Hostower，那边又没有在线的助手
-  const fresh = inChat && !opening && !nobody && !hs.id && messages.length === 0 && !pending && !run && hs.sending === null;
-  const mute = nobody || (!!hs.id && !hs.chat && !!hs.error); // 没人能聊，或者这个会话打不开：不放一个用不了的输入框
+  const messages = chat?.messages;
+  const opening = !!current && current !== "new" && (hs.id ? !hs.chat : chat?.id !== current && !pending); // 点开了一个话题，内容还没取回来
+  const nobody = current === "new" && !person; // 只接了 Hostower，那边又没有登记助手；或者名单还没读到
+  const fresh = !!current && !opening && !nobody && !hs.id && !messages?.length && !pending && !run && hs.sending === null;
+  const off = !!person && !person.gone && !person.online && viaHo;
+  const mute = nobody || !!person?.gone || (off && !hs.running) || (!!hs.id && !hs.chat && !!hs.error); // 没人能聊，或者这个话题打不开：不放一个用不了的输入框
+  const twins = person?.agent && !person.bot && !person.peers.length ? (hl.agents ?? []).filter((a) => a.kind === person.agent && !a.own && !a.profile) : [];
+  const twin = twins.length === 1 && !hl.agents!.some((a) => a.own && a.kind === person!.agent) ? twins[0] : undefined;
+
+  const speaker = useMemo(() => {
+    const mates = ownBots(hl.agents);
+    return { kind: agent, bot, mate: (id: string) => mates.find((x) => x.profile === id)?.name || id };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent, bot?.profile, bot?.face, hl.agents]);
+  // 说过的那些：正在回答时一秒要画很多次，前面的不跟着重画
+  const said = useMemo(
+    () =>
+      messages?.map((m, i) => {
+        const old = messages[i - 1];
+        const ask = i === messages.length - 1 && !running && m.role === "assistant" ? messages.slice(0, i).findLast((x) => x.role === "user") : undefined;
+        const recheck = ask && confirmOf(ask.text);
+        return (
+          <div key={i} className="said">
+            {m.role === "user" && m.at > 0 && (!old || m.at - old.at > 3600) && <time className="stamp">{stampOf(m.at)}</time>}
+            <Bubble m={m} onRetry={ask && !recheck ? () => again.current.mine(ask) : undefined} recheck={recheck} />
+          </div>
+        );
+      }),
+    [messages, running],
+  );
   // 小葵的持续状态：等你批准 > 工具在跑 > 在出字 > 在想（刚发出、还没有任何输出）
   const live = run && run.state === "running" ? run : null;
   const mood: Mood = live && linkDown ? "wait" : live?.approval || live?.question ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : hs.asking ? "ask" : hs.running || hs.sending !== null ? "think" : "idle";
@@ -338,88 +546,158 @@ export default function Agent() {
       </div>
     );
 
+  const noOne = <p className="ho-nobody">{hl.agents ? t("Hostower 里还没有能选的助手。先到它的“助手 → 团队”里登记一个。") : `${t("没读到 Hostower 上有哪些助手。")}${hl.trouble ?? ""}`}</p>;
+  const talk = !!current && (
+    <>
+      <TalkHead
+        p={person}
+        now={current}
+        title={fixed ? chat.title : (hs.chat?.title ?? person?.topics.find((x) => x.id === current)?.title ?? "")}
+        url={hs.chat?.url}
+        busy={running || hs.running || !!pending || hs.sending !== null}
+        files={files?.reduce((n, x) => n + x.mine.length + x.far.length, 0) ?? 0}
+        unread={unread}
+        names={hl.names}
+        acts={{
+          back: () => go({}),
+          open: (c) => go({ c }),
+          fresh: () => person && go({ w: person.key, c: "new" }),
+          find: () => setFind({ at: current, word: "" }),
+          library: () => setSheet("library"),
+          profile: () => setSheet("profile"),
+          rename: () => setSheet("rename"),
+          remove: () => setSheet("remove"),
+          merge: twin && (() => void hl.merge(twin, true).then((ok) => ok && toast.ok(merged(twin.kind)))),
+        }}
+      />
+      <div className={group ? "thread thread-group" : "thread"} ref={thread}>
+        {(opening || (nobody && !ready)) && !problem && <Loading />}
+        {fresh && person && !mute && <Welcome p={person} onPick={(text) => setSeed({ text, n: Date.now() })} />}
+        {nobody && ready && noOne}
+        <MadeSlot.Provider value={madeSlot}>
+          <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar} />
+          <Speaker.Provider value={speaker}>
+            <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
+            {pending && <UserMsg text={pending.text} files={pending.files} draft={pending.draft || undefined} sending />}
+            {/* 答完了、会话还没重新读回来：先留着最后的样子，免得闪一下空白 */}
+            {run && (
+              <DraftSlot.Provider value={slotLive}>
+                <Answer m={run} live={!!live} waiting={!!live?.approval || !!live?.question} />
+              </DraftSlot.Provider>
+            )}
+          </Speaker.Provider>
+        </MadeSlot.Provider>
+        {live && <ApprovalCard key={live.approval?.id} run={live} onError={setError} />}
+        {live && !live.approval && <QuestionCard key={live.question?.id} run={live} onError={setError} />}
+        {problem && (
+          <p className="form-error" role="alert">
+            {problem}
+          </p>
+        )}
+      </div>
+      {find?.at === current && <FindBar key={current} root={thread} find={find} onClose={() => setFind(null)} />}
+      <div className="talk-foot" aria-hidden />
+      {!mute ? (
+        <Composer
+          id={current === "new" ? `new:${person?.key ?? ""}` : current}
+          born={born.current}
+          hint={group ? t("发到群里，输入 @ 点名") : person ? t("给 {name} 发消息", { name: person.name }) : t("给 Agent 发消息")}
+          running={hs.id ? hs.running : running}
+          stopping={hs.id ? hs.stopping : !!run?.stopping}
+          agent={agent}
+          members={members}
+          remote={viaHo ? <HostowerTools choices={hs.choices} pick={hs.pick} onPick={hs.setPick} canWrite={hs.canWrite} write={hs.write} onWrite={hs.setWrite} /> : undefined}
+          pick={pick}
+          options={options}
+          onPick={setPick}
+          onSend={viaHo ? sendHo : sendText}
+          onStop={hs.id ? (hs.chat?.mine ? hs.stop : undefined) : stop}
+          seed={seed}
+          draft={draft}
+          onDraft={setDraft}
+          stage={sunnyOn ? <Companion mood={mood} cue={cue} tool={live?.tools.findLast((x) => !x.done)?.tool} ctx={{ idle: !pending && !runID && !hs.running && hs.sending === null && !linkDown && !problem && (fresh || !!chat || !!hs.chat), fresh, runId: runID ?? (hs.running && hs.chat ? `${hs.chat.id}#${hs.chat.turns.length}` : null) }} /> : undefined}
+        />
+      ) : (
+        (person?.gone || off) && (
+          <p className="talk-mute">
+            {off ? (
+              t("{name} 现在不在线，等它上线再接着聊。", { name: person!.name })
+            ) : person!.agent && !person!.bot ? (
+              <>
+                {t("它现在没有连在 Aleph 上，只能看以前聊过的。")} <Link to={`/settings/${person!.agent}`}>{t("去设置")}</Link>
+              </>
+            ) : person!.apart ? (
+              <>
+                {t("它在的那个 Hermes 和 Hostower 里的合并关掉了，打开以后才能接着聊。")} <Link to="/settings/hermes">{t("去设置")}</Link>
+              </>
+            ) : group ? (
+              t("群里有智能体已经删掉了，只能看以前聊过的。")
+            ) : (
+              t("它已经删掉了，只能看以前聊过的。")
+            )}
+          </p>
+        )
+      )}
+    </>
+  );
+
+  const canGroup = people.filter((p) => p.peers.length === 1 && !p.gone && p.online).length > 1;
   return (
-    <div className={`page agent ${inChat ? "agent-in" : ""} ${inChat && sunnyOn ? "agent-sunny" : ""}`}>
+    <div className={`page agent ${inChat ? "agent-in" : ""} ${current && !mute && sunnyOn && sunnyHome ? "agent-sunny" : ""}`}>
       <aside className="agent-side">
-        <div className="agent-side-head">
-          <h1 className="agent-title">Agent</h1>
-          <Link to="/drafts" className="pill-btn pill-soft agent-drafts">
-            <FilePenLine size={16} aria-hidden /> {t("草稿")}
-          </Link>
-        </div>
-        {error && !list ? (
+        <h1 className="agent-title">Agent</h1>
+        {error && !list && (
           <p className="form-error" role="alert">
             {error}
           </p>
-        ) : (
-          <ChatList list={list} hs={hs} current={current} onPick={go} onRenamed={renamed} onRemoved={removed} />
         )}
+        <PeopleList
+          people={people}
+          now={person?.key ?? ""}
+          ready={ready}
+          ho={hl}
+          own={own}
+          unread={unread}
+          onOpen={openPerson}
+          onHit={openHit}
+          onBot={hl.maker ? () => (hl.maker!.here ? newBot() : void window.open(hl.maker!.url, "_blank", "noopener")) : undefined}
+          onGroup={canGroup ? () => setSheet("group") : undefined}
+        />
       </aside>
-      <section className={fresh ? "agent-main agent-fresh" : "agent-main"} aria-label={t("对话")}>
-        {inChat ? (
-          <>
-            <header className="agent-head">
-              <button type="button" className="icon-btn agent-back" aria-label={t("返回")} onClick={() => go("")}>
-                <ChevronLeft size={22} aria-hidden />
-              </button>
-              {hs.id ? <HostowerHead key={current} hs={hs} /> : <ChatHead key={current} chat={chat && chat.id === current ? chat : null} onRenamed={renamed} onRemoved={removed} />}
-            </header>
-            <div className="thread">
-              {(opening || (nobody && !hs.agents && !hs.trouble)) && !problem && <Loading />}
-              {fresh && <Welcome agent={viaHo && peer ? peerName(peer, hs.agents) : bot ? bot.name : ownName(agent, hs.agents)} bot={hello} remote={viaHo} onPick={(text) => setSeed({ text, n: Date.now() })} />}
-              {nobody && (hs.agents || hs.trouble) && <p className="ho-nobody">{hs.agents ? (hs.agents.length ? t("Hostower 上没有在线的助手，现在开不了新对话。") : t("Hostower 里还没有能选的助手。先到它的“Agent 协作 → 助手团队”里登记一个。")) : `${t("没读到 Hostower 上有哪些助手。")}${hs.trouble}`}</p>}
-              <HostowerThread hs={hs} />
-              <BotSlot.Provider value={bot}>
-                <DraftSlot.Provider value={slotFor(false)}>
-                  <MadeSlot.Provider value={madeSlot}>
-                    {messages.map((m, i) => (
-                      <Bubble key={i} m={m} />
-                    ))}
-                  </MadeSlot.Provider>
-                </DraftSlot.Provider>
-              </BotSlot.Provider>
-              {pending && <UserMsg text={pending.text} files={pending.files} draft={draft || undefined} sending />}
-              {run && run.state === "running" && (
-                <BotSlot.Provider value={bot}>
-                  <DraftSlot.Provider value={slotFor(true)}>
-                    <Answer m={run} live waiting={!!run.approval || !!run.question} />
-                  </DraftSlot.Provider>
-                </BotSlot.Provider>
-              )}
-              {run && run.state === "running" && <ApprovalCard key={run.approval?.id} run={run} onError={setError} />}
-              {run && run.state === "running" && !run.approval && <QuestionCard key={run.question?.id} run={run} onError={setError} />}
-              {problem && (
-                <p className="form-error" role="alert">
-                  {problem}
-                </p>
-              )}
-            </div>
-            {!mute && (
-              <Composer
-                running={hs.id ? hs.running : running}
-                stopping={hs.id ? hs.stopping : !!run?.stopping}
-                agent={agent}
-                who={current === "new" && <WhoMenu own={agents} agent={agent} bot={bot} hs={hs} peer={peer} onAgent={chooseAgent} onPeer={choosePeer} />}
-                remote={viaHo ? <HostowerTools choices={hs.choices} pick={hs.pick} onPick={hs.setPick} canWrite={hs.canWrite} write={hs.write} onWrite={hs.setWrite} /> : undefined}
-                pick={pick}
-                options={options}
-                onPick={setPick}
-                onSend={viaHo ? sendHo : sendText}
-                onStop={hs.id ? (hs.chat?.mine ? hs.stop : undefined) : stop}
-                seed={seed}
-                draft={draft}
-                onDraft={setDraft}
-                stage={sunnyOn ? <Companion mood={mood} cue={cue} tool={live?.tools.findLast((x) => !x.done)?.tool} ctx={{ idle: !pending && !runID && !hs.running && hs.sending === null && !linkDown && !problem && (fresh || !!chat || !!hs.chat), fresh, runId: runID ?? (hs.running && hs.chat ? `${hs.chat.id}#${hs.chat.turns.length}` : null) }} /> : undefined}
-              />
-            )}
-          </>
+      <section className={fresh && !mute ? "agent-main agent-fresh" : "agent-main"} aria-label={t("对话")}>
+        {make ? (
+          <NewBot key={shown.nth} at={making} agents={hl.agents} onAt={(p) => setParams({ make: `${p.host}/${p.profile}` }, { replace: true })} onDone={setArrive} onClose={() => go({})} />
         ) : (
-          <div className="agent-pick">
-            <MessageSquare size={34} strokeWidth={1.5} aria-hidden />
-            <p>{t("选一个对话，或者开始新对话。")}</p>
-          </div>
+          talk || (
+            <div className="agent-pick">{ready && !people.length ? noOne : <Loading />}</div>
+          )
         )}
       </section>
+      {sheet === "group" && (
+        <GroupSheet
+          people={people}
+          onClose={() => setSheet(null)}
+          onName={hl.names ? hl.nameGroup : undefined}
+          onStart={(picked) => {
+            setSheet(null);
+            go({ w: newGroup(picked), c: "new" });
+          }}
+        />
+      )}
+      {sheet === "profile" && person && <ProfileSheet key={person.key} p={person} onName={hl.names ? hl.nameGroup : undefined} onClose={() => setSheet(null)} />}
+      {sheet === "library" && person && (
+        <LibrarySheet
+          p={person}
+          list={person.topics.length ? files : []}
+          onClose={() => setSheet(null)}
+          onOpen={(c) => {
+            setSheet(null);
+            if (c !== current) go({ c });
+          }}
+        />
+      )}
+      {sheet === "rename" && hs.chat && <ChatSheet chat={hs.chat} far what="rename" onRenamed={hs.renamed} onClose={() => setSheet(null)} />}
+      {(sheet === "rename" || sheet === "remove") && fixed && <ChatSheet key={sheet} chat={chat} what={sheet} onRenamed={(x) => renamed(chat.id, x)} onRemoved={() => removed(chat.id)} onClose={() => setSheet(null)} />}
     </div>
   );
 }

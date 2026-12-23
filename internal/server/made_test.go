@@ -479,3 +479,31 @@ func TestMadeFiles(t *testing.T) {
 		t.Fatalf("文件应该跟着会话删掉：%d", rec.Code)
 	}
 }
+
+// 资料库里同一个文件只列最近交出来的那份，哪怕交旧那份的会话后来又说过话。
+func TestLibraryNewest(t *testing.T) {
+	h := newHarness(t)
+	give := func(at int64, path, state string) store.Message {
+		return store.Message{Role: "assistant", At: at, Made: []store.Made{{Path: path, Name: "x", State: state}}}
+	}
+	for _, c := range []store.Chat{
+		{ID: "c-new", Agent: "hermes", Messages: []store.Message{give(2000, "/out/a.md", ""), give(2100, "/out/.ssh/k", "denied")}},
+		{ID: "c-old", Agent: "hermes", Messages: []store.Message{give(1000, "/out/a.md", ""), give(1500, "/out/b.md", ""), {Role: "user", At: 3000, Text: "还在吗"}}},
+		{ID: "c-bot", Agent: "hermes", Bot: &store.Bot{Profile: "xhs", Name: "小红书"}, Messages: []store.Message{give(4000, "/out/c.md", "")}},
+	} {
+		if err := h.chats.Put(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out struct {
+		Files []struct {
+			Chat string
+			At   int64
+			Made store.Made
+		}
+	}
+	json.Unmarshal(h.do("GET", "/api/v1/chats/library?agent=hermes", "").Body.Bytes(), &out)
+	if len(out.Files) != 2 || out.Files[0].Chat != "c-new" || out.Files[0].At != 2000 || out.Files[1].Made.Path != "/out/b.md" {
+		t.Fatalf("资料库：%+v", out.Files)
+	}
+}

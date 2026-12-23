@@ -1,6 +1,7 @@
-import type { ChatSummary, HoBrief, HoChat, HoModels, ModelPick, Peer } from "../../api";
+import type { ReactNode } from "react";
+import type { AgentKind, HoAgent, HoChat, HoModels, ModelPick, Peer } from "../../api";
 
-// Hostower 会话里只算不画的部分；构建时用 scripts/hochat-check.ts 检查。
+// 会话页里只算不画的部分；构建时用 scripts/hochat-check.ts 检查。
 
 // 网址里 ?c=h.<编号> 是 Hostower 的会话，别的是 Aleph 自己的。
 export const hoID = (c: string | null): string | null => (c?.startsWith("h.") ? c.slice(2) : null);
@@ -37,12 +38,138 @@ export function outcome(c: HoChat): "done" | "failed" | "stopped" {
 // 没答完时多久问一次：一开始勤一点，超过一分钟就放慢。
 export const pollDelay = (waited: number) => (waited < 60_000 ? 2500 : 5000);
 
-export type Row = { own: ChatSummary; ho?: undefined } | { ho: HoBrief; own?: undefined };
-const time = (r: Row) => (r.own ? r.own.updated : Date.parse(r.ho.at) / 1000 || 0);
+// ---------- 是和谁聊的 ----------
 
-// mergeRows 把两边的会话排成一列，新的在前。
-export function mergeRows(own: ChatSummary[], ho: HoBrief[]): Row[] {
-  return [...own.map((x): Row => ({ own: x })), ...ho.map((x): Row => ({ ho: x }))].sort((a, b) => time(b) - time(a));
+// 会话按“和谁聊”归：直接连着的写种类（hermes），它里面的智能体写 hermes#编号，经 Hostower 的写 peerKey，几个一起聊的是一个群。
+// 和直接连着的合并了的、住在直接连着的那个 Hermes 里的，不管从哪边聊都算同一个人。
+export const isGroup = (key: string) => key.startsWith("g:");
+export const groupKey = (peers: Peer[]) => `g:${peers.map(peerKey).sort().join("+")}`;
+export const botKey = (profile: string) => `hermes#${profile}`;
+export function keyOf(peers: Peer[], agents: HoAgent[] | null, own: AgentKind[]): string {
+  if (peers.length !== 1) return groupKey(peers);
+  const p = peers[0];
+  const direct = own.includes(p.kind as AgentKind) && agents?.some((a) => a.own && !a.profile && a.host === p.host && a.kind === p.kind);
+  return direct ? (p.profile ? botKey(p.profile) : p.kind) : peerKey(p);
+}
+// anyOnline：几个一起聊的，还有一个在线就能接着发，都不在线才算不在线；名单里没有的不知道在不在线，当它在线。
+export const anyOnline = (peers: Peer[], agents: HoAgent[] | null) => !agents || peers.some((p) => agents.find((a) => samePeer(a, p))?.online ?? true);
+// botState 是直接聊过的那个智能体现在怎样：own 能接着聊；apart 还在，只是和 Hostower 里的合并关掉了；gone 已经删掉。名单没读到时当它能聊。
+export function botState(profile: string, agents: HoAgent[] | null): "own" | "apart" | "gone" {
+  const all = agents?.filter((a) => a.kind === "hermes" && a.profile === profile);
+  return !all || all.some((a) => a.own) ? "own" : all.length ? "apart" : "gone";
+}
+// linkKey 是 Hostower 自己的写法：主机/种类/编号。
+export const linkKey = (p: Peer) => [p.host, p.kind, p.profile].filter(Boolean).join("/");
+
+// ---------- 看到哪里了 ----------
+
+// Seen 记着每个话题看到哪里：编号 → 那时的样子。FAR 这一条是说 Hostower 那边也读过了：
+// 哪一边第一次读到，它已有的都算看过，不然后接上的那一边会全标成有新回复。
+export type Seen = Record<string, string>;
+const FAR = hoKey("");
+export const firstSeen = (seen: Seen | null, id: string) => !seen || (hoID(id) !== null && !seen[FAR]);
+
+// seeTopics 算出新的一份：第一次读到的、正开着的记成现在的样子，已经没有的丢掉。
+// far 为假是没在用 Hostower（比如“主机”关着）：那边记着的都留着，再打开时接着算。
+export function seeTopics(old: Seen | null, topics: { id: string; mark: string }[], far: boolean, viewing: string | null): Seen {
+  const out: Seen = far ? { [FAR]: "1" } : Object.fromEntries(Object.entries(old ?? {}).filter(([id]) => hoID(id) !== null));
+  for (const { id, mark } of topics) {
+    const v = firstSeen(old, id) || id === viewing ? mark : old![id];
+    if (v) out[id] = v;
+  }
+  return out;
+}
+
+// ---------- 怎么排 ----------
+
+// bubbles 把一条回复按空行拆成几个气泡：列表、表格、代码、引用跟着前一段；带标题的、段落多的是一篇东西，不拆。
+// 发布草稿那一块自己一个，它有自己的卡片。Hostower 里是同一套拆法。
+export function bubbles(text: string): string[] {
+  const blocks: string[] = [];
+  let cur: string[] = [];
+  let fence = "";
+  const flush = () => {
+    if (cur.length) blocks.push(cur.join("\n"));
+    cur = [];
+  };
+  for (const line of text.split("\n")) {
+    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      cur.push(line);
+      if (m && m[1].startsWith(fence) && !m[2].trim()) {
+        fence = "";
+        if (isDraft(cur[0])) flush();
+      }
+      continue;
+    }
+    if (m) {
+      fence = m[1];
+      if (isDraft(line)) flush();
+    }
+    if (line.trim() || m) cur.push(line);
+    else flush();
+  }
+  flush();
+  if (blocks.some((b) => /^ {0,3}#{1,6}\s/.test(b))) {
+    const whole: string[] = [];
+    for (const b of blocks) {
+      if (isDraft(b) || (whole.length > 0 && isDraft(whole.at(-1)!)) || whole.length === 0) whole.push(b);
+      else whole[whole.length - 1] += `\n\n${b}`;
+    }
+    return whole;
+  }
+  const out: string[] = [];
+  for (const b of blocks) {
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(b)) continue; // 单独一条分隔线：拆开的气泡之间不用再画
+    const tail = !isDraft(b) && /^(\s{2,}|\s*([-*+]|\d+[.)])\s|\s*\||\s*>|\s*(`{3}|~{3}))/.test(b);
+    if (out.length && !isDraft(out.at(-1)!) && !isDraft(b) && (tail || /[:：]\s*$/.test(out.at(-1)!))) out[out.length - 1] += `\n\n${b}`;
+    else out.push(b);
+  }
+  return out.length > 6 && !out.some(isDraft) ? [text] : out;
+}
+export const isDraft = (block: string) => /^\s*(`{3,}|~{3,})\s*draft\b/.test(block);
+
+// plainLine 去掉 Markdown 的记号，压成一行，给列表用。
+export const plainLine = (s: string) =>
+  s
+    .replace(/```\w*|^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, " ")
+    .replace(/\|[-: |]+\|/g, " ")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\|/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+
+// ---------- 点名、找队友 ----------
+
+// Member 是群聊里能点名的人；label 在这个群里不重复。
+export interface Member {
+  key: string;
+  label: string;
+  face?: ReactNode;
+}
+
+// mentioned 是文字里点了谁的名；没点、全点了都是都回答（返回 null）。
+export function mentioned<M extends Member>(text: string, members: M[]): M[] | null {
+  const out: M[] = [];
+  let s = text;
+  for (const m of [...members].sort((a, b) => b.label.length - a.label.length)) {
+    // 大小写不用打对；两个名字只差大小写时才要分清
+    const twin = members.some((x) => x !== m && x.label.toLowerCase() === m.label.toLowerCase());
+    const next = s.replace(new RegExp(`@${m.label.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}`, twin ? "gu" : "giu"), " ");
+    if (next === s) continue;
+    out.push(m);
+    s = next;
+  }
+  return out.length && out.length < members.length ? out : null;
+}
+
+// askOf 认出“去问队友”的那条命令（internal/server/hostbots.go 教它这样写）：问了谁、说了什么。
+export function askOf(command: string | undefined): { profile: string; text: string } | null {
+  const m = /(?:^|[\s;&|"'(/])hermes\s+(?:-p|--profile)[\s=]+["']?([a-z0-9][a-z0-9_-]{0,63})["']?\s+chat\b/.exec(command ?? "");
+  if (!m) return null;
+  const said = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)(?:\n\s*\2\b|$)/.exec(command!)?.[3] ?? "";
+  return { profile: m[1], text: said.trim() };
 }
 
 export interface Choices {

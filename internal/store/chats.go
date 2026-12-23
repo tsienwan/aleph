@@ -16,7 +16,7 @@ import (
 // 只留最近的一些，免得文件越长越大。会话本身（Agent 的上下文）存在 Agent 那边，这里只是给页面看的记录。
 
 const (
-	MaxChats        = 50    // 最多留多少个会话
+	MaxChats        = 200   // 最多留多少个会话
 	MaxChatMessages = 200   // 每个会话最多留多少条消息
 	MaxMessageRunes = 20000 // 每条消息最多留多少字
 )
@@ -166,6 +166,19 @@ func (c *Chats) List() []Chat {
 	for _, ch := range c.f.Chats {
 		ch.Messages = nil
 		out = append(out, ch)
+	}
+	return out
+}
+
+// Last 返回每个会话的最后一条消息，按会话编号。
+func (c *Chats) Last() map[string]Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make(map[string]Message, len(c.f.Chats))
+	for _, ch := range c.f.Chats {
+		if n := len(ch.Messages); n > 0 {
+			out[ch.ID] = ch.Messages[n-1]
+		}
 	}
 	return out
 }

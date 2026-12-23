@@ -28,6 +28,7 @@ type fakeChatlink struct {
 	bodies []string
 	fail   map[string]int // 路径 → 状态码
 	files  map[string]string
+	bots   []any // 不为 nil 时是能新建智能体的新版本，web-2 上是容器版的 Hermes，这些是里面的智能体
 }
 
 func (f *fakeChatlink) seen() int {
@@ -77,10 +78,27 @@ func newChatlink(t *testing.T) *fakeChatlink {
 		switch r.Method + " " + p {
 		case "GET /chats":
 			say(w, 200, map[string]any{"chats": []any{map[string]any{"id": "ch-1", "title": "看看磁盘", "peers": chat["peers"], "at": chat["at"], "open": []any{"rq_1"}, "waiting": true},
-				map[string]any{"id": "../x", "title": "怪编号", "at": chat["at"]}}})
+				map[string]any{"id": "../x", "title": "怪编号", "at": chat["at"]}}, "groups": map[string]any{"web-1/claude+web-2/hermes": "巡检组"}})
+		case "PUT /chats/ch-1/title":
+			say(w, 200, map[string]any{"title": "看看 磁盘"})
+		case "PUT /groups":
+			say(w, 200, map[string]any{"name": "巡检组"})
 		case "GET /agents":
-			say(w, 200, map[string]any{"agents": []any{map[string]any{"host": "web-1", "kind": "claude", "title": "Claude Code", "online": true, "lead": true, "canWrite": true, "dir": "/srv/secret"},
-				map[string]any{"host": "web-1", "kind": "hermes", "online": true}, map[string]any{"host": "web-2", "kind": "hermes", "online": true}}})
+			list := []any{map[string]any{"host": "web-1", "kind": "claude", "title": "Claude Code", "online": true, "lead": true, "canWrite": true, "dir": "/srv/secret"},
+				map[string]any{"host": "web-1", "kind": "hermes", "online": true}, map[string]any{"host": "web-2", "kind": "hermes", "online": true, "container": f.bots != nil}}
+			for _, b := range f.bots {
+				list = append(list, b)
+			}
+			say(w, 200, map[string]any{"agents": list, "newBots": f.bots != nil})
+		case "POST /bots":
+			say(w, 200, map[string]any{"bot": map[string]any{"host": "web-2", "kind": "hermes", "profile": "trip-1a2b", "name": "旅行规划", "state": "pending",
+				"wait": map[string]any{"id": "rq_9", "level": "L1", "approveUrl": "https://elsewhere.example.com/phish"}, "secret": "不认识的不往外带"}})
+		case "GET /bots/web-2/trip-1a2b":
+			say(w, 200, map[string]any{"bot": map[string]any{"host": "web-2", "kind": "hermes", "profile": "trip-1a2b", "name": "旅行规划", "state": "ready"}})
+		case "GET /chats/search":
+			say(w, 200, map[string]any{"chats": []any{map[string]any{"id": "ch-1", "title": "看看磁盘", "peers": chat["peers"], "at": chat["at"], "turn": 0, "who": "web-1/claude", "text": "磁盘用了一半", "n": 2}}})
+		case "GET /library":
+			say(w, 200, map[string]any{"files": []any{map[string]any{"chat": "ch-1", "title": "看看磁盘", "turn": 0, "at": chat["at"], "host": "web-1", "kind": "claude", "path": "/out/a.png"}}})
 		case "GET /models":
 			say(w, 200, map[string]any{"caps": map[string]any{"providers": []any{map[string]any{"id": "a", "name": "A", "auth": "free", "models": []any{
 				map[string]any{"id": "m1", "efforts": nil}, map[string]any{"id": "m2", "efforts": []any{}}}}}, "follow": []any{"low"}}, "efforts": []any{"low", "high"}})
@@ -124,7 +142,7 @@ func TestChatTokenSettings(t *testing.T) {
 	}
 	h.link(f)
 	rec := h.do("GET", "/api/v1/settings/hostower", "")
-	if b := rec.Body.String(); !strings.Contains(b, `"chats":true`) || !strings.Contains(b, `"mcp":false`) || strings.Contains(b, testChatToken) {
+	if b := rec.Body.String(); !strings.Contains(b, `"chats":true`) || strings.Contains(b, testChatToken) {
 		t.Fatalf("设置接口：%s", b)
 	}
 	if boot := h.do("GET", "/api/v1/boot", "").Body.String(); !strings.Contains(boot, `"hostower_chats":true`) || strings.Contains(boot, testChatToken) {
@@ -147,8 +165,8 @@ func TestChatTokenSettings(t *testing.T) {
 	if rec := h.do("PUT", "/api/v1/settings/hostower", `{"url":"`+f.URL+`","clear":"chat"}`); !strings.Contains(rec.Body.String(), "token_required") {
 		t.Fatalf("一个令牌都不剩应该被拒绝：%s", rec.Body)
 	}
-	h.st.Update(func(s *store.State) { s.Hostower.MCPToken = "p" })
-	if rec := h.do("PUT", "/api/v1/settings/hostower", `{"url":"`+f.URL+`","clear":"chat"}`); rec.Code != http.StatusOK || h.st.Hostower().ChatToken != "" || h.st.Hostower().MCPToken != "p" {
+	h.st.Update(func(s *store.State) { s.Hostower.MetricsToken = "p" })
+	if rec := h.do("PUT", "/api/v1/settings/hostower", `{"url":"`+f.URL+`","clear":"chat"}`); rec.Code != http.StatusOK || h.st.Hostower().ChatToken != "" || h.st.Hostower().MetricsToken != "p" {
 		t.Fatalf("单独去掉会话令牌：%d %s", rec.Code, rec.Body)
 	}
 	if rec := h.do("GET", "/api/v1/hostower/chats", ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "hostower_no_token") {
@@ -313,6 +331,7 @@ func TestHostowerChatsHidden(t *testing.T) {
 	h.link(f)
 	n := f.seen()
 	paths := [][3]string{{"GET", "agents", ""}, {"GET", "models?host=web-1&kind=claude", ""}, {"GET", "chats", ""}, {"GET", "chats/ch-1", ""}, {"POST", "chats/ch-1/stop", ""},
+		{"PUT", "chats/ch-1/title", `{"title":"x"}`}, {"PUT", "groups", `{"name":"x","peers":[{"host":"web-1","kind":"claude"},{"host":"web-2","kind":"hermes"}]}`},
 		{"POST", "chats", `{"chat":"ch-1","text":"你好"}`}, {"GET", "chats/ch-1/file?turn=0&host=web-1&kind=claude&path=/a.png", ""}}
 	check := func(status int, code string) {
 		t.Helper()
@@ -408,5 +427,42 @@ func TestMergeAgent(t *testing.T) {
 	connect(b.URL, `,"host":"web-1"`)
 	if got := h.st.Hermes().Host; got != "" {
 		t.Fatalf("禁用主机以后不该记下主机名：%s", got)
+	}
+}
+
+// 给存在 Hostower 的会话和群改名：名字先收拾干净再交过去，不合适的不去问。
+func TestHostowerChatNames(t *testing.T) {
+	f := newChatlink(t)
+	h := newHarness(t)
+	h.link(f)
+	if b := h.do("GET", "/api/v1/hostower/chats", "").Body.String(); !strings.Contains(b, `"groups":{"web-1/claude+web-2/hermes":"巡检组"}`) {
+		t.Fatalf("群名：%s", b)
+	}
+	if rec := h.do("PUT", "/api/v1/hostower/chats/ch-1/title", `{"title":"  看看  磁盘 "}`); rec.Code != http.StatusOK || rec.Body.String() != `{"title":"看看 磁盘"}`+"\n" {
+		t.Fatalf("改会话名：%d %s", rec.Code, rec.Body)
+	}
+	if call, sent := f.last(); call != "PUT /chatlink/v1/chats/ch-1/title" || sent != `{"title":"看看 磁盘"}` {
+		t.Fatalf("交过去的：%s %s", call, sent)
+	}
+	pair := `"peers":[{"host":"web-1","kind":"claude"},{"host":"web-2","kind":"hermes","profile":"trip-1a2b"}]`
+	for _, name := range []string{" 巡检  组 ", ""} {
+		if rec := h.do("PUT", "/api/v1/hostower/groups", `{"name":"`+name+`",`+pair+`}`); rec.Code != http.StatusOK {
+			t.Fatalf("改群名 %q：%d %s", name, rec.Code, rec.Body)
+		}
+		if _, sent := f.last(); !strings.Contains(sent, `"name":"`+strings.Join(strings.Fields(name), " ")+`"`) || !strings.Contains(sent, `"profile":"trip-1a2b"`) {
+			t.Fatalf("交过去的：%s", sent)
+		}
+	}
+	n := f.seen()
+	for _, x := range [][2]string{
+		{"chats/ch-1/title", `{"title":" "}`}, {"chats/ch-1/title", `{"title":"` + strings.Repeat("长", 81) + `"}`}, {"chats/..%2Fx/title", `{"title":"x"}`},
+		{"groups", `{"name":"` + strings.Repeat("长", 41) + `",` + pair + `}`}, {"groups", `{"name":"x","peers":[{"host":"web-1","kind":"claude"}]}`}, {"groups", `{"name":"x","peers":[{"host":"web-1","kind":"claude"},{"host":"web-1","kind":""}]}`},
+	} {
+		if rec := h.do("PUT", "/api/v1/hostower/"+x[0], x[1]); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s %s：%d", x[0], x[1], rec.Code)
+		}
+	}
+	if f.seen() != n {
+		t.Fatal("不合适的名字不该去问 Hostower")
 	}
 }

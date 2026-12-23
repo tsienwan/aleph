@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronLeft, ChevronRight, CircleCheck, FilePenLine, LoaderCircle, Send, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CircleCheck, FilePenLine, LoaderCircle, Send, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { get, send } from "../api";
@@ -6,6 +6,7 @@ import { CopyButton } from "../components/Markdown";
 import { SheetHead, useSheet } from "../components/Reader";
 import { Empty, Segments } from "../components/ui";
 import { LIMITS, PLATFORMS, platformName, plainText, splitTags, type Draft, type DraftContent, type DraftStatus, type Platform } from "../draft";
+import { PageBack } from "../components/Back";
 import { ask, toast } from "../components/Sheet";
 import { ago, t } from "../i18n";
 
@@ -34,6 +35,7 @@ function DraftList() {
   const groups = (["draft", "confirmed", "published"] as DraftStatus[]).map((s) => ({ s, items: (list ?? []).filter((d) => d.status === s) }));
   return (
     <div className="page drafts">
+      <PageBack />
       <header className="page-head">
         <h1>{t("发布草稿")}</h1>
       </header>
@@ -134,7 +136,7 @@ function Editor({ id }: { id: string }) {
   if (!draft || !form)
     return (
       <div className="page drafts">
-        <BackLink />
+        <PageBack />
         {error ? (
           <p className="form-error" role="alert">
             {error}
@@ -170,7 +172,7 @@ function Editor({ id }: { id: string }) {
     if (!d) return;
     setBusy("confirm");
     try {
-      const r = await send<{ draft: Draft; chat: string }>("POST", `/drafts/${encodeURIComponent(id)}/confirm`, { ver: d.ver });
+      const r = await send<{ draft: Draft; chat: string }>("POST", `/drafts/${encodeURIComponent(id)}/confirm`, { ver: d.ver, again: d.status === "confirmed" });
       setAsking(false);
       navigate(`/agent?c=${encodeURIComponent(r.chat)}`);
     } catch (e) {
@@ -204,7 +206,7 @@ function Editor({ id }: { id: string }) {
 
   return (
     <div className="page drafts drafts-edit">
-      <BackLink />
+      <PageBack />
       <header className="page-head">
         <h1>{t("编辑草稿")}</h1>
         <span className={`draft-status draft-status-${draft.status}`}>{statusName(draft.status)}</span>
@@ -282,8 +284,8 @@ function Editor({ id }: { id: string }) {
             </button>
           )}
           {draft.status !== "published" && (
-            <button type="button" className="btn btn-primary" disabled={busy !== null || draft.status === "confirmed" && !dirty} onClick={() => setAsking(true)}>
-              <Send size={16} aria-hidden /> {draft.status === "confirmed" ? t("改完重新确认") : t("确认发布")}
+            <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => setAsking(true)}>
+              <Send size={16} aria-hidden /> {draft.status === "confirmed" ? t("重新确认") : t("确认发布")}
             </button>
           )}
           <CopyButton text={plainText(content)} label={t("复制文案")} className="btn btn-soft" />
@@ -295,16 +297,8 @@ function Editor({ id }: { id: string }) {
         {draft.status === "confirmed" && dirty && <p className="form-hint">{t("已经交给 Agent 的那一版不会跟着变；改完要重新确认，Agent 才会收到新的一版。")}</p>}
       </form>
 
-      {asking && <ConfirmSheet platform={form.platform} dirty={dirty} busy={busy === "confirm" || busy === "save"} onConfirm={confirm} onClose={() => setAsking(false)} />}
+      {asking && <ConfirmSheet platform={form.platform} dirty={dirty} again={draft.status === "confirmed"} busy={busy === "confirm" || busy === "save"} onConfirm={confirm} onClose={() => setAsking(false)} />}
     </div>
-  );
-}
-
-function BackLink() {
-  return (
-    <Link to="/drafts" className="drafts-back">
-      <ChevronLeft size={18} aria-hidden /> {t("全部草稿")}
-    </Link>
   );
 }
 
@@ -312,13 +306,14 @@ function Count({ n, max }: { n: number; max?: number }) {
   return <small className={max && n > max ? "draft-count draft-over" : "draft-count"}>{max ? `${n} / ${max}` : n}</small>;
 }
 
-function ConfirmSheet({ platform, dirty, busy, onConfirm, onClose }: { platform: Platform; dirty: boolean; busy: boolean; onConfirm: () => void; onClose: () => void }) {
+function ConfirmSheet({ platform, dirty, again, busy, onConfirm, onClose }: { platform: Platform; dirty: boolean; again: boolean; busy: boolean; onConfirm: () => void; onClose: () => void }) {
   const ref = useSheet();
   return (
     <dialog ref={ref} className="sheet confirm-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
       <div className="sheet-body">
         <SheetHead title={t("确认发布到{p}？", { p: platformName(platform) })} onClose={onClose} />
         <p className="confirm-text">{t("确认之后，Aleph 会把这一版原样发给写它的 Agent，由它用自己的工具发布。发出去之后要撤回，得你自己到平台上删。")}</p>
+        {again && <p className="confirm-text">{t("这份草稿已经交给 Agent 一次了。先到平台上看看有没有发出去，免得发重。")}</p>}
         {dirty && <p className="form-hint">{t("还有没保存的修改，会先保存再发。")}</p>}
         <div className="sheet-actions">
           <button type="button" className="btn btn-soft" onClick={onClose} disabled={busy}>

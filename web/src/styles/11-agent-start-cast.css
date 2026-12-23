@@ -1,33 +1,4 @@
-/* ---------- Agent 的空对话：问候和建议，代替原来的蓝色图标 ---------- */
-.msg-avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 0;
-  background: none;
-}
 
-.thread-empty {
-  gap: 0;
-}
-
-.hello {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  color: var(--text);
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 38px;
-  letter-spacing: -0.02em;
-}
-
-.thread-empty p.hello-sub {
-  margin-top: 8px;
-  color: var(--dim);
-  font-size: 15px;
-  font-weight: 400;
-}
 
 .starters {
   display: flex;
@@ -46,8 +17,6 @@
   padding: 0 14px;
   border: 0;
   border-radius: 19px;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line-2);
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -59,41 +28,16 @@
   color: var(--dim);
 }
 
-.starter:hover {
-  background: var(--chip);
-}
-
 .starter:active {
   transform: scale(0.97);
 }
 
-.thread-empty p.hello-note {
-  margin-top: 20px;
-  color: var(--dim);
-  font-size: 12.5px;
-}
-
-@media (max-width: 520px) {
-  .hello {
-    font-size: 26px;
-    line-height: 34px;
-  }
-}
-
 /* 桌面上空对话时，问候和输入框一起放在中间（像 ChatGPT、Claude）；发出第一句话后输入框回到底部 */
 @media (min-width: 900px) {
-  .agent-fresh .agent-head {
-    margin-bottom: auto;
-  }
 
   .agent-fresh .thread {
     flex: none;
     padding-bottom: 28px;
-  }
-
-  .agent-fresh .thread-empty {
-    margin: 0;
-    padding: 0 16px;
   }
 
   .agent-fresh .composer {
@@ -439,34 +383,24 @@
   object-fit: contain;
 }
 
-/* 自带底色的（Hermes、Codex）切成圆角方块，外面一条很淡的边：白底在浅色页面上、黑底在深色页面上才看得出轮廓。
-   圆角不能小于 23%，Hermes 的原图四角到那里是透明的。 */
-.logo-full {
-  position: relative;
-  overflow: hidden;
-  border-radius: 26%;
-}
-
-.logo-full img {
+/* Hermes 有深浅两张，只显示合适的那张 */
+.logo-duo img {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-/* Codex 的原图是黑底白花，浅色页面上换成白底黑花 */
-:root[data-theme="light"] .logo-codex img {
+:root[data-theme="light"] .logo-duo img:last-child,
+:root:not([data-theme="light"]) .logo-duo img:first-child {
+  display: none;
+}
+
+/* Codex 的原图是白花，浅色页面上换成黑花 */
+:root[data-theme="light"] .logo-codex {
   filter: invert(1);
 }
 
-.logo-full::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-
-/* 小方块里：自带底色的铺满，没有底色的放在浅底上占八成左右 */
+/* 小方块里：放在浅底上占八成左右 */
 .set-tile > .logo {
   width: 80%;
   height: 80%;
@@ -476,16 +410,6 @@
 .set-tile > .logo-wide {
   width: 90%;
   height: 90%;
-}
-
-.set-tile:has(> .logo-full) {
-  background: none;
-}
-
-.set-tile > .logo-full {
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
 }
 
 /* 灯塔的配色和 Hostower 页面上一样，跟着 Aleph 的深浅色走 */

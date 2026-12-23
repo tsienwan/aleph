@@ -3,6 +3,7 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -314,6 +315,48 @@ func (c *chat) madeList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"messages": out})
+}
+
+const maxLibrary = 300 // 资料库最多列多少个文件
+
+// library 是一个 Agent 的资料库：它在各个会话里交出来的文件，新的在前，同一个文件只列最近那次。
+// agent 是哪一种，bot 是 Hermes 里智能体的编号，空的是 Hermes 自己。
+func (c *chat) library(w http.ResponseWriter, r *http.Request) {
+	type item struct {
+		Chat  string     `json:"chat"`
+		Title string     `json:"title"`
+		At    int64      `json:"at"`
+		Made  store.Made `json:"made"`
+	}
+	q := r.URL.Query()
+	out := []item{}
+	for _, x := range c.o.Chats.List() {
+		if x.Agent != q.Get("agent") || x.Bot.ID() != q.Get("bot") {
+			continue
+		}
+		ch, ok := c.o.Chats.Get(x.ID)
+		if !ok {
+			continue
+		}
+		c.dress(&ch)
+		for i := len(ch.Messages) - 1; i >= 0; i-- {
+			m := ch.Messages[i]
+			for _, f := range m.Made {
+				if f.State != "denied" {
+					out = append(out, item{ch.ID, ch.Title, m.At, f})
+				}
+			}
+		}
+	}
+	// 先按交出来的时间排好再去重：会话是按最近说话的时间列的，旧会话后来又说过话也不能让它的旧文件盖掉新的。
+	slices.SortStableFunc(out, func(a, b item) int { return cmp.Compare(b.At, a.At) })
+	seen := map[string]bool{}
+	out = slices.DeleteFunc(out, func(x item) bool {
+		old := seen[x.Made.Path]
+		seen[x.Made.Path] = true
+		return old
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"files": out[:min(len(out), maxLibrary)]})
 }
 
 // madeFetch 去取一个文件。只认这个会话的回答里写过的，立即返回，取的结果从 madeList 看。

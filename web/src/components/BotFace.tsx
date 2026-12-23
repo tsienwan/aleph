@@ -3,7 +3,6 @@
 // live 时它自己东张西望，follow 时目光跟着指针走、点一下会乐；mood 是它现在在干什么。眨眼、呼吸、跳在 styles/botface.css。
 import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import type { IconType } from "./Logos";
 
 const colors: Record<string, string> = {
   ink: "var(--text)", brown: "#9a6b45", red: "#ff3a4c", orange: "#ff6b1c", amber: "#ffa50a", green: "#10c46d", teal: "#0ab5a4", blue: "#1b86ff", violet: "#8d5cff", pink: "#ff41a1",
@@ -38,10 +37,20 @@ const shapes: Record<string, Shape> = {
   spark: { d: <path d="M32 9.5C35 23 41 29 54.5 32 41 35 35 41 32 54.5 29 41 23 35 9.5 32 23 29 29 23 32 9.5z" transform="rotate(10 32 32)" {...soft(13)} />, reach: 0.5, look: [12, 6, -12] },
   burst: { d: <polygon points={points(5, 22, 14.5, 6)} {...soft(12)} />, reach: 0.62, y: 1, look: [14, 8, -10] },
 };
-const parseFace = (face?: string): [string, string] => {
+export const faceShapes = Object.keys(shapes);
+export const faceColors = Object.keys(colors);
+export const parseFace = (face?: string): [string, string] => {
   const [s, c] = (face ?? "").split(".");
   return [shapes[s] ? s : "ball", colors[c] ? c : "ink"];
 };
+/** 它的颜色。 */
+export const faceColor = (face?: string) => colors[parseFace(face)[1]];
+export function randomFace(not?: string): string {
+  const any = (list: string[]) => list[Math.floor(Math.random() * list.length)];
+  const [s, c] = (not ?? "").split(".");
+  return any(faceShapes.filter((x) => x !== s)) + "." + any(faceColors.filter((x) => x !== c));
+}
+
 const rad = Math.PI / 180, GAP = 15.5; // 两只眼睛各偏开多少度
 /** 把“看向哪边”换成三个 transform：整张脸歪多少，两只眼睛各在哪、多宽。 */
 function pose(p: Shape, [yaw, pitch, roll]: Look): [string, string, string] {
@@ -115,11 +124,3 @@ export const BotFace = memo(function BotFace({ face, size = 22, live, follow, mo
     </svg>
   );
 });
-
-// faceIcon 把一张脸变成能当图标用的组件；同一张脸总是同一个组件，重画时不会重新挂上去。
-const icons = new Map<string, IconType>();
-export function faceIcon(face = ""): IconType {
-  let icon = icons.get(face);
-  if (!icon) icons.set(face, (icon = ({ size, className }) => <BotFace face={face} size={size} className={className} />));
-  return icon;
-}

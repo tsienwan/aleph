@@ -197,6 +197,9 @@ type chat struct {
 	pages linkFiles // 回答里的网页代码，正在预览的，见 page.go
 
 	onDone func(ch store.Chat, v RunView, took time.Duration) // 一轮回答结束后（推送通知用）
+
+	// team 是要告诉 Hermes 的队友名单，见 hostbots.go；测试里可以没有
+	team func(me *store.Bot, chat string) string
 }
 
 type modelCache struct {
@@ -431,8 +434,26 @@ type chatSummary struct {
 	TitleBy string `json:"title_by,omitempty"`
 	Updated int64  `json:"updated"`
 	Running bool   `json:"running"`
+	Last    string `json:"last,omitempty"` // 最后一句
+	Bad     bool   `json:"bad,omitempty"`  // 最后一条没成功
 
 	Bot *store.Bot `json:"bot,omitempty"`
+}
+
+// chatLine 是列表里放的最后一句：压成一行，去掉 Markdown 的记号。
+func chatLine(m store.Message) string {
+	s := m.Text
+	if s == "" && len(m.Made) > 0 {
+		s = m.Made[0].Name
+	}
+	if s == "" && len(m.Files) > 0 {
+		s = m.Files[0].Name
+	}
+	if r := []rune(s); len(r) > 2000 {
+		s = string(r[:2000])
+	}
+	s = strings.NewReplacer("**", "", "`", "", "#", "", "|", " ").Replace(s)
+	return clip(strings.Join(strings.Fields(s), " "), 120)
 }
 
 func (c *chat) list(w http.ResponseWriter, r *http.Request) {
@@ -633,6 +654,9 @@ func (c *chat) startTurn(w http.ResponseWriter, r *http.Request, ch store.Chat, 
 		return runID, true
 	}
 	turn.Guide = madeGuide
+	if c.team != nil {
+		turn.Guide += c.team(ch.Bot, ch.ID)
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	remote, err := cl.Start(ctx, turn, runID)
 	cancel()

@@ -18,9 +18,11 @@
   max-height: 320px;
   overflow-y: auto;
   padding: 6px;
-  border-radius: 14px;
-  background: var(--pop);
-  box-shadow: 0 0 0 1px var(--line), 0 16px 40px -12px rgba(0, 0, 0, 0.5);
+  border-radius: 16px;
+  background: var(--glass-3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: var(--glass-rim), var(--glass-lift);
   animation: menu-in 0.14s var(--ease);
 }
 
@@ -146,7 +148,7 @@
     max-height: var(--pop-max);
     margin: 0;
     border-radius: var(--sheet-r);
-    box-shadow: 0 0 0 1px var(--line), 0 16px 40px -12px rgba(0, 0, 0, 0.5);
+    box-shadow: var(--glass-rim), var(--glass-lift);
   }
 
   .lang-pop[open] {
@@ -366,24 +368,15 @@
   .mpick-quiet .mpick-btn > svg:last-child {
     display: none;
   }
-}
 
-.agent-side-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
+  /* 没单独选过的模型和思考强度：英、德、法文的“默认……”太长，手机上只留图标和箭头，不显示半截 */
+  .mpick-def:not(.mpick-row) {
+    flex: none;
+  }
 
-.agent-side-head .agent-title {
-  margin-bottom: 14px;
-}
-
-.agent-drafts {
-  height: 34px;
-  margin-bottom: 10px;
-  padding: 0 14px;
-  font-size: 14px;
+  .mpick-def:not(.mpick-row) .mpick-btn:is(:lang(en), :lang(de), :lang(fr)) > .ellipsis {
+    display: none;
+  }
 }
 
 /* 草稿页 */
@@ -450,16 +443,6 @@
   flex: none;
   color: var(--dim);
   font-size: 12px;
-}
-
-.drafts-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin: 4px 0 6px -4px;
-  color: var(--dim);
-  font-size: 14px;
-  text-decoration: none;
 }
 
 .drafts-edit .page-head {
@@ -701,105 +684,35 @@
   opacity: 0.4;
 }
 
-/* 对话标题：点一下就能改，铅笔平时淡一些 */
-.chat-title {
-  display: flex;
-  flex: 1;
-  min-width: 0;
+/* 悬停提示（所有 title，见 tips.ts）：和 Hostower 同一种浮框 */
+.tip {
+  position: fixed;
+  inset: auto;
+  z-index: 90;
+  width: max-content;
+  max-width: min(340px, calc(100vw - 16px));
+  max-height: min(320px, calc(100vh - 16px));
   margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-}
-
-.chat-title-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  min-height: 36px;
-  margin: 0 0 0 -8px;
-  padding: 0 10px 0 8px;
+  padding: 9px 13px;
+  overflow: hidden;
   border: 0;
-  border-radius: 10px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: text;
-}
-
-.chat-title-btn:hover {
-  background: var(--chip);
-}
-
-.chat-title-pen {
-  flex: none;
-  color: var(--dim);
-  opacity: 0;
-  transition: opacity 0.15s var(--ease);
-}
-
-.chat-title-btn:hover .chat-title-pen,
-.chat-title-btn:focus-visible .chat-title-pen {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .chat-title-pen {
-    opacity: 0.6;
-  }
-}
-
-/* 一轮里调用的工具收成一行，和“思考过程”同一种样子：点开才逐条列出 */
-.tools-group {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.tools-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 32px;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--dim);
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.tools-head:hover {
+  border-radius: 12px;
+  background: var(--glass-3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
   color: var(--text);
-}
-
-.tools-head > svg {
-  flex: none;
-}
-
-.tools-count {
-  flex: none;
-}
-
-.tools-bad {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  color: var(--red);
+  box-shadow: var(--glass-rim), var(--glass-lift);
   font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  pointer-events: none;
+  animation: tip-in 0.12s ease both;
 }
 
-.tools-chev {
-  flex: none;
-  transition: transform 0.15s var(--ease);
-}
-
-.tools-open .tools-chev {
-  transform: rotate(180deg);
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
 }

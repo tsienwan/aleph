@@ -8,7 +8,8 @@ import { Sheet } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
 
 // Menu 是输入框里的一个选项按钮：手机上点开是从底部升起的弹窗（和别处一样），电脑上是贴着按钮的小菜单，点外面就关。
-export function Menu({ label, icon, value, className = "", children }: { label: string; icon: ReactNode; value: string; className?: string; children: (close: () => void) => ReactNode }) {
+// row 是表单里的写法：占一整行，左边写这一项叫什么，右边写现在选的。
+export function Menu({ label, icon, value, row, className = "", children }: { label: string; icon: ReactNode; value: string; row?: string; className?: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const wide = useMedia("(min-width: 900px)");
   const box = useRef<HTMLDivElement>(null);
@@ -34,11 +35,12 @@ export function Menu({ label, icon, value, className = "", children }: { label: 
     };
   }, [open, wide]);
   return (
-    <div className={`mpick ${className}`} ref={box}>
+    <div className={`mpick ${row ? "mpick-row" : ""} ${className}`} ref={box}>
       <button type="button" className="mpick-btn" aria-haspopup={wide ? "menu" : "dialog"} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
         {icon}
+        {row && <span className="mpick-what">{row}</span>}
         <span className="ellipsis">{value}</span>
-        <ChevronDown size={14} aria-hidden />
+        <ChevronDown size={row ? 16 : 14} aria-hidden />
       </button>
       {open && wide && (
         <div className="mpick-menu" ref={pop} role="menu" aria-label={label}>
@@ -71,19 +73,6 @@ export function Option({ on, title, tag, hint, side, icon, disabled, onPick }: {
       </span>
       {side && <span className="mpick-side">{side}</span>}
       <span className="mpick-tick">{on && <Check size={17} strokeWidth={2.4} aria-hidden />}</span>
-    </button>
-  );
-}
-
-// Action 是菜单最下面的一件事，和上面的选项隔开。
-export function Action({ icon: Icon, title, hint, disabled, onPick }: { icon: IconType; title: string; hint: string; disabled?: boolean; onPick: () => void }) {
-  return (
-    <button type="button" role="menuitem" className="mpick-opt mpick-act" disabled={disabled} onClick={onPick}>
-      <Tile icon={Icon} />
-      <span className="mpick-opt-text">
-        <span>{title}</span>
-        <small>{hint}</small>
-      </span>
     </button>
   );
 }

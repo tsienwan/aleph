@@ -1,39 +1,46 @@
-import { FileDown, PencilLine, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { send } from "../../api";
-import { Act, Acts } from "../../components/Acts";
-import { Sheet } from "../../components/Sheet";
+import { Sheet, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
-import { exportChat } from "./export";
 
-// ChatSheet 是一条会话的“更多”：改名、存成 Markdown、删除，会话列表和对话顶上都用它。删除要再点一次确认；start 可以直接打开改名。
+// ChatSheet 是给一个话题改名，或者删掉它（要再点一次确认）。
 interface Props {
   chat: { id: string; title: string };
-  start?: "menu" | "rename";
+  far?: boolean; // 存在 Hostower 的：只在这里改名，删除到那边
+  what: "rename" | "remove";
   onRenamed: (title: string) => void;
-  onRemoved: () => void;
+  onRemoved?: () => void;
   onClose: () => void;
 }
 
-export function ChatSheet({ chat, start = "menu", onRenamed, onRemoved, onClose }: Props) {
-  const [step, setStep] = useState<"menu" | "rename" | "remove">(start);
+export function ChatSheet({ chat, far, what, onRenamed, onRemoved, onClose }: Props) {
   const [title, setTitle] = useState(chat.title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = chat.title || t("新对话");
-  const path = `/chats/${encodeURIComponent(chat.id)}`;
+  const path = `${far ? "/hostower" : ""}/chats/${encodeURIComponent(chat.id)}`;
 
-  const run = async (what: () => Promise<void>) => {
+  const here = useRef(true); // 等的时候可能已经去看别的话题了，这张跟着收起来
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const run = async (act: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      await what();
+      await act();
+      if (!here.current) return;
       haptic("done");
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      const why = (e as Error).message;
+      if (!here.current) return toast.error(what === "rename" ? t("“{name}”没有改名。{why}", { name, why }) : t("“{name}”没有删掉。{why}", { name, why }));
+      setError(why);
       setBusy(false);
     }
   };
@@ -46,7 +53,7 @@ export function ChatSheet({ chat, start = "menu", onRenamed, onRemoved, onClose 
   const remove = () =>
     run(async () => {
       await send("DELETE", path);
-      onRemoved();
+      onRemoved?.();
     });
   // 打开改名时全选，直接打字就能换掉
   const select = (el: HTMLInputElement | null) => {
@@ -67,16 +74,8 @@ export function ChatSheet({ chat, start = "menu", onRenamed, onRemoved, onClose 
   );
 
   return (
-    <Sheet narrow title={step === "rename" ? t("改名") : step === "remove" ? t("删除") : name} onClose={() => !busy && onClose()}>
-      {step === "menu" && (
-        <Acts>
-          <Act icon={PencilLine} label={t("改名")} onClick={() => setStep("rename")} />
-          <Act icon={FileDown} label={t("存成 Markdown")} onClick={() => run(async () => void (await exportChat(chat.id)))} />
-          <Act icon={Trash2} label={t("删除")} danger onClick={() => setStep("remove")} />
-        </Acts>
-      )}
-      {step === "menu" && bad}
-      {step === "rename" && (
+    <Sheet narrow title={what === "rename" ? t("重命名话题") : t("删除话题")} onClose={() => !busy && onClose()}>
+      {what === "rename" && (
         <form className="form" onSubmit={rename}>
           <label className="field">
             <span>{t("对话标题")}</span>
@@ -91,7 +90,7 @@ export function ChatSheet({ chat, start = "menu", onRenamed, onRemoved, onClose 
           </div>
         </form>
       )}
-      {step === "remove" && (
+      {what === "remove" && (
         <>
           <p className="item-ask">{t("删除“{name}”？", { name })}</p>
           <p className="form-hint">{t("只删 Aleph 里的记录，Agent 那边的会话不动。")}</p>

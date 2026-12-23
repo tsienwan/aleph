@@ -3,7 +3,7 @@ import { STILL, mainMoves, modelFile, still } from "./files";
 import type { Context } from "./chatter";
 import { onPrefs, pref } from "./prefs";
 import type { Cat, Mode, Side, Spot } from "./spot";
-import { defaultSpot, saveSpot, spotOf } from "./spot";
+import { defaultSpot, saveSpot, savedSpot, spotOf } from "./spot";
 import type { Cue, Form, Mood, Sunny } from "./sunny";
 import type { Sky } from "./weather";
 
@@ -17,6 +17,7 @@ const TUCK_IN = 18; // 再靠外：收起来
 const PEEK_W = 0.42; // 探头时露出来的那半个头有多宽、多高（身高的比例），点按区只盖住它
 const PEEK_H = 0.68;
 const PEEK_IN = 0.3; // 模型还没到时，静态图的挂点在屏幕边里面多远（和 sunny.ts 的 PEEK.into 一样）
+const HOME_UP = 64; // 在和 Agent 对话的页面松手时，脚离输入框上沿不到这么高：站回输入框上
 const PEEK_UP = 0.71; // 露出来的半个头，中间比（歪过去之前的）脚底高这么多个身高
 
 export interface View {
@@ -24,6 +25,7 @@ export interface View {
   chat: boolean;
   side: Side; // 聊天框开在哪边
   ready: boolean; // 模型加载好了
+  home: boolean; // 在和 Agent 对话的页面，她是不是站在输入框上（对话最后几行要给她让出位置）
 }
 
 
@@ -34,6 +36,10 @@ const idle = () =>
     else setTimeout(ok, 300); // Safari 没有 requestIdleCallback
   });
 
+// 会话页底下占着那一行的：平时是输入框，查找时是查找条
+const SEAT = ".agent-main > .composer, .agent-main > .find-bar";
+const shown = (q: string) => [...document.querySelectorAll(q)].map((x) => x.getBoundingClientRect()).find((r) => r.height > 0);
+
 class Ctl {
   private stage = document.createElement("div");
   private layer: HTMLElement | null = null;
@@ -43,11 +49,14 @@ class Ctl {
   private loading = false;
   private broken = false;
   private fails = 0; // 连着几次没下成
-  private slot: HTMLElement | null = null; // Agent 输入框借走她时的位置
+  private perch: HTMLElement | null = null; // Agent 输入框给她留的位置；页面上没有这个输入框时是 null
+  private slot: HTMLElement | null = null; // 她正站在上面时就是 perch；被拎走了是 null
+  private grab = document.createElement("div"); // 站在输入框上时盖在她身上的那块，按住能拎起来
+  private grabX = NaN;
   private agent: { mood: Mood; ctx: Context } = { mood: "idle", ctx: { idle: true, fresh: false, runId: null } };
   private cat: Cat | null = null; // null 是不该出现的页面
   private spot: Spot = defaultSpot("page");
-  private held: { id: number; x: number; y: number; tx: number; ty: number; vx: number; t: number; from: Spot; k: number } | null = null;
+  private held: { id: number; x: number; y: number; tx: number; ty: number; vx: number; t: number; from: Spot; home: boolean; k: number } | null = null; // home：从输入框上拎起来的
   private x = 0; // 脚底现在画在屏幕哪里
   private y = 0;
   private hop = 0; // 换地方时跳起来多高
@@ -57,12 +66,22 @@ class Ctl {
   private busyPage = false; // 正在看片、看书：她不自己找话说
   private blocked = false;
   private timer = 0;
+  private loadNo = 0;
   private subs = new Set<() => void>();
-  private view: View = { mode: "off", chat: false, side: "right", ready: false };
+  private view: View = { mode: "off", chat: false, side: "right", ready: false, home: !savedSpot("chat") };
 
   constructor() {
     this.stage.className = "sunny-stage";
     this.stage.setAttribute("aria-hidden", "true");
+    this.grab.className = "sunny-grab";
+    this.grab.addEventListener("pointerdown", this.down);
+    this.grab.addEventListener("pointermove", this.move);
+    this.grab.addEventListener("pointerup", this.up);
+    this.grab.addEventListener("pointercancel", this.lost);
+    this.grab.addEventListener("lostpointercapture", this.lost);
+    this.grab.addEventListener("contextmenu", (e) => e.preventDefault());
+    // 手指在她身上上下滑照样滚动页面；按住拎起来以后才不让页面跟着动
+    this.grab.addEventListener("touchmove", (e) => this.held && e.cancelable && e.preventDefault(), { passive: false });
   }
 
   // ---------- 给界面看的状态 ----------
@@ -75,12 +94,14 @@ class Ctl {
   };
   snapshot = () => this.view;
   private emit() {
+    this.grab.classList.toggle("on", !!this.slot || !!this.held?.home);
     // 收着时先不下载她的模型，但小把手已经在了，要算“收起来”
     const tucked = this.wanted() && !this.slot && !this.held && this.spot.mode === "tucked";
     const mode: View["mode"] = tucked ? "tucked" : !this.visible() ? "off" : this.slot ? "dock" : this.held ? "held" : this.spot.mode;
-    const v: View = { mode, chat: this.chat, side: this.chatSide(), ready: !!this.sunny };
     const o = this.view;
-    if (o.mode === v.mode && o.chat === v.chat && o.side === v.side && o.ready === v.ready) return;
+    const home = this.held ? o.home : this.perch ? !!this.slot : !savedSpot("chat"); // 拎着的时候先不收位置，免得正文跳一下
+    const v: View = { mode, chat: this.chat, side: this.chatSide(), ready: !!this.sunny, home };
+    if (o.mode === v.mode && o.chat === v.chat && o.side === v.side && o.ready === v.ready && o.home === v.home) return;
     this.view = v;
     this.subs.forEach((f) => f());
   }
@@ -115,9 +136,10 @@ class Ctl {
       this.sunny = null;
       this.img?.remove();
       this.img = null;
+      this.letGo();
+      this.loadNo++;
       this.loading = false;
       this.layer = this.hit = null;
-      this.held = null;
       this.chat = false;
       this.stage.remove();
       this.stage.replaceChildren();
@@ -137,42 +159,95 @@ class Ctl {
     this.busyPage = cat !== null && cat !== "page";
     if (this.held) this.lost();
     if (this.chat) this.closeChat();
-    if (cat) this.spot = spotOf(cat);
+    if (cat && !this.perch) this.spot = spotOf(cat);
     this.refresh();
   }
 
-  /** dock：Agent 对话页把她借到输入框上；返回的函数是还回来。 */
-  dock(slot: HTMLElement) {
-    this.slot = slot;
+  /** dock：Agent 的输入框给她留了位置：平时站在上面，上次被拎到边上的就还待在边上。返回的函数是把位置收回去。 */
+  dock(perch: HTMLElement) {
+    this.letGo();
+    this.perch = perch;
     this.chat = false;
-    this.held = null;
-    slot.prepend(this.stage);
-    this.stage.classList.remove("sunny-free");
-    this.stage.style.transform = "";
-    this.applyDock();
-    this.refresh();
+    perch.append(this.grab);
+    const s = savedSpot("chat");
+    if (s) {
+      this.spot = s;
+      this.refresh();
+    } else this.sit();
     return () => {
-      if (this.slot !== slot) return;
-      this.slot = null;
+      if (this.perch !== perch) return;
+      const free = !this.slot;
+      this.perch = this.slot = null;
+      this.letGo();
+      this.grab.remove();
       this.agent = { mood: "idle", ctx: { idle: true, fresh: false, runId: null } };
+      if (free) {
+        // 换一段对话时输入框会马上再挂上来：等一下再看是不是真的走了，免得她来回跑
+        queueMicrotask(() => {
+          if (this.perch) return;
+          this.sunny?.setMood("idle");
+          if (this.cat) this.spot = spotOf(this.cat);
+          this.refresh();
+        });
+        return;
+      }
       this.layer?.prepend(this.stage);
+      if (this.cat) this.spot = spotOf(this.cat);
       this.applyDock();
       this.refresh();
     };
   }
-  private applyDock() {
+  // sit 站到输入框上。x 是从手里放下来的时候脚在屏幕哪里，就落在那里
+  private sit(x?: number) {
+    if (!this.perch) return;
+    const from = this.y;
+    this.slot = this.perch;
+    this.slot.prepend(this.stage);
+    this.stage.classList.remove("sunny-free");
+    this.stage.style.transform = "";
+    this.img?.remove(); // 在别的位置等模型时放的静态图
+    this.img = null;
+    this.grabX = NaN;
+    this.applyDock(x);
+    this.refresh();
+    if (x === undefined || calmQuery.matches) return;
+    const down = this.perch.closest(".composer")!.getBoundingClientRect().top - from;
+    this.stage.animate([{ transform: `translateY(${-down}px)` }, { transform: "none" }], { duration: 170, easing: "cubic-bezier(0.4, 0, 1, 1)" });
+  }
+  // goHome 拖回输入框上，或者选了“回到默认的位置”
+  private goHome(x?: number) {
+    const back = !this.view.home;
+    this.letGo();
+    saveSpot("chat", null);
+    this.sit(x);
+    if (!back) return;
+    // 对话最后几行给她让出了位置：本来就在最下面的话跟着往下，别让她压着字
+    const doc = document.documentElement;
+    requestAnimationFrame(() => doc.scrollHeight - window.innerHeight - window.scrollY < 220 && window.scrollTo({ top: doc.scrollHeight, behavior: calmQuery.matches ? "auto" : "smooth" }));
+  }
+  // letGo 手里没有东西了：按着的、拎着的都不算数，屏幕边的提示也收掉
+  private letGo() {
+    if (this.press) window.clearTimeout(this.press.timer);
+    this.press = this.held = null;
+    if (this.layer) this.layer.dataset.hint = "";
+  }
+  private applyDock(x?: number) {
     const s = this.sunny;
     if (!s) return;
     if (this.slot) {
-      s.onStep = null;
-      s.dock(this.slot.closest<HTMLElement>(".composer"));
+      const box = this.slot.closest<HTMLElement>(".composer");
+      s.onStep = () => this.cover();
+      s.dock(box, x === undefined || !box ? undefined : x - box.getBoundingClientRect().left);
       s.setContext(this.agent.ctx, pref("talk"));
-      s.setMood(this.agent.mood);
+      if (x === undefined) s.setMood(this.agent.mood);
+      else this.after(); // 先让她落地站稳
+      this.cover();
     } else {
       this.stage.classList.add("sunny-free");
       s.dock(null);
       s.onStep = (dt) => this.step(dt);
       this.settle(true);
+      s.redraw(); // 马上画出摆好的样子：和刚拿走的静态图接得上，不会先看到她直直站着
     }
   }
 
@@ -180,19 +255,36 @@ class Ctl {
   agentState(mood: Mood, ctx: Context, tool = "") {
     this.agent = { mood, ctx };
     this.sunny?.setTool(tool);
-    if (!this.slot || !this.sunny) return;
-    this.sunny.setContext(ctx, pref("talk"));
-    this.sunny.setMood(mood);
+    this.tell();
+    if (this.acting) this.sunny?.setMood(mood);
   }
   cue(c: Cue, secs?: number) {
-    if (this.slot) this.sunny?.cue(c, secs);
+    if (this.acting) this.sunny?.cue(c, secs);
+  }
+  // acting：她这会儿跟不跟着 Agent 的进度演。站在输入框上、或者被放到页面上站着时演；从边上探着头、拎着、和她聊天时不演
+  private get acting() {
+    return !!this.slot || (!!this.perch && !this.chat && !this.held && this.spot.mode === "stand");
+  }
+  // after 被放下来、聊完天以后，等她站稳了再接着演 Agent 现在的样子
+  private after() {
+    window.setTimeout(() => {
+      if (!this.perch || this.held || this.chat) return;
+      this.sunny?.setMood("idle");
+      if (this.acting) this.sunny?.setMood(this.agent.mood);
+    }, 700);
+  }
+  // tell 告诉她现在忙不忙：该不该说话由她自己按这个决定
+  private tell() {
+    const c = this.agent.ctx;
+    const ctx = !this.perch || this.chat ? { idle: !this.busyPage && !this.chat, fresh: false, runId: null } : this.acting ? c : { idle: c.idle, fresh: false, runId: null };
+    this.sunny?.setContext(ctx, pref("talk"));
   }
 
   // ---------- 显示、让开 ----------
 
   private wanted() {
     if (!pref("show") || this.broken || !this.layer) return false;
-    return !!this.slot || (!!this.cat && pref("everywhere"));
+    return !!this.perch || (!!this.cat && pref("everywhere"));
   }
   private visible() {
     return this.wanted() && !!this.sunny;
@@ -201,7 +293,7 @@ class Ctl {
   private refresh() {
     if (this.wanted() && !this.sunny && !this.loading && (this.slot || this.spot.mode !== "tucked" || this.chat)) this.load();
     if (!this.wanted() && this.chat) this.closeChat();
-    if (this.sunny && this.slot) this.sunny.setContext(this.agent.ctx, pref("talk"));
+    this.tell();
     this.check(true);
     if (!this.slot) this.settle(false);
     this.emit();
@@ -211,6 +303,8 @@ class Ctl {
     if (this.loading) return; // 还没下完时又拖她、又点她，不能再建一个
     this.loading = true;
     const layer = this.layer;
+    const no = ++this.loadNo; // 载入期间整个收掉过：这一次作废
+    const stale = () => no !== this.loadNo;
     let made: Sunny | null = null;
     // 脚本、模型和动作同时开始下。你没有点名找她时，等页面自己忙完再搭起来（解模型、建画布会占住页面一会儿）
     const code = import("./sunny");
@@ -220,10 +314,10 @@ class Ctl {
     calmDown
       .then(() => code)
       .then(async (m) => {
-        if (this.layer !== layer || !layer) return;
+        if (stale() || !layer) return;
         const s = (made = new m.Sunny(this.stage, calmQuery.matches));
         await s.load(files);
-        if (this.layer !== layer) return s.dispose();
+        if (stale()) return s.dispose();
         this.sunny = s;
         this.fails = 0;
         s.setSky(this.sky);
@@ -233,10 +327,12 @@ class Ctl {
       .catch((e: unknown) => {
         console.warn("小葵没能显示：", e);
         made?.dispose(); // 没下全的那个还占着显卡、空转着
-        if (this.layer !== layer) return;
+        if (stale()) return;
         this.broken = true;
         this.stage.replaceChildren();
-        this.emit();
+        // 连同那块透明的按钮一起收掉，别挡着页面；正聊着天就先不动，写了一半的话还在
+        if (this.chat) this.emit();
+        else this.refresh();
         // 多半是网络断了一下：过一会儿再试，最多试三次
         if (++this.fails <= 3) {
           window.setTimeout(() => {
@@ -246,7 +342,7 @@ class Ctl {
         }
       })
       .finally(() => {
-        if (this.layer === layer) this.loading = false;
+        if (!stale()) this.loading = false;
       });
   }
 
@@ -255,7 +351,7 @@ class Ctl {
     const vv = window.visualViewport;
     const keyboard = !!vv && vv.height < window.innerHeight * 0.75;
     const native = document.querySelector("video") as (HTMLVideoElement & { webkitDisplayingFullscreen?: boolean }) | null;
-    const blocked = !!document.fullscreenElement || !!native?.webkitDisplayingFullscreen || !!document.querySelector("dialog[open], .preview, [role=dialog]:not(.sunny-chat)") || (keyboard && !this.chat);
+    const blocked = !!document.fullscreenElement || !!native?.webkitDisplayingFullscreen || !!document.querySelector("dialog[open], .preview, [role=dialog]:not(.sunny-chat)") || (keyboard && !this.chat && !this.held);
     if (blocked === this.blocked && !force) {
       if (!blocked && !this.slot && !this.held) this.settle(false);
       return;
@@ -265,8 +361,9 @@ class Ctl {
     const off = !this.wanted() || (free && (blocked || (this.spot.mode === "tucked" && !this.held && !this.chat)));
     this.sunny?.setBlocked(off);
     this.stage.classList.toggle("sunny-off", off);
+    this.stage.classList.toggle("sunny-wait", !this.sunny);
     this.layer?.classList.toggle("sunny-gone", !this.wanted() || !!this.slot || blocked);
-    if (this.sunny && free) this.sunny.setContext({ idle: !this.busyPage && !this.chat, fresh: false, runId: null }, pref("talk"));
+    if (free) this.tell();
   }
 
   // ---------- 待在哪 ----------
@@ -288,7 +385,7 @@ class Ctl {
       const form = sp.side === "left" ? "edge-left" : "edge-right";
       // 收起来时整个人在屏幕外面，点一下小把手就从那里探进来
       const into = (sp.mode === "tucked" ? -0.25 : s ? s.peek(form) : PEEK_IN) * CH;
-      const mid = Math.max(64 + (CH * PEEK_H) / 2, Math.min(H - 8 - (CH * PEEK_H) / 2, sp.y * H));
+      const mid = Math.max(64 + (CH * PEEK_H) / 2, Math.min(this.low() - 8 - (CH * PEEK_H) / 2, sp.y * H));
       return { x: sp.side === "left" ? into : W - into, y: mid + PEEK_UP * CH, form };
     }
     const x = Math.max(half + 8, Math.min(W - half - 8, sp.x * W));
@@ -296,10 +393,11 @@ class Ctl {
     const pad = this.layer ? parseFloat(getComputedStyle(this.layer).paddingBottom) || 0 : 0;
     let floor = H - pad - 10;
     const top = (q: string) => {
-      const r = document.querySelector(q)?.getBoundingClientRect();
-      return r && r.height > 0 && x > r.left - half && x < r.right + half ? r.top : Infinity;
+      const r = shown(q);
+      return r && x > r.left - half && x < r.right + half ? r.top : Infinity;
     };
     floor = Math.min(floor, top(".tabbar") - 6);
+    if (this.perch) floor = Math.min(floor, top(SEAT));
     const mini = top(".mini");
     let y = Math.max(64 + CH, Math.min(floor, sp.y * H));
     let form: Form = this.cat === "video" ? "watch" : "stand";
@@ -308,6 +406,22 @@ class Ctl {
       if (W >= 900) form = "sit"; // 电脑上坐在小窗沿上晃腿
     }
     return { x, y, form };
+  }
+
+  // low：从边上探头、收起来时最低到哪里。手机上输入框几乎和屏幕一样宽，她不能挡着发送
+  private low() {
+    const r = this.perch && shown(SEAT);
+    return r && (this.spot.side === "left" ? r.left < 44 : window.innerWidth - r.right < 44) ? r.top : window.innerHeight;
+  }
+  // cover 把能拎的那块摆到她身上（站在输入框上时）
+  private cover() {
+    const s = this.sunny;
+    if (!s || !this.slot || s.at === this.grabX) return;
+    const w = Math.round(s.height * 0.5);
+    this.grabX = s.at;
+    this.grab.style.width = `${w}px`;
+    this.grab.style.height = `${Math.round(s.height * 0.95)}px`;
+    this.grab.style.transform = `translateX(${(s.at - w / 2).toFixed(1)}px)`;
   }
 
   // settle 让她去该去的地方。jump 是直接到位，不走过去
@@ -331,11 +445,12 @@ class Ctl {
   }
   // poster 模型还没下完时，先在她该在的地方放一张静态图；模型画出来之后再拿走
   private poster(t: { x: number; y: number; form: Form }) {
-    const url = !this.sunny && this.wanted() && !this.blocked && (this.spot.mode !== "tucked" || this.chat) ? still[t.form] : undefined;
+    // 会话页刚打开、输入框还没出来：她多半是要站到输入框上的，先不在边上闪一下
+    const early = !this.perch && location.pathname === "/agent" && (window.innerWidth >= 900 || new URLSearchParams(location.search).has("c"));
+    const url = !this.sunny && !early && this.wanted() && !this.blocked && (this.spot.mode !== "tucked" || this.chat) ? still[t.form] : undefined;
     const old = this.img;
     if (!url) {
-      if (old && !this.sunny) old.remove();
-      else if (old) window.setTimeout(() => old.remove(), 150);
+      old?.remove(); // 模型的第一帧已经画好了（applyDock），一起换，不会两个她叠着
       this.img = null;
       return;
     }
@@ -373,7 +488,7 @@ class Ctl {
       w = 44;
       h = 60;
       x = this.spot.side === "left" ? 0 : W - w;
-      y = Math.max(70, Math.min(window.innerHeight - h - 20, this.spot.y * window.innerHeight - h / 2));
+      y = Math.max(70, Math.min(this.low() - h - 20, this.spot.y * window.innerHeight - h / 2));
     } else if (t.form === "edge-left" || t.form === "edge-right") {
       w = Math.max(44, CH * PEEK_W);
       h = CH * PEEK_H;
@@ -424,7 +539,7 @@ class Ctl {
 
   private down = (e: PointerEvent) => {
     if (e.button !== 0 || this.press || this.held) return;
-    this.hit?.setPointerCapture(e.pointerId);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const p = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: 0 };
     p.timer = window.setTimeout(() => this.press === p && this.lift(p.id, p.x, p.y), 280);
     this.press = p;
@@ -432,7 +547,10 @@ class Ctl {
   private move = (e: PointerEvent) => {
     const p = this.press;
     if (p && e.pointerId === p.id) {
-      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) this.lift(p.id, e.clientX, e.clientY);
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) <= 8) return;
+      // 站在输入框上时她身后就是对话：手指一上来就滑是要翻页，按住一会儿才拎
+      if (this.slot && e.pointerType === "touch") this.letGo();
+      else this.lift(p.id, e.clientX, e.clientY);
       return;
     }
     const h = this.held;
@@ -455,12 +573,28 @@ class Ctl {
       if (!s) return;
       haptic("tap");
       const from = this.spot;
-      if (from.mode === "tucked") {
+      const home = !!this.slot;
+      if (home) {
+        // 手机键盘开着：先收起来，不然放下以后她要让开，看不见
+        const vv = window.visualViewport;
+        if (vv && vv.height < window.innerHeight * 0.75) (document.activeElement as HTMLElement | null)?.blur();
+        // 从输入框上拎起来：画布搬到最外层，位置先接着原来的；手指还由输入框上的那块跟着
+        const r = this.stage.getBoundingClientRect();
+        this.x = r.left + s.at;
+        this.y = r.bottom - s.size.ground;
+        this.slot = null;
+        this.layer?.prepend(this.stage);
+        this.stage.classList.add("sunny-free");
+        this.layer?.classList.remove("sunny-gone");
+        s.dock(null);
+        s.onStep = (dt) => this.step(dt);
+        this.put();
+      } else if (from.mode === "tucked") {
         // 从边上的小把手往外拎：先从屏幕外面出来
         this.x = from.side === "left" ? -30 : window.innerWidth + 30;
         this.y = y + s.height * 0.6;
       }
-      this.held = { id, x, y, tx: x, ty: y, vx: 0, t: performance.now(), from, k: 0 };
+      this.held = { id, x, y, tx: x, ty: y, vx: 0, t: performance.now(), from, home, k: 0 };
       this.hit!.dataset.mode = "held";
       this.check(true);
       s.setForm("held");
@@ -484,6 +618,7 @@ class Ctl {
     if (p && e.pointerId === p.id) {
       window.clearTimeout(p.timer);
       this.press = null;
+      if (this.slot) return; // 站在输入框上时，轻点一下由 sunny.ts 自己管（戳一下）
       this.tap(e.clientY < this.y - (this.sunny?.height ?? 100) * 0.52);
       return;
     }
@@ -492,13 +627,17 @@ class Ctl {
     const W = window.innerWidth;
     const mode = this.dropAt(h.tx);
     const side: Side = h.tx < W / 2 ? "left" : "right";
+    const box = this.perch?.closest(".composer")?.getBoundingClientRect();
+    if (mode === "stand" && box && box.height > 0 && this.y > box.top - HOME_UP && h.tx > box.left - 20 && h.tx < box.right + 20) return this.goHome(this.x);
     this.moveTo(mode === "stand" ? { mode, side, x: h.tx / W, y: Math.min(1, this.y / window.innerHeight) } : { mode, side, x: side === "left" ? 0 : 1, y: h.ty / window.innerHeight });
   };
   // 系统把手势拿走了（侧滑返回、来电话）：放回原来的地方
-  private lost = () => {
+  private lost = (e?: PointerEvent) => {
+    if (e && e.pointerId !== (this.press ?? this.held)?.id) return; // 别的手指
     if (this.press) window.clearTimeout(this.press.timer);
     this.press = null;
-    if (this.held) this.moveTo(this.held.from, false);
+    if (this.held?.home) this.goHome();
+    else if (this.held) this.moveTo(this.held.from, false);
   };
 
   /** moveTo 去一个新位置并记住。 */
@@ -507,10 +646,18 @@ class Ctl {
     this.held = null;
     if (this.layer) this.layer.dataset.hint = "";
     this.spot = s;
-    if (save && this.cat) saveSpot(this.cat, s);
+    if (save && this.perch) saveSpot("chat", s);
+    else if (save && this.cat) saveSpot(this.cat, s);
+    if (this.slot) {
+      // 站在输入框上时选了别的位置
+      this.slot = null;
+      this.layer?.prepend(this.stage);
+      this.applyDock();
+    }
     this.refresh();
     this.check(true);
     this.settle(false);
+    if (this.perch) this.after();
     if (hidden && this.sunny && !this.slot) {
       // 收着时画面停在上一次的样子，露面之前先画一帧新的，免得闪一下
       this.sunny.redraw();
@@ -519,6 +666,7 @@ class Ctl {
   }
   /** reset 回到这类页面默认的位置。 */
   reset() {
+    if (this.perch) return this.goHome();
     if (!this.cat) return;
     saveSpot(this.cat, null);
     this.moveTo(defaultSpot(this.cat), false);
@@ -526,6 +674,7 @@ class Ctl {
   /** put：菜单和键盘用的，不用拖。 */
   place(mode: Mode, side: Side) {
     this.closeChat();
+    if (this.perch && mode === "stand") return this.goHome(side === "left" ? 0 : window.innerWidth);
     this.moveTo({ mode, side, x: side === "left" ? 0.12 : 1, y: mode === "stand" ? 1 : 0.55 });
   }
 
@@ -551,6 +700,7 @@ class Ctl {
       this.moveTo({ ...this.spot, mode: "edge" });
       return;
     }
+    if (this.perch && !this.chat) this.sunny?.setMood("idle"); // 要聊天了：先不跟着 Agent 的进度演，关掉聊天再接上
     this.sunny?.poke(this.chat, head);
     if (!this.chat) this.openChat();
   }
@@ -573,6 +723,7 @@ class Ctl {
     this.sunny?.setMood("idle");
     this.check(true);
     this.settle(false);
+    if (this.perch) this.after();
     this.emit();
   }
   /** capsule：聊天胶囊摆好以后告诉她上沿在哪，她站上去。 */
@@ -605,7 +756,7 @@ class Ctl {
   }
   /** canSpeak：这会儿有没有必要去问她想不想说（免得白花钱）。 */
   get canSpeak() {
-    return !!this.sunny && !this.slot && !this.chat && !this.blocked && !this.held && this.spot.mode !== "tucked" && pref("talk") && document.visibilityState === "visible";
+    return !!this.sunny && !this.slot && (!this.perch || this.agent.ctx.idle) && !this.chat && !this.blocked && !this.held && this.spot.mode !== "tucked" && pref("talk") && document.visibilityState === "visible";
   }
 }
 
