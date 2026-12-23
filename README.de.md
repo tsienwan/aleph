@@ -6,7 +6,7 @@
 
 ![Startseite: Weiterschauen, mit Sunny in der Ecke](docs/images/en/home.png)
 
-Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Dateien kommen aus [Lumibox](https://github.com/tsienwan/lumibox), Host-Status und Aufgaben aus [Hostower](https://github.com/tsienwan/hostower), Chats aus Hermes, OpenClaw oder Codex. Verbinde nur, was du hast. Sunny, eine kleine 3D-Begleiterin, leistet dir beim Schauen und Lesen Gesellschaft.
+Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Dateien kommen aus [Lumibox](https://github.com/tsienwan/lumibox), Host-Status und Aufgaben aus [Hostower](https://github.com/tsienwan/hostower), Chats aus Hermes, OpenClaw oder Codex oder über Hostower mit den Agenten auf deinen Hosts. Verbinde nur, was du hast. Sunny, eine kleine 3D-Begleiterin, leistet dir beim Schauen und Lesen Gesellschaft.
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
@@ -22,7 +22,7 @@ Aktuelle Version: **v0.7.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe 
 | Suche und Downloads | Strg+K öffnet direkt ein Werk, einen Chat, einen Host oder eine Einstellung. Durchsuche deine Dateien oder deinen eigenen Prowlarr-, Jackett- oder Torznab-Indexer; das Herunterladen übernimmt Lumibox. Unter Android kannst du Links an Aleph teilen. Download-Seiten sind nicht enthalten. |
 | Werkdetails | Cover, Inhalt, Besetzung und Bewertungen von TMDB, Bangumi oder Open Library; das Cover lässt sich neben der Originaldatei speichern. |
 | Offline | Werke auf dem Gerät speichern und ohne Verbindung öffnen. |
-| Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Bilder, PDFs, Präsentationen, Dokumente und Tabellen von Hermes öffnest du direkt im Chat. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. Chats lassen sich durchsuchen und als Markdown speichern. |
+| Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Bilder, PDFs, Präsentationen, Dokumente und Tabellen von Hermes öffnest du direkt im Chat. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. Chats lassen sich durchsuchen und als Markdown speichern. Mit einem Hostower-Chat-Token erscheinen hier auch deine Hostower-Chats mit Agenten und du kannst sie fortsetzen; gespeichert bleiben sie in Hostower. |
 | Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server, mit Warnung bei Ausfall oder wenig Platz, sowie Aufgaben über Hostower. Freigaben erfolgen immer in Hostower. Ausgeblendet, bis du es unter **Einstellungen → Allgemein** einschaltest. |
 | Sunny | Spricht über die aktuelle Szene oder Seite, merkt sich, was du ihr erzählst, und kennt das Wetter. Du wählst ein beliebiges OpenAI-kompatibles Modell, die täglichen Kosten sind begrenzt, und sie hat keine Werkzeuge, kann also nichts anrühren. |
 | Verlauf | Wie lange du jeden Tag schaust und liest und was du beendet hast, nur in deinem eigenen Aleph gespeichert. Wenn du dich nicht entscheiden kannst, wählt er etwas aus. |

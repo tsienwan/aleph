@@ -6,7 +6,7 @@
 
 ![首頁：繼續看，小葵在角落裡](docs/images/zh-CN/home.png)
 
-Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https://github.com/tsienwan/lumibox)，主機狀態和任務來自 [Hostower](https://github.com/tsienwan/hostower)，聊天可接 Hermes、OpenClaw 或 Codex，有哪個就接哪個。3D 小夥伴小葵會陪你一起看。
+Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https://github.com/tsienwan/lumibox)，主機狀態和任務來自 [Hostower](https://github.com/tsienwan/hostower)，聊天可接 Hermes、OpenClaw 或 Codex，也能經 Hostower 和各台主機上的助手聊，有哪個就接哪個。3D 小夥伴小葵會陪你一起看。
 
 名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
 
@@ -22,7 +22,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 | 搜尋和下載 | 按 Ctrl+K 直接開啟作品、對話、主機或某項設定。搜尋自己的檔案，或搜尋你自己的 Prowlarr、Jackett、Torznab 索引，由 Lumibox 去下載。Android 上可以把連結分享給 Aleph。Aleph 不自帶任何資源站。 |
 | 作品資料 | 從 TMDB、Bangumi、Open Library 查封面、簡介、演職人員和評分，封面可以存到原檔案旁邊。 |
 | 離線 | 把作品儲存到這台裝置上，沒有網路也能開啟。 |
-| Agent | 和 Hermes、OpenClaw、Codex 聊天，可以傳圖片和檔案，看得到它們用了什麼工具，Hermes 做的圖片、PDF、PPT、Word 和試算表直接在對話裡看，它有事會問你，危險的步驟由你批准。要發布的內容先成草稿，你確認後才發。對話可以搜尋，也能存成 Markdown。 |
+| Agent | 和 Hermes、OpenClaw、Codex 聊天，可以傳圖片和檔案，看得到它們用了什麼工具，Hermes 做的圖片、PDF、PPT、Word 和試算表直接在對話裡看，它有事會問你，危險的步驟由你批准。要發布的內容先成草稿，你確認後才發。對話可以搜尋，也能存成 Markdown。填上 Hostower 的對話權杖，那邊和助手的對話也會出現在這裡，能接著聊；對話仍然只存在 Hostower。 |
 | 主機 | 查看伺服器的處理器、記憶體、磁碟和流量，連不上或快滿了會提醒，以及透過 Hostower 派出的任務。批准只在 Hostower 裡進行。預設不顯示，在**設定 → 一般**裡打開。 |
 | 小葵 | 聊你正在看的那一段，記得你告訴她的事，也知道天氣。模型由你選，相容 OpenAI 介面的都行；每天花費有上限；她沒有任何工具，動不了你的東西。 |
 | 足跡 | 每天看了多久、看過和看完了哪些，只記在你自己的 Aleph 裡。不知道看什麼時隨便挑一部。 |

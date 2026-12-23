@@ -6,7 +6,7 @@
 
 ![Home page: continue watching, with Sunny in the corner](docs/images/en/home.png)
 
-Aleph is the front door to services you run yourself. Media and files come from [Lumibox](https://github.com/tsienwan/lumibox), host status and tasks from [Hostower](https://github.com/tsienwan/hostower), and chat from Hermes, OpenClaw or Codex. Connect only the ones you have. Sunny, a small 3D companion, keeps you company while you watch and read.
+Aleph is the front door to services you run yourself. Media and files come from [Lumibox](https://github.com/tsienwan/lumibox), host status and tasks from [Hostower](https://github.com/tsienwan/hostower), and chat from Hermes, OpenClaw or Codex, or from the agents on your hosts through Hostower. Connect only the ones you have. Sunny, a small 3D companion, keeps you company while you watch and read.
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
@@ -22,7 +22,7 @@ Current version: **v0.7.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had a
 | Search and downloads | Press Ctrl+K to open a title, chat, host or setting. Search your own files, or your own Prowlarr, Jackett or Torznab indexer. Lumibox does the downloading. On Android you can share links to Aleph. Aleph ships with no download sites. |
 | Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover next to the original file. |
 | Offline | Save a title to the device and open it without a connection. |
-| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Open the images, PDFs, slides, documents and spreadsheets Hermes makes right in the chat. Review drafts before an agent publishes them. Search past chats and save them as Markdown. |
+| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Open the images, PDFs, slides, documents and spreadsheets Hermes makes right in the chat. Review drafts before an agent publishes them. Search past chats and save them as Markdown. With a Hostower chat token, your Hostower chats with agents show up here too and you can continue them; they stay in Hostower. |
 | Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up, and tasks dispatched through Hostower. Approval always happens in Hostower. Off until you turn it on in **Settings → General**. |
 | Sunny | Talks about the scene or page you are on, remembers what you tell her and knows the weather. She uses any OpenAI-compatible model you choose, has a daily spending limit and has no tools, so she can't touch your things. |
 | History | How long you watched and read each day, and what you finished, kept only in your own Aleph. When you can't decide, it picks something for you. |

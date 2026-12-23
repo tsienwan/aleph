@@ -3,7 +3,7 @@
 先看 [README.zh-CN.md](../README.zh-CN.md) 了解它是什么、怎么装；这里写每一项功能具体怎么工作。
 
 个人用的入口应用：在手机和电脑上看漫画、视频、小说，存取文件，和 Agent 对话、派任务，查看主机状态。
-内容和文件来自 Lumibox，主机状态和派任务来自 Hostower，聊天接 Hermes、OpenClaw 或 Codex。
+内容和文件来自 Lumibox，主机状态和派任务来自 Hostower，聊天接 Hermes、OpenClaw 或 Codex，也能接着聊 Hostower 里和各台主机上助手的会话。
 
 名字取自希伯来字母表的第一个字母，也取自“从一个点看到一切”。
 
@@ -73,7 +73,16 @@
   - 节点和 Aleph 之间用节点生成的密钥认证；节点默认只监听本机，在别的机器上时放在 HTTPS 反向代理或 WireGuard 这类内网后面。
 - 推送通知：在设置的“通知”里让这台设备接收（iPhone、iPad 要先把 Aleph 添加到主屏幕），选推哪几类：Hostower 待批准、Agent 等你确认、跑得久（30 秒以上）的 Agent 回答完了、追的作品有更新、离线下载完成、离线下载失败、主机告警、登录提醒。页面没开着也收得到，点通知直接进到那件事。推送内容用浏览器给的公钥加密，推送服务看不到；推送地址只认 Google、Mozilla、Apple、Microsoft 这几家。没有设备在收时，Aleph 不去查这些事。
 - 铃铛：页头的铃铛汇总要你动手的事——Aleph 提交到 Hostower、还在等批准的命令（点进去是 Hostower 网页上这个请求，批准只能在那里做），Agent 停下来等你确认的操作（点进去是那个对话），最近一天失败的离线下载（点进去是“下载任务”页），主机告警（可以点“知道了”收起来，好了以后再出事照样提醒）。下面另有一组看过就好的“新消息”：正在看的和收藏的作品多了新的一集、一话或一章（每半小时查一次，点进去是详情页，打开过就不再提），离线下载完成了，有新设备登录、有人连着输错密码。角上的数字只数要处理的，只有新消息时是一个小点；装到桌面以后，应用图标上也有同样的数字（系统支持时）。打开页面、点开铃铛、页面在前台时每两分钟各取一次；每次问 Hostower 都会在它那边记一条审计，所以它的结果缓存一分钟。哪个服务一时连不上就跳过它，面板里会说一声。
-- 要不要显示主机：设置 → 通用 → 功能里的“主机”。新装的默认关着，要接 Hostower 时先打开它（连上以后会一直开着）。关着时主机页签、Hostower 的设置、主机告警、待批准的提醒、快速打开和桌面快捷入口里的主机都收起来，Aleph 也不再去问 Hostower；连接还留着，再打开就和原来一样。这个开关对所有设备生效。
+- Hostower 的会话：在“设置 → Hostower”里填上会话令牌（在 Hostower 的“设置 → 安全 → 会话接入”里签发），Hostower“Agent 协作”里的会话就和 Aleph 自己的按时间排在一起，用灯塔标志标出来，写着跟谁聊、在哪台主机。只填这一个令牌、没接 Hermes 等也能用。
+  - 会话只存在 Hostower，Aleph 不留副本，备份里也没有；两边都能接着聊。改名和删除在 Hostower 里做，列表的“更多”里能直接打开那边。会话搜索对它们只按标题找。
+  - 新对话的“选择 Agent”里多一组 Hostower 上的助手，标出主 Agent，不在线的不能选。有几个助手的会话在 Hostower 里开，在这里能看、能接着说，每段回复写明是谁、哪台主机。
+  - 从 Aleph 发的消息，Hostower 按 AI 发起来判级。要批准时对话里出现一张卡片，写着等级，点“去批准”打开 Hostower 上的这个请求；Aleph 不能批准，批准以后这里自动接着显示。
+  - 默认只读；助手支持时可以放开“可改文件”，离开这个会话就恢复成只读。能不能执行由 Hostower 判断。
+  - 模型和思考强度只列 Hostower 读到的、现在能用的；登录过期的供应商不列，会说明一句。Hostower 还没读过时先用默认的。不同种类的助手在一个会话里时不能指定模型。
+  - 一条最多 4000 字，不能带附件，也不能写发布草稿。回复里的图片直接显示，别的文件点一下才去取（最大 20 MB），能看的直接在会话里看，也能下载。
+  - 停止按钮只在这一条是从 Aleph 发的时候出现，别处发的要到 Hostower 里停。
+  - 没答完时每 2.5 秒问一次，超过一分钟改成 5 秒；页面不在前台就不问，回来马上问。连不上或者令牌失效时，列表顶上写一句原因，Aleph 自己的会话照常用。
+- 要不要显示主机：设置 → 通用 → 功能里的“主机”。新装的默认关着，要接 Hostower 时先打开它（连上以后会一直开着）。关着时主机页签、Hostower 的设置和会话、主机告警、待批准的提醒、快速打开和桌面快捷入口里的主机都收起来，Aleph 也不再去问 Hostower；连接还留着，再打开就和原来一样。这个开关对所有设备生效。
 - 彻底禁用主机：给不管服务器的人单独装一个 Aleph 时，启动时加 `-no-hosts`。界面上连这个开关也没有，接口也不接受 Hostower 的地址和令牌，恢复带着 Hostower 连接的备份时那部分不带进来；要改只能在部署的地方去掉这个参数。用 Hostower 一键开启 Hermes、OpenClaw 不受影响。
 - 用 Hostower 一键开启：连接 Hermes、OpenClaw 时，“用 Hostower 一键开启”只用 Hostower 的网址打开它的页面，由所有者在那里登录并批准，用不到令牌，也拿不到主机的数据。没连着 Hostower 时会先问网址，不保存。
 - 主机告警：接了 Hostower 的指标令牌以后，Aleph 每分钟看一次（只读，不在 Hostower 留审计）：主机连着两次看不到、磁盘用到 90%、内存连着 5 分钟在 95% 以上、流量用到每月额度的 90%，就放进铃铛，打开了通知的也推一条。每一样提醒的线在“设置 → Hostower”里改，也可以关掉；降到线下 3 个百分点才算好了，免得来回提醒。
@@ -82,7 +91,7 @@
   - 自动传到 Lumibox：选一个目录、设一个备份密码，每天存一份同样加密的文件，留最近 7 份；只删自己存的那种文件名。
   - 自动留的：每天在数据目录的 `backups` 里留一份，留最近 7 份，用这台机器的加密口令加密，不用另外设密码，也只能在这台机器上用。
   - 恢复：先解开、告诉你里面有什么，点了确定才换。换之前先把现在的留一份，后悔了还能换回来。登录用的密码、验证器、Passkey、登录过的设备和让 Agent 查记忆的密钥不受影响，恢复以后还是用现在的方式登录。导出、恢复、改自动备份、删快照都要先验证一次。
-- 连接诊断：设置页最下面一键检查。Lumibox 看令牌能不能用、是哪个用户、能访问哪个目录、只读还是可读写，以及选好的库目录还在不在；资源搜索看地址和密钥能不能用；Hostower 的指标令牌和 MCP 令牌分开查（查 MCP 令牌会在 Hostower 留一条审计）；Hermes、OpenClaw 看能不能连上；每项都标出用了多少毫秒。视频转换看 ffmpeg 有没有装、是哪个版本。数据目录按用途列出占用（转换好的视频、缩小的封面、聊天附件、联网查来的封面和简介、自动留的备份、设置和聊天记录）和磁盘剩余；转换好的视频和缩小的封面可以在这里清掉，要用时会重新生成。检查是只读的，不改设置，结果里没有令牌；不会自动跑，要点一下才查。
+- 连接诊断：设置页最下面一键检查。Lumibox 看令牌能不能用、是哪个用户、能访问哪个目录、只读还是可读写，以及选好的库目录还在不在；资源搜索看地址和密钥能不能用；Hostower 的指标令牌、MCP 令牌和会话令牌分开查（查 MCP 令牌会在 Hostower 留一条审计）；Hermes、OpenClaw 看能不能连上；每项都标出用了多少毫秒。视频转换看 ffmpeg 有没有装、是哪个版本。数据目录按用途列出占用（转换好的视频、缩小的封面、聊天附件、联网查来的封面和简介、自动留的备份、设置和聊天记录）和磁盘剩余；转换好的视频和缩小的封面可以在这里清掉，要用时会重新生成。检查是只读的，不改设置，结果里没有令牌；不会自动跑，要点一下才查。
 - 界面：悬浮的页签栏、页头的圆形按钮、搜索框、预览的工具栏和底部弹层用玻璃材质（半透明、模糊、顶边高光），内容卡片保持实色，滚动时只有少数几个固定元素做模糊。
 
 ## 登录
@@ -125,14 +134,14 @@
 
 - `cmd/aleph`：程序入口。
 - `cmd/aleph-node`：装在有 Codex 的机器上的节点，逻辑在 `internal/node`。
-- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
+- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
 - `internal/update`：检查新版本、下载、校验签名、换成新版本，启动不了就退回；`tools/relsign` 是发布时用的签名工具。
 - `internal/auth`：登录用的密码学（密码哈希、动态码、Passkey 的校验），只用标准库。
 - `internal/lumibox`、`internal/hostower`、`internal/hermes`、`internal/openclaw`、`internal/codex`：访问这几个服务（Codex 是访问节点）的客户端，令牌只放在请求头里，不跟随跳转。后四个共用 `internal/httpx` 的连接池：连接、握手、等响应头都有上限。
 - `internal/indexer`：资源索引（Prowlarr、Torznab）的客户端。
 - `internal/webpush`：Web Push 的加密（RFC 8291）和 VAPID 签名（RFC 8292），只用标准库。
 - `internal/store`：连接设置、进度和收藏写在数据目录的 `config.json` 里，聊天记录在 `chats.json` 里，发布草稿在 `drafts.json` 里，足迹在 `history.json` 里；备份的打包、加密和恢复在 `bundle.go`；联网查到的资料和图片在 `meta` 文件夹里。
-- `web`：React + TypeScript 前端，构建产物嵌进程序。除首页和登录页外，每个页面单独打包、打开时才下载，登录后空闲时会预先取好。`web/scripts` 是构建用的脚本（检查词典、检查字幕解析、预压缩）。样式按区域分在 `web/src/styles/` 下，由 `web/src/styles.css` 按顺序引入，后面的文件覆盖前面的。设置、对话、播放这几个大页面按区域拆在 `pages/settings/`、`pages/agent/`、`pages/play/` 里。
+- `web`：React + TypeScript 前端，构建产物嵌进程序。除首页和登录页外，每个页面单独打包、打开时才下载，登录后空闲时会预先取好。`web/scripts` 是构建用的脚本（检查词典、检查字幕解析、检查 Hostower 会话的纯函数、预压缩）。样式按区域分在 `web/src/styles/` 下，由 `web/src/styles.css` 按顺序引入，后面的文件覆盖前面的。设置、对话、播放这几个大页面按区域拆在 `pages/settings/`、`pages/agent/`、`pages/play/` 里。
 - `tools/check`：提交前的一键检查。
 - `AGENTS.md`：给 AI 编码助手（和人）的规则。
 
