@@ -1,6 +1,6 @@
 import { BookOpen, FileText, Film } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import type { MediaKind } from "../../api";
 import type { IconType } from "../../components/Logos";
 import { k, t } from "../../i18n";
@@ -11,6 +11,28 @@ export const themes: { key: ThemeChoice; label: string }[] = [
   { key: "light", label: k("浅色") },
   { key: "dark", label: k("深色") },
 ];
+
+// RadioCards 是一排单选的小卡片（外观、主题色）：上面一张小预览，下面是名字。
+// 方向键在卡片之间换，Tab 只停在选中的那一张，和系统的单选框一样。
+export function RadioCards<T extends string>({ label, className, items, value, onPick, children }: { label: string; className: string; items: { key: T; label: string }[]; value: T; onPick: (v: T) => void; children: (key: T, on: boolean, name: string) => ReactNode }) {
+  const step = (e: KeyboardEvent<HTMLDivElement>) => {
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const i = (items.findIndex((x) => x.key === value) + d + items.length) % items.length;
+    onPick(items[i].key);
+    (e.currentTarget.children[i] as HTMLElement).focus();
+  };
+  return (
+    <div className={className} role="radiogroup" aria-label={label} onKeyDown={step}>
+      {items.map((x) => (
+        <button key={x.key} type="button" role="radio" aria-checked={value === x.key} tabIndex={value === x.key ? 0 : -1} className="set-theme" onClick={() => onPick(x.key)}>
+          {children(x.key, value === x.key, t(x.label))}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export const libraries: {
   key: MediaKind;

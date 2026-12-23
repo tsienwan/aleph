@@ -2,7 +2,8 @@
 
 /* ================= 主题色 =================
    每一种都按深浅两套底色挑过，字和底的对比度都在 4.5 以上。默认的那一种就是 01-tokens.css 里的颜色。 */
-:root[data-accent="violet"][data-theme="dark"] {
+:root[data-accent="violet"][data-theme="dark"],
+[data-theme="dark"] [data-accent="violet"] {
   --acc: #b39dff;
   --acc-text: #b39dff;
   --acc-fill: #b39dff;
@@ -10,7 +11,8 @@
   --on-acc: #0f0f0f;
 }
 
-:root[data-accent="violet"][data-theme="light"] {
+:root[data-accent="violet"][data-theme="light"],
+[data-theme="light"] [data-accent="violet"] {
   --acc: #6a3fd0;
   --acc-text: #6a3fd0;
   --acc-fill: #6a3fd0;
@@ -18,7 +20,8 @@
   --on-acc: #ffffff;
 }
 
-:root[data-accent="pink"][data-theme="dark"] {
+:root[data-accent="pink"][data-theme="dark"],
+[data-theme="dark"] [data-accent="pink"] {
   --acc: #ff8fc0;
   --acc-text: #ff8fc0;
   --acc-fill: #ff8fc0;
@@ -26,7 +29,8 @@
   --on-acc: #0f0f0f;
 }
 
-:root[data-accent="pink"][data-theme="light"] {
+:root[data-accent="pink"][data-theme="light"],
+[data-theme="light"] [data-accent="pink"] {
   --acc: #c0246a;
   --acc-text: #c0246a;
   --acc-fill: #c0246a;
@@ -34,7 +38,8 @@
   --on-acc: #ffffff;
 }
 
-:root[data-accent="orange"][data-theme="dark"] {
+:root[data-accent="orange"][data-theme="dark"],
+[data-theme="dark"] [data-accent="orange"] {
   --acc: #ffa24d;
   --acc-text: #ffa24d;
   --acc-fill: #ffa24d;
@@ -42,15 +47,17 @@
   --on-acc: #0f0f0f;
 }
 
-:root[data-accent="orange"][data-theme="light"] {
-  --acc: #ad4a00;
-  --acc-text: #ad4a00;
-  --acc-fill: #ad4a00;
-  --acc-soft: rgba(173, 74, 0, 0.12);
+:root[data-accent="orange"][data-theme="light"],
+[data-theme="light"] [data-accent="orange"] {
+  --acc: #b84300;
+  --acc-text: #b84300;
+  --acc-fill: #b84300;
+  --acc-soft: rgba(184, 67, 0, 0.1);
   --on-acc: #ffffff;
 }
 
-:root[data-accent="teal"][data-theme="dark"] {
+:root[data-accent="teal"][data-theme="dark"],
+[data-theme="dark"] [data-accent="teal"] {
   --acc: #3dd6c0;
   --acc-text: #3dd6c0;
   --acc-fill: #3dd6c0;
@@ -58,7 +65,8 @@
   --on-acc: #0f0f0f;
 }
 
-:root[data-accent="teal"][data-theme="light"] {
+:root[data-accent="teal"][data-theme="light"],
+[data-theme="light"] [data-accent="teal"] {
   --acc: #0b7568;
   --acc-text: #0b7568;
   --acc-fill: #0b7568;
@@ -66,63 +74,42 @@
   --on-acc: #ffffff;
 }
 
-.accent-row {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-  padding: 12px 8px;
+/* 换主题色时颜色慢慢过去，不是一下跳过去：setAccent 换的那一会儿给 <html> 加 accent-fade。
+   登记成颜色以后，变量本身才能过渡，用到它的地方一起变。 */
+@property --acc {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f1f1f1;
 }
 
-.accent {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 2px;
-  border-radius: 12px;
-  color: var(--dim);
-  font-size: 12.5px;
-  line-height: 16px;
-  text-align: center;
+@property --acc-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #3ea6ff;
 }
 
-.accent[aria-checked="true"] {
-  color: var(--text);
-  font-weight: 600;
+@property --acc-fill {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #3ea6ff;
 }
 
-.accent-dot {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  color: #fff;
+@property --acc-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
 }
 
-[aria-checked="true"] > .accent-dot {
-  outline: 2px solid var(--text);
-  outline-offset: 3px;
+@property --on-acc {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0f0f0f;
 }
 
-.accent-default {
-  background: #065fd4;
-}
-
-.accent-violet {
-  background: #6a3fd0;
-}
-
-.accent-pink {
-  background: #c0246a;
-}
-
-.accent-orange {
-  background: #ad4a00;
-}
-
-.accent-teal {
-  background: #0b7568;
+@media (prefers-reduced-motion: no-preference) {
+  :root.accent-fade {
+    transition: --acc 0.28s ease, --acc-text 0.28s ease, --acc-fill 0.28s ease, --acc-soft 0.28s ease, --on-acc 0.28s ease;
+  }
 }
 
 /* ================= 快速打开 ================= */

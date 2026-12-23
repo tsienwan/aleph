@@ -10,9 +10,18 @@ import { k, t } from "../../i18n";
 import { accents, getAccent, getTheme, setAccent, setTheme } from "../../theme";
 import type { Accent, ThemeChoice } from "../../theme";
 import { LangRow } from "./LangRow";
-import { Label, Switch, themes } from "./parts";
+import { Label, RadioCards, Switch, themes } from "./parts";
 
 const accentNames: Record<Accent, string> = { default: k("默认"), violet: k("紫罗兰"), pink: k("樱粉"), orange: k("橘子"), teal: k("薄荷") };
+
+// Dot 是单选的圆点，选中时里面打勾。
+function Dot({ on }: { on: boolean }) {
+  return (
+    <span className="set-radio" aria-hidden>
+      {on && <Check size={12} strokeWidth={3} />}
+    </span>
+  );
+}
 
 // HostsGroup 是要不要显示主机的开关。打开了还没连 Hostower 时，下面多一行带你去连。
 function HostsGroup() {
@@ -64,56 +73,56 @@ export function GeneralPane() {
     <>
       <Label>{t("外观")}</Label>
       {/* 三张小预览：浅色、深色，跟随系统是一半浅一半深 */}
-      <div className="set-themes" role="radiogroup" aria-label={t("外观")}>
-        {themes.map((x) => (
-          <button
-            key={x.key}
-            type="button"
-            role="radio"
-            aria-checked={theme === x.key}
-            className="set-theme"
-            onClick={() => {
-              setTheme(x.key);
-              setChoice(x.key);
-              haptic("tap");
-            }}
-          >
-            <span className={`set-theme-pic set-theme-${x.key}`} aria-hidden>
+      <RadioCards
+        label={t("外观")}
+        className="set-themes"
+        items={themes}
+        value={theme}
+        onPick={(v) => {
+          setTheme(v);
+          setChoice(v);
+          haptic("tap");
+        }}
+      >
+        {(key, on, name) => (
+          <>
+            <span className={`set-theme-pic set-theme-${key}`} aria-hidden>
               <i />
               <i />
               <i />
             </span>
             <span className="set-theme-name">
-              <span className="set-radio" aria-hidden>
-                {theme === x.key && <Check size={12} strokeWidth={3} />}
-              </span>
-              {t(x.label)}
+              <Dot on={on} />
+              {name}
             </span>
-          </button>
-        ))}
-      </div>
+          </>
+        )}
+      </RadioCards>
       <Label>{t("主题色")}</Label>
-      <div className="set-group accent-row" role="radiogroup" aria-label={t("主题色")}>
-        {accents.map((a) => (
-          <button
-            key={a}
-            type="button"
-            role="radio"
-            aria-checked={accent === a}
-            className="accent"
-            onClick={() => {
-              setAccent(a);
-              pickAccent(a);
-              haptic("tap");
-            }}
-          >
-            <span className={`accent-dot accent-${a}`} aria-hidden>
-              {accent === a && <Check size={17} strokeWidth={3} />}
+      {/* 每张用自己的颜色画一个小界面：气泡、进度条、按钮。data-accent 让卡片里的颜色和选了以后界面上的是同一份 */}
+      <RadioCards
+        label={t("主题色")}
+        className="set-themes set-accents"
+        items={accents.map((key) => ({ key, label: accentNames[key] }))}
+        value={accent}
+        onPick={(v) => {
+          setAccent(v);
+          pickAccent(v);
+          haptic("tap");
+        }}
+      >
+        {(key, on, name) => (
+          <>
+            <span className="set-theme-pic set-accent-pic" data-accent={key} aria-hidden>
+              <i />
+              <i />
+              <i />
+              {on && <Dot on />}
             </span>
-            {t(accentNames[a])}
-          </button>
-        ))}
-      </div>
+            <span className="set-theme-name">{name}</span>
+          </>
+        )}
+      </RadioCards>
       <div className="set-group set-gap">
         <LangRow />
       </div>

@@ -35,8 +35,15 @@ export function getAccent(): Accent {
 export function setAccent(a: Accent) {
   if (a === "default") localStorage.removeItem(accentKey);
   else localStorage.setItem(accentKey, a);
+  // 颜色慢慢换过去（样式在 16-tools.css）；换完就去掉，切深浅色时不跟着过渡
+  const root = document.documentElement;
+  root.classList.add("accent-fade");
+  window.clearTimeout(fading);
+  fading = window.setTimeout(() => root.classList.remove("accent-fade"), 320);
   applyAccent();
 }
+
+let fading = 0;
 
 function applyAccent() {
   const a = getAccent();

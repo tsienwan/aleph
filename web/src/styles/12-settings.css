@@ -566,6 +566,16 @@
   box-shadow: 0 0 0 2.5px var(--acc-fill);
 }
 
+/* 用键盘选时，焦点圈贴着卡片的圆角 */
+.set-theme:focus-visible {
+  outline: none;
+}
+
+.set-theme:focus-visible .set-theme-pic {
+  outline: 2px solid var(--text);
+  outline-offset: 4.5px;
+}
+
 /* 预览里画一个小页面：顶栏、两张卡片 */
 .set-theme-pic i {
   position: absolute;
@@ -657,12 +667,84 @@
 .set-theme[aria-checked="true"] .set-radio {
   border-color: var(--acc-fill);
   background: var(--acc-fill);
-  color: #fff;
+  color: var(--on-acc);
+}
+
+/* 主题色：五张小卡片，和上面三张一样宽。每张用自己的颜色画一个小界面，颜色来自同一份主题色定义（data-accent） */
+.set-accents {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.set-accents .set-theme {
+  gap: 8px;
+  align-content: start;
+}
+
+.set-accent-pic {
+  aspect-ratio: 1;
+  background: linear-gradient(var(--acc-soft), var(--acc-soft)) var(--bg);
+}
+
+/* 气泡 */
+.set-accent-pic i:nth-child(1) {
+  top: 13%;
+  left: auto;
+  right: 10%;
+  width: 50%;
+  height: 19%;
+  border-radius: 99px 99px 3px 99px;
+  background: var(--acc-fill);
+}
+
+/* 进度条 */
+.set-accent-pic i:nth-child(2) {
+  top: 45%;
+  left: 10%;
+  width: 80%;
+  height: 7%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--acc-fill) 58%, var(--chip-2) 58%);
+}
+
+/* 按钮 */
+.set-accent-pic i:nth-child(3) {
+  top: 66%;
+  left: 10%;
+  width: 40%;
+  height: 20%;
+  border-radius: 99px;
+  background: var(--acc);
+}
+
+.set-accents .set-theme-name {
+  font-size: 12.5px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.set-accents .set-radio {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
 }
 
 @media (min-width: 900px) {
   .set-themes {
     grid-template-columns: repeat(3, minmax(0, 168px));
+  }
+
+  .set-accents {
+    grid-template-columns: repeat(5, minmax(0, 96px));
+    gap: 12px;
+  }
+
+  .set-accent-pic {
+    aspect-ratio: 4 / 3;
+  }
+
+  .set-accents .set-theme-name {
+    font-size: 13px;
   }
 }
 /* 横图放在竖封面上、特别扁的横幅放在横卡片上：模糊的同一张图当底，图完整地放在中间（见 Cover.tsx） */
