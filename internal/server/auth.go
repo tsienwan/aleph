@@ -467,6 +467,8 @@ func (a *authn) logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.https(r), SameSite: http.SameSiteStrictMode})
+	// 附件、封面在浏览器缓存里能留几小时到几天，退出以后从历史记录还打得开，让它一起丢掉。只写 cache：语言、主题这些设置要留着。
+	w.Header().Set("Clear-Site-Data", `"cache"`)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

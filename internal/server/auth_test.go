@@ -275,3 +275,11 @@ func TestPasskeyTicket(t *testing.T) {
 		t.Fatalf("过期的记录应该清掉，还剩 %d 条", len(h.au.used))
 	}
 }
+
+// TestLogoutClearsCache：退出登录时让浏览器丢掉它缓存着的附件和封面，不然从历史记录里还打得开。
+func TestLogoutClearsCache(t *testing.T) {
+	h := newHarness(t)
+	if got := h.do("POST", "/api/v1/auth/logout", "{}").Header().Get("Clear-Site-Data"); got != `"cache"` { // 只清缓存：语言、主题这些设置要留着
+		t.Fatalf("退出登录的响应头不对：%q", got)
+	}
+}

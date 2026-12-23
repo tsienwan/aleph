@@ -67,7 +67,15 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
     }
   };
   const logout = async () => {
-    await send("POST", "/auth/logout", {}).catch(() => null);
+    setBusy(true); // 浏览器清缓存可能要几秒
+    try {
+      await send("POST", "/auth/logout", {});
+    } catch (err) {
+      // 没送到就还登录着：说清楚，别清掉本机的内容、装作退出了
+      setBusy(false);
+      toast.error((err as Error).message);
+      return;
+    }
     await clearAll().catch(() => null); // 存到本机的内容和存下的启动信息一起删掉
     window.dispatchEvent(new Event(authChanged));
   };
@@ -196,7 +204,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
       <Logins rev={rev} />
 
       <div className="set-group set-gap">
-        <button type="button" className="set-row set-row-btn set-danger" onClick={logout}>
+        <button type="button" className="set-row set-row-btn set-danger" disabled={busy} onClick={logout}>
           <span className="row-text">
             <strong>{t("退出登录")}</strong>
           </span>
