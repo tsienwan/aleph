@@ -2,7 +2,8 @@
 //
 // 只用这几个接口：POST /v1/runs 发起一轮回答，GET /v1/runs/{id}/events 读它的事件流（SSE），
 // GET /v1/runs/{id} 查状态，POST /v1/runs/{id}/approval 应答 Hermes 自己的危险操作审批，
-// POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/stop 停下。
+// POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/stop 停下；
+// 另外用 /api/sessions 在单独的会话里问一句（见 ask.go）。
 // 接口密钥等于“能让 Hermes 执行命令”，所以只在 Aleph 的后端保存和使用，浏览器拿不到。
 package hermes
 
@@ -168,6 +169,7 @@ type Turn struct {
 	Provider string // 为空时用 Hermes 的默认
 	Model    string
 	Effort   string // 思考强度，为空时用默认
+	Guide    string // 只对这一轮有效的说明，不进会话记录
 }
 
 // Start 发起一轮回答。key 是幂等键：同一个键重发不会开第二轮。
@@ -183,6 +185,9 @@ func (c *Client) Start(ctx context.Context, t Turn, key string) (string, error) 
 			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": url}})
 		}
 		body["input"] = []any{map[string]any{"role": "user", "content": parts}}
+	}
+	if t.Guide != "" {
+		body["instructions"] = t.Guide
 	}
 	if t.Model != "" {
 		body["model"] = t.Model

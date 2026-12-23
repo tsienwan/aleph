@@ -79,6 +79,8 @@ type RunView struct {
 	Error    string          `json:"error,omitempty"`
 	Stopping bool            `json:"stopping,omitempty"`
 
+	made []store.Made // 这一轮交给你的文件，结束时才定
+
 	queue []Approval // 排在 Approval 后面的：Agent 同时做几件事时会一起来问，一件一件给你看
 	asks  []Question // 排在 Question 后面的
 }
@@ -184,6 +186,9 @@ type chat struct {
 	runs map[string]*run // 按 Aleph 的回答编号
 	busy map[string]string
 
+	fetching map[madeKey]bool // 正在从 Hermes 取的文件
+	grab     sync.Mutex       // 取文件一批一批来，免得几批大文件一起占内存
+
 	models   []hermes.Provider // 模型列表的缓存
 	modelsAt time.Time
 	modelsOf string // 缓存的是哪个地址的
@@ -192,7 +197,7 @@ type chat struct {
 }
 
 func newChat(o Options) *chat {
-	c := &chat{o: o, runs: map[string]*run{}, busy: map[string]string{}}
+	c := &chat{o: o, runs: map[string]*run{}, busy: map[string]string{}, fetching: map[madeKey]bool{}}
 	if o.Chats != nil {
 		c.att = newAttachments(o.Chats.Dir())
 		used := o.Chats.Files()
@@ -405,6 +410,7 @@ func (c *chat) get(w http.ResponseWriter, r *http.Request) {
 	if ch.Messages == nil {
 		ch.Messages = []store.Message{}
 	}
+	c.dress(&ch)
 	c.mu.Lock()
 	runID := c.busy[ch.ID]
 	c.mu.Unlock()
@@ -431,6 +437,11 @@ func (c *chat) remove(w http.ResponseWriter, r *http.Request) {
 		for _, f := range m.Files {
 			if !used[f.ID] {
 				c.att.remove(f.ID)
+			}
+		}
+		for _, f := range m.Made {
+			if f.File != nil && !used[f.File.ID] {
+				c.att.remove(f.File.ID)
 			}
 		}
 	}
@@ -582,12 +593,13 @@ func (c *chat) startTurn(w http.ResponseWriter, r *http.Request, ch store.Chat, 
 		go c.followCodex(ctx, cx, ru, turn, ch)
 		return runID, true
 	}
+	turn.Guide = madeGuide
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	remote, err := cl.Start(ctx, turn, runID)
 	cancel()
 	if err != nil {
 		release()
-		c.finish(ch.ID, RunView{State: "failed", Error: err.Error()})
+		c.finish(ch.ID, RunView{State: "failed", Error: err.Error()}, time.Now().Unix())
 		chatFail(w, err)
 		return "", false
 	}
@@ -640,7 +652,10 @@ func (c *chat) follow(cl *hermes.Client, ru *run) {
 // wrapUp 把结束的一轮记进聊天记录，过一阵再从内存里删掉。
 func (c *chat) wrapUp(ru *run) {
 	v, _ := ru.snapshot()
-	c.finish(v.Chat, v)
+	at := time.Now().Unix()
+	take := c.collect(&v, at)
+	c.finish(v.Chat, v, at)
+	take()
 	c.maybeTitle(v.Chat, v)
 	c.mu.Lock()
 	delete(c.busy, v.Chat)
@@ -697,13 +712,12 @@ func (r *run) isStopping() bool {
 }
 
 // finish 把这一轮的回答记进聊天记录。
-func (c *chat) finish(chatID string, v RunView) {
+func (c *chat) finish(chatID string, v RunView, now int64) {
 	ch, ok := c.o.Chats.Get(chatID)
 	if !ok {
 		return
 	}
-	now := time.Now().Unix()
-	ch.Messages = append(ch.Messages, store.Message{Role: "assistant", Text: v.Text, Think: v.Think, Tools: v.Tools, Error: v.Error, State: v.State, At: now})
+	ch.Messages = append(ch.Messages, store.Message{Role: "assistant", Text: v.Text, Think: v.Think, Tools: v.Tools, Made: v.made, Error: v.Error, State: v.State, At: now})
 	ch.Updated = now
 	if err := c.o.Chats.Put(ch); err != nil {
 		// 这时已经没有请求可以回错误了，只能记下来；日志里只写会话编号，不写内容。

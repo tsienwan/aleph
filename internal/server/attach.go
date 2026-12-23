@@ -43,6 +43,9 @@ var mimeRe = regexp.MustCompile(`^[\w.+-]+/[\w.+-]+$`)
 // 浏览器可以直接显示的图片类型；别的一律按下载处理。
 var inlineImages = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
 
+// 页面上可以直接播放的音频和视频。
+var inlineMedia = map[string]bool{"video/mp4": true, "video/webm": true, "audio/mpeg": true, "audio/wave": true}
+
 type attachments struct {
 	dir string
 	key []byte
@@ -181,7 +184,24 @@ func (c *chat) upload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"file": m})
 }
 
-// serveAttachment 发出附件内容：能显示的图片直接显示，别的一律下载，并且不让浏览器把它当网页执行。
+// save 把已经在内存里的内容存成一个附件。
+func (a *attachments) save(name, typ string, data []byte) (store.Attachment, error) {
+	m := store.Attachment{ID: randomID("f_"), Name: name, Type: typ, Size: int64(len(data))}
+	b, _ := json.Marshal(m)
+	if err := os.MkdirAll(a.dir, 0o700); err != nil {
+		return m, err
+	}
+	err := os.WriteFile(a.path(m.ID), data, 0o600)
+	if err == nil {
+		err = os.WriteFile(a.path(m.ID)+".json", b, 0o600)
+	}
+	if err != nil {
+		a.remove(m.ID)
+	}
+	return m, err
+}
+
+// serveAttachment 发出附件内容：能显示的图片、能播放的音频和视频直接给，别的一律下载，并且不让浏览器把它当网页执行。
 func serveAttachment(w http.ResponseWriter, r *http.Request, at *attachments, m store.Attachment) {
 	f, err := os.Open(at.path(m.ID))
 	if err != nil {
@@ -193,7 +213,7 @@ func serveAttachment(w http.ResponseWriter, r *http.Request, at *attachments, m 
 	h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 	h.Set("Cache-Control", "private, max-age=3600")
 	disp := "attachment"
-	if inlineImages[m.Type] {
+	if inlineImages[m.Type] || inlineMedia[m.Type] {
 		h.Set("Content-Type", m.Type)
 		disp = "inline"
 	} else {

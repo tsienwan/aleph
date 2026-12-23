@@ -42,18 +42,27 @@ type Message struct {
 	Think string       `json:"think,omitempty"` // 模型给出的思考过程
 	Tools []ToolUse    `json:"tools,omitempty"`
 	Files []Attachment `json:"files,omitempty"` // 用户随消息发的图片和文件
+	Made  []Made       `json:"made,omitempty"`  // Agent 在这条回答里交给你的文件
 	Error string       `json:"error,omitempty"`
 	State string       `json:"state,omitempty"` // assistant 的这一轮怎么结束的：completed、failed、cancelled
 	Draft string       `json:"draft,omitempty"` // user 的这一条要 Agent 写成哪个平台的发布草稿
 	At    int64        `json:"at"`
 }
 
-// Attachment 是用户随消息发的一个文件。内容放在数据目录的 attachments 下，按编号存。
+// Attachment 是聊天里的一个文件：用户随消息发的，或者从 Agent 那边取来的。内容放在数据目录的 attachments 下，按编号存。
 type Attachment struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Type string `json:"type"`
 	Size int64  `json:"size"`
+}
+
+// Made 是 Agent 在回答里交给你的一个文件。它原来在 Agent 那台机器上，取来以后 File 才有值。
+type Made struct {
+	Path  string      `json:"path"` // 在 Agent 那台机器上的位置
+	Name  string      `json:"name"`
+	File  *Attachment `json:"file,omitempty"`
+	State string      `json:"state,omitempty"` // 没取来的原因：gone 不在了，big 太大，failed 没取成；空的是还没取
 }
 
 // Chat 是一个会话。Session 是 Agent 那边的会话编号，发消息时带上它，Agent 就记得前面说过什么。
@@ -112,6 +121,7 @@ func cloneChat(ch Chat) Chat {
 	for i := range ch.Messages {
 		ch.Messages[i].Tools = slices.Clone(ch.Messages[i].Tools)
 		ch.Messages[i].Files = slices.Clone(ch.Messages[i].Files)
+		ch.Messages[i].Made = slices.Clone(ch.Messages[i].Made)
 	}
 	return ch
 }
@@ -153,6 +163,9 @@ func (c *Chats) Put(ch Chat) error {
 		if x.ID == ch.ID && x.TitleBy != "" && (ch.TitleBy == "" || x.TitleBy == "user") {
 			ch.Title, ch.TitleBy = x.Title, x.TitleBy
 		}
+		if x.ID == ch.ID {
+			keepMade(ch.Messages, x.Messages)
+		}
 	}
 	if n := len(ch.Messages); n > MaxChatMessages {
 		ch.Messages = ch.Messages[n-MaxChatMessages:]
@@ -190,6 +203,57 @@ func (c *Chats) SetTitle(id, title, by string) (bool, error) {
 		return true, c.save(next)
 	}
 	return false, ErrNoChat
+}
+
+// SetMade 记下一条回答里的文件取来了没有（按路径对应），不改会话在列表里的位置。at 是那条回答的时间。
+func (c *Chats) SetMade(id string, at int64, list []Made) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next := slices.Clone(c.f.Chats)
+	for i := range next {
+		if next[i].ID != id {
+			continue
+		}
+		ch := cloneChat(next[i])
+		found := false
+		for j := range ch.Messages {
+			m := &ch.Messages[j]
+			if m.At != at || m.Role != "assistant" {
+				continue
+			}
+			for k := range m.Made {
+				if n := slices.IndexFunc(list, func(x Made) bool { return x.Path == m.Made[k].Path }); n >= 0 {
+					m.Made[k], found = list[n], true
+				}
+			}
+		}
+		if !found {
+			return ErrNoChat
+		}
+		next[i] = ch
+		return c.save(next)
+	}
+	return ErrNoChat
+}
+
+// keepMade 把 now 里已经取来的文件带到 next 里：发下一条消息时手里拿的可能是取来之前的旧副本。
+func keepMade(next, now []Message) {
+	for i := range next {
+		for j := range next[i].Made {
+			m := &next[i].Made[j]
+			if m.File != nil {
+				continue
+			}
+			for _, x := range now {
+				if x.At != next[i].At || x.Role != next[i].Role {
+					continue
+				}
+				if n := slices.IndexFunc(x.Made, func(y Made) bool { return y.Path == m.Path }); n >= 0 {
+					*m = x.Made[n]
+				}
+			}
+		}
+	}
 }
 
 // Delete 删掉一个会话。
@@ -230,6 +294,11 @@ func markFiles(list []Chat, out map[string]bool) {
 		for _, m := range ch.Messages {
 			for _, f := range m.Files {
 				out[f.ID] = true
+			}
+			for _, f := range m.Made {
+				if f.File != nil {
+					out[f.File.ID] = true
+				}
 			}
 		}
 	}

@@ -112,7 +112,7 @@ func (c *chat) idle() bool {
 			return false
 		}
 	}
-	return true
+	return len(c.fetching) == 0
 }
 
 // idle 报告没有视频在转换。

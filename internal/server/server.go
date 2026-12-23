@@ -237,6 +237,9 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/chats/models", ch.modelList)
 	api.HandleFunc("PUT /api/v1/chats/files", ch.upload)
 	api.HandleFunc("GET /api/v1/chats/files/{id}", ch.file)
+	// Agent 在回答里交给你的文件，见 made.go。
+	api.HandleFunc("GET /api/v1/chats/made", ch.madeList)
+	api.HandleFunc("POST /api/v1/chats/made", ch.madeFetch)
 	api.HandleFunc("GET /api/v1/chats/{id}", ch.get)
 	api.HandleFunc("DELETE /api/v1/chats/{id}", ch.remove)
 	api.HandleFunc("PUT /api/v1/chats/{id}/title", ch.rename)
