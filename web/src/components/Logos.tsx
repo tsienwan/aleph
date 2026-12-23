@@ -7,9 +7,9 @@ import hermesURL from "../assets/brands/hermes.png?url";
 import lumiboxURL from "../assets/brands/lumibox.svg?url";
 import openclawURL from "../assets/brands/openclaw.svg?url";
 
-// 接在 Aleph 上的几个服务的标志，都是各家的原图，不改形状、不改颜色、不描边，随程序打包，不从外部地址加载：
+// 接在 Aleph 上的几个服务的标志，都是各家的原图，不改形状、不改颜色（Codex 的黑白跟着深浅色走）、不描边，随程序打包，不从外部地址加载：
 //   Hermes —— NousResearch/hermes-agent 桌面应用的图标，缩到 144 像素（官方本来就是黑白的）
-//   Codex —— OpenAI 官方的 Codex 编辑器扩展的图标，缩到 144 像素
+//   Codex —— OpenAI 官方的 Codex 编辑器扩展的图标，缩到 144 像素；原图是黑底白花，浅色主题下反过来，成白底黑花（OpenAI 的标志本来就有这两种）
 //   OpenClaw —— 官网的龙虾
 //   Hostower —— 自家的灯塔；和 Hostower 页面上一样，深色主题下塔身是白的，浅色主题下是深色的，所以画成内联的 SVG
 //   Lumibox —— 自家的玻璃方块
@@ -36,7 +36,7 @@ function Full({ src, size, className }: Props & { src: string }) {
 }
 
 export const HermesLogo = (p: Props) => <Full {...p} src={hermesURL} />;
-export const CodexLogo = (p: Props) => <Full {...p} src={codexURL} />;
+export const CodexLogo = ({ className, ...p }: Props) => <Full {...p} className={cls("logo-codex", className)} src={codexURL} />;
 
 export const OpenClawLogo = ({ size, className }: Props) => <img className={cls("logo", className)} style={box(size)} src={openclawURL} alt="" draggable={false} aria-hidden />;
 export const LumiboxLogo = ({ size, className }: Props) => <img className={cls("logo logo-wide", className)} style={box(size)} src={lumiboxURL} alt="" draggable={false} aria-hidden />;

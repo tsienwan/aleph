@@ -453,6 +453,11 @@
   height: 100%;
 }
 
+/* Codex 的原图是黑底白花，浅色页面上换成白底黑花 */
+:root[data-theme="light"] .logo-codex img {
+  filter: invert(1);
+}
+
 .logo-full::after {
   content: "";
   position: absolute;
