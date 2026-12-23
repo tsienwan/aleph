@@ -718,6 +718,21 @@
   min-width: 0;
 }
 
+/* 长会话里离得远的消息先不排版，滚到附近再排：几百条一起排，手机上要好几秒才看得到内容。
+   最后 12 条照常排，打开时才能准确滚到最底下。没排的先估个高度，排完会变，所以只在滚动时会自己稳住位置的浏览器上用；别的（多半是 Safari）保持一次排完 */
+@supports (overflow-anchor: auto) {
+  .said {
+    contain-intrinsic-size: auto 600px; /* 写在每一条上：最后 12 条也先记下真实的高度，以后不用估 */
+  }
+
+  .said:not(:nth-last-child(-n + 12)) {
+    content-visibility: auto;
+    margin-bottom: -12px;
+    padding-bottom: 12px; /* 气泡下面的小按钮伸出去 12px，不留出来会被裁掉 */
+    overflow-clip-margin: 4px; /* 键盘选中时的外框也伸出去一点 */
+  }
+}
+
 .stamp {
   align-self: center;
   padding: 8px 0 0;
