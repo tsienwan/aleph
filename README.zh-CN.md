@@ -6,7 +6,7 @@
 
 ![首页：接着看，小葵在角落里](docs/images/zh-CN/home.png)
 
-Aleph 是你自己那些服务的入口。内容和文件来自 [Lumibox](https://github.com/tsienwan/lumibox)，主机状态和任务来自 [Hostower](https://github.com/tsienwan/hostower)，聊天接 Hermes、OpenClaw 或 Codex，也能经 Hostower 和各台主机上的助手聊，有哪个就接哪个。3D 小伙伴小葵会陪你一起看。
+Aleph 是你自己那些服务的入口。内容和文件来自 [Lumibox](https://github.com/tsienwan/lumibox)，主机状态来自 [Hostower](https://github.com/tsienwan/hostower)，聊天接 Hermes、OpenClaw 或 Codex，也能经 Hostower 和各台主机上的助手聊，有哪个就接哪个。3D 小伙伴小葵会陪你一起看。
 
 名字取自希伯来字母表的第一个字母，也取自那篇同名小说：从一个点看到一切。
 
@@ -23,7 +23,7 @@ Aleph 是你自己那些服务的入口。内容和文件来自 [Lumibox](https:
 | 作品资料 | 从 TMDB、Bangumi、Open Library 查封面、简介、演职人员和评分，封面可以存到原文件旁边。 |
 | 离线 | 把作品存到这台设备上，没网也能打开。 |
 | Agent | 和 Hermes、OpenClaw、Codex 聊天，能发图片和文件，看得到它们用了什么工具，Hermes 做的图片、PDF、PPT、Word、表格和网页直接在会话里看，它有事会问你，危险的步骤由你批准。要发布的内容先成草稿，你确认了再发。会话可以搜索，也能存成 Markdown。填上 Hostower 的会话令牌，那边和助手的会话也出现在这里，能接着聊；会话仍然只存在 Hostower。 |
-| 主机 | 看服务器的处理器、内存、磁盘和流量，连不上或快满了会提醒，以及通过 Hostower 派出去的任务。批准只在 Hostower 里做。默认不显示，在**设置 → 通用**里打开。 |
+| 主机 | 看服务器的处理器、内存、磁盘和流量，连不上或快满了会提醒。要在主机上做什么，跟 Agent 说就行，批准只在 Hostower 里做。默认不显示，在**设置 → 通用**里打开。 |
 | 小葵 | 聊你正在看的那一段，记得你告诉她的事，也知道天气。模型由你选，兼容 OpenAI 接口的都行；每天花费有上限；她没有任何工具，动不了你的东西。 |
 | 足迹 | 每天看了多久、看过和看完了哪些，只记在你自己的 Aleph 里。不知道看什么时随便挑一部。 |
 | 提醒 | 铃铛和推送通知：要你处理的事、作品更新、下载完成、新设备登录。 |
@@ -38,9 +38,9 @@ Aleph 是你自己那些服务的入口。内容和文件来自 [Lumibox](https:
 
 ![手机上](docs/images/zh-CN/phone.png)
 
-| **和 Agent 聊天，看得到它做了什么** | **主机和派出去的任务** |
+| **和 Agent 聊天，看得到它做了什么** | **一眼看完各台主机** |
 | --- | --- |
-| ![和 Agent 聊天，看得到它做了什么](docs/images/zh-CN/agent.png) | ![主机和派出去的任务](docs/images/zh-CN/hosts.png) |
+| ![和 Agent 聊天，看得到它做了什么](docs/images/zh-CN/agent.png) | ![一眼看完各台主机](docs/images/zh-CN/hosts.png) |
 
 **视频库**
 

@@ -19,7 +19,7 @@ import (
 )
 
 // 连接诊断：设置页上一键检查连着的几个服务、ffmpeg 和数据目录占了多少地方，出问题时不用翻日志。
-// 只读：每个服务只做一次和“保存设置”时一样的试探（Hostower 的 MCP 令牌试的是只读的 list_requests，Hostower 会把它记进审计），
+// 只读：每个服务只做一次和“保存设置”时一样的试探，
 // 不改任何设置；令牌本身不出现在结果里。
 
 const diagTimeout = 10 * time.Second
@@ -155,17 +155,6 @@ func (h *ho) checkMetrics(ctx context.Context) diagCheck {
 	})
 }
 
-func (h *ho) checkMCP(ctx context.Context) diagCheck {
-	c, conf := h.client()
-	if conf.URL == "" || conf.MCPToken == "" {
-		return off("hostower_mcp")
-	}
-	return timed(ctx, "hostower_mcp", hoFail, func(ctx context.Context, d *diagCheck) error {
-		_, err := c.Call(ctx, "list_requests", map[string]any{"limit": 1})
-		return err
-	})
-}
-
 func (h *ho) checkLink(ctx context.Context) diagCheck {
 	c, conf := h.client()
 	if conf.URL == "" || conf.ChatToken == "" {
@@ -280,7 +269,7 @@ func (d diag) handle(w http.ResponseWriter, r *http.Request) {
 		d.a.checkLumibox, d.a.checkIndexer, d.ch.checkHermes, d.ch.checkClaw, d.ch.checkCodex, d.a.checkFFmpeg,
 	}
 	if d.a.o.Store.Get().Hosts {
-		checks = slices.Insert(checks, 2, d.hw.checkMetrics, d.hw.checkMCP, d.hw.checkLink)
+		checks = slices.Insert(checks, 2, d.hw.checkMetrics, d.hw.checkLink)
 	}
 	out := make([]diagCheck, len(checks))
 	var wg sync.WaitGroup

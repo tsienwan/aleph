@@ -41,13 +41,13 @@ func TestDiagnostics(t *testing.T) {
 	}
 
 	// 主机收起来时不提 Hostower；放出来、什么都没连时每一项都是 off。
-	if out, _ := run(); len(out.Checks) != 6 || byID(out.Checks)["hostower_mcp"].ID != "" {
+	if out, _ := run(); len(out.Checks) != 6 || byID(out.Checks)["hostower_chats"].ID != "" {
 		t.Fatalf("主机收起来时应该只有 6 项：%+v", out.Checks)
 	}
 	h.st.Update(func(s *store.State) { s.Hosts = true })
 	out, _ := run()
-	if len(out.Checks) != 9 {
-		t.Fatalf("应该有 9 项检查：%+v", out.Checks)
+	if len(out.Checks) != 8 {
+		t.Fatalf("应该有 8 项检查：%+v", out.Checks)
 	}
 	for _, c := range out.Checks {
 		if c.State != "off" {
@@ -59,9 +59,9 @@ func TestDiagnostics(t *testing.T) {
 	defer lbx.Close()
 	h.connect(lbx.URL)
 	h.st.Update(func(s *store.State) { s.Lumibox.Libraries.Comic = []string{"/漫画", "/旧目录"} })
-	ht, _ := fakeHostower(t)
+	ht := fakeHostower(t)
 	defer ht.Close()
-	h.st.SetHostower(store.Hostower{URL: ht.URL, MetricsToken: testMetricsToken, MCPToken: "htm_wrong"})
+	h.st.SetHostower(store.Hostower{URL: ht.URL, MetricsToken: testMetricsToken, ChatToken: "htc_wrong"})
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
 	h.st.SetHermes(store.Hermes{URL: gone.URL, Key: "secret-hermes-key"})
@@ -77,8 +77,8 @@ func TestDiagnostics(t *testing.T) {
 	if c := m["hostower_metrics"]; c.State != "ok" || c.Facts["hosts"] != float64(2) {
 		t.Errorf("指标令牌应该能用：%+v", c)
 	}
-	if c := m["hostower_mcp"]; c.State != "fail" || c.Code != "hostower_unauthorized" {
-		t.Errorf("错的 MCP 令牌应该报不认：%+v", c)
+	if c := m["hostower_chats"]; c.State != "fail" {
+		t.Errorf("错的会话令牌应该报错：%+v", c)
 	}
 	if c := m["hermes"]; c.State != "fail" || c.Code != "hermes_unreachable" {
 		t.Errorf("连不上的 Hermes 应该报连不上：%+v", c)
@@ -87,7 +87,7 @@ func TestDiagnostics(t *testing.T) {
 		t.Errorf("没设置的应该是 off：%+v %+v", m["openclaw"], m["ffmpeg"])
 	}
 	// 令牌和密钥不出现在结果里。
-	for _, s := range []string{testMetricsToken, "htm_wrong", "secret-hermes-key"} {
+	for _, s := range []string{testMetricsToken, "htc_wrong", "secret-hermes-key"} {
 		if strings.Contains(body, s) {
 			t.Errorf("诊断结果里不该有令牌 %q", s)
 		}

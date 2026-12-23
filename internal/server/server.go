@@ -286,11 +286,6 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("DELETE /api/v1/settings/hostower", au.fresh(hw.disconnect))
 	api.HandleFunc("PUT /api/v1/settings/hosts", hw.show)
 	api.HandleFunc("GET /api/v1/hosts", hw.list)
-	api.HandleFunc("POST /api/v1/hosts/classify", hw.classify)
-	api.HandleFunc("GET /api/v1/hosts/tasks", hw.tasks)
-	api.HandleFunc("POST /api/v1/hosts/tasks", hw.submit)
-	api.HandleFunc("GET /api/v1/hosts/tasks/{id}", hw.task)
-	api.HandleFunc("POST /api/v1/hosts/tasks/{id}/cancel", hw.cancel)
 	// Hostower 里的会话，见 hostchats.go。
 	api.HandleFunc("GET /api/v1/hostower/agents", hw.linkAgents)
 	api.HandleFunc("PUT /api/v1/hostower/agents/own", hw.linkMerge)

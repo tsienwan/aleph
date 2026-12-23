@@ -6,7 +6,7 @@
 
 ![Accueil : reprendre la lecture, avec Sunny dans le coin](docs/images/en/home.png)
 
-Aleph est la porte d'entrée des services que vous hébergez vous-même. Les médias et les fichiers viennent de [Lumibox](https://github.com/tsienwan/lumibox), l'état des hôtes et les tâches de [Hostower](https://github.com/tsienwan/hostower), et les discussions de Hermes, OpenClaw ou Codex, ou des agents de vos hôtes via Hostower. Connectez seulement ceux que vous avez. Sunny, une petite compagne en 3D, vous tient compagnie pendant que vous regardez et lisez.
+Aleph est la porte d'entrée des services que vous hébergez vous-même. Les médias et les fichiers viennent de [Lumibox](https://github.com/tsienwan/lumibox), l'état des hôtes de [Hostower](https://github.com/tsienwan/hostower), et les discussions de Hermes, OpenClaw ou Codex, ou des agents de vos hôtes via Hostower. Connectez seulement ceux que vous avez. Sunny, une petite compagne en 3D, vous tient compagnie pendant que vous regardez et lisez.
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
@@ -23,7 +23,7 @@ Version actuelle : **v0.9.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit d
 | Fiches des œuvres | Affiches, résumés, distribution et notes depuis TMDB, Bangumi ou Open Library ; l'affiche peut être enregistrée à côté du fichier d'origine. |
 | Hors ligne | Enregistrez une œuvre sur l'appareil et ouvrez-la sans connexion. |
 | Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés, répondez à leurs questions et approuvez vous-même les étapes risquées. Les images, PDF, présentations, documents, tableurs et pages web créés par Hermes s'ouvrent dans la discussion. Vous relisez les brouillons avant qu'un agent ne les publie. Les discussions se recherchent et s'enregistrent en Markdown. Avec un jeton de discussion Hostower, vos discussions Hostower avec des agents apparaissent aussi ici et vous pouvez les poursuivre ; elles restent dans Hostower. |
-| Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein, et tâches envoyées par Hostower. L'approbation se fait toujours dans Hostower. Masqué tant que vous ne l'activez pas dans **Réglages → Général**. |
+| Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein. Pour agir sur un hôte, demandez à un agent ; l'approbation se fait toujours dans Hostower. Masqué tant que vous ne l'activez pas dans **Réglages → Général**. |
 | Sunny | Elle parle de la scène ou de la page en cours, se souvient de ce que vous lui dites et connaît la météo. Vous choisissez son modèle (compatible OpenAI), ses dépenses quotidiennes sont plafonnées et elle n'a aucun outil : elle ne peut rien toucher. |
 | Historique | Votre temps de visionnage et de lecture par jour, et ce que vous avez terminé, conservés uniquement dans votre Aleph. En cas d'hésitation, il choisit pour vous. |
 | Alertes | Une cloche et des notifications push pour ce qui vous attend, les nouveaux épisodes, les téléchargements terminés et les nouvelles connexions. |
@@ -38,9 +38,9 @@ Les œuvres, hôtes et conversations des captures sont fictifs.
 
 ![Sur le téléphone](docs/images/en/phone.png)
 
-| **Discuter avec un agent et voir ce qu'il a fait** | **Hôtes et tâches envoyées** |
+| **Discuter avec un agent et voir ce qu'il a fait** | **Tous vos hôtes en un coup d'œil** |
 | --- | --- |
-| ![Discuter avec un agent et voir ce qu'il a fait](docs/images/en/agent.png) | ![Hôtes et tâches envoyées](docs/images/en/hosts.png) |
+| ![Discuter avec un agent et voir ce qu'il a fait](docs/images/en/agent.png) | ![Tous vos hôtes en un coup d'œil](docs/images/en/hosts.png) |
 
 **Bibliothèque vidéo**
 

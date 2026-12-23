@@ -1,8 +1,8 @@
 package server
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,19 +12,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tsienwan/aleph/internal/hostower"
 	"github.com/tsienwan/aleph/internal/lumibox"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
 // 等你处理的事（顶栏的铃铛），从三处汇总：
 //   - Agent 正在等你确认的回答（内存里正在进行的回答，不用访问别的服务）；
-//   - Aleph 提交到 Hostower、还在等批准的请求。批准只能在 Hostower 的网页上做，这里给出去那里的链接；
+//   - Hostower 会话里还在等批准的请求（填了会话令牌才有）。批准只能在 Hostower 的网页上做，这里给出去那里的链接；
 //   - Lumibox 里最近一天失败的离线下载。
 //
 // 另外还有两类只是告诉你一声的：追的作品有更新（见 follow.go）、离线下载完成。看过就没了，界面上和要处理的分开放。
 //
 // 每处单独取，哪一处连不上就跳过它、在结果里说一声，不让一个服务出问题就让整个铃铛报错。
-// 每次调 Hostower 都会写一条审计，所以 Hostower 的结果缓存 inboxHostTTL；Lumibox 的缓存短一些。
+// 看 Hostower 的会话不写审计，但也不用问得太勤；Lumibox 的缓存短一些。
 
 // 缓存多久（测试里会改短）。
 var (
@@ -106,14 +107,14 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 	var wg sync.WaitGroup
 	hc := b.o.Store.Watched()
 	hostKey := ""
-	if hc.URL != "" && hc.MCPToken != "" {
-		hostKey = hc.URL + "\x00" + hc.MCPToken
+	if hc.URL != "" && hc.ChatToken != "" {
+		hostKey = hc.URL + "\x00" + hc.ChatToken
 	}
 	if hostKey != "" && !b.host.fresh(hostKey, inboxHostTTL) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			items, err := b.hostItems(ctx, hc)
+			items, err := hostItems(ctx, hc)
 			b.host = inboxCache{key: hostKey, at: time.Now(), items: items, err: err != nil}
 		}()
 	}
@@ -209,35 +210,33 @@ func (b *inbox) agentItems() []InboxItem {
 	return out
 }
 
-// hostItems：Aleph 提交到 Hostower、还在等批准的请求。
-func (b *inbox) hostItems(ctx context.Context, conf store.Hostower) ([]InboxItem, error) {
-	c, _ := b.ho.client()
-	raw, err := c.Call(ctx, "list_requests", map[string]any{"limit": inboxPerKind})
+// hostItems：Hostower 会话里还在等批准的请求。列表只说哪个会话里有，是哪个请求、什么等级要打开那个会话才知道。
+func hostItems(ctx context.Context, conf store.Hostower) ([]InboxItem, error) {
+	c := hostower.New(conf.URL, "", conf.ChatToken)
+	list, _, err := c.Chats(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out struct {
-		Requests []HostTask `json:"requests"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
 	items := []InboxItem{}
-	for _, t := range out.Requests {
-		if t.State != "pending" {
+	for _, x := range list {
+		if !x.Waiting || !okLinkID(x.ID) || len(items) >= inboxPerKind {
 			continue
 		}
-		hosts := make([]string, 0, len(t.Targets))
-		for _, x := range t.Targets {
-			hosts = append(hosts, x.Host)
+		chat, err := c.Chat(ctx, x.ID)
+		if err != nil {
+			return nil, err
 		}
-		at := int64(0)
-		if ts, err := time.Parse(time.RFC3339, t.CreatedAt); err == nil {
-			at = ts.Unix()
+		who := []string{} // 智能体写名字，别的写在哪台主机上
+		for _, p := range chat.Peers {
+			if name := cmp.Or(p.Name, p.Host); !slices.Contains(who, name) {
+				who = append(who, name)
+			}
 		}
-		link := approveURL(conf.URL, t.ID)
-		items = append(items, InboxItem{ID: "approval:" + t.ID, Kind: "approval", Title: clipInbox(t.Intent),
-			Detail: clipInbox(strings.Join(hosts, "、")), Level: clipInbox(t.Level), At: at, Link: link, External: link != ""})
+		for _, q := range chat.Waits {
+			link := approveURL(conf.URL, q.ID)
+			items = append(items, InboxItem{ID: "approval:" + q.ID, Kind: "approval", Title: clipInbox(chat.Title),
+				Detail: clipInbox(strings.Join(who, "、")), Level: clipInbox(q.Level), At: chat.At.Unix(), Link: link, External: link != ""})
+		}
 	}
 	return items, nil
 }

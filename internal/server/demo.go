@@ -38,7 +38,7 @@ var demoItems = []Item{
 }
 
 var demoInbox = []InboxItem{
-	{ID: "approval:demo-1", Kind: "approval", Title: "重启 nginx，让新配置生效", Detail: "web-1", Level: "L2", Link: "/hosts"},
+	{ID: "approval:demo-1", Kind: "approval", Title: "重启 nginx，让新配置生效", Detail: "web-1", Level: "L2", Link: "/agent"},
 	{ID: "agent:demo-2", Kind: "agent", Title: "清理旧备份", Detail: "删掉 /srv/backup 下 30 天前的备份", Link: "/agent"},
 	{ID: "download:demo-3", Kind: "download", Title: "https://example.com/big-buck-bunny-4k.mkv", Detail: "连接超时", Link: "/downloads"},
 	{ID: "update:demo-4", Kind: "update", Title: "星港漫游", Detail: "第 13 话", Count: 2, Link: "/downloads"},

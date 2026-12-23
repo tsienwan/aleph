@@ -108,8 +108,8 @@ const sections: SectionDef[] = [
     icon: HostowerLogo,
     group: agents,
     label: () => "Hostower",
-    lead: () => t("看主机状态、派任务，也能接着聊 Hostower 里的会话。发过去的都照常由 Hostower 判级，Aleph 不能批准任何请求。"),
-    has: () => [t("主机告警"), t("主机状态"), t("派任务"), t("会话")],
+    lead: () => t("看主机状态，也能接着聊 Hostower 里的会话。发过去的都照常由 Hostower 判级，Aleph 不能批准任何请求。"),
+    has: () => [t("主机告警"), t("主机状态"), t("会话")],
   },
   {
     id: "account",

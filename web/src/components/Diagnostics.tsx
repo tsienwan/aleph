@@ -2,16 +2,15 @@ import { useState } from "react";
 import { CircleCheck, CircleMinus, CircleX, LoaderCircle, TriangleAlert } from "lucide-react";
 import { get, send } from "../api";
 import { humanSize } from "../files";
-import { useHosts } from "../hosts";
 import { t, tError } from "../i18n";
 import { ask, toast } from "./Sheet";
 
-// 连接诊断：一键检查连着的服务、ffmpeg 和数据目录。不自动跑，因为检查 Hostower 的 MCP 令牌会在 Hostower 留一条审计。
+// 连接诊断：一键检查连着的服务、ffmpeg 和数据目录。点了才跑，不自动去试。
 
 type State = "ok" | "warn" | "fail" | "off";
 
 interface Check {
-  id: "lumibox" | "indexer" | "hostower_metrics" | "hostower_mcp" | "hostower_chats" | "hermes" | "openclaw" | "codex" | "ffmpeg";
+  id: "lumibox" | "indexer" | "hostower_metrics" | "hostower_chats" | "hermes" | "openclaw" | "codex" | "ffmpeg";
   state: State;
   ms?: number;
   code?: string;
@@ -35,7 +34,6 @@ const names: Record<Check["id"], () => string> = {
   lumibox: () => "Lumibox",
   indexer: () => t("资源搜索"),
   hostower_metrics: () => t("Hostower 主机状态（指标令牌）"),
-  hostower_mcp: () => t("Hostower 派任务（MCP 令牌）"),
   hostower_chats: () => t("Hostower 会话（会话令牌）"),
   hermes: () => "Hermes",
   openclaw: () => "OpenClaw",
@@ -94,9 +92,6 @@ function detail(c: Check): string {
     case "hostower_metrics":
       parts.push(t("{n} 台主机", { n: Number(f.hosts ?? 0) }));
       break;
-    case "hostower_mcp":
-      parts.push(t("令牌能用；Hostower 会把这次检查记进审计"));
-      break;
     case "hostower_chats":
       parts.push(t("{n} 个会话", { n: Number(f.chats ?? 0) }));
       break;
@@ -123,7 +118,6 @@ function detail(c: Check): string {
 }
 
 export function DiagnosticsCard() {
-  const hosts = useHosts();
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -154,7 +148,7 @@ export function DiagnosticsCard() {
         <div className="set-row">
           <span className="row-text">
             <strong>{t("检查连着的服务和数据目录")}</strong>
-            <span>{hosts ? t("只读，不改设置；查 Hostower 的 MCP 令牌会在 Hostower 留一条审计记录。") : t("只读，不改设置。")}</span>
+            <span>{t("只读，不改设置。")}</span>
           </span>
           <button type="button" className="btn btn-primary btn-sm" onClick={run} disabled={busy}>
             {busy && <LoaderCircle size={16} className="spin" aria-hidden />} {result ? t("再查一次") : t("开始检查")}

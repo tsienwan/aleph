@@ -111,6 +111,20 @@ func TestMigratePushEvents(t *testing.T) {
 	}
 }
 
+// 以前派任务用的 MCP 令牌：升级以后从设置文件里删掉，别的不动。
+func TestMigrateDropMCPToken(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	os.WriteFile(p, []byte(`{"version":22,"hosts":true,"hostower":{"url":"https://hostower.example.com","metrics_token":"","mcp_token":"v1:old","chat_token":""}}`), 0o600)
+	s, err := Open(dir, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); strings.Contains(string(b), "mcp_token") || s.Hostower().URL != "https://hostower.example.com" || !s.Get().Hosts {
+		t.Fatalf("升级后不对：%s", b)
+	}
+}
+
 // 会话令牌：以前连着 Hostower 的升级以后是没填，填上以后加密落盘。
 func TestMigrateChatToken(t *testing.T) {
 	dir := t.TempDir()

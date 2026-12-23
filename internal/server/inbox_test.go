@@ -29,23 +29,20 @@ func TestInbox(t *testing.T) {
 		t.Fatalf("没连接时应该是空的：%+v", got)
 	}
 
-	ht, calls := fakeHostower(t)
-	defer ht.Close()
+	f := newChatlink(t)
 	lbx := fakeLumibox(t)
 	h.connect(lbx.URL)
-	if rec := h.do("PUT", "/api/v1/settings/hostower", `{"url":"`+ht.URL+`","mcp_token":"`+testMCPToken+`"}`); rec.Code != http.StatusOK {
-		t.Fatalf("连接 Hostower 失败：%d %s", rec.Code, rec.Body)
-	}
-	before := len(*calls)
+	h.link(f)
+	before := f.seen()
 
 	got := getInbox(t, h)
 	if len(got.Inbox) != 2 || len(got.Unreachable) != 0 {
 		t.Fatalf("应该是一条待批准、一条失败的下载：%+v", got)
 	}
 	a, d := got.Inbox[0], got.Inbox[1]
-	// 待批准的排在前面；链接用我们保存的地址拼，在 Hostower 上打开；已经执行完的请求不算。
-	if a.Kind != "approval" || a.ID != "approval:r-2" || a.Title != "重启 web 服务" || a.Level != "L2" || a.Detail != "web-1、web-2" ||
-		a.Link != ht.URL+"/requests/r-2" || !a.External || a.At == 0 {
+	// 待批准的排在前面；链接用我们保存的地址拼，在 Hostower 上打开。
+	if a.Kind != "approval" || a.ID != "approval:rq_1" || a.Title != "看看磁盘" || a.Level != "L1" || a.Detail != "web-1" ||
+		a.Link != f.URL+"/requests/rq_1" || !a.External || a.At == 0 {
 		t.Errorf("待批准的请求不对：%+v", a)
 	}
 	// 只有最近一天失败的离线下载；别的任务、正在下的、很久以前失败的都不算。
@@ -53,10 +50,10 @@ func TestInbox(t *testing.T) {
 		t.Errorf("失败的下载不对：%+v", d)
 	}
 
-	// 每次调 Hostower 都会写审计：一分钟内再看铃铛不再去问。
+	// 问一次列表、开一次有在等的那个会话；一分钟内再看铃铛不再去问。
 	getInbox(t, h)
-	if n := len(*calls) - before; n != 1 {
-		t.Errorf("Hostower 应该只被问一次，问了 %d 次：%v", n, *calls)
+	if n := f.seen() - before; n != 2 {
+		t.Errorf("Hostower 应该只被问两次，问了 %d 次：%v", n, f.calls)
 	}
 
 	// Lumibox 连不上：其余照常，说一声是哪个连不上。
@@ -68,7 +65,7 @@ func TestInbox(t *testing.T) {
 	if len(got.Unreachable) != 1 || got.Unreachable[0] != "lumibox" || len(got.Inbox) != 1 || got.Inbox[0].Kind != "approval" {
 		t.Fatalf("Lumibox 连不上时不对：%+v", got)
 	}
-	if strings.Contains(h.do("GET", "/api/v1/inbox", "").Body.String(), testMCPToken) {
+	if strings.Contains(h.do("GET", "/api/v1/inbox", "").Body.String(), testChatToken) {
 		t.Fatal("铃铛接口露出了令牌")
 	}
 }

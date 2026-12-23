@@ -231,7 +231,7 @@ export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export interface HostowerSettings {
-  hostower: { connected: boolean; url: string; metrics: boolean; mcp: boolean; chats: boolean };
+  hostower: { connected: boolean; url: string; metrics: boolean; chats: boolean };
 }
 
 export interface HostDisk {
@@ -267,43 +267,9 @@ export interface Host {
 export interface HostsData {
   hosts: Host[];
   at: number;
-  can_dispatch: boolean;
   url?: string;
   demo?: boolean;
   no_metrics?: boolean;
-}
-
-export interface TaskTarget {
-  host: string;
-  command: string;
-  level: string;
-  state: string;
-  reasons?: string[];
-  exitCode?: number;
-  error?: string;
-  output?: string;
-  truncated?: boolean;
-}
-
-// HostTask 是派到 Hostower 的一个请求。
-export interface HostTask {
-  id: string;
-  state: string;
-  level: string;
-  intent: string;
-  createdAt: string;
-  expiresAt?: string;
-  approvedBy?: string;
-  deniedBy?: string;
-  denyReason?: string;
-  targets: TaskTarget[];
-  approve_url?: string;
-}
-
-export interface Classified {
-  level: string;
-  meaning: string;
-  targets: TaskTarget[];
 }
 
 // ---------- 联网查封面和简介 ----------

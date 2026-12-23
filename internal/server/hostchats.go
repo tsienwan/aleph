@@ -46,7 +46,7 @@ func (h *ho) link(w http.ResponseWriter) (*hostower.Client, string) {
 		writeErr(w, http.StatusConflict, "hostower_no_token", "还没有填这个功能需要的 Hostower 令牌。")
 		return nil, ""
 	}
-	return hostower.New(c.URL, "", "", c.ChatToken), c.URL
+	return hostower.New(c.URL, "", c.ChatToken), c.URL
 }
 
 // linkFail 把会话接口的错误变成接口错误：Hostower 说得出原因的（找不到、还没答完、不让这么做）各有各的代码，别的和 hoFail 一样。
