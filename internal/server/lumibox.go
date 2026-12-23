@@ -436,7 +436,7 @@ func (a *lb) media(w http.ResponseWriter, r *http.Request) {
 			cont = append(cont, c)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "continue": cont, "items": items, "failed": failed})
+	writeBig(w, r, map[string]any{"state": "ok", "continue": cont, "items": items, "failed": failed})
 }
 
 // collect 读出某一类媒体的所有库目录，合成一个按标题排好的列表。

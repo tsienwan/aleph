@@ -80,7 +80,7 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		}
 		return naturalLess(strings.ToLower(items[i].Name), strings.ToLower(items[j].Name))
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "path": dir, "root": root, "write": l.Write && !cfg.ReadOnly, "items": items})
+	writeBig(w, r, map[string]any{"state": "ok", "path": dir, "root": root, "write": l.Write && !cfg.ReadOnly, "items": items})
 }
 
 // filePath 取出并整理请求里的文件路径；不对时写好响应并返回空。

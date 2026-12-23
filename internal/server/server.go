@@ -383,6 +383,21 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// writeBig 和 writeJSON 一样回 200，只是浏览器支持时压过再发，用在会话、列表、媒体库这类能到几百 KB 的接口上。
+// 不在所有接口外面统一包一层：那样事件流、视频、上传和下载也要经过它，而且带着密钥的响应不能压（压缩后的长短会漏出内容）。
+func writeBig(w http.ResponseWriter, r *http.Request, v any) {
+	b, err := json.Marshal(v)
+	if err != nil || len(b) < 1024 { // 很短的压了反而更大
+		writeJSON(w, http.StatusOK, v)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	out, done := gzipBody(w, r)
+	out.Write(b)
+	done()
+}
+
 // headers 给所有响应加安全头。内容安全策略禁止内联脚本和一切第三方来源；封面图片由 Aleph 转发，所以也是同源的。
 // 不加 Cross-Origin-Opener-Policy：设置页的“用 Hostower 一键开启”要靠 window.opener 和 Hostower 打开的窗口互发消息。
 func headers(site func(host string) *url.URL, next http.Handler) http.Handler {

@@ -469,7 +469,7 @@ func chatLine(m store.Message) string {
 }
 
 func (c *chat) list(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"chats": c.summaries()})
+	writeBig(w, r, map[string]any{"chats": c.summaries()})
 }
 
 func (c *chat) get(w http.ResponseWriter, r *http.Request) {
@@ -485,7 +485,7 @@ func (c *chat) get(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	runID := c.busy[ch.ID]
 	c.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"chat": ch, "run": runID})
+	writeBig(w, r, map[string]any{"chat": ch, "run": runID})
 }
 
 func (c *chat) remove(w http.ResponseWriter, r *http.Request) {

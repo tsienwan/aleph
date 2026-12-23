@@ -215,7 +215,7 @@ func (h *ho) linkChats(w http.ResponseWriter, r *http.Request) {
 	for i, b := range list {
 		out[i] = brief{b, chatURL(base, b.ID)}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chats": out, "groups": groups})
+	writeBig(w, r, map[string]any{"chats": out, "groups": groups})
 }
 
 const (
@@ -296,7 +296,7 @@ func (h *ho) linkChat(w http.ResponseWriter, r *http.Request) {
 		linkFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chat": linkViewOf(base, v)})
+	writeBig(w, r, map[string]any{"chat": linkViewOf(base, v)}) // 没答完时页面每隔几秒就读一次整段
 }
 
 func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
