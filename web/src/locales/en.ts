@@ -802,7 +802,7 @@ const en: Record<string, string> = {
   "通用": "General",
   "视频、漫画、小说和文件页的内容都从这里来。": "Videos, comics, novels and the Files page all come from here.",
   "联网查资料": "Online info",
-  "在作品的详情页点“换封面和简介”，从这几个网站查。": "Tap \"Change cover and summary\" on a title's page to look it up on these sites.",
+  "在作品的详情页点“换封面和简介”，从这几个网站查。": "Tap \"Change cover and description\" on a title's page to look it up on these sites.",
   "Agent 和主机": "Agents and hosts",
   "接上以后就能在 Agent 页和 Hermes 聊天；它要做危险的事时会先停下来问你。": "Once connected you can chat with Hermes on the Agent page; it stops and asks before doing anything risky.",
   "接上以后就能在 Agent 页和 OpenClaw 聊天。它的对话接口不报告工具进度，也不能在 Aleph 里审批。": "Once connected you can chat with OpenClaw on the Agent page. Its chat endpoint doesn't report tool progress and can't ask for approval in Aleph.",
