@@ -1,14 +1,15 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChevronRight, CloudDownload, Download, Ellipsis, Folder, FolderPlus, LayoutGrid, List, TriangleAlert, Upload, X } from "lucide-react";
-import { send, useGet } from "../api";
+import { noBox, send, useBoot, useGet } from "../api";
 import { FilePick } from "../components/FilePick";
 import { Preview } from "../components/Preview";
 import { Empty, Page } from "../components/ui";
 import { dateOf, downloadURL, filesLink, humanSize, join, previewKind } from "../files";
 import { askText, toast } from "../components/Sheet";
 import { t, tError } from "../i18n";
+import { useHunch, useKept } from "../keep";
 import { ItemSheet } from "./files/ItemSheet";
 import { Thumb } from "./files/Thumb";
 
@@ -128,6 +129,7 @@ export default function Files() {
   const asked = params.get("path") ?? "";
   const open = params.get("open");
   const [rev, setRev] = useState(0);
+  const { boot } = useBoot();
   const { data, error } = useGet<FilesData>(asked ? `/files?path=${encodeURIComponent(asked)}` : "/files", rev);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [view, setView] = useState<View>(() => (localStorage.getItem(viewKey) as View) || "auto");
@@ -138,7 +140,12 @@ export default function Files() {
 
   const dir = data?.path ?? asked ?? "/";
   // 面包屑从令牌限定的目录开始，上面的目录本来也进不去。
-  const root = data?.root ?? "/";
+  const [was, setRoot] = useKept("files.root", "/");
+  const root = data?.root ?? was;
+  useEffect(() => {
+    if (data?.root) setRoot(data.root);
+  }, [data, setRoot]);
+  const write = useHunch("aleph.hunch.write", data?.state === "ok" ? data.write : undefined, true); // 换一个文件夹时先照上一个的，按钮不会一闪一闪
   const rest = dir.startsWith(root) ? dir.slice(root.length).split("/").filter(Boolean) : [];
   const crumbs = rest.map((name, i) => ({ name, path: join(root === "/" ? "" : root, rest.slice(0, i + 1).join("/")).replace(/^\/\//, "/") }));
 
@@ -200,7 +207,8 @@ export default function Files() {
     }
   };
 
-  if (data?.state === "disconnected") {
+  if (!data && !error && !boot) return <Page title={t("文件")}>{null}</Page>; // 连没连还不知道，先不画按钮
+  if (data ? data.state === "disconnected" : noBox(boot)) {
     return (
       <Page title={t("文件")}>
         <Empty icon={Folder} title={t("还没有连接 Lumibox")} hint={t("在设置里填上 Lumibox 的地址和一个 API 令牌，就能在这里浏览、上传和下载文件。")} />
@@ -213,7 +221,7 @@ export default function Files() {
     <Page
       title={t("文件")}
       action={
-        data?.write && (
+        write && (
           <FilePick className="pill-btn pill-main" label={t("上传")} onPick={pick}>
             <Upload size={17} strokeWidth={2.2} aria-hidden />
             {t("上传")}
@@ -238,7 +246,7 @@ export default function Files() {
           <Link to="/downloads" className="ib" aria-label={t("下载任务")} title={t("下载任务")}>
             <CloudDownload size={20} strokeWidth={1.8} aria-hidden />
           </Link>
-          {data?.write && (
+          {write && (
             <button type="button" className="ib" onClick={mkdir} aria-label={t("新建文件夹")} title={t("新建文件夹")}>
               <FolderPlus size={20} strokeWidth={1.8} aria-hidden />
             </button>

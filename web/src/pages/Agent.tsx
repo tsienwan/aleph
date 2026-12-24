@@ -17,6 +17,7 @@ import type { Platform } from "../draft";
 import { haptic } from "../haptics";
 import { netBack } from "../net";
 import { t } from "../i18n";
+import { useKept } from "../keep";
 import { backForm, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
 import { Composer, Welcome } from "./agent/Composer";
@@ -46,6 +47,7 @@ import { useRun } from "./agent/useRun";
 // Agent 的回答、思考过程、工具的预览和审批内容都来自远端：Markdown 组件只生成元素，其余按纯文本显示。
 
 const NOBODY: Peer[] = [];
+const NO_ONE: Person[] = [];
 // 选过的模型、能选的模型都按“和谁聊”分开记：Hermes 里的每个智能体各记各的
 const slotOf = (a: AgentKind, b?: Bot) => (b ? `${a}.${b.profile}` : a);
 const pickKey = (a: string) => (a === "hermes" ? "aleph.chat.model" : `aleph.chat.model.${a}`);
@@ -62,7 +64,7 @@ export default function Agent() {
   const { boot } = useBoot();
   const [params, setParams] = useSearchParams();
   const current = params.get("c");
-  const [list, setList] = useState<ChatSummary[] | null>(null);
+  const [list, setList, listed] = useKept<ChatSummary[] | null>("chats", null);
   const [got, setChat] = useState<Chat | null>(null); // 最后读回来的会话和它正在跑的那一轮；页面上用的是下面的 chat、runID
   const [gotRun, setRunID] = useState<string | null>(null);
   const [pending, setPending] = useState<{ text: string; files: Attachment[]; draft: Platform | "" } | null>(null); // 刚发出、还没出现在记录里的那条
@@ -75,7 +77,15 @@ export default function Agent() {
 
   // ---------- 和谁聊 ----------
   const people = useMemo(() => peopleOf(own, hl.agents, list ?? [], hl.list ?? [], hl.groups), [own, hl.agents, list, hl.list, hl.groups]);
-  const ready = (!!list || !!error) && (!hl.on || (!!hl.list && !!hl.agents) || !!hl.trouble);
+  // 名单这次读全了。切走再回来时先画的是上次的，挑人、打开话题要等这次的
+  const ready = (listed || !!error) && (!hl.on || (hl.listed && hl.met) || !!hl.trouble);
+  // 第一次打开时等两边的名单都到了再列，免得先到的几行又被后到的挤开；Hostower 慢的话最多等一会儿，先列直接连着的
+  const [patient, setPatient] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setPatient(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const listable = ready || (!!list && (!patient || !hl.on || (!!hl.list && !!hl.agents)));
   const who = params.get("w");
   const make = params.get("make");
   // 正要开的新话题是和谁：没写的是第一个人。名单读全了、或者直接连着 Hermes（它总排第一）才定，免得写到一半换了人
@@ -104,7 +114,7 @@ export default function Agent() {
     return hs.chat ? people.find((p) => p.key === keyOf(hs.chat!.peers, hl.agents, own)) : undefined;
   }, [current, starting, people, fixed, chat, hs.chat, hl.agents, own]);
   const group = !!person && person.peers.length > 1;
-  const unread = useUnread(people, !!list && (!hl.on || !!hl.list), hl.on, current);
+  const unread = useUnread(people, listed && (!hl.on || hl.listed), hl.on, current);
   // 正在看的地方：几个人的新话题各算各的
   const spot = current === "new" ? `new:${person?.key ?? ""}` : current;
   const here = useRef<string | null | undefined>(spot); // 请求回来时看还开着没有；离开这一页以后哪个都不是
@@ -153,7 +163,7 @@ export default function Agent() {
       (d) => setList(d.chats),
       (e: Error) => setError(e.message),
     );
-  }, []);
+  }, [setList]);
 
   const owed = useRef(""); // 刚发了一条、发完还没读到的话题
   const loadChat = useCallback((id: string) => {
@@ -653,7 +663,7 @@ export default function Agent() {
           </p>
         )}
         <PeopleList
-          people={people}
+          people={listable ? people : NO_ONE}
           now={person?.key ?? ""}
           ready={ready}
           ho={hl}

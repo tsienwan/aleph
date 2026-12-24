@@ -5,6 +5,7 @@ import { get } from "../../api";
 import type { AgentKind, ChatHit, HoHit } from "../../api";
 import { At } from "../../components/At";
 import { t } from "../../i18n";
+import { useHunch } from "../../keep";
 import { Drop } from "./Drop";
 import type { DropItem } from "./Drop";
 import { botKey, hoKey, isGroup, keyOf, plainLine } from "./hochat";
@@ -133,10 +134,13 @@ export function PeopleList({ people, now, ready, ho, own, unread, onOpen, onHit,
   // 没聊过的助手多的时候收起来；智能体和直接连着的一直在
   const quiet = !word && people.length > FOLD && !all ? found.filter((p) => !p.topics.length && !p.lead && !p.agent && !p.peers[0]?.profile && p.key !== now) : [];
   const shown = quiet.length > 1 ? found.filter((p) => !quiet.includes(p)) : found;
-  const add: DropItem[] = [
+  const make: DropItem[] = [
     ...(onBot ? [{ icon: BotMessageSquare, label: t("新建智能体"), act: onBot }] : []),
     ...(onGroup ? [{ icon: Users, label: t("新建群聊"), act: onGroup }] : []),
   ];
+  // 能新建什么要读到名单才知道。没读到时按钮先占着位置，免得它晚一步冒出来、把搜索框挤窄；上次就什么都建不了的不先画
+  const some = useHunch("aleph.hunch.new", ready && !ho.trouble ? make.length > 0 : undefined, true);
+  const add = !make.length && !ready && some ? [{ label: t("正在读取…") }] : make;
   return (
     <nav className="folks" aria-label={t("会话")}>
       <div className="folks-top">

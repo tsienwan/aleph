@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BookOpen, BookText, Clapperboard, Dices, GalleryHorizontal, LayoutGrid, TriangleAlert } from "lucide-react";
-import { useGet } from "../api";
+import { noBox, useBoot, useGet } from "../api";
 import type { Item, MediaData, MediaKind } from "../api";
 import { CoverCard, WideCard } from "../components/Cover";
 import { ItemActs } from "../components/ItemActs";
@@ -76,6 +76,8 @@ export default function Media() {
   const filter: Filter = params.get("sort") === "added" ? "added" : f === "unfinished" || f === "favorite" ? f : "all";
   const [rev, setRev] = useState(0);
   const { data, error } = useGet<MediaData>(`/media?kind=${kind.key}`, rev);
+  const { boot } = useBoot();
+  const off = data ? data.state === "disconnected" : noBox(boot);
   const [view, toggleView] = useView(kind.key);
 
   // 类型（视频、漫画、小说）和筛选（未看完、最近添加）放在同一排标签里，中间用竖线隔开。
@@ -108,14 +110,16 @@ export default function Media() {
       <h1 className="page-title only-desk">{t(kind.label)}</h1>
       <div className="chips-bar chips-sticky">
         <Chips<string> value={`f:${filter}`} onChange={onChip} options={options} />
-        <div className="tool-set">
-          <button type="button" className="ib" onClick={() => openRandom(kind.key)} aria-label={t("随便挑一部")} title={t("随便挑一部")} aria-haspopup="dialog">
-            <Dices size={20} strokeWidth={1.8} aria-hidden />
-          </button>
-          <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
-            <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
-          </button>
-        </div>
+        {!off && (
+          <div className="tool-set">
+            <button type="button" className="ib" onClick={() => openRandom(kind.key)} aria-label={t("随便挑一部")} title={t("随便挑一部")} aria-haspopup="dialog">
+              <Dices size={20} strokeWidth={1.8} aria-hidden />
+            </button>
+            <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
+              <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
+            </button>
+          </div>
+        )}
       </div>
       {error && (
         <div className="card card-note card-note-icon alert" role="alert">
@@ -131,7 +135,7 @@ export default function Media() {
           <span>{t("这些目录这一次没读到，里面的内容暂时没有显示：{dirs}", { dirs: data.failed.join("、") })}</span>
         </div>
       )}
-      {data?.state === "disconnected" && <Empty icon={kind.icon} title={t("还没有连接 Lumibox")} hint={t("在设置里填上 Lumibox 的地址和一个 API 令牌，媒体库就会显示在这里。")} />}
+      {off && <Empty icon={kind.icon} title={t("还没有连接 Lumibox")} hint={t("在设置里填上 Lumibox 的地址和一个 API 令牌，媒体库就会显示在这里。")} />}
       {data?.state === "no_library" && <Empty icon={kind.icon} title={t(kind.noLibrary)} hint={`${t("在设置里选一个或几个 Lumibox 里的目录。")} ${t(kind.hint)}`} action={t("去选目录")} />}
       {data?.state === "ok" && data.items.length === 0 && <Empty icon={kind.icon} title={t(kind.empty)} hint={`${t("这个目录里没有认得出的内容。")} ${t(kind.hint)}`} action={t("换个目录")} />}
       {filter === "all" && data && data.continue.length > 0 && (

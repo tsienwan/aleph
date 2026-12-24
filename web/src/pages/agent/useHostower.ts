@@ -4,6 +4,7 @@ import type { HoAgent, HoBrief, HoChat, HoModels, ModelPick, Peer } from "../../
 import type { Cue } from "../../companion/sunny";
 import { toast } from "../../components/Sheet";
 import { t } from "../../i18n";
+import { useKept } from "../../keep";
 import { netBack } from "../../net";
 import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, outcome, peerKey, peerQuery, pollDelay, samePeer, stateKind } from "./hochat";
 import type { Choices } from "./hochat";
@@ -32,13 +33,13 @@ export type HoList = ReturnType<typeof useHoList>;
 export type Hostower = ReturnType<typeof useHoChat>;
 
 export function useHoList(on: boolean) {
-  const [list, setList] = useState<HoBrief[] | null>(null);
+  const [list, setList, listed] = useKept<HoBrief[] | null>("ho.chats", null);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const [agents, setAgents] = useState<HoAgent[] | null>(null);
+  const [agents, setAgents, met] = useKept<HoAgent[] | null>("ho.agents", null);
   const [agentsTrouble, setAgentsTrouble] = useState<string | null>(null); // 只有助手名单没读到
-  const [groups, setGroups] = useState<Record<string, string>>({}); // 起过的群名：成员的 linkKey 排好序用 + 连起来 → 名字
-  const [names, setNames] = useState(false); // 那边的版本让不让这里改会话和群的名字
-  const [maker, setMaker] = useState<{ here: boolean; url: string } | null>(null); // 能不能新建智能体：here 是直接在这里建，不然只能去 url；没有能放它的 Hermes 就是 null
+  const [groups, setGroups] = useKept<Record<string, string>>("ho.groups", {}); // 起过的群名：成员的 linkKey 排好序用 + 连起来 → 名字
+  const [names, setNames] = useKept("ho.names", false); // 那边的版本让不让这里改会话和群的名字
+  const [maker, setMaker] = useKept<{ here: boolean; url: string } | null>("ho.maker", null); // 能不能新建智能体：here 是直接在这里建，不然只能去 url；没有能放它的 Hermes 就是 null
 
   const listAsked = useRef(0);
   const load = useCallback(() => {
@@ -52,7 +53,7 @@ export function useHoList(on: boolean) {
       },
       (e: Error) => me === listAsked.current && setTrouble(e.message),
     );
-  }, []);
+  }, [setList, setGroups]);
   const loadAgents = useCallback(
     () =>
       get<{ agents: HoAgent[]; names: boolean; new_bot?: string; new_bots?: boolean }>("/hostower/agents").then(
@@ -68,7 +69,7 @@ export function useHoList(on: boolean) {
           return null;
         },
       ),
-    [],
+    [setNames, setMaker, setAgents],
   );
   // 助手会上线、下线，也可能刚在 Hostower 里改了名字：回到前台时都再读一次。定时工作到点自己会发，会话列表也一样
   useEffect(() => {
@@ -113,7 +114,7 @@ export function useHoList(on: boolean) {
     },
     [load],
   );
-  return { on, list, groups, names, trouble: trouble ?? agentsTrouble, agents, maker, load, loadAgents, merge, nameGroup };
+  return { on, list, listed, met, groups, names, trouble: trouble ?? agentsTrouble, agents, maker, load, loadAgents, merge, nameGroup };
 }
 
 // fresh 是正要开的新话题里有谁（空的是这个话题不经 Hostower）。

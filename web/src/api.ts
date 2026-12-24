@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { t, tError } from "./i18n";
+import { forget, keep, last } from "./keep";
 import { suspect, useNetRev } from "./net";
 
 export type ServiceKey = "lumibox" | "hostower" | "hostower_chats" | "hermes" | "openclaw" | "codex" | "sunny" | "sunny_eye";
@@ -194,7 +195,10 @@ async function call(path: string, init: RequestInit, retried = false): Promise<R
     throw Object.assign(new Error(t("连不上 Aleph，看看网络。")), { code: "network" });
   }
   if (res.ok) return res;
-  if (res.status === 401) window.dispatchEvent(new Event(authChanged));
+  if (res.status === 401) {
+    forget();
+    window.dispatchEvent(new Event(authChanged));
+  }
   if (res.status >= 502 && res.status <= 504) suspect(); // 前面的反代还在，Aleph 没在跑（比如正在更新）
   const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
   if (data?.error?.code === "need_verify" && !retried && (await promptCode())) return call(path, init, true);
@@ -551,28 +555,37 @@ export interface RunView {
 
 // send 发一个写请求；失败时抛出的错误带着后端给的说明。
 export function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
-  return request<T>(method, path, body);
+  // 改了设置可能就换了一个 Hostower、Hermes，退出登录也一样：上次读到的不能再先画出来
+  return /^\/(settings|auth)\//.test(path) ? request<T>(method, path, body).finally(forget) : request<T>(method, path, body);
 }
 
 // useGet 读取一个接口；路径变化时取消上一次请求，避免旧结果盖掉新结果。
 // rev 变化时重新读取：新结果到之前、或者这一次没读到时，先留着同一个路径的旧内容，页面不会闪空。断网以后又连上也会重新读。
-export function useGet<T>(path: string, rev = 0): { data: T | null; error: string | null } {
+// held 是一进来先用别处最后读到的那一份，同时照常重新读。
+export function useGet<T>(path: string, rev = 0, held = false): { data: T | null; error: string | null } {
   const key = `${path}#${rev}#${useNetRev()}`;
-  const [state, setState] = useState<{ path: string; key: string; data: T | null; error: string | null }>({ path, key, data: null, error: null });
+  const [state, setState] = useState<{ path: string; key: string; data: T | null; error: string | null }>(() => ({ path, key, data: held ? last<T>(path) : null, error: null }));
   useEffect(() => {
     const ctl = new AbortController();
     request<T>("GET", path, undefined, ctl.signal).then(
-      (data) => setState({ path, key, data, error: null }),
+      (data) => {
+        if (held) keep(path, data);
+        setState({ path, key, data, error: null });
+      },
       (e: Error) => {
         if (e.name !== "AbortError") setState((old) => ({ path, key, data: old.path === path ? old.data : null, error: e.message }));
       },
     );
     return () => ctl.abort();
-  }, [path, key]);
+  }, [path, key, held]);
   return { data: state.path === path ? state.data : null, error: state.key === key ? state.error : null };
 }
 
+// useBoot 读启动信息。App 打开时就读过一次，各页一进来就能用，不用先画一套、知道连没连以后再换一套。
 export const useBoot = (rev = 0) => {
-  const { data, error } = useGet<Boot>("/boot", rev);
+  const { data, error } = useGet<Boot>("/boot", rev, true);
   return { boot: data, error };
 };
+
+// noBox 是已经知道还没有连 Lumibox（演示数据不用连）。还不知道时不算。
+export const noBox = (boot: Boot | null) => !!boot && !boot.demo && !boot.services?.lumibox;
