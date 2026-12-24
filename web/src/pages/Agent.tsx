@@ -637,7 +637,7 @@ export default function Agent() {
         sending={mine.filter((o) => o !== first).map((o) => ({ ...o, draft: o.draft || undefined }))}
         held={viaHo ? hs.held : chat?.held}
         onBack={withdraw}
-        onTell={!viaHo && agent === "hermes" && !deaf ? tell : undefined}
+        onTell={!viaHo && agent === "hermes" && !deaf && !live?.approval ? tell : undefined} // 在等你同意时它接不了话
         onGo={async () => void (viaHo ? await hs.resume() : await lined("POST", "go"))}
       />
     </>
