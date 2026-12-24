@@ -35,6 +35,17 @@ export function outcome(c: HoChat): "done" | "failed" | "stopped" {
   return all.includes("bad") ? "failed" : all.length > 0 && all.every((x) => x === "ok") ? "done" : "stopped";
 }
 
+// timed 给还在答的写上是从什么时候开始的，按这台设备的钟：从收到这一刻往回推。
+// 路上慢的那次会推得偏晚，和上一次的比，取早的那个，数字才不往回跳。
+export function timed(c: HoChat, old: HoChat | null, now: number): HoChat {
+  const was = new Map((old?.id === c.id ? old.turns : []).flatMap((x) => x.replies.map((r) => [`${r.request} ${peerKey(r)}`, r.since])));
+  const turns = c.turns.map((x) => ({
+    ...x,
+    replies: x.replies.map((r) => (r.state === "running" && r.elapsed ? { ...r, since: Math.min(now - r.elapsed, was.get(`${r.request} ${peerKey(r)}`) ?? Infinity) } : r)),
+  }));
+  return { ...c, turns };
+}
+
 // 没答完时多久问一次：一开始勤一点，超过一分钟就放慢。
 export const pollDelay = (waited: number) => (waited < 60_000 ? 2500 : 5000);
 

@@ -422,6 +422,8 @@ export interface HoReply extends Peer {
   request: string;
   state: string;
   text: string;
+  elapsed?: number; // 用了多少毫秒，还在答的是到读的那一刻为止；不知道就没有
+  since?: number; // 还在答的，按这台设备的钟是从什么时候开始的；收到时算出来的
   files: string[];
   asked?: string[]; // 答的时候找过哪些队友（智能体的编号）
 }
@@ -473,6 +475,8 @@ export interface ChatMessage {
   error?: string;
   state?: string;
   draft?: "xiaohongshu" | "douyin" | "other"; // 这一条要 Agent 写成哪个平台的发布草稿
+  took?: number; // 这条回答用了多少毫秒，等你的时间不算；以前的没有
+  thought?: number; // 其中想了多少毫秒
   at: number;
 }
 
@@ -578,6 +582,9 @@ export interface RunView {
   question?: { id: string; text: string; choices: string[]; multi?: boolean };
   error?: string;
   stopping?: boolean;
+  elapsed?: number; // 到推这一条时用了多少毫秒，等你的时间不算
+  thought?: number; // 其中想了多少毫秒，结束时才有
+  since: number; // 按这台设备的钟，是从什么时候开始算的；收到时算出来的
 }
 
 // send 发一个写请求；失败时抛出的错误带着后端给的说明。

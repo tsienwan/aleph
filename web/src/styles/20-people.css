@@ -751,6 +751,9 @@
 
 /* 气泡下面的小按钮：占着和下一条之间的空当，鼠标移过来、或者是最后一条时才显出来 */
 .reply-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 24px;
   margin: -2px 0 -12px 6px;
   opacity: 0;
@@ -766,6 +769,14 @@
 .reply-acts .copy-btn {
   height: 24px;
   padding: 0 6px;
+}
+
+.reply-took {
+  color: var(--dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+  white-space: nowrap;
 }
 
 /* ---------- 排着队的几条 ---------- */
@@ -990,6 +1001,23 @@ button.steps-line {
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 已经多久了：一秒一跳，数字一样宽，后面的字不跟着晃 */
+.tick {
+  flex: none;
+  margin-left: -4px;
+  color: color-mix(in srgb, var(--dim) 72%, transparent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.reply-note > .tick {
+  margin-left: 6px;
+}
+
+.live-text:has(code) + .tick {
+  margin-left: 4px; /* 离命令远一点，不像是命令的一部分 */
 }
 
 .live-text code {

@@ -13,6 +13,7 @@ import { k, t } from "../../i18n";
 import { askOf, bubbles, draftIn, isDraft, length } from "./hochat";
 import { MadeFiles } from "./Made";
 import { PeerFace } from "./PersonFace";
+import { Ticker, span } from "./Ticker";
 
 export const MAX_FILE = 20 << 20;
 export const MAX_FILES = 10;
@@ -69,7 +70,8 @@ function ToolLine({ tool }: { tool: ToolUse }) {
 
 // Steps 是这一次怎么做的：思考过程、问过哪些队友、用过的工具。平时收成一行小字，点开才看得到细的。
 // 正在做的那一样写在底下（Live），这里只数做完的。
-function Steps({ think, tools, live }: { think?: string; tools: ToolUse[]; live?: boolean }) {
+// thought 是想了多少毫秒，答完了才有；以前的回答没记，只写“思考过程”。
+function Steps({ think, thought, tools, live }: { think?: string; thought?: number; tools: ToolUse[]; live?: boolean }) {
   const [open, setOpen] = useState(false);
   const { mate } = useContext(Speaker);
   const done = live ? tools.filter((x) => x.done) : tools;
@@ -78,7 +80,8 @@ function Steps({ think, tools, live }: { think?: string; tools: ToolUse[]; live?
   const used = done.length - asks.length;
   const bad = tools.filter((x) => x.error).length;
   const Icon = mates.length ? MessagesSquare : think ? Brain : Wrench;
-  const label = [think && t("思考过程"), mates.length > 0 && t("问了 {name}", { name: mates.join(t("、")) }), used > 0 && (used === 1 ? t("用了 1 次工具") : t("用了 {n} 次工具", { n: used }))].filter(Boolean).join(" · ");
+  const long = live ? "" : span(thought);
+  const label = [think && (long ? t("想了 {t}", { t: long }) : t("思考过程")), mates.length > 0 && t("问了 {name}", { name: mates.join(t("、")) }), used > 0 && (used === 1 ? t("用了 1 次工具") : t("用了 {n} 次工具", { n: used }))].filter(Boolean).join(" · ");
   if (!label) return null;
   return (
     <div className={open ? "steps open" : "steps"} data-nofind>
@@ -104,13 +107,14 @@ function Steps({ think, tools, live }: { think?: string; tools: ToolUse[]; live?
   );
 }
 
-// Live 是它正在干活：底下冒出会动的头像，旁边写着在做什么。
-export function Live({ children, face }: { children: ReactNode; face?: ReactNode }) {
+// Live 是它正在干活：底下冒出会动的头像，旁边写着在做什么、已经多久了。since 见 Ticker，不知道就不写。
+export function Live({ children, face, since }: { children: ReactNode; face?: ReactNode; since?: number }) {
   const { kind, bot } = useContext(Speaker);
   return (
     <p className="live-line" role="status" data-nofind>
       {face ?? <PeerFace kind={kind} bot={bot} size={30} mood="busy" />}
       <span className="live-text">{children}</span>
+      {since !== undefined && <Ticker since={since} />}
     </p>
   );
 }
@@ -164,30 +168,34 @@ export function Fail({ text, calm, out, onRetry, recheck }: { text: string; calm
   );
 }
 
-// 气泡下面的小按钮：平时不显，鼠标移过来、或者是最后一条时才有
-export const Under = ({ text }: { text: string }) => (
-  <div className="reply-acts" data-nofind>
-    <CopyButton text={text} label={t("复制回答")} bare />
-  </div>
-);
+// 气泡下面的小按钮和用时：平时不显，鼠标移过来、或者是最后一条时才有
+export function Under({ text, took }: { text: string; took?: number }) {
+  const long = span(took);
+  return (
+    <div className="reply-acts" data-nofind>
+      <CopyButton text={text} label={t("复制回答")} bare />
+      {long && <span className="reply-took">{t("用时 {t}", { t: long })}</span>}
+    </div>
+  );
+}
 
 // 还在写的回答里，交文件的记号（MEDIA:路径）先不显示；写完以后后端会去掉它，换成下面的文件
 const marks = /^[ \t\-*•>`"'_]*MEDIA:.*$\n?/gim;
 
-export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: string; made?: Made[]; at?: number; think?: string; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean; onRetry?: () => void; recheck?: string }) {
+export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: string; made?: Made[]; at?: number; think?: string; thought?: number; took?: number; since?: number; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean; onRetry?: () => void; recheck?: string }) {
   const { mate } = useContext(Speaker);
   const text = live ? m.text.replace(marks, "") : m.text;
   const stopped = m.state === "cancelled";
   const bad = !live && (!!m.error || m.state === "failed");
   return (
     <div className="reply" data-mark={m.at ? `a${m.at}` : undefined}>
-      <Steps think={m.think} tools={m.tools ?? []} live={live} />
+      <Steps think={m.think} thought={m.thought} tools={m.tools ?? []} live={live} />
       {text.trim() && <Bubbles text={text} />}
       {!!m.made?.length && <MadeFiles made={m.made} at={m.at ?? 0} />}
       {stopped && !m.error && <Fail calm text={t("已停止")} onRetry={onRetry} recheck={recheck} />}
       {bad && <Fail calm={stopped} text={m.error || t("没有做成")} onRetry={onRetry} recheck={recheck} />}
-      {live && !waiting && <Live>{doing(m, mate)}</Live>}
-      {!live && m.text && <Under text={m.text} />}
+      {live && !waiting && <Live since={m.since}>{doing(m, mate)}</Live>}
+      {!live && m.text && <Under text={m.text} took={m.took} />}
     </div>
   );
 }

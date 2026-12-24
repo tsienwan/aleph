@@ -61,7 +61,7 @@ func newCueHostower(t *testing.T) *cueHostower {
 			var in struct{ Text string }
 			json.Unmarshal(body, &in)
 			f.sent = append(f.sent, string(body))
-			f.turns = append(f.turns, map[string]any{"text": in.Text, "at": time.Now(), "replies": []map[string]any{{"host": "web-1", "kind": "claude", "state": "running"}}})
+			f.turns = append(f.turns, map[string]any{"text": in.Text, "at": time.Now(), "replies": []map[string]any{{"host": "web-1", "kind": "claude", "state": "running", "start": time.Now().Add(-90 * time.Second)}}})
 			if f.lose {
 				panic(http.ErrAbortHandler)
 			}
@@ -130,7 +130,8 @@ type farQueue struct {
 	Item   *store.HostQueued `json:"item"`
 	Chat   *struct {
 		Turns []struct {
-			Text string
+			Text    string
+			Replies []struct{ Elapsed int64 }
 		}
 		Queue []store.HostQueued
 		Held  string
@@ -213,7 +214,7 @@ func TestFarQueue(t *testing.T) {
 		t.Fatalf("发出去的和当时选的不一样：%s", sent)
 	}
 	// 读到的会话和队伍对得上：同一条不会两边都有
-	if v := h.far("GET", "/ch-1", ""); len(v.Chat.Turns) != 2 || !slices.Equal(farTexts(v.Chat.Queue), []string{"三"}) {
+	if v := h.far("GET", "/ch-1", ""); len(v.Chat.Turns) != 2 || !slices.Equal(farTexts(v.Chat.Queue), []string{"三"}) || v.Chat.Turns[1].Replies[0].Elapsed < 90_000 {
 		t.Fatalf("发出第二条以后：%+v", v.Chat)
 	}
 	// 停下的只是正在答的这一条，排着的接着发

@@ -41,17 +41,19 @@ type ToolUse struct {
 
 // Message 是一条聊天消息。Role 是 user 或 assistant；Error 是这一轮失败的原因。
 type Message struct {
-	ID    string       `json:"id,omitempty"` // user 的这一条的编号，页面给的：没收到回应又发一次时，靠它认出已经收下了
-	Role  string       `json:"role"`
-	Text  string       `json:"text"`
-	Think string       `json:"think,omitempty"` // 模型给出的思考过程
-	Tools []ToolUse    `json:"tools,omitempty"`
-	Files []Attachment `json:"files,omitempty"` // 用户随消息发的图片和文件
-	Made  []Made       `json:"made,omitempty"`  // Agent 在这条回答里交给你的文件
-	Error string       `json:"error,omitempty"`
-	State string       `json:"state,omitempty"` // assistant 的这一轮怎么结束的：completed、failed、cancelled
-	Draft string       `json:"draft,omitempty"` // user 的这一条要 Agent 写成哪个平台的发布草稿
-	At    int64        `json:"at"`
+	ID      string       `json:"id,omitempty"` // user 的这一条的编号，页面给的：没收到回应又发一次时，靠它认出已经收下了
+	Role    string       `json:"role"`
+	Text    string       `json:"text"`
+	Think   string       `json:"think,omitempty"` // 模型给出的思考过程
+	Tools   []ToolUse    `json:"tools,omitempty"`
+	Files   []Attachment `json:"files,omitempty"` // 用户随消息发的图片和文件
+	Made    []Made       `json:"made,omitempty"`  // Agent 在这条回答里交给你的文件
+	Error   string       `json:"error,omitempty"`
+	State   string       `json:"state,omitempty"`   // assistant 的这一轮怎么结束的：completed、failed、cancelled
+	Draft   string       `json:"draft,omitempty"`   // user 的这一条要 Agent 写成哪个平台的发布草稿
+	Took    int64        `json:"took,omitempty"`    // assistant 的这一轮用了多少毫秒，等你同意、等你回答的不算；以前的没有
+	Thought int64        `json:"thought,omitempty"` // 其中想了多少毫秒
+	At      int64        `json:"at"`
 }
 
 // Queued 是一条排着队的消息：上一条还没答完时发的，等它答完按顺序接着发。

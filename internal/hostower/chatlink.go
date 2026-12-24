@@ -122,6 +122,7 @@ type LinkReply struct {
 	Text    string     `json:"text"`
 	Start   *time.Time `json:"start,omitempty"`
 	End     *time.Time `json:"end,omitempty"`
+	Elapsed int64      `json:"elapsed,omitempty"` // 从 Start 起用了多少毫秒，还在答的算到读的这一刻；Hostower 不给，读到时算
 	Files   []string   `json:"files"`
 	Asked   []string   `json:"asked,omitempty"`
 }
@@ -433,7 +434,14 @@ func (v *LinkChat) tidy() *LinkChat {
 		v.Turns[i].Replies = notNil(v.Turns[i].Replies)
 		for j := range v.Turns[i].Replies {
 			r := &v.Turns[i].Replies[j]
-			r.Files = notNil(r.Files)
+			r.Files, r.Elapsed = notNil(r.Files), 0
+			if r.Start != nil {
+				end := time.Now()
+				if r.End != nil {
+					end = *r.End
+				}
+				r.Elapsed = max(end.Sub(*r.Start).Milliseconds(), 1) // 刚开始的也算有数，0 是不知道
+			}
 		}
 	}
 	return v

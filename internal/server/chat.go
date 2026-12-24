@@ -92,6 +92,8 @@ type RunView struct {
 	Question *Question       `json:"question,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Stopping bool            `json:"stopping,omitempty"`
+	Elapsed  int64           `json:"elapsed,omitempty"` // 到发出这一条时用了多少毫秒，页面从收到那一刻接着数，不用管两边的钟准不准
+	Thought  int64           `json:"thought,omitempty"` // 其中想了多少毫秒，结束时才有
 
 	made    []store.Made // 这一轮交给你的文件，结束时才定
 	pending string       // “现在就说”的话里没来得及告诉它的，结束时 Hermes 还回来
@@ -158,7 +160,8 @@ func (v *RunView) settle(id string) {
 type run struct {
 	mu      sync.Mutex
 	view    RunView
-	changed chan struct{}   // 每次变化就关掉换一个新的，订阅者靠它醒来
+	changed chan struct{} // 每次变化就关掉换一个新的，订阅者靠它醒来
+	clock   clock
 	remote  string          // Hermes 那边的编号；刚开始、它还没回应时是空的
 	bot     *store.Bot      // 这一轮是 Hermes 里的哪个智能体在答；为空就是 Hermes 自己
 	ctx     context.Context // OpenClaw、Codex 的这一轮用的，停下就是取消它
@@ -203,10 +206,22 @@ func (r *run) snapshot() (RunView, chan struct{}) {
 
 func (r *run) update(fn func(*RunView)) {
 	r.mu.Lock()
+	was := paceOf(&r.view)
 	fn(&r.view)
+	r.clock.tick(was, paceOf(&r.view), time.Now())
 	close(r.changed)
 	r.changed = make(chan struct{})
 	r.mu.Unlock()
+}
+
+// timed 给要送出去的样子写上用时。
+func (r *run) timed(v *RunView) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v.Elapsed = r.clock.elapsed(time.Now()).Milliseconds()
+	if v.State != "running" {
+		v.Thought = r.clock.thought.Milliseconds()
+	}
 }
 
 func (r *run) done() bool {
@@ -691,8 +706,9 @@ func (c *chat) startTurn(w http.ResponseWriter, ch store.Chat, msg store.Message
 
 // enter 占住会话，登记新的一轮。调用方拿着 c.mu。
 func (c *chat) enter(ch store.Chat) *run {
+	now := time.Now()
 	ru := &run{view: RunView{ID: randomID("r_"), Chat: ch.ID, State: "running", Tools: []store.ToolUse{}},
-		changed: make(chan struct{}), settled: make(chan struct{}), bot: ch.Bot, started: time.Now()}
+		changed: make(chan struct{}), settled: make(chan struct{}), bot: ch.Bot, started: now, clock: startClock(now)}
 	if ch.Agent != "hermes" {
 		ru.ctx, ru.cancel = context.WithTimeout(context.Background(), runTimeout)
 	}
@@ -790,6 +806,7 @@ func (c *chat) follow(cl *hermes.Client, ru *run) {
 func (c *chat) wrapUp(ru *run) {
 	ru.tell.Lock()
 	v, _ := ru.snapshot()
+	ru.timed(&v)
 	at := time.Now().Unix()
 	if ch, ok := c.o.Chats.Get(v.Chat); ok {
 		for _, m := range ch.Messages {
@@ -799,7 +816,10 @@ func (c *chat) wrapUp(ru *run) {
 		}
 	}
 	take := c.collect(&v, at)
-	msg := store.Message{Role: "assistant", Text: v.Text, Think: v.Think, Tools: v.Tools, Made: v.made, Error: v.Error, State: v.State, At: at}
+	msg := store.Message{Role: "assistant", Text: v.Text, Think: v.Think, Tools: v.Tools, Made: v.made, Error: v.Error, State: v.State, Took: v.Elapsed, At: at}
+	if v.Think != "" {
+		msg.Thought = v.Thought
+	}
 	c.mu.Lock()
 	next := c.advance(v.Chat, func(ch *store.Chat) string {
 		said, back := told(ch.Queue, v.pending)
@@ -1008,6 +1028,7 @@ func (c *chat) stream(w http.ResponseWriter, r *http.Request) {
 	var sent *RunView // 这条连接上一次发的；每条新连接都从整份开始，断开时漏掉的字才补得回来
 	for {
 		v, changed := ru.snapshot()
+		ru.timed(&v)
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", runData(sent, v)); err != nil {
 			return
 		}

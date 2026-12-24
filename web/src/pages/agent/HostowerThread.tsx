@@ -7,6 +7,7 @@ import { t } from "../../i18n";
 import { isBusy, isOpen, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
 import { MadeFiles } from "./Made";
 import { Bubbles, Fail, Live, Under, UserMsg } from "./Messages";
+import { Ticker } from "./Ticker";
 import { peerName, tellApart } from "./names";
 import { stampOf } from "./people";
 import { PeerFace, faceOf } from "./PersonFace";
@@ -97,11 +98,21 @@ function Reply({ chat, turn, r, agents, group, onRetry }: { chat: HoChat; turn: 
         </p>
       )}
       {kind === "wait" && <p className="reply-note">{t("等你批准")}</p>}
-      {kind === "run" && (group ? <p className="reply-note">{t("正在回答…")}</p> : <Live face={face(30, true)}>{t("正在回答…")}</Live>)}
+      {kind === "run" && group && (
+        <p className="reply-note">
+          {t("正在回答…")}
+          {r.since !== undefined && <Ticker since={r.since} />}
+        </p>
+      )}
+      {kind === "run" && !group && (
+        <Live face={face(30, true)} since={r.since}>
+          {t("正在回答…")}
+        </Live>
+      )}
       {kind === "ok" && (r.text ? <Bubbles text={r.text} /> : <p className="bub bub-end">{t("做完了，没有回复内容。")}</p>)}
       {(kind === "calm" || kind === "bad") && <Fail calm={kind === "calm"} text={stateText(r.state)} out={r.text} onRetry={onRetry} />}
       {r.files.length > 0 && <Files chat={chat.id} turn={turn} r={r} />}
-      {kind === "ok" && r.text && !isOpen(r.state) && <Under text={r.text} />}
+      {kind === "ok" && r.text && !isOpen(r.state) && <Under text={r.text} took={r.elapsed} />}
     </div>
   );
 }

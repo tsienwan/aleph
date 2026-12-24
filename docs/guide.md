@@ -51,6 +51,7 @@
   - 连着发：它在回答时照样能发，发送左边多一个“停下”。新发的排在后面，颜色淡一些、写着“排队中”，答完一条自动接着发下一条；排队在 Aleph 里做，关掉页面、锁屏也一样。每条按发的时候选的模型、思考强度、附件和草稿来，一个话题最多排 10 条。“撤回”把它放回输入框，附件也放回去。“停下”只停正在回答的这一条，排着的接着发。
     - “现在就说”：不等答完，直接告诉正在干活的 Hermes，说过以后写着“已告诉它”、不能再撤回，答完以后排在那条回答前面；它没来得及看的当普通消息接着发。只能是没有附件和草稿的文字；Hermes 太旧不支持，或者刚好答完、正在等你同意时，这一条留在队里，会说一声。
     - 上一条没做成、Aleph 重启过、Agent 断开了的时候，排着的先停在那里、写明原因，点“接着发”或者再发一条就按顺序接着来。同时回答的太多时等有空了自己接着发。
+  - 用了多久：正在回答时，底下那一行写着已经过了多久；答完以后，“思考过程”写成“想了 12 秒”，回答下面写着一共用时多少。等你同意、等你回答问题的时间不算。
   - 回答边写边显示：刚打开时收一份完整的，之后只收新增的字，不反复重传整条。断网以后又连上会接着显示。写到一半时 Aleph 重启了，没写完的那一轮找不回来，页面会自己停下，不会一直写着“正在回答…”，再发一次就行。
   - Hermes 做到一半有事要问你时，对话里会出现它的问题和选项：点一个就回答，能选几个的先勾好再交，都不合适可以自己写。一次问好几个就一个一个来。铃铛和推送通知同样会提醒。
   - 一轮里调用的工具收成一行（“用了 3 次工具”，出错的会标出来；正在做的那一步显示在对话最底下），点开才逐条列出，每条再点开看命令和输出。
@@ -154,7 +155,7 @@
 
 - `cmd/aleph`：程序入口。
 - `cmd/aleph-node`：装在有 Codex 的机器上的节点，逻辑在 `internal/node`。
-- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、排队和现在就说 `queue.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go` 和排队 `hostqueue.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
+- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、排队和现在就说 `queue.go`、计时 `clock.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go` 和排队 `hostqueue.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
 - `internal/update`：检查新版本、下载、校验签名、换成新版本，启动不了就退回；`tools/relsign` 是发布时用的签名工具。
 - `internal/auth`：登录用的密码学（密码哈希、动态码、Passkey 的校验），只用标准库。
 - `internal/lumibox`、`internal/hostower`、`internal/hermes`、`internal/openclaw`、`internal/codex`：访问这几个服务（Codex 是访问节点）的客户端，令牌只放在请求头里，不跟随跳转。后四个共用 `internal/httpx` 的连接池：连接、握手、等响应头都有上限。

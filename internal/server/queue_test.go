@@ -561,3 +561,58 @@ func TestTold(t *testing.T) {
 		}
 	}
 }
+
+// 计时：想的时间只算开始到出字、工具做完到下一步这几段；等你的时间哪边都不算。
+func TestClock(t *testing.T) {
+	at := time.Unix(1000, 0)
+	k := startClock(at)
+	v := RunView{State: "running"}
+	step := func(sec int, fn func()) {
+		was := paceOf(&v)
+		fn()
+		at = at.Add(time.Duration(sec) * time.Second)
+		k.tick(was, paceOf(&v), at)
+	}
+	tool := func(done bool) {
+		if done {
+			v.Tools[len(v.Tools)-1].Done = true
+		} else {
+			v.Tools = append(v.Tools, store.ToolUse{})
+		}
+	}
+	step(3, func() { v.Think = "想" }) // 还在想
+	step(2, func() { tool(false) })   // 想了 5 秒，开始用工具
+	step(10, func() { v.Approval = &Approval{} })
+	step(100, func() { v.Approval = nil }) // 等你同意的 100 秒不算
+	step(5, func() { tool(true) })
+	step(4, func() { v.Question = &Question{} }) // 又想了 4 秒，问你
+	step(50, func() { v.Question = nil })
+	step(1, func() { v.Text = "字" }) // 再想 1 秒，出字
+	step(7, func() { v.Text = "字字" })
+	if got := k.elapsed(at.Add(time.Second)); got != 33*time.Second {
+		t.Errorf("还在答时用了 %v，应该是 33 秒", got)
+	}
+	step(1, func() { v.State = "completed" })
+	if k.thought != 10*time.Second || k.elapsed(at) != 33*time.Second {
+		t.Errorf("想了 %v、一共 %v，应该是 10 秒、33 秒", k.thought, k.elapsed(at))
+	}
+}
+
+// 用时跟着回答记下来，刷新页面、重新订阅时也接得上。
+func TestTook(t *testing.T) {
+	h := newHarness(t)
+	f := newCue(t, h)
+	a := h.say("", "", "一")
+	f.cue(t, 1, "reasoning.delta", "delta", "想")
+	time.Sleep(60 * time.Millisecond)
+	f.cue(t, 1, "message.delta", "delta", "好")
+	time.Sleep(60 * time.Millisecond)
+	f.cue(t, 1, "run.completed", "output", "好")
+	m := h.want(a.Chat, "一 [好:completed] |", "").Chat.Messages[1]
+	if m.Thought < 50 || m.Took < m.Thought+50 || m.Took > 5000 {
+		t.Fatalf("记的用时不对：想了 %d，一共 %d", m.Thought, m.Took)
+	}
+	if s := h.do("GET", "/api/v1/chats/runs/"+a.Run+"/stream", "").Body.String(); !strings.Contains(s, fmt.Sprintf(`"thought":%d`, m.Thought)) || !strings.Contains(s, `"elapsed":`) {
+		t.Fatalf("事件流里没有用时：%s", s)
+	}
+}

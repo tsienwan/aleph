@@ -6,7 +6,7 @@ import { toast } from "../../components/Sheet";
 import { t, tError } from "../../i18n";
 import { forget, keep, last as lastRead, useKept, usePatient } from "../../keep";
 import { netBack } from "../../net";
-import { choicesOf, hoID, hoKey, isBusy, lastPick, moving, outcome, peerKey, peerQuery, pickNow, pollDelay, samePeer, stateKind } from "./hochat";
+import { choicesOf, hoID, hoKey, isBusy, lastPick, moving, outcome, peerKey, peerQuery, pickNow, pollDelay, samePeer, stateKind, timed } from "./hochat";
 import type { Choices } from "./hochat";
 import { hand } from "./outbox";
 import type { Posted } from "./outbox";
@@ -185,10 +185,11 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   // ---------- 开着的会话 ----------
   // me 是第几次问的；发送、停下、撤回这些的结果用回来时的下一个号，还在路上的都不要了
   const take = useCallback(
-    (me: number, c: HoChat) => {
+    (me: number, got: HoChat) => {
       if (me < taken.current) return; // 后发的先回来了
       taken.current = me;
       const old = last.current;
+      const c = timed(got, old, Date.now());
       last.current = c;
       setGot(c);
       if (old?.id !== c.id) return;
