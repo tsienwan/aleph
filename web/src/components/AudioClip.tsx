@@ -4,8 +4,7 @@ import { seekBy, toggle } from "../gestures";
 import { haptic } from "../haptics";
 import { t } from "../i18n";
 import { rateText } from "../playback";
-import { Pick, Rates, Seek, solo, useMediaState } from "./VideoControls";
-import { useMedia } from "./ui";
+import { Pick, Seek, rateChoices, solo, useMediaState } from "./VideoControls";
 
 // AudioClip 是一段声音的播放条。big 是文件预览里那张卡：进度一行，下面一排按钮；不然就一行（对话里的卡片）。
 export function AudioClip({ src, big, autoPlay, onError }: { src: string; big?: boolean; autoPlay?: boolean; onError: () => void }) {
@@ -18,12 +17,10 @@ export function AudioClip({ src, big, autoPlay, onError }: { src: string; big?: 
   );
 }
 
-const nothing = () => {};
 const TURNS = [1, 1.25, 1.5, 2, 0.75]; // 一行的那种，点一下换到下一档
 
 function Bar({ audio, big }: { audio: HTMLAudioElement; big?: boolean }) {
   const s = useMediaState(audio);
-  const mouse = useMedia("(hover: hover) and (pointer: fine)");
   useEffect(() => solo(audio), [audio]);
   // 预览里只有这一段声音：空格、方向键直接管它
   useEffect(() => {
@@ -58,19 +55,7 @@ function Bar({ audio, big }: { audio: HTMLAudioElement; big?: boolean }) {
       {s.waiting && s.begun ? <LoaderCircle size={size} strokeWidth={2} className="spin" aria-hidden /> : s.playing ? <Pause size={size} strokeWidth={0} fill="currentColor" aria-hidden /> : <Play size={size} strokeWidth={0} fill="currentColor" aria-hidden />}
     </button>
   );
-  const rate = (
-    <Pick label={t("倍速")} icon={<span className="vc-rate">{rateText(s.rate)}</span>} on={s.rate !== 1} mouse={mouse} strip onOpen={nothing}>
-      {(close) => (
-        <Rates
-          value={s.rate}
-          onPick={(r) => {
-            close();
-            setRate(r);
-          }}
-        />
-      )}
-    </Pick>
-  );
+  const rate = <Pick label={t("倍速")} icon={<span className="vc-rate">{rateText(s.rate)}</span>} on={s.rate !== 1} center value={String(s.rate)} options={rateChoices} onPick={(r) => setRate(Number(r))} />;
   if (!big)
     return (
       <>

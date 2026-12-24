@@ -440,129 +440,93 @@
 
 /* ---------- 字幕、倍速的选项 ---------- */
 
-.vc-pick {
-  position: relative;
-}
-
+/* 点开的单子：像下拉框，贴着按钮弹出一列，每行一项。--fit 是放不下时每行最多多高，脚本按剩下的地方算 */
 .vc-pop {
-  position: absolute;
-  right: -4px;
-  bottom: calc(100% + 13px);
-  z-index: 3;
-  min-width: 190px;
-  max-width: min(320px, 90cqw);
-  max-height: calc(100cqh - 82px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px;
-  border-radius: 18px;
-  background: rgba(38, 38, 42, 0.94);
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), 0 10px 34px rgba(0, 0, 0, 0.36);
-  animation: menu-in 0.14s var(--ease);
-}
-
-.vc-pop-down {
-  top: calc(100% + 9px);
-  bottom: auto;
-  max-height: calc(100cqh - 68px);
-}
-
-.vc-list {
+  position: fixed;
+  z-index: 70;
   display: grid;
   gap: 2px;
+  min-width: 190px;
+  max-width: min(320px, calc(100vw - 24px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--menu-pad);
+  border-radius: var(--menu-r);
+  background: rgba(38, 38, 42, 0.82);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), 0 10px 34px rgba(0, 0, 0, 0.36);
+  color: #fff;
+  animation: drop-in 0.16s var(--ease) both;
 }
 
-.vc-list button {
+.vc-pop button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   min-height: 38px;
-  padding: 6px 12px;
-  border-radius: 12px;
+  padding: 6px var(--menu-row-pad);
+  border: 0;
+  border-radius: var(--menu-row-r);
+  background: none;
   color: inherit;
+  font: inherit;
   font-size: 14px;
   line-height: 20px;
   text-align: left;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
-.vc-list button svg {
+.vc-pop button svg {
   flex: none;
 }
 
-.vc-list button[aria-checked="true"] {
-  background: color-mix(in srgb, currentColor 13%, transparent);
-  font-weight: 600;
-}
-
-/* 倍速：一条横着的胶囊，和播放条一样高、一样圆 */
-.vc-pop-strip {
-  min-width: 0;
-  max-width: none;
-  padding: 4px;
-  overflow: visible;
-  border-radius: 23px;
-}
-
-.vc-rates {
-  display: flex;
-}
-
-.vc-rates button {
-  flex: 1 0 auto;
-  display: grid;
-  place-items: center;
-  min-width: 38px;
-  height: 38px;
-  padding: 0 7px;
-  border-radius: 19px;
-  color: color-mix(in srgb, currentColor 82%, transparent);
-  font-size: 13.5px;
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-}
-
-.vc-rates button[aria-checked="true"] {
-  background: #fff;
-  color: #17171a;
+.vc-pop button[aria-checked="true"] {
+  background: color-mix(in srgb, currentColor 16%, transparent);
   font-weight: 700;
 }
 
+.vc-pop button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
 @media (hover: hover) {
-  .vc-list button:hover,
-  .vc-rates button:not([aria-checked="true"]):hover {
-    background: color-mix(in srgb, currentColor 18%, transparent);
+  .vc-pop button:not([aria-checked="true"]):hover {
+    background: color-mix(in srgb, currentColor 9%, transparent);
   }
 }
 
-/* 手机上放在底部的弹窗里，颜色跟着页面的主题 */
-.vc-sheet .vc-list button {
-  min-height: 50px;
-  margin: 0 -12px;
-  border-radius: 16px;
-  font-size: 16px;
+.vc-pop-center {
+  min-width: 104px;
 }
 
-.vc-sheet .vc-rates {
-  padding: 4px;
-  border-radius: 27px;
-  background: var(--glass);
-  box-shadow: var(--glass-rim);
+.vc-pop-center button {
+  justify-content: center;
+  min-height: clamp(26px, var(--fit, 36px), 36px);
+  padding-block: 0;
+  font-variant-numeric: tabular-nums;
 }
 
-.vc-sheet .vc-rates button {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 46px;
-  padding: 0;
-  border-radius: 23px;
-  font-size: 15px;
-}
+@media (pointer: coarse) {
+  .vc-pop {
+    min-width: 210px;
+  }
 
-.vc-sheet .vc-rates button[aria-checked="true"] {
-  background: var(--acc);
-  color: var(--on-acc);
+  .vc-pop button {
+    min-height: 44px;
+    font-size: 15px;
+  }
+
+  .vc-pop-center {
+    min-width: 116px;
+  }
+
+  .vc-pop-center button {
+    min-height: clamp(28px, var(--fit, 42px), 42px);
+  }
 }
 
 /* ---------- 画面上的提示、字幕、全屏 ---------- */
@@ -682,10 +646,6 @@
   color: var(--dim);
 }
 
-.tune .vc-pop {
-  color: #fff;
-}
-
 .tune-play {
   flex: none;
   display: grid;
@@ -727,8 +687,13 @@
   }
 }
 
-/* 预览里占一张卡：名字、进度一行，下面一排按钮 */
+/* 预览里占一张卡：名字、进度一行，下面一排按钮。预览的底一直是黑的，颜色不跟主题 */
 .tune-big {
+  --text: #fff;
+  --dim: rgba(255, 255, 255, 0.66);
+  --acc: #fff;
+  --on-acc: #161616;
+  --glass-on: rgba(255, 255, 255, 0.18);
   flex-wrap: wrap;
   gap: 0;
 }

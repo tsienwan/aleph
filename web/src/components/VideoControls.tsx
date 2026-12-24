@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Captions, CaptionsOff, Check, ChevronsLeft, ChevronsRight, FastForward, LoaderCircle, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SkipForward, Volume1, Volume2, VolumeX } from "lucide-react";
@@ -6,9 +6,10 @@ import { clock, toggle, useVideoGestures } from "../gestures";
 import { haptic } from "../haptics";
 import { t } from "../i18n";
 import { HOLD_RATE, RATES, canFull, canPip, isFull, nextRate, rateText, toggleFull, togglePip } from "../playback";
-import { Sheet } from "./Sheet";
 import { Slide } from "./Slide";
 import { useMedia } from "./ui";
+
+const EDGE = 12; // 弹出的单子离屏幕边上至少留这么多
 
 // 播放画面上的控件：自己画的，不用浏览器自带的那一套（每个浏览器长得都不一样，也改不了样子）。
 // 播放页、文件预览和对话里的视频都用它：盖在画面上的玻璃，放着的时候过一会儿自己收起。
@@ -87,42 +88,63 @@ export function Seek({ media, duration, onHold }: { media: HTMLMediaElement; dur
   );
 }
 
-/** Rates 是倍速的选项：一条横着的胶囊，数字排成一行，只有选中的有底色。 */
-export function Rates({ value, onPick }: { value: number; onPick: (n: number) => void }) {
-  return (
-    <div className="vc-rates" role="menu" aria-label={t("倍速")}>
-      {RATES.map((r) => (
-        <button key={r} type="button" role="menuitemradio" aria-checked={r === value} aria-label={rateText(r)} onClick={() => onPick(r)}>
-          {r}
-        </button>
-      ))}
-    </div>
-  );
+interface Choice {
+  value: string;
+  label: string;
 }
 
-/** Pick 是控件里点开还有选项的按钮：电脑上在画面里弹出一小块，手机上从底部升起（画面太小，放不下）。 */
-export function Pick({ label, icon, on, disabled, mouse, down, strip, onOpen, children }: { label: string; icon: ReactNode; on?: boolean; disabled?: boolean; mouse: boolean; down?: boolean; strip?: boolean; onOpen: (open: boolean) => void; children: (close: () => void) => ReactNode }) {
+/** 倍速的选项。 */
+export const rateChoices: Choice[] = RATES.map((r) => ({ value: String(r), label: rateText(r) }));
+
+/** Pick 是控件里点开还有选项的按钮：像下拉框一样贴着按钮弹出一列，每行一项。center 是字居中（倍速这种很短的）。 */
+export function Pick({ label, icon, on, disabled, center, value, options, onPick, onOpen }: { label: string; icon: ReactNode; on?: boolean; disabled?: boolean; center?: boolean; value: string; options: Choice[]; onPick: (v: string) => void; onOpen?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
   const put = useCallback(
     (v: boolean) => {
       setOpen(v);
-      onOpen(v);
+      onOpen?.(v);
     },
     [onOpen],
   );
-  useEffect(() => {
-    if (!open || !mouse) return;
-    const el = box.current!;
+  // 它放在画面外面（画面太小，手机上放不下）：按按钮的位置摆，上下哪边宽就往哪边开；放不下时每行矮一点，再不够才滚
+  useLayoutEffect(() => {
+    const el = pop.current;
+    if (!open || !el) return;
+    const b = btn.current!.getBoundingClientRect();
+    const { clientWidth: W, clientHeight: H } = document.documentElement;
+    const above = b.top - 14 - EDGE;
+    const below = H - b.bottom - 10 - EDGE;
+    const up = above > below;
+    const room = Math.max(above, below);
+    el.style.maxHeight = `${room}px`;
+    el.style.setProperty("--fit", `${Math.floor((room - 12) / options.length) - 2}px`);
+    const w = el.offsetWidth;
+    el.style.left = `${Math.max(EDGE, Math.min(center ? b.left + b.width / 2 - w / 2 : b.right - w + 4, W - w - EDGE))}px`;
+    el.style.top = `${up ? b.top - 14 - el.offsetHeight : b.bottom + 10}px`;
+    el.style.transformOrigin = up ? "bottom" : "top";
     el.querySelector<HTMLElement>("[aria-checked=true]")?.scrollIntoView({ block: "nearest" });
+  }, [open, center, options.length]);
+  useEffect(() => {
+    if (!open) return;
+    const el = pop.current!;
+    const b = btn.current!;
+    const from = b.getBoundingClientRect();
+    const inside = (e: Event) => el.contains(e.target as Node) || b.contains(e.target as Node);
     // 等这一下点完再关：画面那边要知道菜单还开着，这一下才不会顺便把视频停了
-    const away = (e: PointerEvent) => !el.contains(e.target as Node) && window.setTimeout(() => put(false));
+    const away = (e: PointerEvent) => !inside(e) && window.setTimeout(() => put(false));
+    const moved = () => {
+      const now = b.getBoundingClientRect();
+      if (Math.abs(now.top - from.top) + Math.abs(now.left - from.left) > 4) put(false); // 滚走了，不再贴着按钮
+    };
+    const shut = () => put(false);
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" || e.key === "Tab") {
         e.preventDefault();
         e.stopPropagation(); // 只关菜单，不把外面的预览也关了
-        put(false);
-        if (document.activeElement !== document.body && el.contains(document.activeElement)) el.querySelector("button")?.focus();
+        if (el.contains(document.activeElement)) b.focus();
+        return put(false);
       }
       const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
       if (!step) return;
@@ -133,29 +155,47 @@ export function Pick({ label, icon, on, disabled, mouse, down, strip, onOpen, ch
       items[i < 0 ? items.findIndex((x) => x.ariaChecked === "true") : (i + step + items.length) % items.length]?.focus();
     };
     document.addEventListener("pointerdown", away, true);
+    document.addEventListener("scroll", moved, true);
     window.addEventListener("keydown", key, true);
+    window.addEventListener("resize", shut);
+    document.addEventListener("fullscreenchange", shut);
     return () => {
       document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("scroll", moved, true);
       window.removeEventListener("keydown", key, true);
+      window.removeEventListener("resize", shut);
+      document.removeEventListener("fullscreenchange", shut);
     };
-  }, [open, mouse, put]);
-  useEffect(() => () => onOpen(false), [onOpen]);
-  const close = () => put(false);
+  }, [open, put]);
+  useEffect(() => () => onOpen?.(false), [onOpen]);
+  const host = () => (document.fullscreenElement?.contains(btn.current) ? document.fullscreenElement : (btn.current?.closest("dialog") ?? document.body));
   return (
-    <div className="vc-pick" ref={box}>
-      <button type="button" className={on ? "vc-ib vc-on" : "vc-ib"} disabled={disabled} aria-haspopup={mouse ? "menu" : "dialog"} aria-expanded={open} aria-label={label} title={open ? undefined : label} onClick={() => put(!open)}>
+    <>
+      <button ref={btn} type="button" className={on ? "vc-ib vc-on" : "vc-ib"} disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={open ? undefined : label} onClick={() => put(!open)}>
         {icon}
       </button>
-      {open && mouse && <div className={`vc-pop ${down ? "vc-pop-down" : ""} ${strip ? "vc-pop-strip" : ""}`}>{children(close)}</div>}
       {open &&
-        !mouse &&
         createPortal(
-          <Sheet title={label} onClose={close}>
-            <div className="vc-sheet">{children(close)}</div>
-          </Sheet>,
-          document.body, // 放在画面外面：不沾控件的白字，手指点它也不算点了画面
+          <div ref={pop} className={`vc-pop${center ? " vc-pop-center" : ""}`} role="menu" aria-label={label} data-vc onClick={(e) => e.stopPropagation()}>
+            {options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={o.value === value}
+                onClick={() => {
+                  put(false);
+                  onPick(o.value);
+                }}
+              >
+                <span>{o.label}</span>
+                {!center && o.value === value && <Check size={16} strokeWidth={2.4} aria-hidden />}
+              </button>
+            ))}
+          </div>,
+          host(),
         )}
-    </div>
+    </>
   );
 }
 
@@ -318,39 +358,18 @@ export function Controls({ video, stage, keys, auto, rate, onRate, onHold, subs,
   const picks = (
     <>
       {subs && (
-        <Pick label={subs.options.length ? t("字幕") : subs.note} icon={subs.value ? <Captions size={20} strokeWidth={1.9} aria-hidden /> : <CaptionsOff size={20} strokeWidth={1.9} aria-hidden />} on={!!subs.value} disabled={!subs.options.length} mouse={mouse} down={!wide} onOpen={menuOpen}>
-          {(close) => (
-            <div className="vc-list" role="menu" aria-label={t("字幕")}>
-              {[{ value: "", label: t("关闭字幕") }, ...subs.options].map((o) => (
-                <button
-                  key={o.value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={o.value === subs.value}
-                  onClick={() => {
-                    close();
-                    subs.onPick(o.value);
-                  }}
-                >
-                  <span>{o.label}</span>
-                  {o.value === subs.value && <Check size={16} strokeWidth={2.4} aria-hidden />}
-                </button>
-              ))}
-            </div>
-          )}
-        </Pick>
+        <Pick
+          label={subs.options.length ? t("字幕") : subs.note}
+          icon={subs.value ? <Captions size={20} strokeWidth={1.9} aria-hidden /> : <CaptionsOff size={20} strokeWidth={1.9} aria-hidden />}
+          on={!!subs.value}
+          disabled={!subs.options.length}
+          value={subs.value}
+          options={[{ value: "", label: t("关闭字幕") }, ...subs.options]}
+          onPick={subs.onPick}
+          onOpen={menuOpen}
+        />
       )}
-      <Pick label={t("倍速")} icon={<span className="vc-rate">{rateText(now)}</span>} on={now !== 1} mouse={mouse} down={!wide} strip onOpen={menuOpen}>
-        {(close) => (
-          <Rates
-            value={now}
-            onPick={(r) => {
-              close();
-              setRate(r);
-            }}
-          />
-        )}
-      </Pick>
+      <Pick label={t("倍速")} icon={<span className="vc-rate">{rateText(now)}</span>} on={now !== 1} center value={String(now)} options={rateChoices} onPick={(r) => setRate(Number(r))} onOpen={menuOpen} />
       {canPip(video) && (
         <button type="button" className="vc-ib" onClick={() => togglePip(video)} aria-label={t("画中画")} title={t("画中画")}>
           <PictureInPicture2 size={18} strokeWidth={1.9} aria-hidden />
