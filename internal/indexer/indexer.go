@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -118,7 +119,14 @@ type Item struct {
 	Source   string // 哪个站点
 	At       int64
 	Link     string
+	Cats     []int // 索引给的分类编号（Newznab 的编法：2xxx 电影，5xxx 剧集……），没给就是空的
 	infohash string
+}
+
+func (it *Item) addCat(n int) {
+	if n > 0 && len(it.Cats) < 16 && !slices.Contains(it.Cats, n) {
+		it.Cats = append(it.Cats, n)
+	}
 }
 
 // Search 按名字找，按做种人数从多到少排。
@@ -202,6 +210,9 @@ func (c *Client) prowlarr(ctx context.Context, q string) ([]Item, error) {
 		GUID     string `json:"guid"`
 		Hash     string `json:"infoHash"`
 		Protocol string `json:"protocol"`
+		Cats     []struct {
+			ID int `json:"id"`
+		} `json:"categories"`
 	}
 	if err := c.getJSON(ctx, "/api/v1/search", url.Values{"query": {q}, "type": {"search"}, "limit": {"100"}}, &list); err != nil {
 		return nil, err
@@ -219,6 +230,9 @@ func (c *Client) prowlarr(ctx context.Context, q string) ([]Item, error) {
 		if ts, err := time.Parse(time.RFC3339, r.Date); err == nil {
 			it.At = ts.Unix()
 		}
+		for _, c := range r.Cats {
+			it.addCat(c.ID)
+		}
 		out = append(out, it)
 	}
 	return out, nil
@@ -229,13 +243,14 @@ type feed struct {
 	Code    string `xml:"code,attr"`
 	Desc    string `xml:"description,attr"`
 	Items   []struct {
-		Title     string `xml:"title"`
-		GUID      string `xml:"guid"`
-		Link      string `xml:"link"`
-		Size      int64  `xml:"size"`
-		Date      string `xml:"pubDate"`
-		Jackett   string `xml:"jackettindexer"`
-		Prowlarr  string `xml:"prowlarrindexer"`
+		Title     string   `xml:"title"`
+		GUID      string   `xml:"guid"`
+		Link      string   `xml:"link"`
+		Size      int64    `xml:"size"`
+		Date      string   `xml:"pubDate"`
+		Jackett   string   `xml:"jackettindexer"`
+		Prowlarr  string   `xml:"prowlarrindexer"`
+		Cats      []string `xml:"category"`
 		Enclosure struct {
 			URL    string `xml:"url,attr"`
 			Length int64  `xml:"length,attr"`
@@ -255,8 +270,13 @@ func (c *Client) torznab(ctx context.Context, q string) ([]Item, error) {
 	out := []Item{}
 	for _, r := range f.Items {
 		attr := map[string]string{}
+		cats := r.Cats // 分类可以写好几个：有的写在 category 元素里，有的写在同名的属性里
 		for _, a := range r.Attrs {
-			attr[strings.ToLower(a.Name)] = a.Value
+			n := strings.ToLower(a.Name)
+			attr[n] = a.Value
+			if n == "category" {
+				cats = append(cats, a.Value)
+			}
 		}
 		it := Item{Title: strings.TrimSpace(r.Title), Size: r.Size, Source: first(r.Jackett, r.Prowlarr), infohash: strings.ToLower(attr["infohash"])}
 		if it.Size == 0 {
@@ -264,6 +284,11 @@ func (c *Client) torznab(ctx context.Context, q string) ([]Item, error) {
 		}
 		if it.Size == 0 {
 			it.Size, _ = strconv.ParseInt(attr["size"], 10, 64)
+		}
+		for _, c := range cats {
+			if n, err := strconv.Atoi(strings.TrimSpace(c)); err == nil { // 有的站点写的是文字，不认
+				it.addCat(n)
+			}
 		}
 		it.Seeders, _ = strconv.Atoi(attr["seeders"])
 		it.Link = first(attr["magneturl"], r.Enclosure.URL, r.Link)
