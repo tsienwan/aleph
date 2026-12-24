@@ -498,6 +498,7 @@ const dict: Record<string, string> = {
   "error.hermes_not_connected": "尚未連線 Hermes。",
   "error.chat_not_found": "這個對話不存在。",
   "error.chat_running": "Agent 還在回答中。請等它回答完，或先停止它。",
+  "error.chat_queued": "它還在回答，後面也還排著訊息。先收回排著的，再停下，就能刪了。",
   "error.queue_full": "已經排了 10 則，等它答完幾則再傳。",
   "error.queue_gone": "這一則已經傳出去了。",
   "error.queue_told": "已經告訴它了，收不回來。",

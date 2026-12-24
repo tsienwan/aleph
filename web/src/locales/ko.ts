@@ -498,6 +498,7 @@ const dict: Record<string, string> = {
   "error.hermes_not_connected": "Hermes가 아직 연결되지 않았습니다.",
   "error.chat_not_found": "이 대화가 없습니다.",
   "error.chat_running": "Agent가 아직 답변하는 중입니다. 기다리거나 먼저 중지하세요.",
+  "error.chat_queued": "아직 답변 중이고 대기 중인 메시지도 있습니다. 대기 중인 것을 취소하고 중지하면 삭제할 수 있습니다.",
   "error.queue_full": "이미 10개가 대기 중입니다. 답변이 몇 개 끝난 뒤에 보내세요.",
   "error.queue_gone": "이 메시지는 이미 전송되었습니다.",
   "error.queue_told": "이미 전달해서 취소할 수 없습니다.",

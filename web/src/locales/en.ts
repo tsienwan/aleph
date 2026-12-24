@@ -553,6 +553,7 @@ const en: Record<string, string> = {
   "error.hermes_not_connected": "Hermes isn't connected yet.",
   "error.chat_not_found": "This chat doesn't exist.",
   "error.chat_running": "The agent is still answering. Wait for it or stop it first.",
+  "error.chat_queued": "It’s still answering and more messages are queued. Take those back, stop it, and then you can delete the chat.",
   "error.queue_full": "10 messages are already queued. Wait for a few answers first.",
   "error.queue_gone": "This one has already been sent.",
   "error.queue_told": "It has already been told, so this can’t be taken back.",

@@ -335,7 +335,7 @@ func TestQueuePicks(t *testing.T) {
 	if v := h.view(a.Chat); v.Chat.Model.Model != "small" || v.Chat.Messages[2].Draft != "xiaohongshu" || v.Chat.Messages[2].ID != "m_picked000" || len(v.Chat.Messages[4].Files) != 1 {
 		t.Fatalf("发出去以后记的不对：%+v", v.Chat.Messages)
 	}
-	if rec := h.do("DELETE", "/api/v1/chats/"+a.Chat, ""); rec.Code != 409 {
+	if rec := h.do("DELETE", "/api/v1/chats/"+a.Chat, ""); rec.Code != 409 || !strings.Contains(rec.Body.String(), "chat_queued") {
 		t.Fatalf("还在回答时不能删：%d", rec.Code)
 	}
 }

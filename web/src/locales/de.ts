@@ -498,6 +498,7 @@ const dict: Record<string, string> = {
   "error.hermes_not_connected": "Hermes ist noch nicht verbunden.",
   "error.chat_not_found": "Diesen Chat gibt es nicht.",
   "error.chat_running": "Der Agent antwortet noch. Warte ab oder stoppe ihn zuerst.",
+  "error.chat_queued": "Er antwortet noch, und es warten weitere Nachrichten. Hole sie zurück und stoppe ihn, dann lässt sich der Chat löschen.",
   "error.queue_full": "Es warten schon 10 Nachrichten. Warte erst ein paar Antworten ab.",
   "error.queue_gone": "Diese Nachricht ist schon gesendet.",
   "error.queue_told": "Das ist schon mitgeteilt und lässt sich nicht zurückholen.",

@@ -519,12 +519,16 @@ func (c *chat) get(w http.ResponseWriter, r *http.Request) {
 func (c *chat) remove(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	c.mu.Lock()
+	ch, _ := c.o.Chats.Get(id)
 	if _, running := c.busy[id]; running {
 		c.mu.Unlock()
+		if len(ch.Waiting()) > 0 { // 只停下的话，下一条又开始了
+			writeErr(w, http.StatusConflict, "chat_queued", "它还在回答，后面也还排着消息。先撤回排着的，再停下，就能删了。")
+			return
+		}
 		writeErr(w, http.StatusConflict, "chat_running", "这个会话还在回答，先停下再删。")
 		return
 	}
-	ch, _ := c.o.Chats.Get(id)
 	err := c.o.Chats.Delete(id)
 	delete(c.held, id)
 	c.mu.Unlock()
