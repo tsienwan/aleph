@@ -31,7 +31,8 @@ const (
 
 const (
 	steerTimeout  = 10 * time.Second
-	settleTimeout = 15 * time.Second // 读会话时最多等收尾多久；比 steerTimeout 长，收尾可能在等它
+	recallTimeout = 4 * time.Second
+	settleTimeout = 15 * time.Second // 读会话时最多等收尾多久；比上面两个加起来长，收尾可能在等它们
 )
 
 // msgIDRe 是页面给消息起的编号。
@@ -458,12 +459,13 @@ func (r *run) toldNow(id string) {
 
 // unheard 把“现在就说”里它还没看到的几条改回没告诉过。只在这一轮没有好好答完时用：
 // 答完的，没来得及看的由 Hermes 还回来（pending_steer）；你点了停下的，它直接扔掉、什么也不说。
-func (r *run) unheard(queue []store.Queued) []store.Queued {
+// sure 是已经照着 Hermes 的会话对过了，队里剩下的就是没看到的；读不到会话时，才按说完以后它有没有做完过工具来猜。
+func (r *run) unheard(queue []store.Queued, sure bool) []store.Queued {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var back, rest []store.Queued
 	for _, q := range queue {
-		if n, ok := r.toldAt[q.ID]; ok && q.Told && n == r.batches {
+		if n, ok := r.toldAt[q.ID]; q.Told && (sure || ok && n == r.batches) {
 			q.Told = false
 			back = append(back, q)
 		} else {
@@ -471,6 +473,91 @@ func (r *run) unheard(queue []store.Queued) []store.Queued {
 		}
 	}
 	return append(back, rest...)
+}
+
+// apart 是在读不到会话时猜的：中途说的话里有没有哪一句，说完以后它再没做完过工具，
+// 那它多半是先答完手上这句、再接着答那一句的，出过的字里前面还有一段。
+func (r *run) apart(queue []store.Queued) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.HasSuffix(strings.TrimSpace(r.view.Text), strings.TrimSpace(r.view.final)) && slices.ContainsFunc(queue, func(q store.Queued) bool {
+		n, ok := r.toldAt[q.ID]
+		return ok && q.Told && n == r.batches
+	})
+}
+
+// recall 在说过“现在就说”的一轮结束时，读它在 Hermes 的会话里记成了什么样；没说过、读不到都是空的。
+func (c *chat) recall(ru *run) []hermes.Line {
+	ru.mu.Lock()
+	remote, spoke := ru.remote, ru.spoke
+	ru.mu.Unlock()
+	cl, ok := c.clientOf(ru.bot)
+	if !spoke || !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), recallTimeout)
+	defer cancel()
+	lines, err := cl.Lines(ctx, remote)
+	if err != nil {
+		log.Printf("读不到 Hermes 里这一轮的记录：%v", err)
+	}
+	return lines
+}
+
+// leg 是一轮回答里的一段：asks 是答这一段之前中途说的几句。
+type leg struct {
+	store.Message
+	asks []store.Queued
+}
+
+func (l *leg) has(id string) bool {
+	return slices.ContainsFunc(l.asks, func(q store.Queued) bool { return q.ID == id })
+}
+
+// unfold 照着 Hermes 的会话，把结束的一轮分成先后几段，至少一段，最后一段是怎么结束的跟着 v。
+//
+// “现在就说”的话，它在用工具就做完那一步时看到，回答还是一段；它已经在写答案、不再用工具时，会先把这句答完，
+// 再把你说的当成新的一句接着答。这几段在 Hermes 那边算同一轮，中间没有事件，定稿也只有最后一段。
+func unfold(lines []hermes.Line, queue []store.Queued, v RunView) []leg {
+	var out []leg
+	var now leg
+	used, took := 0, int64(0) // 前面几段用过的工具、用掉的时间
+	done, text := 0, ""       // 到现在做完的工具、上一次说完的话
+	rest := v.Text
+	for i, l := range lines {
+		switch {
+		case i == 0: // 发起这一轮的那句
+		case l.Role == "tool":
+			done++
+		case l.Role == "assistant" && !l.Calls:
+			text = l.Text
+		case l.Role == "user":
+			said := split(queue, l.Text)
+			if said == nil {
+				continue // 不是从这里说的
+			}
+			queue = slices.DeleteFunc(slices.Clone(queue), func(q store.Queued) bool {
+				return slices.ContainsFunc(said, func(x store.Queued) bool { return x.ID == q.ID })
+			})
+			if l.Mid {
+				now.asks = append(now.asks, said...)
+				continue
+			}
+			n := min(done, len(v.Tools))
+			now.Message = store.Message{Role: "assistant", State: "completed", Text: text, Tools: v.Tools[used:n]}
+			now.Took = min(max(int64((l.At-lines[0].At)*1000)-took, 0), v.Elapsed-took)
+			if _, after, ok := strings.Cut(rest, text); ok && text != "" {
+				rest = strings.TrimSpace(after)
+			}
+			out, used, took = append(out, now), n, took+now.Took
+			now, text = leg{asks: said}, ""
+		}
+	}
+	if v.final != "" {
+		rest = v.final
+	}
+	now.Message = store.Message{Role: "assistant", State: v.State, Error: v.Error, Text: rest, Tools: v.Tools[used:], Took: v.Elapsed - took}
+	return append(out, now)
 }
 
 var errSteerLate = errors.New("它现在接不了话")
@@ -489,6 +576,9 @@ func (c *chat) steer(ru *run, ch store.Chat, q store.Queued) error {
 	if ru.done() || remote == "" || !ok {
 		return errSteerLate
 	}
+	ru.mu.Lock()
+	ru.spoke = true // 回应没送到的时候，它也可能收下了
+	ru.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), steerTimeout)
 	defer cancel()
 	if err := cl.Steer(ctx, remote, q.Text); err != nil {

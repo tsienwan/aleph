@@ -96,6 +96,7 @@ type RunView struct {
 	Thought  int64           `json:"thought,omitempty"` // 其中想了多少毫秒，结束时才有
 
 	made    []store.Made // 这一轮交给你的文件，结束时才定
+	final   string       // Hermes 给的定稿，只有最后那一段；结束时才有
 	pending string       // “现在就说”的话里没来得及告诉它的，结束时 Hermes 还回来
 
 	queue []Approval // 排在 Approval 后面的：Agent 同时做几件事时会一起来问，一件一件给你看
@@ -171,6 +172,7 @@ type run struct {
 	tell    sync.Mutex     // “现在就说”正在问 Hermes 时拿着，这一轮要等它问完才收尾
 	settled chan struct{}  // 记进会话、下一条也接上以后关掉
 	batches int            // 做完过几批工具
+	spoke   bool           // 这一轮里试过“现在就说”
 	toldAt  map[string]int // “现在就说”的几条各是在做完几批工具以后说的，见 toldNow
 }
 
@@ -179,6 +181,14 @@ func (r *run) where() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.remote
+}
+
+// finish 记下 Hermes 给的定稿。定稿只有最后那一段：中途没说过话时直接换上；说过的话，前面可能还有一段答完了的，
+// 先照原样留着，记进会话时再分开（见 unfold）。调用方在 update 里。
+func (r *run) finish(v *RunView, out string) {
+	if v.final = out; out != "" && !r.spoke {
+		v.Text = out
+	}
 }
 
 // fail 让这一轮按没做成结束；是你让它停的就算停下了。
@@ -790,9 +800,7 @@ func (c *chat) follow(cl *hermes.Client, ru *run) {
 				if v.State == "interrupted" {
 					v.State = "failed"
 				}
-				if st.Output != "" {
-					v.Text = st.Output
-				}
+				ru.finish(v, st.Output)
 				if st.Error != "" {
 					v.Error = clip(st.Error, 500)
 				}
@@ -818,31 +826,54 @@ func (c *chat) wrapUp(ru *run) {
 	ru.tell.Lock()
 	v, _ := ru.snapshot()
 	ru.timed(&v)
-	at := time.Now().Unix()
+	at, fresh := time.Now().Unix(), true
+	var queue []store.Queued
 	if ch, ok := c.o.Chats.Get(v.Chat); ok {
+		queue = ch.Queue
 		for _, m := range ch.Messages {
 			if m.Role == "assistant" {
-				at = max(at, m.At+1) // 交出来的文件靠时间认是哪条回答的，同一秒里答完两条也不能一样
+				at, fresh = max(at, m.At+1), false // 交出来的文件靠时间认是哪条回答的，同一秒里答完两条也不能一样
 			}
 		}
 	}
-	take := c.collect(&v, at)
-	msg := store.Message{Role: "assistant", Text: v.Text, Think: v.Think, Tools: v.Tools, Made: v.made, Error: v.Error, State: v.State, Took: v.Elapsed, At: at}
-	if v.Think != "" {
-		msg.Thought = v.Thought
+	lines := c.recall(ru)
+	legs := unfold(lines, queue, v)
+	if lines == nil && ru.apart(queue) {
+		legs[0].Text = v.Text // 不知道前面那一段到哪为止：连着留在一起，也别弄丢
+	}
+	var take []func()
+	for i := range legs {
+		l := &legs[i]
+		x := RunView{Chat: v.Chat, State: l.State, Text: l.Text, Tools: l.Tools}
+		l.At = at + int64(i)
+		take = append(take, c.collect(&x, l.At))
+		l.Text, l.Made = x.Text, x.made
+	}
+	last := &legs[len(legs)-1]
+	v.Text, v.Tools, v.made = last.Text, last.Tools, last.Made
+	if last.Think = v.Think; v.Think != "" {
+		last.Thought = v.Thought
 	}
 	c.mu.Lock()
 	next := c.advance(v.Chat, func(ch *store.Chat) string {
-		queue := ch.Queue
+		queue := slices.DeleteFunc(slices.Clone(ch.Queue), func(q store.Queued) bool {
+			return slices.ContainsFunc(legs, func(l leg) bool { return l.has(q.ID) })
+		})
 		if v.State != "completed" && v.pending == "" {
-			queue = ru.unheard(queue)
+			queue = ru.unheard(queue, lines != nil)
 		}
 		said, rest := told(queue, v.pending)
-		for _, q := range said {
-			ch.Messages = append(ch.Messages, q.Said(q.At))
+		last.asks = append(last.asks, said...)
+		for i, l := range legs {
+			for _, q := range l.asks {
+				if i > 0 {
+					q.At = max(q.At, legs[i-1].At)
+				}
+				ch.Messages = append(ch.Messages, q.Said(q.At))
+			}
+			ch.Messages = append(ch.Messages, l.Message)
 		}
-		ch.Messages = append(ch.Messages, msg)
-		ch.Queue, ch.Updated = rest, at
+		ch.Queue, ch.Updated = rest, last.At
 		if v.State == "failed" {
 			return holdFailed
 		}
@@ -852,8 +883,12 @@ func (c *chat) wrapUp(ru *run) {
 	c.mu.Unlock()
 	ru.tell.Unlock()
 	close(ru.settled)
-	take()
-	c.maybeTitle(v.Chat, v)
+	for _, fn := range take {
+		fn()
+	}
+	if fresh {
+		c.maybeTitle(v.Chat, v)
+	}
 	go next()
 	others()
 	if c.onDone != nil {
@@ -975,9 +1010,7 @@ func apply(ru *run, e hermes.Event) {
 		case "clarify.responded", "clarify.settled":
 			v.answered(hermes.PromptOf(e).ID)
 		case "run.completed":
-			if out := e.Str("output"); out != "" {
-				v.Text = out
-			}
+			ru.finish(v, e.Str("output"))
 			v.State, v.pending = "completed", e.Str("pending_steer")
 			v.settle("")
 		case "run.failed", "run.interrupted":

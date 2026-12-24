@@ -26,11 +26,12 @@ type cueHermes struct {
 	lines  map[string]chan map[string]any // 每一轮要说的事件，按编号
 	refuse int                            // 不为 0 时，发起一轮按它回错误
 	steer  func(w http.ResponseWriter)    // 怎么回“现在就说”；空的是收下
+	notes  map[string][]map[string]any    // 每一轮在它的会话里记成什么样；没有的就是读不到
 	homes  []*harness                     // 重启以前的那几个 Aleph
 }
 
 func newCue(t *testing.T, h *harness) *cueHermes {
-	f := &cueHermes{lines: map[string]chan map[string]any{}}
+	f := &cueHermes{lines: map[string]chan map[string]any{}, notes: map[string][]map[string]any{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/"), "/")
 		f.mu.Lock()
@@ -78,6 +79,11 @@ func newCue(t *testing.T, h *harness) *cueHermes {
 				}
 			}
 			f.mu.Lock()
+		case r.Method == "GET" && len(p) == 2 && p[0] == "runs" && f.notes[p[1]] != nil:
+			fmt.Fprintf(w, `{"status":"completed","session_id":"s-%s","created_at":1000.5}`, p[1])
+		case strings.HasPrefix(r.URL.Path, "/api/sessions/s-"):
+			run := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/sessions/s-"), "/messages")
+			json.NewEncoder(w).Encode(map[string]any{"data": append([]map[string]any{{"role": "user", "content": "以前说的", "timestamp": 900}}, f.notes[run]...)})
 		case len(p) == 3 && p[2] == "stop":
 			f.lines[p[1]] <- map[string]any{"event": "run.cancelled"}
 			io.WriteString(w, `{}`)
@@ -124,6 +130,30 @@ func (f *cueHermes) cue(t *testing.T, n int, kind string, kv ...any) {
 		return ch != nil
 	})
 	ch <- e
+}
+
+// note 说好第 n 轮在 Hermes 的会话里记成什么样，一条隔一秒。每条开头是谁说的：
+// 我、它、插（中途补的，它在用工具时看到了）、用（它去用工具）、工（工具做完）。
+func (f *cueHermes) note(n int, rows ...string) {
+	var out []map[string]any
+	for i, s := range rows {
+		who, text, _ := strings.Cut(s, ":")
+		m := map[string]any{"role": "user", "content": text, "timestamp": 1001 + i}
+		switch who {
+		case "它":
+			m["role"] = "assistant"
+		case "用":
+			m["role"], m["tool_calls"] = "assistant", []any{map[string]any{"id": "x"}}
+		case "工":
+			m["role"] = "tool"
+		case "插":
+			m["content"], m["display_kind"] = "[OUT-OF-BAND USER MESSAGE — a direct message from the user]\n"+text+"\n[/OUT-OF-BAND USER MESSAGE]", "steer"
+		}
+		out = append(out, m)
+	}
+	f.mu.Lock()
+	f.notes[fmt.Sprintf("run-%d", n)] = append(out, map[string]any{"role": "session_meta", "timestamp": 2000})
+	f.mu.Unlock()
 }
 
 func (f *cueHermes) got() []string {
@@ -575,6 +605,72 @@ func TestTellCut(t *testing.T) {
 	tell("m_tell0001")
 	f.cue(t, 2, "run.failed", "error", "坏了")
 	h.want(a.Chat, "一 三 [说到一半:cancelled] 四 [:failed] | 二", "failed")
+}
+
+// 它已经在写答案、不再用工具时说的话，Hermes 会先答完手上这句，再在同一轮里接着答你说的，定稿只给后一段：
+// 前一段不能丢，说的那句排在两段中间。
+func TestTellAfter(t *testing.T) {
+	h := newHarness(t)
+	f := newCue(t, h)
+	tell := func(chat, id, text string) {
+		t.Helper()
+		h.say(chat, id, text)
+		soon(t, "没能告诉它 "+text, func() bool { return h.do("POST", "/api/v1/chats/"+chat+"/queue/"+id+"/tell", "").Code == 200 })
+	}
+	cue := func(n int, run, mark, kind string, kv ...any) {
+		t.Helper()
+		f.cue(t, n, kind, kv...)
+		soon(t, "没有记下 "+kind, func() bool { return strings.Contains(h.peek(run), mark) })
+	}
+	tool := func(n int, run, id string) {
+		t.Helper()
+		cue(n, run, `"id":"`+id, "tool.started", "tool", "terminal", "tool_call_id", id)
+		f.cue(t, n, "tool.completed", "tool", "terminal", "tool_call_id", id)
+	}
+	a := h.say("", "", "一")
+	tool(1, a.Run, "t1")
+	tell(a.Chat, "m_after0001", "二") // 这句在它用工具时说的
+	tool(1, a.Run, "t2")
+	cue(1, a.Run, "甲", "message.delta", "delta", "甲答完了")
+	tell(a.Chat, "m_after0002", "三")
+	tell(a.Chat, "m_after0003", "四")
+	h.say(a.Chat, "", "五")
+	tool(1, a.Run, "t3")
+	cue(1, a.Run, "乙", "message.delta", "delta", "乙答完了")
+	f.note(1, "我:一", "用:", "工:", "用:", "工:", "插:二", "它:甲答完了", "我:三\n四", "用:看看", "工:", "它:乙答完了")
+	f.cue(t, 1, "run.completed", "output", "乙答完了")
+	v := h.want(a.Chat, "一 二 [甲答完了:completed] 三 四 [乙答完了:completed] 五 |", "")
+	if m := v.Chat.Messages; len(m[2].Tools) != 2 || len(m[5].Tools) != 1 || m[2].At >= m[5].At || m[3].At < m[2].At {
+		t.Fatalf("工具和时间要分到各自那一段：%+v", m)
+	}
+	// 结束那一刻推给页面的还是两段都在，不会先没了一段再冒出来
+	if s := h.peek(a.Run); !strings.Contains(s, "甲答完了乙答完了") {
+		t.Fatalf("结束时的样子：%s", s)
+	}
+
+	// 在接着答的那一段里点停下：说的那句已经答过了，不再发一遍
+	b := v.Run
+	cue(2, b, "丙", "message.delta", "delta", "丙")
+	tell(a.Chat, "m_after0004", "六")
+	cue(2, b, "丁", "message.delta", "delta", "丁")
+	f.note(2, "我:五", "它:丙", "我:六", "它:丁")
+	h.do("POST", "/api/v1/chats/runs/"+b+"/stop", "")
+	h.want(a.Chat, "一 二 [甲答完了:completed] 三 四 [乙答完了:completed] 五 [丙:completed] 六 [丁:cancelled] |", "")
+
+	// 它刚要用工具就被停下：工具没跑起来，说的那句却已经记进会话了，也不再发一遍；没记进去的才接着发
+	c := h.say("", "", "七")
+	tell(c.Chat, "m_after0005", "八")
+	tell(c.Chat, "m_after0006", "九")
+	f.note(3, "我:七", "用:", "工:", "插:八")
+	h.do("POST", "/api/v1/chats/runs/"+c.Run+"/stop", "")
+	h.want(c.Chat, "七 八 [:cancelled] 九 |", "")
+
+	// 读不到会话：两段连着留在一起
+	cue(4, h.view(c.Chat).Run, "戊", "message.delta", "delta", "戊")
+	tell(c.Chat, "m_after0007", "十")
+	f.cue(t, 4, "message.delta", "delta", "己")
+	f.cue(t, 4, "run.completed", "output", "己")
+	h.want(c.Chat, "七 八 [:cancelled] 九 十 [戊己:completed] |", "")
 }
 
 // pending_steer 是好几句连在一起的，要认出是哪几条没告诉它。

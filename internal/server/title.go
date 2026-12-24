@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -57,7 +58,7 @@ func cleanTitle(s string) string {
 	return ""
 }
 
-// maybeTitle 在第一轮回答完以后起标题。在 wrapUp 里调用。
+// maybeTitle 在第一轮回答完以后起标题。在 wrapUp 里调用，是不是第一轮由它来看。
 func (c *chat) maybeTitle(chatID string, v RunView) {
 	if noTitles.Load() || v.State != "completed" || strings.TrimSpace(v.Text) == "" {
 		return
@@ -66,19 +67,11 @@ func (c *chat) maybeTitle(chatID string, v RunView) {
 	if !ok || ch.TitleBy != "" {
 		return
 	}
-	answers, user := 0, ""
-	for _, m := range ch.Messages {
-		if m.Role == "assistant" {
-			answers++
-		}
-		if m.Role == "user" && user == "" {
-			user = m.Text
-		}
-	}
-	if answers != 1 || user == "" {
+	i := slices.IndexFunc(ch.Messages, func(m store.Message) bool { return m.Role == "user" && m.Text != "" })
+	if i < 0 {
 		return
 	}
-	go c.autoTitle(ch, user, v.Text)
+	go c.autoTitle(ch, ch.Messages[i].Text, v.Text)
 }
 
 func (c *chat) autoTitle(ch store.Chat, user, answer string) {

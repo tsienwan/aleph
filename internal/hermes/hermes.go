@@ -3,7 +3,7 @@
 // 只用这几个接口：POST /v1/runs 发起一轮回答，GET /v1/runs/{id}/events 读它的事件流（SSE），
 // GET /v1/runs/{id} 查状态，POST /v1/runs/{id}/approval 应答 Hermes 自己的危险操作审批，
 // POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/steer 中途补一句，POST /v1/runs/{id}/stop 停下；
-// 另外用 /api/sessions 在单独的会话里问一句（见 ask.go）。
+// 另外用 /api/sessions 在单独的会话里问一句（见 ask.go）、读一轮回答在会话里记成什么样（见 lines.go）。
 // 接口密钥等于“能让 Hermes 执行命令”，所以只在 Aleph 的后端保存和使用，浏览器拿不到。
 package hermes
 
@@ -293,6 +293,9 @@ type Status struct {
 	Output  string `json:"output"`
 	Error   string `json:"error"`
 	Pending string `json:"pending_steer"` // 中途补的话里，没来得及告诉它的
+
+	Session string  `json:"session_id"` // 记在哪个会话里；太长压缩过以后，和发起时给的不一样
+	Created float64 `json:"created_at"` // 什么时候收下的，按 Hermes 的钟，秒
 }
 
 // Get 查一轮回答的状态（事件流断了以后用它收尾）。
