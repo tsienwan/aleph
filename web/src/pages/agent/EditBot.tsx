@@ -435,7 +435,7 @@ function Tune({ form, hermes, choices, onChange }: { form: BotNow; hermes: Model
   return (
     <div className="field">
       <div className="nb-set">
-        <Menu label={t("默认模型")} row={t("默认模型")} icon={<Sparkles size={18} aria-hidden />} value={tune.model ? (own?.name ?? tune.model) : base ? `${t("跟着 Hermes")} · ${base}` : t("跟着 Hermes")}>
+        <Menu label={t("默认模型")} row={t("默认模型")} icon={<Sparkles size={18} aria-hidden />} value={tune.model ? (own?.name ?? tune.model) : t("跟着 Hermes")} tail={tune.model ? undefined : base}>
           {(close) => (
             <>
               <Option

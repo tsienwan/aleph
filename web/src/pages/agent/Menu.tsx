@@ -10,7 +10,8 @@ import { useMedia } from "../../components/ui";
 
 // Menu 是输入框里的一个选项按钮：手机上点开是从底部升起的弹窗（和别处一样），电脑上是贴着按钮的小菜单，点外面就关。
 // row 是表单里的写法：占一整行，左边写这一项叫什么，右边写现在选的；菜单和这一行一样宽，放在最上层，表单在弹窗里滚也不会被裁掉。
-export function Menu({ label, icon, value, row, disabled, className = "", children }: { label: string; icon: ReactNode; value: string; row?: string; disabled?: boolean; className?: string; children: (close: () => void) => ReactNode }) {
+// tail 接在 value 后面（现在是哪个模型），一行写不下就整个折下去，不从名字中间断开。
+export function Menu({ label, icon, value, tail, row, disabled, className = "", children }: { label: string; icon: ReactNode; value: string; tail?: string; row?: string; disabled?: boolean; className?: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const wide = useMedia("(min-width: 900px)");
   const box = useRef<HTMLDivElement>(null);
@@ -85,10 +86,18 @@ export function Menu({ label, icon, value, row, disabled, className = "", childr
   }, [open, wide]);
   return (
     <div className={`mpick ${row ? "mpick-row" : ""} ${className}`} ref={box}>
-      <button ref={btn} type="button" className="mpick-btn" aria-haspopup={wide ? "menu" : "dialog"} aria-expanded={open} aria-label={row && value ? `${label} ${value}` : label} title={row ? undefined : label} disabled={disabled} onClick={() => setOpen(!open)}>
+      <button ref={btn} type="button" className="mpick-btn" aria-haspopup={wide ? "menu" : "dialog"} aria-expanded={open} aria-label={row && value ? [label, value, tail].filter(Boolean).join(" ") : label} title={row ? undefined : label} disabled={disabled} onClick={() => setOpen(!open)}>
         {icon}
         {row && <span className="mpick-what">{row}</span>}
-        <span className="ellipsis">{value}</span>
+        <span className="ellipsis">
+          {value}
+          {tail && (
+            <>
+              {" · "}
+              <span className="mpick-tail">{tail}</span>
+            </>
+          )}
+        </span>
         <ChevronDown size={row ? 16 : 14} aria-hidden />
       </button>
       {open && wide && (

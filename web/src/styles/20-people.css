@@ -1794,6 +1794,10 @@ button.steps-line {
   overflow-wrap: anywhere;
 }
 
+.mpick-tail {
+  display: inline-block;
+}
+
 /* 不能调的那一行：只留说明 */
 .mpick-row .mpick-btn:disabled {
   background: none;
