@@ -6,7 +6,7 @@ import { SheetHead } from "./Reader";
 
 // PickMenu 是一个按钮，点开从几项里选一项。
 // 列表是一个模态 dialog（焦点、Esc、点外面关闭都由浏览器管）：手机上从底部升起，电脑上贴着按钮弹出来。
-export function PickMenu<K extends string>({ title, className, label, value, options, onPick, children }: { title: string; className: string; label?: string; value: K; options: { key: K; label: string; sub?: string }[]; onPick: (v: K) => void; children: ReactNode }) {
+export function PickMenu<K extends string>({ title, className, label, disabled, value, options, onPick, children }: { title: string; className: string; label?: string; disabled?: boolean; value: K; options: { key: K; label: string; sub?: string }[]; onPick: (v: K) => void; children: ReactNode }) {
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -37,7 +37,7 @@ export function PickMenu<K extends string>({ title, className, label, value, opt
 
   return (
     <>
-      <button ref={btn} type="button" className={className} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={show}>
+      <button ref={btn} type="button" className={className} disabled={disabled} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={show}>
         {children}
       </button>
       <dialog ref={pop} className="lang-pop" aria-label={title} onClose={() => setOpen(false)} onClick={(e) => e.target === pop.current && pop.current?.close()}>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Info, Play } from "lucide-react";
 import { useBoot, useGet } from "../api";
-import type { HomeData, Item, MediaKind } from "../api";
+import type { Footprints, HomeData, Item, MediaKind } from "../api";
 import { CoverCard, WideCard, detailPath, kindIcon, playPath, sub, tone } from "../components/Cover";
 import { ItemActs } from "../components/ItemActs";
 import { WeekShelf } from "../components/WeekShelf";
@@ -127,6 +127,7 @@ export default function Home() {
   const [rev, setRev] = useState(0);
   const reload = () => setRev((n) => n + 1);
   const { data } = useGet<HomeData>("/home", rev);
+  const week = useGet<Footprints>("/history");
   const [filter, setFilter] = useState<Filter>("all");
   const pass = (it: Item) => filter === "all" || it.kind === filter;
 
@@ -175,7 +176,7 @@ export default function Home() {
           </div>
         </Shelf>
       )}
-      {slides.length > 0 && <WeekShelf />}
+      {slides.length > 0 && <WeekShelf data={week.data} error={week.error} />}
       {favs.length > 0 && (
         <Shelf title={t("收藏")} to={`/media?kind=${filter === "all" ? favs[0].kind : filter}&f=favorite`}>
           <div className="row-scroll row-poster">

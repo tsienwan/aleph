@@ -47,7 +47,7 @@ function linksOf(q: string): string[] {
 
 function OfflineCard({ links }: { links: string[] }) {
   const navigate = useNavigate();
-  const [dst, setDst, keepDst] = useDst();
+  const [dst, setDst, keepDst, ready] = useDst();
   const [busy, setBusy] = useState(false);
 
   const start = async () => {
@@ -78,7 +78,7 @@ function OfflineCard({ links }: { links: string[] }) {
         ))}
         <DstRow dst={dst} onChange={setDst} />
       </div>
-      <button type="button" className="btn btn-primary btn-block offline-go" disabled={busy} onClick={start}>
+      <button type="button" className="btn btn-primary btn-block offline-go" disabled={busy || !ready} onClick={start}>
         <CloudDownload size={18} strokeWidth={1.8} aria-hidden />
         {busy ? t("正在提交…") : t("让 Lumibox 下载")}
       </button>

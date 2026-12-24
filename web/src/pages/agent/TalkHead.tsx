@@ -115,7 +115,8 @@ export function TalkHead({ p, where, now, title, url, busy, files, unread, names
           <SquarePen size={18} aria-hidden />
         </button>
       )}
-      {files > 0 && (
+      {/* 聊过就一直在：等读到有没有文件再画，会晚一拍插进来，把旁边的“新话题”推开。空的时候弹窗里有说明 */}
+      {p && (topics.length > 0 || real) && (
         <button type="button" className="round" title={t("资料库")} aria-label={t("资料库")} onClick={acts.library}>
           <BookMarked size={18} aria-hidden />
         </button>

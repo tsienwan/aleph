@@ -9,7 +9,8 @@ import type { SunnyConf } from "./SunnyPane";
 const blank = { url: "", key: "", model: "", in: "", out: "" };
 
 // SunnyEye 是小葵的“眼睛”：看漫画时把这一页交给一个能看图的模型写成几句话，再给她聊。可以和聊天共用一个接口。
-export function SunnyEye({ conf, onChange, children }: { conf: SunnyConf; onChange: (c: SunnyConf) => void; children: React.ReactNode }) {
+// stale 是 conf 还是上次读到的，这次的还没到：先不能改。
+export function SunnyEye({ conf, stale, onChange, children }: { conf: SunnyConf; stale: boolean; onChange: (c: SunnyConf) => void; children: React.ReactNode }) {
   const eye = conf.eye;
   const [form, setForm] = useState<"same" | "other" | null>(null);
   const [pick, setPick] = useState(false);
@@ -62,6 +63,7 @@ export function SunnyEye({ conf, onChange, children }: { conf: SunnyConf; onChan
         <>
           <ServiceHead
             icon={Eye}
+            disabled={stale}
             title={eye.model}
             onEdit={() => open(eye.url === conf.url ? "same" : "other", { url: eye.url, model: eye.model, in: eye.in_price ? String(eye.in_price) : "", out: eye.out_price ? String(eye.out_price) : "" })}
             facts={
@@ -73,7 +75,7 @@ export function SunnyEye({ conf, onChange, children }: { conf: SunnyConf; onChan
           />
           <div className="set-group set-gap">
             {children}
-            <button type="button" className="set-row set-row-btn set-danger" disabled={busy} onClick={async () => (await ask(t("断开看图的模型？"), t("断开"), { danger: true })) && run(send<SunnyConf>("DELETE", "/settings/sunny/eye"), toast.error)}>
+            <button type="button" className="set-row set-row-btn set-danger" disabled={busy || stale} onClick={async () => (await ask(t("断开看图的模型？"), t("断开"), { danger: true })) && run(send<SunnyConf>("DELETE", "/settings/sunny/eye"), toast.error)}>
               <span className="row-text">
                 <strong>{t("断开看图的模型")}</strong>
               </span>
@@ -82,7 +84,7 @@ export function SunnyEye({ conf, onChange, children }: { conf: SunnyConf; onChan
         </>
       ) : (
         <div className="set-group">
-            <button type="button" className="set-row set-row-btn" onClick={() => (setForm(null), setPick(true))}>
+            <button type="button" className="set-row set-row-btn" disabled={stale} onClick={() => (setForm(null), setPick(true))}>
               <Tile icon={Eye} />
               <span className="row-text">
                 <strong>{t("接一个能看图的模型")}</strong>

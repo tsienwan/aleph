@@ -2,14 +2,17 @@ import { ChevronRight, Monitor, Plus, Smartphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authChanged, send, useGet } from "../../api";
+import { Loading } from "../../components/Loading";
 import { ask, toast } from "../../components/Sheet";
 import { ago, day, t } from "../../i18n";
+import { usePatient } from "../../keep";
 import { clearAll } from "../../offline";
 import { passkeyAdd, passkeySupported } from "../../passkey";
 import type { PasskeyList } from "../../passkey";
 import { Logins } from "./Logins";
+import type { Login } from "./Logins";
 import { Security } from "./Security";
-import { Label, Tile } from "./parts";
+import { ErrorLine, Label, Tile } from "./parts";
 
 export interface SessionInfo {
   id: string;
@@ -27,10 +30,15 @@ export function deviceIcon(device = ""): LucideIcon {
 // AccountPane 管 Passkey、密码和验证器、登录过的设备、登录记录和退出登录。改动之前后端会要求先输动态码。
 export function AccountPane({ onSaved }: { onSaved: () => void }) {
   const [rev, setRev] = useState(0); // 改过密码、换过恢复码以后重新读一遍
-  const me = useGet<PasskeyList>("/auth/me", rev);
+  const me = useGet<PasskeyList>("/auth/me", rev, true);
   const [keys, setKeys] = useState<PasskeyList | null>(null);
-  const sess = useGet<{ sessions: SessionInfo[] }>("/auth/sessions", rev);
+  const sess = useGet<{ sessions: SessionInfo[] }>("/auth/sessions", rev, true);
   const [devices, setDevices] = useState<SessionInfo[] | null>(null);
+  const logins = useGet<{ logins: Login[] }>("/auth/logins", rev, true);
+  // 三样都读到（或者读不出来）再一起画，不然“退出登录”会被一段一段插进来的内容推下去；慢的话先画到手的，它总要点得到。
+  // 只看有没有内容，不看 rev：改过密码会重新读，那时开着的弹窗不能跟着没了
+  const patient = usePatient();
+  const wait = patient && [me, sess, logins].some((x) => !x.data && !x.error);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const passkeys = keys ?? me.data;
@@ -91,6 +99,20 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
     return parts.join(" · ");
   };
 
+  // 没读到的那一段写明是还在读，还是读不出来；画着上次的、这次没读出来时也写在下面，不然只看到按钮一直点不了
+  const miss = (error: string | null) => (
+    <div className="set-row">
+      {error ? (
+        <ErrorLine error={error} />
+      ) : (
+        <span className="row-text">
+          <span>{t("正在读取…")}</span>
+        </span>
+      )}
+    </div>
+  );
+
+  if (wait) return <Loading />;
   return (
     <>
       <Label>Passkey</Label>
@@ -108,6 +130,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
             <button
               type="button"
               className="btn btn-soft btn-sm"
+              disabled={!keys && !me.read} // 画的可能还是上次读到的，删和退出都等这次的
               onClick={async () =>
                 (await ask(t("删掉这个 Passkey？之后不能再用它登录。"), t("删除"), { danger: true })) &&
                 runKeys(send<PasskeyList>("DELETE", `/auth/passkeys/${encodeURIComponent(p.id)}`))
@@ -117,6 +140,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
             </button>
           </div>
         ))}
+        {(!passkeys || (!keys && me.error)) && miss(me.error)}
         {passkeySupported() ? (
           <form
             className="set-row set-row-form"
@@ -169,7 +193,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
               <button
                 type="button"
                 className="btn btn-soft btn-sm"
-                disabled={busy}
+                disabled={busy || (!devices && !sess.read)}
                 onClick={async () =>
                   (await ask(t("让“{device}”退出登录？那台设备要重新登录才能再用。", { device: s.device || t("未知设备") }), t("退出"), { danger: true })) &&
                   runDevices("DELETE", `/auth/sessions/${encodeURIComponent(s.id)}`)
@@ -180,13 +204,14 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
             )}
           </div>
         ))}
+        {(!list || (!devices && sess.error)) && miss(sess.error)}
       </div>
       {list && list.length > 1 && (
         <div className="set-group set-gap">
           <button
             type="button"
             className="set-row set-row-btn"
-            disabled={busy}
+            disabled={busy || (!devices && !sess.read)}
             onClick={async () =>
               (await ask(t("让除了这台以外的所有设备都退出登录？"), t("退出"), { danger: true })) &&
               runDevices("POST", "/auth/sessions/revoke-others")
@@ -201,7 +226,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
         </div>
       )}
 
-      <Logins rev={rev} />
+      <Logins list={logins.data?.logins ?? []} />
 
       <div className="set-group set-gap">
         <button type="button" className="set-row set-row-btn set-danger" disabled={busy} onClick={logout}>

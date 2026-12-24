@@ -2,16 +2,18 @@ import { ChevronLeft, Dices, ExternalLink, History, ListPlus, LoaderCircle, Pale
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, ReactNode } from "react";
 import { get, send } from "../../api";
-import type { BotJob, HoAgent, HoModels, ModelPick, Peer } from "../../api";
+import type { BotJob, HoAgent, ModelPick, Peer } from "../../api";
 import { BotFace, faceColor, faceColors, faceShapes, parseFace, randomFace } from "../../components/BotFace";
 import { Sheet, toast } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
+import { useHunch } from "../../keep";
 import { backForm, holdForm, jobKey, keepForm, pullForm, takeForm, tieForm } from "./botform";
-import { choicesOf, fixPick, peerKey, peerQuery } from "./hochat";
+import { pickNow } from "./hochat";
 import { HostowerTools } from "./HostowerTools";
 import { Menu, Option } from "./Menu";
+import { useModels } from "./useHostower";
 
 // 新建智能体：挑样子、起名字、写设定，点一下就在 Hermes 里建好，接着直接和它聊。
 // 叫什么、什么性格、管哪些事全由你写，这里只给一份空的提纲，不预设任何智能体。
@@ -38,19 +40,11 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
   const host = homes.find((a) => a.host === home) ?? homes.find((a) => a.own) ?? homes[0];
 
   // 模型：不选就和那个 Hermes 用一样的
-  const [models, setModels] = useState<Record<string, HoModels>>({});
   const [raw, setRaw] = useState<ModelPick>(first?.pick ?? {});
-  const base = host ? peerKey(host) : "";
-  useEffect(() => {
-    if (!host || models[base]) return;
-    get<HoModels>(`/hostower/models?${new URLSearchParams(peerQuery(host))}`).then(
-      (m) => setModels((x) => ({ ...x, [base]: m })),
-      () => setModels((x) => ({ ...x, [base]: { caps: null, efforts: [] } })),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base]);
-  const choices = models[base] ? choicesOf([models[base]]) : null;
-  const pick = choices ? fixPick(choices, raw) : { provider: "", model: "", name: "", effort: "", efforts: [] };
+  const { choices: some, sure } = useModels(useMemo(() => (host ? [host] : []), [host]));
+  const choices = some === "mixed" ? null : some; // 只问一个，不会是几种混着的
+  const pick = pickNow(choices, raw, sure);
+  const tune = useHunch("aleph.hunch.tune", sure && choices ? pick.efforts.length > 0 : undefined, true); // 清单读到之前“思考强度”那一行先占着，下面的不会再被推下去
 
   // 看着它建好：等批准时也问，批准以后这里自己接着往下走。离开再回来（网址里有编号）接着看
   const id = at?.profile ? `${at.host}/${at.profile}` : "";
@@ -320,7 +314,7 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
                 }
               </Menu>
             )}
-            <HostowerTools rows choices={choices} pick={pick} onPick={setRaw} canWrite={false} write={false} onWrite={() => {}} />
+            <HostowerTools rows tune={choices ? pick.efforts.length > 0 : tune} choices={choices} pick={pick} onPick={setRaw} canWrite={false} write={false} onWrite={() => {}} />
           </div>
           <small className="nb-tip">{t("不选就和 Hermes 用一样的")}</small>
         </div>

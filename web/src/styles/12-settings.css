@@ -408,6 +408,15 @@
   padding-bottom: 24px;
 }
 
+/* 有小字的行约 61px：先留够，小字晚一拍到也不会把下面的行往下挤 */
+.set-index .set-row {
+  min-height: 62px;
+}
+
+.set-pane .loading {
+  padding: 40px 0;
+}
+
 .set-index .set-label:first-of-type {
   margin-top: 22px;
 }

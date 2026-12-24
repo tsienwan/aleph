@@ -17,7 +17,7 @@ import type { Platform } from "../draft";
 import { haptic } from "../haptics";
 import { netBack } from "../net";
 import { t } from "../i18n";
-import { useKept } from "../keep";
+import { useKept, usePatient } from "../keep";
 import { backForm, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
 import { Composer, Welcome } from "./agent/Composer";
@@ -80,11 +80,7 @@ export default function Agent() {
   // 名单这次读全了。切走再回来时先画的是上次的，挑人、打开话题要等这次的
   const ready = (listed || !!error) && (!hl.on || (hl.listed && hl.met) || !!hl.trouble);
   // 第一次打开时等两边的名单都到了再列，免得先到的几行又被后到的挤开；Hostower 慢的话最多等一会儿，先列直接连着的
-  const [patient, setPatient] = useState(true);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setPatient(false), 1500);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const patient = usePatient();
   const listable = ready || (!!list && (!patient || !hl.on || (!!hl.list && !!hl.agents)));
   const who = params.get("w");
   const make = params.get("make");
@@ -227,9 +223,9 @@ export default function Agent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spot, loadChat]);
 
-  // 打开一个会话时，沿用它上次选的模型。
+  // 打开一个会话时，沿用它上次选的模型。画出来之前就换好，不会先闪一下上一个话题选的
   const chatID = chat?.id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (chat?.model && (chat.model.model || chat.model.effort)) setPicks((x) => ({ ...x, [slotOf(chat.agent ?? "hermes", chat.bot)]: chat.model as ModelPick }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatID]);
@@ -615,9 +611,10 @@ export default function Agent() {
           hint={group ? t("发到群里，输入 @ 点名") : person ? t("给 {name} 发消息", { name: person.name }) : t("给 Agent 发消息")}
           running={hs.id ? hs.running : running}
           stopping={hs.id ? hs.stopping : !!run?.stopping}
+          wait={hs.id ? !hs.chat : !!current && current !== "new" && !fixed && !error}
           agent={agent}
           members={members}
-          remote={viaHo ? <HostowerTools choices={hs.choices} pick={hs.pick} onPick={hs.setPick} canWrite={hs.canWrite} write={hs.write} onWrite={hs.setWrite} /> : undefined}
+          remote={viaHo ? <>{hs.ready && <HostowerTools choices={hs.choices} pick={hs.pick} onPick={hs.setPick} canWrite={hs.canWrite} write={hs.write} onWrite={hs.setWrite} />}</> : undefined}
           pick={pick}
           options={options}
           onPick={setPick}
@@ -699,7 +696,7 @@ export default function Agent() {
       {sheet === "library" && person && (
         <LibrarySheet
           p={person}
-          list={person.topics.length ? files : []}
+          list={person.topics.length || !ready ? files : []}
           onClose={() => setSheet(null)}
           onOpen={(c) => {
             setSheet(null);

@@ -125,6 +125,12 @@
   font-size: 14px;
 }
 
+/* 还没读到或没有字幕时的“字幕”：淡下去，但一直占着位置 */
+.pill-btn.pill-soft:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .pill-btn.pill-soft.pill-on {
   background: var(--acc-soft);
   color: var(--acc-text);

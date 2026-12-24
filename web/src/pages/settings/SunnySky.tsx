@@ -15,8 +15,9 @@ interface Place {
 }
 
 // SunnySky 选她看哪里的天气：搜地名，从结果里挑一个。不用浏览器的定位，你说哪里就是哪里。
-export function SunnySky() {
-  const loaded = useGet<WeatherData>("/weather");
+// show 为假是上面那一段还没读到：先读着，等它一起画。
+export function SunnySky({ show }: { show: boolean }) {
+  const loaded = useGet<WeatherData>("/weather", 0, true);
   const [saved, setSaved] = useState<WeatherData | null>(null);
   const now = saved ?? loaded.data;
   const [open, setOpen] = useState(false);
@@ -44,7 +45,7 @@ export function SunnySky() {
       setQ("");
       window.dispatchEvent(new Event(weatherChanged));
     }, fail);
-  if (!now) return null;
+  if (!now || !show) return null;
   const on = now.state !== "off";
   return (
     <>
@@ -59,13 +60,14 @@ export function SunnySky() {
               <ChevronRight size={18} aria-hidden className="set-chev" />
             </button>
             {on && (
-              <button type="button" className="set-row set-row-btn set-danger" disabled={busy} onClick={() => put({ place: "" }, toast.error)}>
+              <button type="button" className="set-row set-row-btn set-danger" disabled={busy || (!saved && !loaded.read)} onClick={() => put({ place: "" }, toast.error)}>
                 <span className="row-text">
                   <strong>{t("不看天气了")}</strong>
                 </span>
               </button>
             )}
           </div>
+      <ErrorLine error={saved ? null : loaded.error} />
       {open && (
         <Sheet title={t("看哪里的天气")} keep onClose={() => setOpen(false)}>
         <form

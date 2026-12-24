@@ -66,8 +66,10 @@ export function MetaSheet({
   onDone: (note?: string) => void;
 }) {
   const lang = useLang();
-  const { data: conf } = useGet<{ tmdb: boolean }>("/settings/meta");
-  const sources = sourcesOf(kind, !!conf?.tmdb);
+  const { data: conf, error: lost } = useGet<{ tmdb: boolean }>("/settings/meta", 0, true);
+  // 视频先列哪个来源要看填没填 TMDB 密钥：知道以前来源和说明只占着位置（按字多的那句留），也先不能搜。读不出来就当没填
+  const known = kind !== "video" || !!conf || !!lost;
+  const sources = sourcesOf(kind, conf ? conf.tmdb : !lost);
   const [source, setSource] = useState<MetaSource | null>(null);
   const src = source ?? sources[0];
   const [q, setQ] = useState(query);
@@ -83,7 +85,7 @@ export function MetaSheet({
 
   const search = async (e?: FormEvent, from: MetaSource = src) => {
     e?.preventDefault();
-    if (!q.trim()) return;
+    if (!known || !q.trim()) return;
     setBusy("search");
     setError(null);
     setResults(null);
@@ -99,11 +101,11 @@ export function MetaSheet({
   // 打开时先用猜出来的名字搜一次；换来源时重新搜。
   const first = useRef(false);
   useEffect(() => {
-    if (!conf || first.current) return;
+    if (!known || first.current) return;
     first.current = true;
-    search(undefined, sources[0]);
+    search();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conf]);
+  }, [known]);
 
   const pick = async (r: MetaResult) => {
     setBusy(r.id);
@@ -130,7 +132,7 @@ export function MetaSheet({
 
   return (
     <dialog ref={ref} className="sheet meta-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <div className="sheet-body meta-body">
+      <div className={known ? "sheet-body meta-body" : "sheet-body meta-body meta-wait"}>
         <SheetHead title={t("联网查封面和简介")} onClose={onClose} />
         {sources.length > 1 && (
           <Segments<MetaSource>
@@ -145,7 +147,7 @@ export function MetaSheet({
         <p className="form-hint">{t(sourceHint[src])}</p>
         <form className="meta-search" onSubmit={search}>
           <input value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" aria-label={t("搜索的名字")} maxLength={200} />
-          <button type="submit" className="btn btn-primary" disabled={busy !== null || !q.trim()} aria-busy={busy === "search"}>
+          <button type="submit" className="btn btn-primary" disabled={busy !== null || !known || !q.trim()} aria-busy={busy === "search"}>
             {busy === "search" ? <LoaderCircle size={16} className="spin" aria-hidden /> : <Search size={16} aria-hidden />} {t("搜索")}
           </button>
         </form>

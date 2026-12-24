@@ -1,13 +1,15 @@
 import { ChevronRight, FileCode, KeyRound } from "lucide-react";
 import { useState } from "react";
-import { send, useGet } from "../../api";
-import type { CodexNode } from "../../api";
+import { send, useBoot, useGet } from "../../api";
+import type { CodexNode, HoAgent, ModelOptions } from "../../api";
 import { sandboxName } from "../../components/Diagnostics";
+import { Loading } from "../../components/Loading";
 import { CodexLogo, HermesLogo, OpenClawLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { CopyButton } from "../../components/Markdown";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
+import { usePatient } from "../../keep";
 import { HermesModels } from "./HermesModels";
 import { HostowerRow } from "./HostowerPane";
 import { SameAgent } from "./SameAgent";
@@ -196,6 +198,14 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
   const loaded = useGet<Record<string, AgentConf>>(path);
   const [saved, setSaved] = useState<AgentConf | null>(null);
   const conf = saved ?? loaded.data?.[spec.kind] ?? null;
+  // “断开连接”上面的两组：选模型时列哪几家、和 Hostower 里的合并。都有了结果再和它一起画，不然它刚画出来就被推下去；
+  // 等久了先画它。连不上时不等，那时正要点它
+  const on = !!conf?.connected;
+  const { boot, error: noBoot } = useBoot();
+  const models = useGet<ModelOptions>(on && spec.kind === "hermes" ? "/chats/models?agent=hermes" : null, 0, true);
+  const hosts = useGet<{ agents: HoAgent[] }>(on && boot?.services?.hostower_chats ? "/hostower/agents" : null, 0, true);
+  const patient = usePatient(on);
+  const wait = patient && !conf?.error && ((!boot && !noBoot) || (spec.kind === "hermes" && !models.data && !models.error) || (!!boot?.services?.hostower_chats && !hosts.data && !hosts.error));
   // mode：choose 是还没连上时的两个入口；form 是填地址和密钥（连上之后点“更改”也是它）
   const [mode, setMode] = useState<"choose" | "form" | null>(null);
   const [url, setUrl] = useState("");
@@ -301,7 +311,7 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
     </div>
   );
 
-  if (!conf) return null;
+  if (!conf) return loaded.error ? <ErrorLine error={loaded.error} /> : <Loading />;
   const Icon = spec.icon;
 
   const same = conf.connected && url === conf.url;
@@ -480,17 +490,23 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
         </div>
       )}
       {conf.error && <ErrorLine error={conf.error} />}
-      {spec.kind === "hermes" && <HermesModels />}
-      <SameAgent kind={spec.kind} name={spec.name} />
-      <Danger
-        title={t("断开连接")}
-        hint={t("聊天记录留着，重新连上还能看")}
-        disabled={busy}
-        onClick={async () =>
-          (await ask(spec.disconnectAsk, t("断开"), { danger: true })) &&
-          run(send<Record<string, AgentConf>>("DELETE", path).then((r) => r[spec.kind]), toast.error)
-        }
-      />
+      {wait ? (
+        <Loading />
+      ) : (
+        <>
+          {models.data && <HermesModels list={models.data.providers} stale={!models.read} error={models.error} />}
+          {hosts.data && <SameAgent kind={spec.kind} name={spec.name} agents={hosts.data.agents} stale={!hosts.read} error={hosts.error} />}
+          <Danger
+            title={t("断开连接")}
+            hint={t("聊天记录留着，重新连上还能看")}
+            disabled={busy}
+            onClick={async () =>
+              (await ask(spec.disconnectAsk, t("断开"), { danger: true })) &&
+              run(send<Record<string, AgentConf>>("DELETE", path).then((r) => r[spec.kind]), toast.error)
+            }
+          />
+        </>
+      )}
       {sheet}
     </>
   );

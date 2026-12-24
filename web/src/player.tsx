@@ -38,6 +38,7 @@ interface PlayerCtx {
   remux: RemuxJob | null; // 当前这一集的转换进度；正在放转好的文件时 state 是 done
   convert: () => void;
   subs: SubInfo[]; // 这一集旁边的外挂字幕，后面跟着视频里自带的
+  subsRead: boolean; // 两种都列完了：这时还是空的才是没有字幕
   sub: string; // 正在显示的字幕（文件名，内嵌的是“embed:N”），空字符串表示关着
   subFailed: boolean; // 选中的字幕读不出来
   subLoading: boolean; // 正在取选中的字幕
@@ -208,6 +209,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // 不用 <track src>：编码要在浏览器里认（GB18030），格式要先转换。
   const [track] = useState(() => video.addTextTrack("subtitles", t("字幕")));
   const [subs, setSubs] = useState<SubInfo[]>([]);
+  const [subsRead, setSubsRead] = useState(false);
   const [sub, setSub] = useState("");
   const [subFailed, setSubFailed] = useState(false);
   const [subLoading, setSubLoading] = useState(false);
@@ -376,6 +378,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const loadSubs = useCallback(
     (n: Now) => {
       setSubs([]);
+      setSubsRead(false);
       showSub(n, "");
       const auto = (list: SubInfo[]) => {
         if (localStorage.getItem(subsOffKey) || subToken.current !== token) return;
@@ -391,7 +394,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         auto(list);
       });
       Promise.all([outside, inside]).then(([a, b]) => {
-        if (nowRef.current !== n || b.length === 0) return;
+        if (nowRef.current !== n) return;
+        setSubsRead(true);
+        if (b.length === 0) return;
         setSubs([...a, ...b]);
         auto([...a, ...b]); // 前面已经打开了一个外挂字幕的话，subToken 变了，这里不再改
       });
@@ -617,6 +622,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       remux,
       convert,
       subs,
+      subsRead,
       sub,
       subFailed,
       subLoading,
@@ -657,7 +663,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       attach,
       detach,
     }),
-    [video, now, failed, canConvert, remux, convert, subs, sub, subFailed, subLoading, subProgress, pickSub, rate, setRate, hold, sleep, setSleep, cue, setCue, tweak, setTweak, applyTweak, putCues, note, say, track, start, attach, detach],
+    [video, now, failed, canConvert, remux, convert, subs, subsRead, sub, subFailed, subLoading, subProgress, pickSub, rate, setRate, hold, sleep, setSleep, cue, setCue, tweak, setTweak, applyTweak, putCues, note, say, track, start, attach, detach],
   );
 
   return (

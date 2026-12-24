@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { get, send, useGet } from "../../api";
 import type { HostowerSettings } from "../../api";
 import { BrandMark } from "../../components/BrandMark";
+import { Loading } from "../../components/Loading";
 import { ask, toast } from "../../components/Sheet";
 import { useHosts } from "../../hosts";
 import { ago, t, tError } from "../../i18n";
@@ -34,7 +35,7 @@ const say = (n: Note) => tError(n.code, n.message);
 export function UpdatePane({ onSaved }: { onSaved: () => void }) {
   const hosts = useHosts();
   const loaded = useGet<UpdateState>("/update");
-  const ho = useGet<HostowerSettings>("/settings/hostower");
+  const ho = useGet<HostowerSettings>("/settings/hostower", 0, true);
   const [fresh, setFresh] = useState<UpdateState | null>(null);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -59,7 +60,9 @@ export function UpdatePane({ onSaved }: { onSaved: () => void }) {
     return () => window.clearInterval(id);
   }, [working, from]);
 
-  if (!st) return <ErrorLine error={loaded.error} />;
+  if (!st && loaded.error) return <ErrorLine error={loaded.error} />;
+  // 由 Hostower 更新时，“去 Hostower”要知道它的地址：两样都有了再画，不然按钮晚一拍冒出来，把左边的字挤窄
+  if (!st || (st.managed && hosts && !ho.data && !ho.error)) return <Loading />;
 
   const run = async (job: () => Promise<UpdateState>) => {
     try {

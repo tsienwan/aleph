@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useBoot, useGet } from "../api";
-import type { CodexSettings, HermesSettings, HostowerSettings, OpenClawSettings, SettingsData } from "../api";
+import type { Boot, CodexSettings, HermesSettings, HostowerSettings, OpenClawSettings, SettingsData } from "../api";
 import { DiagnosticsCard } from "../components/Diagnostics";
+import { Loading } from "../components/Loading";
 import { useMedia } from "../components/ui";
 import { pref } from "../companion/prefs";
 import { hapticsOn } from "../haptics";
@@ -39,9 +40,9 @@ import type { SectionDef, SectionId } from "./settings/sections";
 // 设置页分成几项：手机上先列出各项、点进去看一项；电脑上左边是目录、右边是当前这一项。
 // 每一项有自己的地址（/settings/lumibox 这样），刷新、返回都停在原处。
 
-// useLatest 和 useGet 一样，但重新读取的时候先留着上一次的结果，目录上的状态不会闪一下。
+// useLatest 和 useGet 一样，但重新读取的时候先留着上一次的结果，目录上的状态不会闪一下；从别的页签回来也先画上次的。
 function useLatest<T>(path: string, rev: number): T | null {
-  const { data } = useGet<T>(path, rev);
+  const { data } = useGet<T>(path, rev, true);
   const last = useRef<T | null>(null);
   if (data) last.current = data;
   return data ?? last.current;
@@ -50,10 +51,12 @@ function useLatest<T>(path: string, rev: number): T | null {
 interface Summary {
   status?: { ok: boolean; text: string };
   sub?: string;
+  wait?: boolean; // 会有一行小字、还没读到：手机上先占着那一行，标题不会等它来了再往上挪
 }
 
 // useSummaries 是目录上每一项的状态和一行小字。哪一项改过（rev 变了）就重新读一遍。
-function useSummaries(lb: Lumibox | undefined, rev: number): Record<SectionId, Summary> {
+// 第一次还没读到时，连没连上先照启动信息写（on），不用等每个接口都回来（Codex 要现场去问节点）。
+function useSummaries(lb: Lumibox | undefined, on: Boot["services"], rev: number): Record<SectionId, Summary> {
   const meta = useLatest<{ tmdb: boolean }>("/settings/meta", rev);
   const ix = useLatest<IndexerConf>("/settings/indexer", rev);
   const sunny = useLatest<SunnyConf>("/settings/sunny", rev);
@@ -66,13 +69,12 @@ function useSummaries(lb: Lumibox | undefined, rev: number): Record<SectionId, S
   const push = useLatest<PushConf>("/push", rev);
   const up = useLatest<UpdateState>("/update", rev);
   const bk = useLatest<BackupState>("/backup", rev);
-  const conn = (c: Pick<AgentConf, "connected" | "url"> | null | undefined): Summary =>
-    c
-      ? {
-          status: c.connected ? { ok: true, text: t("已连接") } : { ok: false, text: t("未连接") },
-          sub: c.connected ? hostOf(c.url) : undefined,
-        }
-      : {};
+  const state = (ok: boolean | undefined) => (ok === undefined ? undefined : { ok, text: ok ? t("已连接") : t("未连接") });
+  const conn = (c: Pick<AgentConf, "connected" | "url"> | null | undefined, known?: boolean): Summary => ({
+    status: state(c ? c.connected : known),
+    sub: c?.connected ? hostOf(c.url) : undefined,
+    wait: !c && known !== false,
+  });
   const theme = themes.find((x) => x.key === getTheme());
   const lang = getLangChoice();
   const langLabel = lang === "system" ? t("跟随系统") : languages.find((l) => l.code === lang)?.name;
@@ -83,36 +85,29 @@ function useSummaries(lb: Lumibox | undefined, rev: number): Record<SectionId, S
         .filter(Boolean)
         .join(" · "),
     },
-    sunny: sunny ? { sub: !pref("show") ? t("没显示") : sunny.connected ? sunny.model : t("还不会聊天") } : {},
+    sunny: sunny ? { sub: !pref("show") ? t("没显示") : sunny.connected ? sunny.model : t("还不会聊天") } : { wait: true },
     memory: {},
-    lumibox: lb
-      ? {
-          status: lb.connected ? { ok: true, text: t("已连接") } : { ok: false, text: t("未连接") },
-          sub: lb.connected
-            ? `${hostOf(lb.url)} · ${lb.read_only ? t("只读") : t("可读写")}`
-            : undefined,
-        }
-      : {},
+    lumibox: {
+      status: state(lb ? lb.connected : on?.lumibox),
+      sub: lb?.connected ? `${hostOf(lb.url)} · ${lb.read_only ? t("只读") : t("可读写")}` : undefined,
+      wait: !lb && on?.lumibox !== false,
+    },
     indexer: conn(ix),
     notify: push
       ? { sub: push.subs.length ? t("{n} 台设备在收", { n: push.subs.length }) : t("没开") }
-      : {},
-    meta: meta ? { sub: meta.tmdb ? t("TMDB 已填密钥") : t("TMDB 还没填密钥") } : {},
-    hermes: conn(hermes?.hermes),
-    openclaw: conn(claw?.openclaw),
-    codex: conn(cx?.codex),
-    hostower: conn(ho?.hostower),
+      : { wait: true },
+    meta: meta ? { sub: meta.tmdb ? t("TMDB 已填密钥") : t("TMDB 还没填密钥") } : { wait: true },
+    hermes: conn(hermes?.hermes, on?.hermes),
+    openclaw: conn(claw?.openclaw, on?.openclaw),
+    codex: conn(cx?.codex, on?.codex),
+    hostower: conn(ho?.hostower, on?.hostower),
     account: {
-      sub: [
-        sess && t("{n} 台设备", { n: sess.sessions.length }),
-        me && (keys ? t("{n} 个 Passkey", { n: keys }) : t("没有 Passkey")),
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      sub: sess && me ? `${t("{n} 台设备", { n: sess.sessions.length })} · ${keys ? t("{n} 个 Passkey", { n: keys }) : t("没有 Passkey")}` : undefined,
+      wait: !sess || !me,
     },
-    backup: bk ? { sub: bk.snapshots[0] ? t("最近一份：{when}", { when: ago(bk.snapshots[0].at) }) : t("还没有备份") } : {},
+    backup: bk ? { sub: bk.snapshots[0] ? t("最近一份：{when}", { when: ago(bk.snapshots[0].at) }) : t("还没有备份") } : { wait: true },
     diagnostics: {},
-    update: up ? { sub: up.newer ? t("有新版本 {v}", { v: up.latest ?? "" }) : up.current } : {},
+    update: up ? { sub: up.newer ? t("有新版本 {v}", { v: up.latest ?? "" }) : up.current } : { wait: true },
   };
 }
 
@@ -146,7 +141,7 @@ function SettingsIndex({ sums }: { sums: Record<SectionId, Summary> }) {
                   <Tile icon={s.icon} />
                   <span className="row-text">
                     <strong>{s.label()}</strong>
-                    {sum.sub && <span className="ellipsis">{sum.sub}</span>}
+                    {(sum.sub || sum.wait) && <span className="ellipsis">{sum.sub || "\u00a0"}</span>}
                   </span>
                   {sum.status && <Status ok={sum.status.ok}>{sum.status.text}</Status>}
                   <ChevronRight size={18} aria-hidden className="set-chev" />
@@ -165,12 +160,13 @@ export default function Settings() {
   const { boot } = useBoot();
   const hosts = useHosts();
   const wide = useMedia("(min-width: 900px)");
-  const loaded = useGet<SettingsData>("/settings");
+  const loaded = useGet<SettingsData>("/settings", 0, true);
   const [saved, setSaved] = useState<SettingsData | null>(null);
-  const settings = saved ?? loaded.data;
+  // 目录上的小字先用上次读到的；Lumibox 那一页改目录时要把整份交回去，等这次读到的
+  const settings = saved ?? (loaded.read ? loaded.data : null);
   const [rev, setRev] = useState(0);
   const bump = () => setRev((r) => r + 1);
-  const sums = useSummaries(settings?.lumibox, rev);
+  const sums = useSummaries((saved ?? loaded.data)?.lumibox, boot?.demo ? undefined : boot?.services, rev);
   const version = boot?.version ?? "…";
 
   // 换到另一项时回到顶上（手机上从目录点进来、电脑上切换左边的目录）
@@ -209,7 +205,9 @@ export default function Settings() {
         <p className="form-error" role="alert">
           {t("读不到设置。")} {loaded.error}
         </p>
-      ) : null;
+      ) : (
+        <Loading />
+      );
       break;
     case "notify":
       pane = <NotifyPane onSaved={bump} />;

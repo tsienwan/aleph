@@ -231,6 +231,13 @@ export function fixPick(c: Choices, p: ModelPick): Required<ModelPick> & { name:
   return { provider: m?.provider ?? "", model: m?.id ?? "", name: m?.name ?? "", effort: p.effort && efforts.includes(p.effort) ? p.effort : "", efforts };
 }
 
+// pickNow 是按钮上写的、也是发出去用的那个选择。只有这次重新读到的清单（sure）才拿来去掉选不了的：
+// 手上是上次的清单、或者还没有清单时，照原来选的写、照原来选的发——里面没有的可能是新加的模型，能不能用由 Hostower 判断。
+export function pickNow(c: Choices | null, p: ModelPick, sure: boolean): ReturnType<typeof fixPick> {
+  const fixed = c ? fixPick(c, p) : { provider: "", model: "", name: "", effort: "", efforts: [] };
+  return c && sure ? fixed : { ...fixed, provider: p.provider ?? "", model: p.model ?? "", name: fixed.name || (p.model ?? ""), effort: p.effort ?? "" };
+}
+
 // lastPick 是会话里上一条用的模型和思考强度；汇总那种不算，它是单独选的。
 export function lastPick(c: HoChat): ModelPick {
   const x = c.turns.findLast((x) => !x.summary);

@@ -1,12 +1,11 @@
 import { ChevronRight, CircleX } from "lucide-react";
 import { useState } from "react";
-import { useGet } from "../../api";
 import { Sheet } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { deviceIcon } from "./AccountPane";
 import { Label, Tile } from "./parts";
 
-interface Login {
+export interface Login {
   id: string;
   at: number;
   ok: boolean;
@@ -19,11 +18,9 @@ interface Login {
 
 const few = 4; // 页面上先列几条
 
-// Logins 是登录记录：什么时候、什么设备、从哪个地址登录的，输错的也记。
-export function Logins({ rev }: { rev: number }) {
-  const { data } = useGet<{ logins: Login[] }>("/auth/logins", rev);
+// Logins 是登录记录：什么时候、什么设备、从哪个地址登录的，输错的也记。由 AccountPane 读好，和别的几段一起画。
+export function Logins({ list }: { list: Login[] }) {
   const [all, setAll] = useState(false);
-  const list = data?.logins ?? [];
   if (list.length === 0) return null;
   const line = (x: Login) => {
     const how = x.method === "passkey" ? "Passkey" : x.method === "recovery" ? t("密码加恢复码") : t("密码加动态码");

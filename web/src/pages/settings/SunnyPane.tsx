@@ -3,6 +3,7 @@ import { useState } from "react";
 import { authChanged, send, useGet } from "../../api";
 import { setPref, usePref } from "../../companion/prefs";
 import type { Pref } from "../../companion/prefs";
+import { Loading } from "../../components/Loading";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
@@ -92,9 +93,11 @@ const blank = { url: "", key: "", model: "", in: "", out: "", daily: "0.3", ligh
 
 // SunnyPane 是小葵的设置：上面几个开关只管这台设备，下面是她聊天用的模型（存在 Aleph 的后端，手机和电脑共用）。
 export function SunnyPane({ onSaved }: { onSaved: () => void }) {
-  const loaded = useGet<SunnyConf>("/settings/sunny");
+  const loaded = useGet<SunnyConf>("/settings/sunny", 0, true);
   const [saved, setSaved] = useState<SunnyConf | null>(null);
   const conf = saved ?? loaded.data;
+  const wait = !conf && !loaded.error; // 还不知道连没连：不先画“接一个模型”，天气也一起等，免得又被推下去
+  const stale = !saved && !loaded.read; // 画的还是上次读到的：看得到，改和断开要等这次的
   const show = usePref("show");
   const [form, setForm] = useState<Preset | null>(null);
   const [pick, setPick] = useState(false);
@@ -167,11 +170,14 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
         <Row p="everywhere" title={t("在别的页面也陪着我")} hint={t("看片、看书、逛别的页面时也在，各个页面记得待在哪")} disabled={!show} />
         <Row p="talk" title={t("让角色说话")} hint={t("偶尔打招呼、自言自语，点一下也会回应")} disabled={!show} />
       </div>
-      <Label>{t("聊天")}</Label>
-      {conf?.connected ? (
+      {wait && <Loading />}
+      {!wait && <Label>{t("聊天")}</Label>}
+      <ErrorLine error={saved ? null : loaded.error} />
+      {!conf ? null : conf.connected ? (
         <>
           <ServiceHead
             icon={MessageCircle}
+            disabled={stale}
             title={conf.light_model ? t("{a}，看片时 {b}", { a: conf.model, b: conf.light_model }) : conf.model}
             onEdit={edit}
             facts={
@@ -186,16 +192,16 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
             <Row p="context" title={t("一起看正在看的内容")} hint={t("聊天时把刚放过的字幕、刚读过的正文发给这个模型。后面的情节不会发")} disabled={!show} />
           </div>
           <div className="set-gap">
-            <Danger title={t("断开")} hint={t("Aleph 会删掉保存的密钥。角色还会说固定的那些话，只是不能聊天了")} disabled={busy} onClick={async () => (await ask(t("断开聊天用的模型？"), t("断开"), { danger: true })) && run(send<SunnyConf>("DELETE", "/settings/sunny"), toast.error)} />
+            <Danger title={t("断开")} hint={t("Aleph 会删掉保存的密钥。角色还会说固定的那些话，只是不能聊天了")} disabled={busy || stale} onClick={async () => (await ask(t("断开聊天用的模型？"), t("断开"), { danger: true })) && run(send<SunnyConf>("DELETE", "/settings/sunny"), toast.error)} />
           </div>
-          <SunnyEye conf={conf} onChange={done}>
+          <SunnyEye conf={conf} stale={stale} onChange={done}>
             <Row p="pages" title={t("一起看正在看的漫画")} hint={t("聊天和主动找话说时，把你翻到的这一页发给上面这个模型。后面的页不会发")} disabled={!show} />
           </SunnyEye>
         </>
       ) : (
         <>
           <div className="set-group">
-              <button type="button" className="set-row set-row-btn" onClick={() => setPick(true)}>
+              <button type="button" className="set-row set-row-btn" disabled={stale} onClick={() => setPick(true)}>
                 <Tile icon={MessageCircle} />
                 <span className="row-text">
                   <strong>{t("接一个聊天用的模型")}</strong>
@@ -206,7 +212,7 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
           </div>
         </>
       )}
-      <SunnySky />
+      <SunnySky show={!wait} />
       {(pick || form) && (
         <Sheet key={form?.id ?? "pick"} title={form?.name || (form ? t("聊天用的模型") : t("选一个模型"))} wide={!!form} keep={!!form} onClose={close}>
           {form ? (

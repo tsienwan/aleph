@@ -120,7 +120,8 @@ export default function Play() {
         <button type="button" className="icon-btn" onClick={back} aria-label={t("返回")} title={t("返回")}>
           <ChevronLeft size={24} strokeWidth={1.8} aria-hidden />
         </button>
-        {View && (
+        {/* 等读到作品再写：先写网址里的文件名，过一会儿又得换成标题、多出第几话。读不出来才写文件名 */}
+        {View && (data || error) && (
           <h1 className="play-name">
             <span className="play-title">{data?.title ?? name}</span>
             {many && (

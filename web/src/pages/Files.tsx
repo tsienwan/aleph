@@ -140,8 +140,9 @@ export default function Files() {
 
   const dir = data?.path ?? asked ?? "/";
   // 面包屑从令牌限定的目录开始，上面的目录本来也进不去。
-  const [was, setRoot] = useKept("files.root", "/");
-  const root = data?.root ?? was;
+  const [was, setRoot] = useKept<string | null>("files.root", null);
+  const root = data?.root ?? was ?? "/";
+  const placed = !!data || !!error || was !== null; // 知道从哪个目录开始了，再写面包屑
   useEffect(() => {
     if (data?.root) setRoot(data.root);
   }, [data, setRoot]);
@@ -208,7 +209,7 @@ export default function Files() {
   };
 
   if (!data && !error && !boot) return <Page title={t("文件")}>{null}</Page>; // 连没连还不知道，先不画按钮
-  if (data ? data.state === "disconnected" : noBox(boot)) {
+  if (data ? data.state === "disconnected" : boot?.demo || noBox(boot)) {
     return (
       <Page title={t("文件")}>
         <Empty icon={Folder} title={t("还没有连接 Lumibox")} hint={t("在设置里填上 Lumibox 的地址和一个 API 令牌，就能在这里浏览、上传和下载文件。")} />
@@ -231,8 +232,8 @@ export default function Files() {
     >
       <div className="files-bar">
         <nav className="crumbs" aria-label={t("所在的目录")}>
-          <Link to={filesLink(root)}>{root === "/" ? t("全部文件") : root.split("/").pop()}</Link>
-          {crumbs.map((c) => (
+          {placed && <Link to={filesLink(root)}>{root === "/" ? t("全部文件") : root.split("/").pop()}</Link>}
+          {placed && crumbs.map((c) => (
             <span key={c.path} className="crumb">
               <ChevronRight size={14} strokeWidth={1.8} aria-hidden />
               <Link to={filesLink(c.path)}>{c.name}</Link>

@@ -6,7 +6,7 @@ const kept = new Map<string, unknown>();
 
 export const keep = (key: string, value: unknown) => void kept.set(key, value);
 export const last = <T>(key: string) => (kept.get(key) as T | undefined) ?? null;
-export const forget = () => kept.clear();
+export const forget = (key?: string) => (key === undefined ? kept.clear() : void kept.delete(key));
 
 // useKept 和 useState 一样用，一开始是上次留下的值。第三项是这次进来以后重新读到了没有：
 // 打开哪个话题、标没标已读这类会留下结果的事，要等它，不能照着旧的名单做。
@@ -24,6 +24,17 @@ export function useKept<T>(key: string, first: T): [T, (next: T | ((old: T) => T
     [key],
   );
   return [state.value, put, state.read];
+}
+
+// usePatient 是还要不要等：几样东西会互相推来推去时，等都读到了再一起画；最多等 1.5 秒，之后先画到手的，不会一直空着。
+// key 变了（换了话题、刚知道要读什么）重新开始等。
+export function usePatient(key: unknown = null): boolean {
+  const [tired, setTired] = useState<{ key: unknown } | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTired({ key }), 1500);
+    return () => window.clearTimeout(timer);
+  }, [key]);
+  return !tired || tired.key !== key;
 }
 
 // useHunch 给“有没有这个按钮”这种要读到才知道的事一个先用着的答案：以前读到过就照上次的，没有就照 usual。

@@ -1,7 +1,7 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useGet } from "../../api";
+import { useBoot, useGet } from "../../api";
 import type { HostowerSettings } from "../../api";
 import { toast } from "../../components/Sheet";
 import { canVibrate, haptic, hapticsOn, setHaptics } from "../../haptics";
@@ -24,9 +24,12 @@ function Dot({ on }: { on: boolean }) {
 }
 
 // HostsGroup 是要不要显示主机的开关。打开了还没连 Hostower 时，下面多一行带你去连。
+// 连没连先看上次读到的，没有就看启动信息：一进来就知道有没有这一行，不会晚一拍把下面的推下去。演示数据里启动信息总说连着，不看它。
 function HostsGroup() {
   const on = useHosts();
-  const { data } = useGet<HostowerSettings>("/settings/hostower");
+  const { boot } = useBoot();
+  const { data } = useGet<HostowerSettings>("/settings/hostower", 0, true);
+  const linked = data?.hostower.connected ?? (boot?.demo ? false : boot?.services?.hostower);
   const [busy, setBusy] = useState(false);
   const change = async (v: boolean) => {
     haptic("tap");
@@ -50,7 +53,7 @@ function HostsGroup() {
           </span>
           <Switch on={on} label={t("主机")} disabled={busy} onChange={change} />
         </div>
-        {on && data && !data.hostower.connected && (
+        {on && linked === false && (
           <Link to="/settings/hostower" className="set-row set-row-link">
             <span className="row-text">
               <strong>{t("连接 Hostower")}</strong>

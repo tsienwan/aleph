@@ -109,10 +109,11 @@ export function useQuick(q: string, on = true): QuickGroup[] {
       .map((x) => x.p);
     const { items, chats, hosts } = hit.data;
     return [
+      // 这一组是本机马上算出来的，排在最前：下面几组晚一拍才到，往下接，不会把正要点的那一行、上下键选中的那一行挤走
+      { title: t("页面和设置"), entries: found },
       { title: t("作品"), entries: items.map((it) => ({ key: `i-${it.kind}-${it.dir}-${it.id}`, label: it.title, sub: [t(kindName[it.kind]), sub(it)].filter(Boolean).join(" · "), icon: Clapperboard, item: it, run: go(detailPath(it)) })) },
       { title: t("会话"), entries: chats.map((c) => ({ key: `c-${c.id}`, label: c.title || t("新对话"), sub: ago(c.updated), icon: MessageSquare, run: go(`/agent?c=${encodeURIComponent(c.id)}`) })) },
       { title: t("主机"), entries: hosts.map((h) => ({ key: `h-${h}`, label: h, icon: Server, run: go("/hosts") })) },
-      { title: t("页面和设置"), entries: found },
     ].filter((g) => g.entries.length > 0);
   }, [low, hit, navigate, flips, shown, allowed]);
 }

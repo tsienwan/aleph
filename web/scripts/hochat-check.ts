@@ -1,5 +1,5 @@
 // 会话页里那些纯函数的检查：构建时用 Node 直接跑。
-import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, isBusy, keyOf, lastPick, length, linkKey, mentioned, outcome, parsePeer, peerKey, peerQuery, plainLine, pollDelay, samePeer, seeTopics, stateKind } from "../src/pages/agent/hochat.ts";
+import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, isBusy, keyOf, lastPick, length, linkKey, mentioned, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind } from "../src/pages/agent/hochat.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -81,5 +81,10 @@ eq("没写供应商也认得", pick({ model: "m1", effort: "high" }), ["p", "m1"
 eq("模型没了用默认，强度也按默认的来", pick({ provider: "q", model: "x", effort: "high" }), ["", "", ""]);
 eq("这一档没了用默认", pick({ provider: "p", model: "m2", effort: "low" }), ["p", "m2", ""]);
 eq("不指定模型", pick({ effort: "medium" }), ["", "", "medium"]);
+
+const now = (c: Parameters<typeof pickNow>[0], p: object, sure: boolean) => { const x = pickNow(c, p, sure); return [x.provider, x.model, x.effort]; };
+const added = { provider: "p", model: "新加的", effort: "high" };
+eq("还没读到清单、手上是上次的清单：照原来选的发，不悄悄换成默认", [now(null, added, false), now(ca, added, false)], [["p", "新加的", "high"], ["p", "新加的", "high"]]);
+eq("这次读到了，里面没有的才换成默认", now(ca, added, true), ["", "", ""]);
 
 if (fail) { console.log(fail + " 项不对"); process.exit(1); }

@@ -4,9 +4,9 @@ import type { HoAgent, HoBrief, HoChat, HoModels, ModelPick, Peer } from "../../
 import type { Cue } from "../../companion/sunny";
 import { toast } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { useKept } from "../../keep";
+import { forget, keep, last as lastRead, useKept, usePatient } from "../../keep";
 import { netBack } from "../../net";
-import { choicesOf, fixPick, hoID, hoKey, isBusy, lastPick, outcome, peerKey, peerQuery, pollDelay, samePeer, stateKind } from "./hochat";
+import { choicesOf, hoID, hoKey, isBusy, lastPick, outcome, peerKey, peerQuery, pickNow, pollDelay, samePeer, stateKind } from "./hochat";
 import type { Choices } from "./hochat";
 
 // Hostower 那边的会话：useHoList 管会话列表和有哪些助手，useHoChat 管开着的这一个（或者正要开的新话题）、发送、停下、用什么模型。
@@ -98,6 +98,7 @@ export function useHoList(on: boolean) {
   const merge = (p: Peer, own: boolean) =>
     post("PUT", "/hostower/agents/own", { host: p.host, kind: p.kind, on: own }).then(
       () => {
+        forget("/hostower/agents"); // 设置页留着的那份写的还是改之前的
         loadAgents();
         return true;
       },
@@ -115,6 +116,39 @@ export function useHoList(on: boolean) {
     [load],
   );
   return { on, list, listed, met, groups, names, trouble: trouble ?? agentsTrouble, agents, maker, load, loadAgents, merge, nameGroup };
+}
+
+// useModels 读这几个助手能选哪些模型：先用上次读到的画，每次进来仍然都重新读一遍。
+// sure 是这一次都重新读到了，没有之前不拿手上的清单去改选好的模型（见 pickNow）。读不到的不留下来。
+export function useModels(peers: Peer[], on = true): { choices: Choices | null | "mixed"; sure: boolean } {
+  const [got, setGot] = useState<Record<string, HoModels | null>>({}); // 这次问过的；null 是没读到
+  const asked = useRef(new Set<string>());
+  const names = peers.map(peerKey).join("\n");
+  useEffect(() => {
+    if (!on) return;
+    for (const p of peers) {
+      const k = peerKey(p);
+      if (asked.current.has(k)) continue;
+      asked.current.add(k);
+      get<HoModels>(`/hostower/models?${new URLSearchParams(peerQuery(p))}`).then(
+        (m) => {
+          keep(`ho.models.${k}`, m);
+          setGot((x) => ({ ...x, [k]: m }));
+        },
+        () => setGot((x) => ({ ...x, [k]: null })),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, names]);
+  const choices = useMemo<Choices | null | "mixed">(() => {
+    if (new Set(peers.map((p) => p.kind)).size > 1) return "mixed";
+    const all = peers.flatMap((p) => {
+      const k = peerKey(p);
+      return got[k] ?? lastRead<HoModels>(`ho.models.${k}`) ?? (k in got ? { caps: null, efforts: [] } : []);
+    });
+    return all.length > 0 && all.length === peers.length ? choicesOf(all) : null;
+  }, [peers, got]);
+  return { choices, sure: peers.every((p) => got[peerKey(p)]) };
 }
 
 // fresh 是正要开的新话题里有谁（空的是这个话题不经 Hostower）。
@@ -208,25 +242,9 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
 
   // ---------- 模型、思考强度、改文件 ----------
   const peers = chat ? chat.peers : id ? none : fresh;
-  const names = peers.map(peerKey).join("\n");
-  const [models, setModels] = useState<Record<string, HoModels>>({});
-  useEffect(() => {
-    if (!on) return;
-    for (const p of peers) {
-      const k = peerKey(p);
-      if (models[k]) continue;
-      get<HoModels>(`/hostower/models?${new URLSearchParams(peerQuery(p))}`).then(
-        (m) => setModels((x) => ({ ...x, [k]: m })),
-        () => setModels((x) => ({ ...x, [k]: { caps: null, efforts: [] } })),
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, names]);
-  const choices = useMemo<Choices | null | "mixed">(() => {
-    if (new Set(peers.map((p) => p.kind)).size > 1) return "mixed";
-    const all = peers.map((p) => models[peerKey(p)]);
-    return all.length > 0 && all.every(Boolean) ? choicesOf(all) : null;
-  }, [peers, models]);
+  const brief = list?.find((x) => x.id === id) ?? null; // 内容还没取回来时，标题先用列表里的
+  const { choices, sure } = useModels(chat ? peers : (brief?.peers ?? peers), on); // 列表里写着和谁聊的，不用等会话读到再去问
+  const patient = usePatient(spot);
   const key = chat ? chat.id : peers.map(peerKey).sort().join("+");
   const [picks, setPicks] = useState<Record<string, ModelPick>>({});
   const [writeFor, setWriteFor] = useState(""); // 放开了改文件的是哪个会话（或正要和谁开新话题）；换到别的就又是只读
@@ -234,7 +252,9 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
     setWriteFor((k) => (current === hoKey(k) ? k : "")); // 离开会话再回来也从只读开始
   }, [current]);
   const raw = picks[key] ?? (chat ? lastPick(chat) : key ? savedPick(key) : {});
-  const pick = choices && choices !== "mixed" ? fixPick(choices, raw) : { provider: "", model: "", name: "", effort: "", efforts: [] };
+  const pick = choices === "mixed" ? pickNow(null, {}, false) : pickNow(choices, raw, sure);
+  // 输入框里那几个菜单等会话、模型清单、助手名单（有没有“只读”要看它）都有了再一起画：先写“默认模型”，过一会儿又得改掉，还会插进来一个思考强度。太慢就先写原来选的
+  const ready = (!id || !!chat) && ((!!choices && !!agents) || !patient);
   const setPick = (p: ModelPick) => {
     setPicks((x) => ({ ...x, [key]: p }));
     if (!chat) localStorage.setItem(pickKey(key), JSON.stringify(p));
@@ -249,8 +269,7 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
     const me = ++asked.current;
     setFailed(null);
     setSending({ at: from, text, n: chat?.turns.length ?? 0 });
-    // 模型清单还没读到时照原来选的发，由 Hostower 判断能不能用；读到了就只发现在能选的
-    const p = choices === null ? { provider: raw.provider ?? "", model: raw.model ?? "", effort: raw.effort ?? "" } : pick;
+    const p = { provider: pick.provider, model: pick.model, effort: pick.effort };
     try {
       const d = await post<{ chat: HoChat; warning?: string }>("POST", "/hostower/chats", { ...(id ? { chat: id } : { agents: peers.map(peerQuery) }), text, write, provider: p.provider, model: p.model, effort: p.effort, ...(to && { to: to.map(peerQuery) }) });
       if (d.warning) toast.error(d.warning);
@@ -297,11 +316,12 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   return {
     renamed,
     agents,
-    brief: list?.find((x) => x.id === id) ?? null, // 内容还没取回来时，标题先用列表里的
+    brief,
     chat,
     id,
     peers,
     choices,
+    ready,
     pick,
     setPick,
     canWrite,

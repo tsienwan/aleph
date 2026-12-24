@@ -105,6 +105,7 @@ export function Ambient({ video, cover }: { video: HTMLVideoElement; cover: stri
 export function Menu({
   label,
   className,
+  disabled,
   trigger,
   value,
   options,
@@ -112,6 +113,7 @@ export function Menu({
 }: {
   label: string;
   className: string;
+  disabled?: boolean;
   trigger: ReactNode;
   value: string;
   options: { value: string; label: string }[];
@@ -142,7 +144,7 @@ export function Menu({
   }, [open]);
   return (
     <div className="menu" ref={box}>
-      <button type="button" className={className} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
+      <button type="button" className={className} disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
         {trigger}
       </button>
       {open && (

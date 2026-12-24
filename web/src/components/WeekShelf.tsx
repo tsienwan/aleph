@@ -1,6 +1,5 @@
 import { ChevronRight, Dices } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useGet } from "../api";
 import type { Footprints } from "../api";
 import { haptic } from "../haptics";
 import { t } from "../i18n";
@@ -9,8 +8,8 @@ import { MiniWeek, addDays, dur, streak, sum, weekOf } from "./Footprints";
 import { openRandom } from "./RandomPick";
 
 // WeekShelf 是首页上并排的两张小卡片：最近七天看了多久（点进去是足迹），和“随便挑一部”。
-export function WeekShelf() {
-  const { data } = useGet<Footprints>("/history");
+// 足迹由首页和别的内容一起读：挂上来再读的话，这张卡总比旁边的晚一拍才有字。
+export function WeekShelf({ data, error }: { data: Footprints | null; error: string | null }) {
   const total = data ? weekOf(addDays(new Date(), -6)).reduce((n, d) => n + sum(data.days[today(d)]), 0) : 0;
   const days = data ? streak(data.days) : 0;
   return (
@@ -19,7 +18,7 @@ export function WeekShelf() {
         <span className="duo-text">
           <span>{t("最近 7 天")}</span>
           <strong>{data ? (total > 0 ? dur(total) : t("还没看")) : "\u00a0"}</strong>
-          <small>{days > 1 ? t("连着看了 {n} 天", { n: days }) : t("看看足迹")}</small>
+          <small>{days > 1 ? t("连着看了 {n} 天", { n: days }) : data || error ? t("看看足迹") : "\u00a0"}</small>
         </span>
         {data && total > 0 && <MiniWeek days={data.days} />}
         <ChevronRight size={18} className="duo-chev" aria-hidden />

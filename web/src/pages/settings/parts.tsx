@@ -85,11 +85,13 @@ export function ServiceHead({
   title,
   facts,
   onEdit,
+  disabled,
 }: {
   icon: IconType;
   title: string;
   facts: ReactNode;
   onEdit?: () => void;
+  disabled?: boolean; // 现在画的还是上次读到的，“更改”先不能点
 }) {
   return (
     <div className="set-svc">
@@ -99,7 +101,7 @@ export function ServiceHead({
         <div className="set-facts">{facts}</div>
       </div>
       {onEdit && (
-        <button type="button" className="btn btn-soft btn-sm" onClick={onEdit}>
+        <button type="button" className="btn btn-soft btn-sm" disabled={disabled} onClick={onEdit}>
           {t("更改")}
         </button>
       )}

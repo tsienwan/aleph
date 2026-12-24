@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { QuickIcon, QuickRow, useQuick } from "./Quick";
 
 // TopSearch 是电脑顶栏里的搜索框：按 ⌘K / Ctrl+K 或点它展开。没打字时列出常去的地方；
-// 打字时第一行是去搜索（直接回车就是它，和以前一样），下面是对得上的作品、会话、主机、页面和设置，上下键选、回车打开。
+// 打字时第一行是去搜索（直接回车就是它，和以前一样），下面是对得上的页面和设置、作品、会话、主机，上下键选、回车打开。
 export function TopSearch() {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);

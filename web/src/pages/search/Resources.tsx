@@ -53,7 +53,7 @@ function AskAgent({ q }: { q: string }) {
   );
 }
 
-function ResourceRow({ r, dst, onSaved }: { r: Resource; dst: string; onSaved: () => void }) {
+function ResourceRow({ r, dst, ready, onSaved }: { r: Resource; dst: string; ready: boolean; onSaved: () => void }) {
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
@@ -77,7 +77,7 @@ function ResourceRow({ r, dst, onSaved }: { r: Resource; dst: string; onSaved: (
         <strong>{breakable(r.title)}</strong>
         <span className={error ? "upload-error" : undefined}>{error ?? facts}</span>
       </span>
-      <button type="button" className={state === "done" ? "res-get res-got" : "res-get"} disabled={state !== "idle"} aria-label={label} title={label} onClick={save}>
+      <button type="button" className={state === "done" ? "res-get res-got" : "res-get"} disabled={state !== "idle" || !ready} aria-label={label} title={label} onClick={save}>
         {state === "busy" ? <LoaderCircle size={19} className="spin" aria-hidden /> : state === "done" ? <Check size={19} strokeWidth={2.2} aria-hidden /> : <CloudDownload size={19} strokeWidth={1.8} aria-hidden />}
       </button>
     </div>
@@ -87,7 +87,7 @@ function ResourceRow({ r, dst, onSaved }: { r: Resource; dst: string; onSaved: (
 // Resources 是搜索页的“网上的资源”：在你接的资源索引里找，看中哪条点一下，就让 Lumibox 去下载。
 export function Resources({ q }: { q: string }) {
   const { data, error } = useGet<{ state: "ok" | "off"; items?: Resource[] }>(`/resources?q=${encodeURIComponent(q)}`);
-  const [dst, setDst, keepDst] = useDst();
+  const [dst, setDst, keepDst, ready] = useDst();
   const [sort, setSort] = useState<Sort>("seeders");
   const [max, setMax] = useState(step);
   const [any, setAny] = useState(false); // 已经存过至少一条
@@ -147,6 +147,7 @@ export function Resources({ q }: { q: string }) {
             key={r.id}
             r={r}
             dst={dst}
+            ready={ready}
             onSaved={() => {
               keepDst();
               setAny(true);

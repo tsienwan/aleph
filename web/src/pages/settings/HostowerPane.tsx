@@ -2,11 +2,14 @@ import { ChevronRight, KeyRound, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
 import type { HostowerSettings } from "../../api";
+import { Loading } from "../../components/Loading";
 import { HostowerLogo } from "../../components/Logos";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { Pill } from "../../components/ui";
 import { t } from "../../i18n";
+import { usePatient } from "../../keep";
 import { Alerts } from "./Alerts";
+import type { AlertsData } from "./Alerts";
 import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
 
 type HostowerConf = HostowerSettings["hostower"];
@@ -17,6 +20,10 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
   const loaded = useGet<HostowerSettings>("/settings/hostower");
   const [saved, setSaved] = useState<HostowerConf | null>(null);
   const conf = saved ?? loaded.data?.hostower ?? null;
+  // 主机告警在“断开连接”上面：有了结果再一起画，不然它刚画出来就被推下去；等久了先画它
+  const watch = !!conf?.connected && conf.metrics;
+  const alerts = useGet<AlertsData>(watch ? "/settings/alerts" : null, saved ? 1 : 0, true);
+  const patient = usePatient(watch);
   const [editing, setEditing] = useState(false);
   const [url, setUrl] = useState("");
   const [metrics, setMetrics] = useState("");
@@ -39,7 +46,7 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
       setBusy(false);
     }
   };
-  if (!conf) return null;
+  if (!conf) return loaded.error ? <ErrorLine error={loaded.error} /> : <Loading />;
   const edit = () => {
     setUrl(conf.url);
     setMetrics("");
@@ -159,16 +166,22 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
           <Pill ok={conf.chats}>{conf.chats ? t("已填") : t("没填")}</Pill>
         </div>
       </div>
-      {conf.metrics && <Alerts rev={saved ? 1 : 0} />}
-      <Danger
-        title={t("断开连接")}
-        hint={t("删掉 Aleph 里保存的 Hostower 令牌")}
-        disabled={busy}
-        onClick={async () =>
-          (await ask(t("断开后，Aleph 会删掉保存的 Hostower 令牌。Hostower 里的令牌要你自己去停用或吊销。"), t("断开"), { danger: true })) &&
-          run(send<HostowerSettings>("DELETE", "/settings/hostower"), toast.error)
-        }
-      />
+      {watch && patient && !alerts.data && !alerts.error ? (
+        <Loading />
+      ) : (
+        <>
+          {alerts.data && <Alerts data={alerts.data} stale={!alerts.read} error={alerts.error} />}
+          <Danger
+            title={t("断开连接")}
+            hint={t("删掉 Aleph 里保存的 Hostower 令牌")}
+            disabled={busy}
+            onClick={async () =>
+              (await ask(t("断开后，Aleph 会删掉保存的 Hostower 令牌。Hostower 里的令牌要你自己去停用或吊销。"), t("断开"), { danger: true })) &&
+              run(send<HostowerSettings>("DELETE", "/settings/hostower"), toast.error)
+            }
+          />
+        </>
+      )}
       {sheet}
     </>
   );
@@ -271,7 +284,7 @@ export function HostowerRow({
   onDone: (key: string, r: LinkResult) => void;
   onError: (error: string) => void;
 }) {
-  const ho = useGet<HostowerSettings>("/settings/hostower");
+  const ho = useGet<HostowerSettings>("/settings/hostower", 0, true);
   const [state, setState] = useState<"idle" | "open" | "wait">("idle");
   const [addr, setAddr] = useState("");
   const [asking, setAsking] = useState(false);
@@ -293,7 +306,8 @@ export function HostowerRow({
         : t("在 Hostower 上打开接口服务，地址和密钥自动填好");
   return (
     <>
-      <button type="button" className="set-row set-row-btn" disabled={state !== "idle"} onClick={() => (known ? start(known) : setAsking(true))}>
+      {/* 有没有连着、连的是哪个，以这次读到的为准：密钥要交给它。读不出来就问你填 */}
+      <button type="button" className="set-row set-row-btn" disabled={state !== "idle" || (!ho.read && !ho.error)} onClick={() => (ho.read && known ? start(known) : setAsking(true))}>
         <Tile icon={HostowerLogo} />
         <span className="row-text">
           <strong>

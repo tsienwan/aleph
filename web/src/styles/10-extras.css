@@ -204,6 +204,11 @@
   overflow: hidden;
 }
 
+.meta-wait > .segments,
+.meta-wait > .form-hint {
+  visibility: hidden;
+}
+
 .meta-search {
   display: flex;
   gap: 8px;

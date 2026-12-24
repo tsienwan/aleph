@@ -116,6 +116,7 @@ export function Composer({
   hint,
   running,
   stopping,
+  wait,
   agent,
   members,
   remote,
@@ -134,6 +135,7 @@ export function Composer({
   hint: string; // 框里的提示
   running: boolean;
   stopping: boolean;
+  wait: boolean; // 这个话题还没读到，不知道它用的是哪个模型：先不画那几个菜单，也先不能发，免得按别的模型发出去
   agent: AgentKind;
   members?: Member[]; // 群聊里能点名的人
   remote?: ReactNode; // 经 Hostower 聊时换成这几个菜单；那边不收附件，也没有草稿
@@ -230,7 +232,7 @@ export function Composer({
   const ready = away ? [] : uploads.filter((u) => u.file).map((u) => u.file as Attachment);
   const chars = away ? length(text.trim()) : 0;
   const over = chars > MAX_TEXT;
-  const canSend = (!!text.trim() || ready.length > 0) && !loading && !busy && !running && !over;
+  const canSend = (!!text.trim() || ready.length > 0) && !loading && !busy && !running && !over && !wait;
 
   const submit = async () => {
     if (!canSend) return;
@@ -296,7 +298,7 @@ export function Composer({
   const claw = agent === "openclaw";
   const cx = agent === "codex";
   const modelName = pick.model ? shortModel(pick.model) : claw ? t("默认助手") : t("默认模型");
-  const efforts = options ? options.efforts : ["none", "low", "medium", "high", "xhigh", "max"];
+  const efforts = options ? options.efforts : agent === "hermes" ? ["none", "low", "medium", "high", "xhigh", "max"] : []; // 另外两个不能调，没读到时别先画一个
 
   return (
     <form
@@ -405,7 +407,7 @@ export function Composer({
             <AtSign size={18} aria-hidden />
           </button>
         )}
-        {remote ?? (
+        {wait ? null : remote ?? (
           <>
             <Menu label={claw ? t("选择助手") : t("选择模型")} icon={<Sparkles size={14} aria-hidden />} value={modelName} className={pick.model ? "" : "mpick-def"}>
               {(close) => (

@@ -5,6 +5,7 @@ import type { ItemData } from "../../api";
 import { useCoverColor, useTint } from "../../color";
 import { detailPath } from "../../components/Cover";
 import { provideScene, subtitlesBefore } from "../../companion/scene";
+import { useMedia } from "../../components/ui";
 import { clock, useVideoGestures } from "../../gestures";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
@@ -45,6 +46,8 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
     if (window.matchMedia("(max-width: 899px)").matches) window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const multi = parts.length > 1;
+  const hasSubs = mine && player.subs.length > 0;
+  const narrow = useMedia("(max-width: 899px)");
   const savedIndex = saved ? parts.findIndex((p) => p.id === saved.part) : -1;
   const next = index >= 0 && index < parts.length - 1 ? parts[index + 1] : null;
   const stage = useRef<HTMLDivElement>(null);
@@ -74,7 +77,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
     prev: prev ? () => pick(prev.id) : null,
     rate: (d) => setRate(nextRate(player.rate, d)),
     subs: () => {
-      if (!player.subs.length) return player.say(t("没有字幕"));
+      if (!player.subs.length) return player.say(player.subsRead ? t("没有字幕") : t("正在读取…"));
       if (player.sub) lastSub.current = player.sub;
       const id = player.sub ? "" : player.subs.some((s) => s.id === lastSub.current) ? lastSub.current : player.subs[0].id;
       player.pickSub(id);
@@ -173,22 +176,6 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
                 {silent ? t("没有声音？转换后播放") : t("转换后播放")}
               </button>
             )}
-            {mine && player.subs.length > 0 && (
-              <Menu
-                label={t("字幕")}
-                className={player.sub ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"}
-                trigger={
-                  <>
-                    {player.sub ? <Captions size={18} strokeWidth={1.8} aria-hidden /> : <CaptionsOff size={18} strokeWidth={1.8} aria-hidden />}
-                    <span className="ellipsis pill-menu-text">{player.sub ? subName(player.subs.find((s) => s.id === player.sub) ?? player.subs[0]) : t("字幕")}</span>
-                    <ChevronDown size={15} strokeWidth={2} aria-hidden />
-                  </>
-                }
-                value={player.sub}
-                options={[{ value: "", label: t("关闭字幕") }, ...player.subs.map((s) => ({ value: s.id, label: subName(s) }))]}
-                onPick={player.pickSub}
-              />
-            )}
             <Menu
               label={t("倍速")}
               className={player.rate !== 1 ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"}
@@ -215,6 +202,23 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
               <Info size={18} strokeWidth={1.8} aria-hidden />
               {t("详情")}
             </Link>
+            {/* 字幕比别的晚一拍才列得出来，每换一集还要重列：按钮一直在、排最后，没有时点不了。这样换成字幕的名字也推不动别的按钮；
+                手机上只写“字幕”：换成名字会变宽，多折出一行，把下面的都推下去 */}
+            <Menu
+              label={hasSubs ? t("字幕") : mine && player.subsRead ? t("没有字幕") : t("正在读取…")}
+              className={hasSubs && player.sub ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"}
+              disabled={!hasSubs}
+              trigger={
+                <>
+                  {hasSubs && player.sub ? <Captions size={18} strokeWidth={1.8} aria-hidden /> : <CaptionsOff size={18} strokeWidth={1.8} aria-hidden />}
+                  <span className="ellipsis pill-menu-text">{hasSubs && player.sub && !narrow ? subName(player.subs.find((s) => s.id === player.sub) ?? player.subs[0]) : t("字幕")}</span>
+                  <ChevronDown size={15} strokeWidth={2} aria-hidden />
+                </>
+              }
+              value={player.sub}
+              options={[{ value: "", label: t("关闭字幕") }, ...player.subs.map((s) => ({ value: s.id, label: subName(s) }))]}
+              onPick={player.pickSub}
+            />
           </div>
           {data.description && <Desc text={data.description} />}
         </div>

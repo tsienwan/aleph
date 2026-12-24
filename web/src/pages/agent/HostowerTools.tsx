@@ -6,6 +6,7 @@ import { Group, Menu, Option } from "./Menu";
 import { EFFORTS } from "./Messages";
 
 // 经 Hostower 聊时输入框里的几个菜单：选模型、思考强度、能不能改文件。新建智能体时也用它选模型（rows：一项占一行）。
+// tune 是有没有思考强度可调；没说就看现在选的这个模型。
 
 // “只读”在别处是接在一串小字里的，译文是小写开头；单独当名字用时首字母大写
 const mode = (write: boolean) => {
@@ -29,7 +30,7 @@ function range(efforts: string[]): string {
   return `${effortName(efforts[0])}–${effortName(efforts[efforts.length - 1])}`;
 }
 
-export function HostowerTools({ choices, pick, onPick, canWrite, write, onWrite, rows }: { choices: Choices | null | "mixed"; pick: Required<ModelPick> & { name: string; efforts: string[] }; onPick: (p: ModelPick) => void; canWrite: boolean; write: boolean; onWrite: (v: boolean) => void; rows?: boolean }) {
+export function HostowerTools({ choices, pick, onPick, canWrite, write, onWrite, rows, tune = pick.efforts.length > 0 }: { choices: Choices | null | "mixed"; pick: Required<ModelPick> & { name: string; efforts: string[] }; onPick: (p: ModelPick) => void; canWrite: boolean; write: boolean; onWrite: (v: boolean) => void; rows?: boolean; tune?: boolean }) {
   const c = choices === "mixed" ? null : choices;
   const now = c?.now ?? "";
   return (
@@ -71,22 +72,25 @@ export function HostowerTools({ choices, pick, onPick, canWrite, write, onWrite,
           )}
         </Menu>
       )}
-      {pick.efforts.length > 0 && (
+      {tune && (
         <Menu label={t("思考强度")} row={rows ? t("思考强度") : undefined} icon={<Brain size={rows ? 18 : 14} aria-hidden />} value={rows && !pick.effort ? t("默认") : effortName(pick.effort)} className={pick.effort ? "mpick-effort" : "mpick-effort mpick-def"}>
-          {(close) =>
-            ["", ...pick.efforts].map((v) => (
-              <Option
-                key={v}
-                on={pick.effort === v}
-                title={effortName(v)}
-                hint={v === "" ? t("用助手自己设好的强度") : undefined}
-                onPick={() => {
-                  onPick({ provider: pick.provider, model: pick.model, effort: v });
-                  close();
-                }}
-              />
-            ))
-          }
+          {(close) => (
+            <>
+              {["", ...pick.efforts].map((v) => (
+                <Option
+                  key={v}
+                  on={pick.effort === v}
+                  title={effortName(v)}
+                  hint={v === "" ? t("用助手自己设好的强度") : undefined}
+                  onPick={() => {
+                    onPick({ provider: pick.provider, model: pick.model, effort: v });
+                    close();
+                  }}
+                />
+              ))}
+              {!c && <p className="mpick-hint">{t("正在读取…")}</p>}
+            </>
+          )}
         </Menu>
       )}
       {canWrite && (
