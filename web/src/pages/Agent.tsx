@@ -484,7 +484,7 @@ export default function Agent() {
   const retryFar = useCallback((x: HoTurn, r: HoReply) => again.current.far(x, r), []);
 
   const stop = async () => {
-    if (!runID) return;
+    if (!runID || (run && run.state !== "running")) return;
     haptic("tap");
     try {
       await send("POST", `/chats/runs/${encodeURIComponent(runID)}/stop`);
@@ -573,6 +573,8 @@ export default function Agent() {
 
   const inChat = !!current || !!make;
   const running = !!runID && (!run || run.state === "running");
+  // 这一轮刚答完、后面还排着，会话还没读回来：下一条已经开始了，“停下”先留着，不闪一下
+  const passing = !!runID && !!run && !running && run.state !== "failed" && !!chat?.queue?.some((q) => !q.told);
   const messages = chat?.messages;
   // 还没出现在会话里的几条。前面没有别的时，第一条就是正在发的那条，其余的排在它后面
   const fresher = (o: Out) => (viaHo ? !hs.chat?.queue?.some((q) => q.id === o.id) && !hs.chat?.turns.slice(o.n).some((x) => !x.auto && x.text.trim() === o.text) : !chat || !has(chat, o.id));
@@ -693,7 +695,7 @@ export default function Agent() {
           id={spot ?? current}
           born={born.current}
           hint={group ? t("发到群里，输入 @ 点名") : person ? t("给 {name} 发消息", { name: person.name }) : t("给 Agent 发消息")}
-          running={hs.id ? hs.running : running}
+          running={hs.id ? hs.running : running || passing}
           stopping={hs.id ? hs.stopping : !!run?.stopping}
           wait={hs.id ? !hs.chat : !!current && current !== "new" && !fixed && !error}
           agent={agent}
