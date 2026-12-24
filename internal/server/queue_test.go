@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -166,6 +167,17 @@ func (h *harness) view(chat string) chatView {
 		h.t.Fatalf("读会话：%d %s", rec.Code, rec.Body)
 	}
 	return v
+}
+
+// peek 是一轮回答这一刻的样子。
+func (h *harness) peek(run string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:8660/api/v1/chats/runs/"+run+"/stream", nil)
+	req.AddCookie(h.cookie)
+	rec := httptest.NewRecorder()
+	h.h.ServeHTTP(rec, req)
+	return rec.Body.String()
 }
 
 // line 把会话写成一行，好比对：我说的话、[回答:怎么结束的]，| 后面是还排着的，已经告诉它的前面有个 !。
@@ -530,25 +542,59 @@ func TestTell(t *testing.T) {
 	}
 }
 
+// 说了“现在就说”、它手上那一步还没做完，这一轮就被停下或者断了：Hermes 不会还回来，由这边认出它还没看到，接着发。
+func TestTellCut(t *testing.T) {
+	h := newHarness(t)
+	f := newCue(t, h)
+	a := h.say("", "", "一")
+	h.say(a.Chat, "m_tell0001", "二")
+	h.say(a.Chat, "m_tell0002", "三")
+	h.say(a.Chat, "m_tell0003", "四")
+	tell := func(id string) { // 这一轮刚开始、Hermes 还没回应时接不了话，等一下就好
+		t.Helper()
+		soon(t, "没能告诉它 "+id, func() bool { return h.do("POST", "/api/v1/chats/"+a.Chat+"/queue/"+id+"/tell", "").Code == 200 })
+	}
+	cue := func(mark, kind string, kv ...any) { // 说一件事，等这边记下来
+		t.Helper()
+		f.cue(t, 1, kind, kv...)
+		soon(t, "没有记下 "+kind, func() bool { return strings.Contains(h.peek(a.Run), mark) })
+	}
+	cue(`"done":false`, "tool.started", "tool", "terminal", "tool_call_id", "t1")
+	tell("m_tell0002")
+	cue(`"done":true`, "tool.completed", "tool", "terminal", "tool_call_id", "t1") // 这一批做完，“三”它看到了
+	tell("m_tell0003")
+	cue("说到一半", "message.delta", "delta", "说到一半")
+	h.do("POST", "/api/v1/chats/runs/"+a.Run+"/stop", "")
+	h.want(a.Chat, "一 三 [说到一半:cancelled] 四 | 二", "")
+
+	// 没做成的也一样，只是先停着
+	tell("m_tell0001")
+	f.cue(t, 2, "run.failed", "error", "坏了")
+	h.want(a.Chat, "一 三 [说到一半:cancelled] 四 [:failed] | 二", "failed")
+}
+
 // pending_steer 是好几句连在一起的，要认出是哪几条没告诉它。
 func TestTold(t *testing.T) {
 	q := func(s string) store.Queued {
 		return store.Queued{ID: s, Text: strings.Trim(s, "!"), Told: strings.HasPrefix(s, "!")}
 	}
-	for _, x := range []struct{ queue, pending, said, back string }{
-		{"!a !b c", "", "a b", ""},
-		{"!a !b c", "b", "a", "b"},
-		{"!a !b c", "a\nb\n", "", "a b"},
-		{"!a !b c", "a", "b", "a"},              // 前面那句没赶上、后面那句赶上了
-		{"!a c", "别处说的", "a", "别处说的"},           // 不是从这里说的，也接着发
-		{"!a c", "c", "a", ""},                  // 说的时候没收到回应，还排着，不要发两遍
-		{"!a !b c", "a\nb\n别的", "", "a\nb\n别的"}, // 对不全的整个当一条
+	for _, x := range []struct{ queue, pending, said, rest string }{
+		{"!a !b c", "", "a b", "c"},
+		{"!a !b c", "b", "a", "b c"},
+		{"!a !b c", "a\nb\n", "", "a b c"},
+		{"!a c !b", "b\na", "", "b a c"},                         // 先说的是后面那条：照说的先后
+		{"!a !b c", "a", "b", "a c"},                             // 前面那句没赶上、后面那句赶上了
+		{"!a c", "别处说的", "a", "别处说的 c"},                          // 不是从这里说的，也接着发
+		{"!a b c", "c", "a", "c b"},                              // 说的时候没收到回应，还排着，不要发两遍
+		{"!a b c", "a\nb", "", "a b c"},                          // 同上，和收到了回应的连在一起
+		{"!a !ab c", "ab\n别的", "a", "ab\n别的 c"},                  // 对不全的整个当一条，只是有几个字一样的不算在里面
+		{"!a !a !a a a a a a a a a", "a\na\n别的", "", "a\na\n别的"}, // 一样的话有好多条，也不会试个没完
 	} {
 		var queue []store.Queued
 		for _, s := range strings.Fields(x.queue) {
 			queue = append(queue, q(s))
 		}
-		said, back := told(queue, x.pending)
+		said, rest := told(queue, x.pending)
 		join := func(l []store.Queued) string {
 			var out []string
 			for _, q := range l {
@@ -556,8 +602,8 @@ func TestTold(t *testing.T) {
 			}
 			return strings.Join(out, " ")
 		}
-		if join(said) != x.said || join(back) != x.back || slices.ContainsFunc(back, func(q store.Queued) bool { return q.Told || q.ID == "" }) {
-			t.Errorf("%s 还回 %q：说了 %q，接着发 %q", x.queue, x.pending, join(said), join(back))
+		if join(said) != x.said || join(rest) != x.rest || slices.ContainsFunc(rest, func(q store.Queued) bool { return q.Told || q.ID == "" }) {
+			t.Errorf("%s 还回 %q：说了 %q，接着发 %q", x.queue, x.pending, join(said), join(rest))
 		}
 	}
 }

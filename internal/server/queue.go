@@ -224,41 +224,61 @@ func (c *chat) wake() func() {
 	}
 }
 
-// told 按这一轮结束时的样子，把“现在就说”的几条分成真的告诉它了的和没来得及的。
+// told 按这一轮结束时的样子，把队伍分成两份：said 是真的告诉过它的，rest 是还要发的，没来得及告诉它的排在最前面。
 // pending 是 Hermes 还回来的、没来得及告诉它的话，好几句用换行连在一起；没有就是都告诉了。
-func told(queue []store.Queued, pending string) (said, back []store.Queued) {
-	for _, q := range queue {
-		if q.Told {
-			said = append(said, q)
-		}
-	}
-	if pending = strings.TrimSpace(pending); pending == "" {
-		return said, nil
-	}
-	// 没来得及的总是最后说的那几句
-	texts := make([]string, len(said))
-	for i, q := range said {
-		texts[i] = q.Text
-	}
-	for i := range said {
-		if strings.Join(texts[i:], "\n") == pending {
-			back = slices.Clone(said[i:])
-			for j := range back {
-				back[j].Told = false
+func told(queue []store.Queued, pending string) (said, rest []store.Queued) {
+	pending = strings.TrimSpace(pending)
+	back := split(queue, pending)
+	if back == nil && pending != "" {
+		// 对不上哪几条（别处也在和它说话），就整个当成一条接着发，已经在里面的不再单独留
+		q := store.Queued{ID: randomID("m_"), Text: pending, At: time.Now().Unix()}
+		queue = slices.DeleteFunc(slices.Clone(queue), func(x store.Queued) bool {
+			in := x.Text != "" && strings.Contains("\n"+pending+"\n", "\n"+x.Text+"\n")
+			if in {
+				q.Model = x.Model
 			}
-			return said[:i], back
+			return in
+		})
+		back = []store.Queued{q}
+	}
+	for _, q := range queue {
+		switch {
+		case slices.ContainsFunc(back, func(x store.Queued) bool { return x.ID == q.ID }):
+		case q.Told:
+			said = append(said, q)
+		default:
+			rest = append(rest, q)
 		}
 	}
-	// 对不上哪几条，就整个当成一条接着发，已经在里面的不再单独留
-	if slices.ContainsFunc(queue, func(q store.Queued) bool { return !q.Told && q.Text == pending }) {
-		return said, nil // 说的时候没收到回应、还排着的那一条
+	for i := range back {
+		back[i].Told = false
 	}
-	q := store.Queued{ID: randomID("m_"), Text: pending, At: time.Now().Unix()}
-	if n := len(said); n > 0 {
-		q.Model = said[n-1].Model
+	return said, append(back, rest...)
+}
+
+// split 找出 pending 是队里的哪几条连起来的，按它连的先后；对不上是空的。
+// 没标着“告诉过”的也可能在里面：问的时候 Hermes 收下了，只是回应没送到。
+func split(queue []store.Queued, pending string) []store.Queued {
+	var tried []string                       // 一样的话排着好几条时，试一条就够了
+	for _, ok := range []bool{true, false} { // 先认告诉过的那条
+		for i, q := range queue {
+			after, is := strings.CutPrefix(pending, q.Text)
+			if q.Told != ok || q.Text == "" || !is || slices.Contains(tried, q.Text) {
+				continue
+			}
+			tried = append(tried, q.Text)
+			if after == "" {
+				return []store.Queued{q}
+			}
+			if after[0] != '\n' {
+				continue
+			}
+			if more := split(slices.Delete(slices.Clone(queue), i, i+1), after[1:]); more != nil {
+				return append([]store.Queued{q}, more...)
+			}
+		}
 	}
-	said = slices.DeleteFunc(said, func(x store.Queued) bool { return strings.Contains(pending, x.Text) })
-	return said, []store.Queued{q}
+	return nil
 }
 
 // foldTold 在启动时用：重启以前告诉过它的几条已经说出去了，记进会话，不再留在队里。
@@ -268,11 +288,11 @@ func (c *chat) foldTold() {
 			continue
 		}
 		if _, err := c.o.Chats.Edit(x.ID, func(ch *store.Chat) error {
-			said, _ := told(ch.Queue, "")
+			said, rest := told(ch.Queue, "")
 			for _, q := range said {
 				ch.Messages = append(ch.Messages, q.Said(q.At))
 			}
-			ch.Queue = ch.Waiting()
+			ch.Queue = rest
 			return nil
 		}); err != nil {
 			log.Printf("记不下会话 %s：%v", x.ID, err)
@@ -388,6 +408,34 @@ func (c *chat) tell(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// toldNow 记下这一句是在它做完几批工具以后说的。Hermes 要等手上这一批工具做完才把话交给模型看，
+// 中间没有做完过工具，就是还没看到。
+func (r *run) toldNow(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.toldAt == nil {
+		r.toldAt = map[string]int{}
+	}
+	r.toldAt[id] = r.batches
+}
+
+// unheard 把“现在就说”里它还没看到的几条改回没告诉过。只在这一轮没有好好答完时用：
+// 答完的，没来得及看的由 Hermes 还回来（pending_steer）；你点了停下的，它直接扔掉、什么也不说。
+func (r *run) unheard(queue []store.Queued) []store.Queued {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var back, rest []store.Queued
+	for _, q := range queue {
+		if n, ok := r.toldAt[q.ID]; ok && q.Told && n == r.batches {
+			q.Told = false
+			back = append(back, q)
+		} else {
+			rest = append(rest, q)
+		}
+	}
+	return append(back, rest...)
+}
+
 var errSteerLate = errors.New("它现在接不了话")
 
 func steerLate(w http.ResponseWriter) {
@@ -409,6 +457,7 @@ func (c *chat) steer(ru *run, ch store.Chat, q store.Queued) error {
 	if err := cl.Steer(ctx, remote, q.Text); err != nil {
 		return err
 	}
+	ru.toldNow(q.ID)
 	_, err := c.o.Chats.Edit(ch.ID, func(ch *store.Chat) error {
 		for i := range ch.Queue {
 			if ch.Queue[i].ID == q.ID {

@@ -168,8 +168,10 @@ type run struct {
 	cancel  func()
 	started time.Time
 
-	tell    sync.Mutex    // “现在就说”正在问 Hermes 时拿着，这一轮要等它问完才收尾
-	settled chan struct{} // 记进会话、下一条也接上以后关掉
+	tell    sync.Mutex     // “现在就说”正在问 Hermes 时拿着，这一轮要等它问完才收尾
+	settled chan struct{}  // 记进会话、下一条也接上以后关掉
+	batches int            // 做完过几批工具
+	toldAt  map[string]int // “现在就说”的几条各是在做完几批工具以后说的，见 toldNow
 }
 
 // where 是这一轮在 Hermes 那边的编号。
@@ -208,7 +210,11 @@ func (r *run) update(fn func(*RunView)) {
 	r.mu.Lock()
 	was := paceOf(&r.view)
 	fn(&r.view)
-	r.clock.tick(was, paceOf(&r.view), time.Now())
+	is := paceOf(&r.view)
+	r.clock.tick(was, is, time.Now())
+	if was.using && !is.using && !is.over {
+		r.batches++
+	}
 	close(r.changed)
 	r.changed = make(chan struct{})
 	r.mu.Unlock()
@@ -826,12 +832,16 @@ func (c *chat) wrapUp(ru *run) {
 	}
 	c.mu.Lock()
 	next := c.advance(v.Chat, func(ch *store.Chat) string {
-		said, back := told(ch.Queue, v.pending)
+		queue := ch.Queue
+		if v.State != "completed" && v.pending == "" {
+			queue = ru.unheard(queue)
+		}
+		said, rest := told(queue, v.pending)
 		for _, q := range said {
 			ch.Messages = append(ch.Messages, q.Said(q.At))
 		}
 		ch.Messages = append(ch.Messages, msg)
-		ch.Queue, ch.Updated = append(back, ch.Waiting()...), at
+		ch.Queue, ch.Updated = rest, at
 		if v.State == "failed" {
 			return holdFailed
 		}
