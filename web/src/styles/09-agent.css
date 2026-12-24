@@ -920,6 +920,16 @@
   background: var(--chip);
 }
 
+/* 菜单最后一行：去设置里打开没列出来的服务商，和上面的分组隔开一点 */
+.mpick-more {
+  margin-top: 10px;
+}
+
+.mpick-more > svg {
+  flex: none;
+  color: var(--dim);
+}
+
 /* 打勾的一列固定在最右边：选没选中，勾前面的小字都不会被挤歪 */
 .mpick-tick {
   display: grid;

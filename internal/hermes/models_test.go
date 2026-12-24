@@ -9,7 +9,11 @@ import (
 func TestParseProviders(t *testing.T) {
 	var raw any
 	err := json.Unmarshal([]byte(`{"provider":"gemini","model":"g-2","providers":[
-		{"slug":"nous","name":"Nous Portal","authenticated":true,"models":["a/paid","b/free"],"unavailable_models":["a/paid"]},
+		{"slug":"nous","name":"Nous Portal","source":"hermes","authenticated":true,"models":["a/paid","b/free"],"unavailable_models":["a/paid"]},
+		{"slug":"openai-api","name":"OpenAI API","source":"built-in","is_user_defined":false,"authenticated":true,"models":["o-1"]},
+		{"slug":"alibaba-cn","name":"DashScope","source":"canonical","authenticated":true,"models":["q-1"]},
+		{"slug":"llamacpp","name":"Local","source":"local-runtime","authenticated":true,"models":["l-1"]},
+		{"slug":"custom:home","name":"家里的","source":"user-config","is_user_defined":true,"authenticated":true,"models":["h-1"]},
 		{"slug":"locked","name":"全用不了","authenticated":true,"models":["x"],"unavailable_models":["x"]},
 		{"slug":"anthropic","name":"Anthropic","authenticated":false,"models":["c"]},
 		{"slug":"openrouter","name":"OpenRouter","authenticated":false,"models":[]},
@@ -20,6 +24,10 @@ func TestParseProviders(t *testing.T) {
 	want := []Provider{
 		{ID: "gemini", Name: "Google", Models: []string{"g-1", "g-2"}, Current: true},
 		{ID: "nous", Name: "Nous Portal", Models: []string{"b/free"}},
+		{ID: "openai-api", Name: "OpenAI API", Models: []string{"o-1"}, Own: true},
+		{ID: "alibaba-cn", Name: "DashScope", Models: []string{"q-1"}},
+		{ID: "llamacpp", Name: "Local", Models: []string{"l-1"}, Own: true},
+		{ID: "custom:home", Name: "家里的", Models: []string{"h-1"}, Own: true},
 	}
 	if got := parseProviders(raw); !reflect.DeepEqual(got, want) {
 		t.Fatalf("得到 %+v", got)
@@ -47,7 +55,7 @@ func TestMark(t *testing.T) {
 		set  map[string]bool
 		want []string
 	}{
-		{"默认只列正在用的和自己加的", list, nil, []string{"nous", "openrouter"}},
+		{"默认只列正在用的和自己配的", list, nil, []string{"nous", "openrouter"}},
 		{"打开一家、关掉自己加的", list, map[string]bool{"nous": true, "custom:home": false}, []string{"custom:home", "openrouter"}},
 		{"正在用的关不掉", list, map[string]bool{"gemini": false}, []string{"nous", "openrouter"}},
 		{"认不出正在用哪家就全列", list[1:], nil, nil},

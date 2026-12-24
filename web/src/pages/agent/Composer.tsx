@@ -1,8 +1,8 @@
-import { ArrowUp, AtSign, Brain, Clapperboard, Crown, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, AtSign, Brain, ChevronRight, Clapperboard, Crown, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { AgentKind, Attachment, ModelOptions, ModelPick } from "../../api";
 import { PLATFORMS, platformName } from "../../draft";
 import type { Platform } from "../../draft";
@@ -447,7 +447,15 @@ export function Composer({
                     </Group>
                   ))}
                   {options && providers.length === 0 && <p className="mpick-hint">{claw ? t("OpenClaw 只有默认助手。") : cx ? t("Codex 的模型在节点上设定（启动节点时的 -model）。") : t("Hermes 没有给出别的模型可选。")}</p>}
-                  {providers.length < all.length && <p className="mpick-hint">{t("别的服务商没有列出来，要用可以在“设置 → Hermes”里打开。")}</p>}
+                  {providers.length < all.length && (
+                    <Link role="menuitem" className="mpick-opt mpick-more" to="/settings/hermes">
+                      <span className="mpick-opt-text">
+                        <span className="mpick-name">{t("别的服务商")}</span>
+                        <small>{t("还有 {n} 家没列出来，可以去设置里打开", { n: all.length - providers.length })}</small>
+                      </span>
+                      <ChevronRight size={17} aria-hidden />
+                    </Link>
+                  )}
                 </>
               )}
             </Menu>

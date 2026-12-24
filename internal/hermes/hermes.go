@@ -349,14 +349,14 @@ type Provider struct {
 	ID     string   `json:"id"`
 	Name   string   `json:"name"`
 	Models []string `json:"models"`
-	// Current 是 Hermes 现在默认用的那家；Own 是用户在 Hermes 里自己加的接口或本机跑的模型。
+	// Current 是 Hermes 现在默认用的那家；Own 是用户在 Hermes 里自己配的：填了密钥的服务、自己加的接口、本机跑的模型。
 	Current bool `json:"current,omitempty"`
 	Own     bool `json:"-"`
 	Hidden  bool `json:"hidden,omitempty"` // 选模型时不列
 }
 
 // Mark 标出选模型时不列的服务，返回新的一份。Hermes 会把机器上碰巧找到登录信息的服务也报上来，
-// 接口里又没说哪些是用户真配置过的，所以没设过（set 里没有）的只列正在用的和用户自己加的。
+// 所以没设过（set 里没有）的只列正在用的和用户自己配的。
 // 正在用的总是列；认不出哪家正在用时，没设过的全列。
 func Mark(list []Provider, set map[string]bool) []Provider {
 	out := slices.Clone(list)
@@ -445,7 +445,10 @@ func parseProviders(raw any) []Provider {
 		}
 		if p.ID != "" && len(p.ID) <= 100 && len(p.Models) > 0 && len(out) < 50 {
 			own, _ := m["is_user_defined"].(bool)
-			p.Own = own || strOf(m, "source") == "local-runtime"
+			// source 说这一家是怎么找到的：built-in 是填了密钥的服务；账号登录和别的工具留下的登录是 hermes 或 canonical，
+			// 分不出是不是用户自己登录的，不算。
+			src := strOf(m, "source")
+			p.Own = own || src == "built-in" || src == "local-runtime"
 			on, _ := m["is_current"].(bool)
 			p.Current = on || (current != "" && strings.EqualFold(p.ID, current))
 			out = append(out, p)
