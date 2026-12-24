@@ -238,12 +238,13 @@ func (s *agentRes) list(c mcpCall) (string, bool) {
 	}
 	var b strings.Builder
 	n := 0
-	for i := len(ts) - 1; i >= 0 && n < agentShown; i-- { // Lumibox 按编号递增给出，新的在前
-		t := ts[i]
+	for _, t := range ts {
 		if t.Kind != "offline" || !s.rs.a.byAgent(t) {
 			continue
 		}
-		n++
+		if n++; n > agentShown {
+			break
+		}
 		fmt.Fprintf(&b, "%d. %s", n, orElse(taskStates[t.State], "状态不明"))
 		if t.State == "running" && t.TotalBytes > 0 {
 			fmt.Fprintf(&b, " %d%%（%s / %s）", t.DoneBytes*100/t.TotalBytes, humanSize(t.DoneBytes), humanSize(t.TotalBytes))

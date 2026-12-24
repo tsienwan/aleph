@@ -250,8 +250,7 @@ func (b *inbox) lumiItems(ctx context.Context, conf store.Lumibox) ([]InboxItem,
 	since := time.Now().Add(-inboxFailWin).Unix()
 	items := []InboxItem{}
 	count := map[string]int{}
-	for i := len(ts) - 1; i >= 0; i-- {
-		t := ts[i]
+	for _, t := range ts {
 		kind := map[string]string{"failed": "download", "succeeded": "download_done"}[t.State]
 		if t.Kind != "offline" || kind == "" || t.FinishedAt < since || count[kind] == inboxPerKind {
 			continue

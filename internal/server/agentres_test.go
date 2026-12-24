@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -78,7 +79,9 @@ func newAgentEnv(t *testing.T, dirs string) *agentEnv {
 	lm.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		json.NewEncoder(w).Encode(e.tasks)
+		ts := slices.Clone(e.tasks)
+		slices.Reverse(ts) // 真的 Lumibox 新的在前
+		json.NewEncoder(w).Encode(ts)
 	})
 	ls := httptest.NewServer(lm)
 	t.Cleanup(ls.Close)
@@ -546,5 +549,32 @@ func TestAgentResourcesRestore(t *testing.T) {
 	restore()
 	if e.st.AgentRes().Hash != "" {
 		t.Fatal("恢复成没接资源搜索的，让 Agent 找资源的也要一起关掉")
+	}
+}
+
+// Lumibox 新的在前：下得多了，给它看的也要是最近的，不是最早的；下载任务页一样。
+func TestAgentDownloadsNewest(t *testing.T) {
+	e := newAgentEnv(t, "")
+	again := e.again()
+	for i := range 130 {
+		e.tasks = append(e.tasks, map[string]any{"id": i + 1, "kind": "offline", "state": "running", "title": "x", "created_at": time.Now().Unix()})
+		if err := again.rs.a.news.NameTasks([]int64{int64(i + 1)}, fmt.Sprintf("第%d个", i+1), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, ok := again.list(mcpCall{ctx: t.Context()})
+	if !ok || !strings.Contains(s, "\n1. 下载中 · 第130个\n2. 下载中 · 第129个\n") || strings.Contains(s, "第110个\n") || !strings.Contains(s, "第111个\n") {
+		t.Fatalf("要给最近的 20 个：%s", s)
+	}
+	var page struct{ Tasks []struct{ ID int64 } }
+	json.Unmarshal(e.do("GET", "/api/v1/offline", "").Body.Bytes(), &page)
+	if len(page.Tasks) != 100 || page.Tasks[0].ID != 130 || page.Tasks[99].ID != 31 {
+		t.Fatalf("下载任务页也是最近的 100 个，新的在前：%d 个，%+v", len(page.Tasks), page.Tasks[:1])
+	}
+	for _, x := range e.tasks {
+		x["state"], x["finished_at"] = "failed", time.Now().Unix()
+	}
+	if s := e.do("GET", "/api/v1/inbox", "").Body.String(); !strings.Contains(s, `"download:130"`) || strings.Contains(s, `"download:1"`) {
+		t.Fatalf("铃铛里也是最近的：%s", s)
 	}
 }

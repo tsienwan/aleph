@@ -3,6 +3,7 @@ package lumibox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -380,10 +382,12 @@ type Task struct {
 	FinishedAt int64  `json:"finished_at"`
 }
 
-// Tasks 列出这个令牌的用户自己的任务。
+// Tasks 列出这个令牌的用户自己的任务，新的在前。
 func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
 	var ts []Task
-	return ts, c.getJSON(ctx, "/api/v1/tasks", nil, &ts)
+	err := c.getJSON(ctx, "/api/v1/tasks", nil, &ts)
+	slices.SortFunc(ts, func(a, b Task) int { return cmp.Compare(b.ID, a.ID) })
+	return ts, err
 }
 
 // CancelTask 取消一个任务。

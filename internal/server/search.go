@@ -175,10 +175,6 @@ func (a *lb) downloads(w http.ResponseWriter, r *http.Request) {
 			out = append(out, row{t, a.byAgent(t)})
 		}
 	}
-	// Lumibox 按编号递增给出；新的放前面，最多给 100 条。
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
-	}
 	if len(out) > 100 {
 		out = out[:100]
 	}
