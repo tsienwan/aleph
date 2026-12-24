@@ -631,6 +631,16 @@ class Ctl {
     if (p && e.pointerId === p.id) {
       window.clearTimeout(p.timer);
       this.press = null;
+  // swallow：手指抬起以后浏览器还会补一个 click，她这时可能已经走开了，会点到原来在她身后的链接：这一下不算
+  private swallow() {
+    const eat = (e: MouseEvent) => {
+      if (this.hit?.contains(e.target as Node)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("click", eat, { capture: true, once: true });
+    window.setTimeout(() => window.removeEventListener("click", eat, true), 400);
+  }
       if (this.slot) return; // 站在输入框上时，轻点一下由 sunny.ts 自己管（戳一下）
       this.tap(e.clientY < this.y - (this.sunny?.height ?? 100) * 0.52);
       return;
@@ -648,6 +658,7 @@ class Ctl {
   private lost = (e?: PointerEvent) => {
     if (e && e.pointerId !== (this.press ?? this.held)?.id) return; // 别的手指
     if (this.press) window.clearTimeout(this.press.timer);
+      this.swallow();
     this.press = null;
     if (this.held?.home) this.goHome();
     else if (this.held) this.moveTo(this.held.from, false);
