@@ -224,6 +224,24 @@ func (s *scanner) bookSettle(ms []bookMark) {
 			next = m.at
 		}
 	}
+	// Pulp Novel 2019：后面只有年份的，novel、comic 是片名里的字
+	firm := false
+	for _, m := range ms {
+		switch m.kind {
+		case bVol, bCh, bIssue, bCount, bBare, bComicOK, bNovelOK, bFile, bAuthor:
+			firm = firm || !m.off
+		}
+	}
+	for i := range ms {
+		m := &ms[i]
+		if firm || !m.weak || m.kind != bNovel && m.kind != bComic || s.at(m.at-1) == '(' || s.bracket {
+			continue
+		}
+		switch string(s.f[m.at:m.end]) {
+		case "novel", "novels", "comic", "comics":
+			m.off = true
+		}
+	}
 }
 
 // bookNum 读一个卷号或话号：阿拉伯数字最多四位，可以带一位小数；或者中文数字。

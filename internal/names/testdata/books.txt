@@ -172,3 +172,19 @@ Doe, Jane - The Long Night (2020) (Retail) (epub) | | → The Long Night | Jane 
 The Long Night_ A Novel (2020).epub | | → The Long Night | | | | 小说
 The Harbor Cycle 1-5 by Jane Doe [EPUB MOBI] | | → The Harbor Cycle | | | ? | 小说
 Star Harbor Complete Manga Collection | | → Star Harbor | | | | 其他
+
+# 影视的资源名里也有这些字：没写明是漫画、小说的，照影视的规则认
+[某字幕组] 纸鸢物语 第05话 简体 | | → 纸鸢物语 | | | | 剧集
+[某字幕组][纸鸢物语][第05话][繁体] | | → 纸鸢物语 | | | | 剧集
+[某组] 纸鸢物语 第05话 | | → 纸鸢物语 | | | | 剧集
+轻小说之神 第01-12话 | | → 轻小说之神 | | | | 剧集
+小说家 2019 国语 | | → 小说家 | | | | 电影
+网络小说改编 长夜行 全40集 | | → 长夜行 | | | | 剧集
+Pulp Novel 2019 | | → Pulp Novel | | | | 其他?
+The Novel (2020) | | → The Novel | | | | 其他?
+Comic Harbor 2021 | | → Comic Harbor | | | | 其他?
+Harbor Comic 2021 | | → Harbor Comic | | | | 其他?
+Fog Harbor (Digital) 2021 | | → Fog Harbor (Digital) | | | | 其他?
+Star Harbor Vol. 3 Light Novel | | → Star Harbor | | 3 | | 小说
+Star Harbor novel epub | | → Star Harbor | | | | 小说
+Star Harbor (Comic) | | → Star Harbor | | | | 漫画

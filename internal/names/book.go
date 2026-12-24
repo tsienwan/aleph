@@ -344,6 +344,9 @@ func bookGroup(s string) bool {
 	return strings.HasSuffix(t, "组") || strings.HasSuffix(t, "組")
 }
 
+// comicGroups 是只做漫画的组；字幕组、只写“某某组”的多半是动画，不能拿来证明是漫画。
+var comicGroups = words("汉化", "漢化", "扫图", "掃圖", "自扫", "掃描", "扫描", "scans", "scanlation", "c.c")
+
 var bookGroups = words("汉化", "漢化", "扫图", "掃圖", "自扫", "掃描", "扫描", "翻译组", "翻譯組", "字幕", "raws", "scans", "scanlation", "c.c")
 
 // publisher 报告一段文字是出版社、文库。
@@ -401,7 +404,7 @@ func (b *book) evidence(ext string) (x evidence) {
 	})
 	for i := range b.segs {
 		s := &b.segs[i]
-		if (s.bracket && !s.sure || i == 0) && bookGroup(b.text(s.a, s.b)) {
+		if (s.bracket && !s.sure || i == 0) && find(b.f[s.a:s.b], comicGroups) >= 0 {
 			x.group = true
 		}
 	}
