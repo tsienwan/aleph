@@ -175,7 +175,7 @@
   flex: none;
 }
 
-.crumbs a {
+.crumbs :is(a, button) {
   min-width: 0;
   padding: 2px 8px;
   border-radius: 14px;
@@ -183,7 +183,7 @@
   overflow-wrap: anywhere;
 }
 
-.crumbs a[aria-current] {
+.crumbs :is(a, button)[aria-current] {
   color: var(--text);
   font-weight: 600;
 }
@@ -195,7 +195,7 @@
 }
 
 @media (hover: hover) {
-  .crumbs a:hover {
+  .crumbs :is(a, button):hover {
     background: var(--chip);
     color: var(--text);
   }

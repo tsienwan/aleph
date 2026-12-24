@@ -273,8 +273,8 @@
 }
 
 .sheet {
-  width: 100%;
   bottom: var(--kb, 0px); /* 手机键盘盖住了多高，由 components/dialog.ts 的 aboveKeys 填；--room 是剩下多高 */
+  width: 100%;
   max-width: 100%;
   max-height: min(80dvh, var(--room, 100dvh));
   margin: auto 0 0;
@@ -301,55 +301,144 @@
   line-height: 26px;
 }
 
-.sheet-path {
+/* ---------- 选目录（components/DirPicker.tsx） ---------- */
+
+/* 路径加列表的高是定死的：路径长得折行时列表让出一行，读取中、空的、出错都一样高。
+   列表一直铺到弹窗的边，往下伸到按钮后面淡出去；--dir-side 是行离弹窗边多远。 */
+.dir {
+  --dir-side: 8px;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  height: min(50dvh + 50px, 80dvh - 148px);
+  margin-bottom: -16px;
+}
+
+.dir > .crumbs {
+  flex: none;
+  max-height: 45%;
+  margin-top: 0;
+  overflow-y: auto;
+}
+
+.dir > .crumbs > button:first-child {
+  margin-left: -8px;
+}
+
+.dir-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--sheet-pad));
+  padding: 6px var(--dir-side) 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  mask-image: linear-gradient(transparent, #000 6px);
+}
+
+.dir-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 5px calc(var(--sheet-pad) - var(--dir-side));
+  border-radius: calc(var(--sheet-r) - var(--dir-side));
+  color: var(--text);
+  font-size: 15px;
+  line-height: 19px;
+}
+
+.dir-row + .dir-row {
+  margin-top: 2px;
+}
+
+.dir-row:active {
+  background: var(--chip);
+}
+
+.dir-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 23px;
+}
+
+.dir-icon > .art {
+  width: 100%;
+}
+
+.dir-name {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
 }
 
-.picker-list {
-  flex: 1;
-  min-height: 160px;
-  overflow-y: auto;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-}
-
-.picker-row {
+/* 空的、出错：在剩下的地方居中 */
+.dir-none {
   display: grid;
-  grid-template-columns: 18px 1fr 16px;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  color: var(--text);
-  font-size: 15px;
-}
-
-.picker-row + .picker-row {
-  border-top: 1px solid var(--line);
-}
-
-.picker-row span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.picker-row svg {
-  color: var(--dim);
-}
-
-.picker-row:hover {
-  background: var(--line);
-}
-
-.picker-note {
-  padding: 16px 14px;
+  justify-items: center;
+  gap: 14px;
+  padding: 72px 24px 0;
   color: var(--dim);
   font-size: 14px;
+  text-align: center;
+}
+
+.dir-none > .art {
+  width: 60px;
+  opacity: 0.55;
+}
+
+.dir-none > .alert-text {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+/* 很快就读到的不闪这一下 */
+.dir-wait {
+  animation: dir-wait 0.2s 0.18s both;
+}
+
+.dir-wait .dir-icon {
+  border-radius: 6px;
+}
+
+@keyframes dir-wait {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (hover: hover) {
+  .dir-row:is(button):hover {
+    background: var(--chip);
+  }
+}
+
+/* 有滚动条的电脑上：右边总留着滚动条的位置，左边一样宽，换到长的目录时行不跳 */
+@media (hover: hover) and (pointer: fine) {
+  .dir {
+    --dir-side: 12px;
+  }
+
+  .dir-list {
+    padding-right: 0;
+    scrollbar-gutter: stable;
+  }
 }
 
 @media (min-width: 600px) {
+  .dir {
+    height: min(410px, 80dvh - 164px);
+  }
+
   .sheet {
     --sheet-r: 24px;
     --sheet-end: var(--sheet-pad);

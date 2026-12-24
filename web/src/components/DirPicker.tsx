@@ -1,59 +1,103 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, CornerLeftUp, Folder } from "lucide-react";
+import { ChevronRight, CornerLeftUp } from "lucide-react";
 import { useGet } from "../api";
 import type { DirsData } from "../api";
 import { t } from "../i18n";
-import { openDialog } from "./dialog";
+import { FileArt } from "./FileArt";
+import { Sheet } from "./Sheet";
 
-// DirPicker 是选 Lumibox 目录的对话框：一层一层点进去，停在哪一层就选哪一层。
+// DirPicker 是选 Lumibox 目录的弹窗：一层一层点进去，停在哪一层就选哪一层。
+// 路径和列表合起来一样高：读取中、空的、出错、路径长得折行，弹窗的高都不变，按钮一直在手指底下。
 export function DirPicker({ title, initial, onPick, onClose }: { title: string; initial: string; onPick: (path: string) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [path, setPath] = useState(initial || "/");
-  const { data, error } = useGet<DirsData>(`/lumibox/dirs?path=${encodeURIComponent(path)}`);
+  const [again, setAgain] = useState(0);
+  const { data, error } = useGet<DirsData>(`/lumibox/dirs?path=${encodeURIComponent(path)}`, again);
+  const list = useRef<HTMLDivElement>(null);
+  const trail = useRef<HTMLElement>(null);
+  const parts = path.split("/").filter(Boolean);
+  const upTo = (n: number) => `/${parts.slice(0, n).join("/")}`;
 
+  // 换了目录，刚点的那一行就没了：回到最上面，键盘接着从列表走
+  const first = useRef(true);
   useEffect(() => {
-    const el = ref.current;
-    openDialog(el);
-    return () => el?.close();
-  }, []);
+    if (first.current) first.current = false;
+    else list.current?.focus();
+    list.current?.scrollTo(0, 0);
+    trail.current?.scrollTo(0, trail.current.scrollHeight); // 特别深时路径自己滚，露出最后一层
+  }, [path]);
 
-  const parent = path === "/" ? null : path.slice(0, path.lastIndexOf("/")) || "/";
+  const crumb = (n: number, name: string) => (
+    <button type="button" aria-current={n === parts.length ? "true" : undefined} onClick={() => setPath(upTo(n))}>
+      {name}
+    </button>
+  );
+
   return (
-    <dialog ref={ref} className="sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <div className="sheet-body">
-        <h2>{title}</h2>
-        <p className="sheet-path mono">{path}</p>
-        <div className="picker-list">
-          {parent !== null && (
-            <button type="button" className="picker-row" onClick={() => setPath(parent)}>
-              <CornerLeftUp size={18} strokeWidth={1.8} aria-hidden />
-              <span>{t("上一级")}</span>
+    <Sheet title={title} keep cover onClose={onClose}>
+      <div className="dir">
+        <nav ref={trail} className="crumbs" aria-label={t("所在的目录")}>
+          {crumb(0, t("全部文件"))}
+          {parts.map((name, i) => (
+            <span className="crumb" key={i}>
+              <ChevronRight size={14} aria-hidden />
+              {crumb(i + 1, name)}
+            </span>
+          ))}
+        </nav>
+        <div ref={list} className="dir-list" tabIndex={-1} aria-busy={!data && !error}>
+          {parts.length > 0 && (
+            <button type="button" className="dir-row" onClick={() => setPath(upTo(parts.length - 1))}>
+              <span className="dir-icon">
+                <CornerLeftUp size={19} strokeWidth={1.8} aria-hidden />
+              </span>
+              <span className="dir-name">{t("上一级")}</span>
             </button>
           )}
           {data?.dirs.map((name) => (
-            <button type="button" key={name} className="picker-row" onClick={() => setPath(path === "/" ? `/${name}` : `${path}/${name}`)}>
-              <Folder size={18} strokeWidth={1.8} aria-hidden />
-              <span>{name}</span>
-              <ChevronRight size={16} strokeWidth={1.8} aria-hidden />
+            <button type="button" key={name} className="dir-row" onClick={() => setPath(`/${[...parts, name].join("/")}`)}>
+              <span className="dir-icon">
+                <FileArt name={name} isDir />
+              </span>
+              <span className="dir-name">{name}</span>
+              <ChevronRight size={18} className="set-chev" aria-hidden />
             </button>
           ))}
-          {data && data.dirs.length === 0 && <p className="picker-note">{t("这里没有子目录了。")}</p>}
-          {!data && !error && <p className="picker-note">{t("正在读取…")}</p>}
+          {data?.dirs.length === 0 && (
+            <div className="dir-none">
+              <FileArt name="" isDir />
+              <p>{t("这里没有子目录了。")}</p>
+            </div>
+          )}
+          {!data && !error && (
+            <div className="dir-wait" role="status" aria-label={t("正在读取…")}>
+              {[46, 62, 34, 54, 40].map((w) => (
+                <span key={w} className="dir-row" aria-hidden>
+                  <span className="skel dir-icon" />
+                  <span className="skel skel-line" style={{ width: `${w}%` }} />
+                </span>
+              ))}
+            </div>
+          )}
           {error && (
-            <p className="picker-note alert-text" role="alert">
-              {error}
-            </p>
+            <div className="dir-none">
+              <p className="alert-text" role="alert">
+                {error}
+              </p>
+              <button type="button" className="btn btn-soft" onClick={() => setAgain(again + 1)}>
+                {t("再试一次")}
+              </button>
+            </div>
           )}
         </div>
-        <div className="sheet-actions">
-          <button type="button" className="btn btn-soft" onClick={onClose}>
-            {t("取消")}
-          </button>
-          <button type="button" className="btn btn-primary" disabled={!!error} onClick={() => onPick(path)}>
-            {t("用这个目录")}
-          </button>
-        </div>
       </div>
-    </dialog>
+      <div className="sheet-actions">
+        <button type="button" className="btn btn-soft" onClick={onClose}>
+          {t("取消")}
+        </button>
+        <button type="button" className="btn btn-primary" disabled={!!error} onClick={() => onPick(path)}>
+          {t("用这个目录")}
+        </button>
+      </div>
+    </Sheet>
   );
 }
