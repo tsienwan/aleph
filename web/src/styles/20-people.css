@@ -768,6 +768,78 @@
   padding: 0 6px;
 }
 
+/* ---------- 排着队的几条 ---------- */
+.queue {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.msg-wait {
+  gap: 2px;
+}
+
+/* 还没说出去：气泡淡一些 */
+.msg-wait > :is(.msg-bubble, .msg-files, .msg-draft) {
+  opacity: 0.55;
+}
+
+.msg-wait > .msg-files {
+  margin-bottom: 6px;
+}
+
+.wait-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 32px; /* “现在就说”点完按钮就没了，这一行还是一样高，下面的不跟着挪 */
+  margin: 0;
+  padding: 0 2px;
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.wait-line > span:not(:last-child) {
+  margin-right: 8px;
+}
+
+.wait-act {
+  min-height: 32px;
+  margin-left: 2px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--acc-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wait-act:last-child {
+  margin-right: -8px; /* 字和气泡的右边对齐 */
+}
+
+.wait-act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.queue-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: right;
+  text-wrap: balance;
+}
+
 @media (hover: none) {
   .reply-acts {
     opacity: 0.75;
@@ -1847,7 +1919,7 @@ button.steps-line {
     background: var(--chip-2);
   }
 
-  :is(.drop-item, .folks-more, .group-row, .nb-shapes button:not(.on), .find-bar button:not(:disabled), button.steps-line):hover {
+  :is(.drop-item, .folks-more, .group-row, .nb-shapes button:not(.on), .find-bar button:not(:disabled), button.steps-line, .wait-act:not(:disabled)):hover {
     background: var(--chip);
   }
 

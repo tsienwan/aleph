@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { get, send as post } from "../../api";
-import type { HoAgent, HoBrief, HoChat, HoModels, ModelPick, Peer } from "../../api";
+import type { HoAgent, HoBrief, HoChat, HoModels, ModelPick, Peer, Queued } from "../../api";
 import type { Cue } from "../../companion/sunny";
 import { toast } from "../../components/Sheet";
-import { t } from "../../i18n";
+import { t, tError } from "../../i18n";
 import { forget, keep, last as lastRead, useKept, usePatient } from "../../keep";
 import { netBack } from "../../net";
-import { choicesOf, hoID, hoKey, isBusy, lastPick, outcome, peerKey, peerQuery, pickNow, pollDelay, samePeer, stateKind } from "./hochat";
+import { choicesOf, hoID, hoKey, isBusy, lastPick, moving, outcome, peerKey, peerQuery, pickNow, pollDelay, samePeer, stateKind } from "./hochat";
 import type { Choices } from "./hochat";
+import { hand } from "./outbox";
+import type { Posted } from "./outbox";
 
 // Hostower 那边的会话：useHoList 管会话列表和有哪些助手，useHoChat 管开着的这一个（或者正要开的新话题）、发送、停下、用什么模型。
 // 会话只在 Hostower，没有事件流：没答完时隔几秒问一次，页面看不见时不问，回到前台马上问。
@@ -28,6 +30,9 @@ function savedPick(k: string): ModelPick {
 // lostNote 是发出后去看别的了、结果没发出去时说的话：写的字放回了输入框，附件和“再试一次”的没有。
 export const lostNote = (why: string, retry: boolean, files: boolean) =>
   retry ? t("刚才那条没有发出去。{why}", { why }) : files ? t("刚才那条没有发出去，附件要重新加。{why}", { why }) : t("刚才那条没有发出去，已经放回输入框。{why}", { why });
+
+// QueueView 是只说排着的几条的回应。
+type QueueView = Pick<HoChat, "queue" | "held" | "held_text">;
 
 export type HoList = ReturnType<typeof useHoList>;
 export type Hostower = ReturnType<typeof useHoChat>;
@@ -160,7 +165,6 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   const spot = current === "new" ? `new ${fresh.map(peerKey).join("+")}` : current; // 和不同的人开新话题，出的错、正在发的那条各是各的
   const [got, setGot] = useState<HoChat | null>(null);
   const [failed, setFailed] = useState<{ at: string | null; text: string; read?: boolean } | null>(null); // read：是读会话时出的错，再读到就收起来
-  const [sending, setSending] = useState<{ at: string | null; text: string; n: number } | null>(null); // n 是发的时候已经有几轮
   const [stopping, setStopping] = useState(false);
   const [cue, setCue] = useState<{ c: Cue; n: number } | null>(null);
 
@@ -168,7 +172,8 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   const last = useRef<HoChat | null>(null); // 最后拿到的那一份，给定时器看
   const asked = useRef(0);
   const taken = useRef(0);
-  const again = useRef<(() => void) | null>(null); // 刚发出一条，从头开始问
+  const again = useRef<((now?: boolean) => void) | null>(null); // 刚发出一条，从头开始问；now 是马上问
+  const born = useRef(""); // 刚从这里开的新话题：网址晚一步才换成它的编号，那一下也算开着
   useEffect(() => {
     here.current = spot;
     setFailed(null);
@@ -178,6 +183,7 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   }, [spot]);
 
   // ---------- 开着的会话 ----------
+  // me 是第几次问的；发送、停下、撤回这些的结果用回来时的下一个号，还在路上的都不要了
   const take = useCallback(
     (me: number, c: HoChat) => {
       if (me < taken.current) return; // 后发的先回来了
@@ -197,7 +203,8 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
     const ctl = new AbortController();
     let timer = 0;
     let since = Date.now();
-    const busy = () => last.current?.id === id && isBusy(last.current);
+    const busy = () => last.current?.id === id && (isBusy(last.current) || moving(last.current));
+    const soon = () => (isBusy(last.current) ? pollDelay(Date.now() - since) : 1000); // 答完了、下一条马上就发
     const later = (ms: number) => {
       window.clearTimeout(timer);
       if (!ctl.signal.aborted && visible()) timer = window.setTimeout(ask, ms);
@@ -210,16 +217,17 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
         if (ctl.signal.aborted) return;
         take(me, d.chat);
         setFailed((x) => (x?.read ? null : x));
-        if (busy()) later(pollDelay(Date.now() - since));
+        if (busy()) later(soon());
       } catch (e) {
         if (ctl.signal.aborted) return;
         setFailed({ at: hoKey(id), text: (e as Error).message, read: true });
         if (busy()) later(5000);
       }
     };
-    again.current = () => {
+    again.current = (now) => {
       since = Date.now();
-      later(pollDelay(0));
+      if (now) void ask();
+      else if (busy()) later(soon());
     };
     if (last.current?.id !== id) void ask();
     else if (busy()) again.current(); // 刚发出第一条，内容已经有了
@@ -237,11 +245,12 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   }, [id, take]);
   // 离开以后不留着：再打开要重新读，别的地方可能又说了几句
   useEffect(() => {
+    if (id) born.current = ""; // 网址换过来了；以后再开新话题，不能还当成它
     if (id || current === "new") return;
     last.current = null;
     setGot(null);
   }, [id, current]);
-  const chat = got && got.id === id ? got : null;
+  const chat = got && (got.id === id || (current === "new" && got.id === born.current)) ? got : null;
 
   // ---------- 模型、思考强度、改文件 ----------
   const peers = chat ? chat.peers : id ? none : fresh;
@@ -266,41 +275,70 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   const write = canWrite && writeFor === key;
 
   // ---------- 发送和停下 ----------
-  // to 是群聊里只要哪几个回答
-  const send = async (text: string, to?: Peer[], retry = false): Promise<boolean> => {
+  // putQueue 换上只说了队伍的回应
+  const putQueue = (cid: string, q: QueueView) => {
+    const c = last.current;
+    if (c?.id !== cid) return;
+    take(++asked.current, { ...c, queue: q.queue, held: q.held, held_text: q.held_text });
+    again.current?.();
+  };
+  // give 把一条交出去，给发件箱用（见 outbox.ts）：模型、改不改文件都按点发送时的来。to 是群聊里只要哪几个回答；key 空的是新开话题。
+  const give = async (mid: string, key: string, text: string, to?: Peer[], retry = false): Promise<Posted> => {
     const from = spot;
-    const me = ++asked.current;
+    const cid = hoID(key);
+    const open_ = () => here.current === from || here.current === key;
     setFailed(null);
-    setSending({ at: from, text, n: chat?.turns.length ?? 0 });
     const p = { provider: pick.provider, model: pick.model, effort: pick.effort };
     try {
-      const d = await post<{ chat: HoChat; warning?: string }>("POST", "/hostower/chats", { ...(id ? { chat: id } : { agents: peers.map(peerQuery) }), text, write, provider: p.provider, model: p.model, effort: p.effort, ...(to && { to: to.map(peerQuery) }) });
+      const d = await hand(() =>
+        post<{ chat?: HoChat; warning?: string } & QueueView>("POST", "/hostower/chats", { id: mid, ...(cid ? { chat: cid } : { agents: peers.map(peerQuery) }), text, write, provider: p.provider, model: p.model, effort: p.effort, ...(to && { to: to.map(peerQuery) }), ...(retry && { first: true }) }),
+      );
       if (d.warning) toast.error(d.warning);
       loadList();
-      if (here.current !== from) return true; // 等的时候已经去看别的了
-      take(me, d.chat);
-      if (id) return again.current?.(), true;
-      setPicks((x) => ({ ...x, [d.chat.id]: p }));
-      if (write) setWriteFor(d.chat.id);
-      open(hoKey(d.chat.id));
-      return true;
+      const at = d.chat ? hoKey(d.chat.id) : key;
+      if (!open_()) return { key: at, shown: true }; // 等的时候已经去看别的了
+      if (!d.chat) {
+        putQueue(cid!, d);
+        return { key: at, shown: true };
+      }
+      if (!cid) {
+        born.current = d.chat.id;
+        setPicks((x) => ({ ...x, [d.chat!.id]: p }));
+        if (write) setWriteFor(d.chat.id);
+      }
+      take(++asked.current, d.chat);
+      if (cid) again.current?.();
+      else open(at);
+      return { key: at, shown: true };
     } catch (e) {
-      if (here.current !== from) return toast.error(lostNote((e as Error).message, retry, false)), false; // 出的错写在那个会话里，现在看不到
-      setFailed({ at: from, text: (e as Error).message });
+      if (!open_()) return toast.error(lostNote((e as Error).message, retry, false)), null; // 出的错写在那个会话里，现在看不到
+      setFailed({ at: here.current ?? null, text: (e as Error).message });
       setCue({ c: "failed", n: Date.now() });
-      again.current?.(); // 可能其实发出去了，或者别处正在问：再读一次
-      return false;
-    } finally {
-      setSending((x) => (x?.at === from ? null : x));
+      again.current?.(true); // 可能其实发出去了，或者别处正在问：再读一次
+      return null;
+    }
+  };
+  // 撤回、接着发
+  const line = async (method: "POST" | "DELETE", path: string) => {
+    if (!id) return;
+    try {
+      const d = await post<QueueView & { item?: Queued }>(method, `/hostower/chats/${encodeURIComponent(id)}/queue/${path}`);
+      putQueue(id, d);
+      return d.item;
+    } catch (e) {
+      again.current?.(true); // 多半是刚好发出去了
+      throw e;
     }
   };
   const stop = async () => {
     if (!id) return;
-    const me = ++asked.current;
     setStopping(true);
     try {
       const d = await post<{ chat: HoChat }>("POST", `/hostower/chats/${encodeURIComponent(id)}/stop`);
-      if (here.current === spot) take(me, d.chat);
+      if (here.current === spot) {
+        take(++asked.current, d.chat);
+        again.current?.();
+      }
     } catch (e) {
       setFailed({ at: spot, text: (e as Error).message });
     } finally {
@@ -309,8 +347,6 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   };
 
   const running = isBusy(chat);
-  // 发送还没回来时重新读过（换走再换回来、切到后台再回来）：会话里已经有这一条，就不再画一遍
-  const inIt = !!sending && !!chat?.turns.slice(sending.n).some((x) => !x.auto && x.text.trim() === sending.text.trim());
   // renamed：给开着的会话改好名了
   const renamed = (title: string) => {
     setGot((c) => (c && c.id === id ? { ...c, title } : c));
@@ -331,12 +367,15 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
     write,
     setWrite: (v: boolean) => setWriteFor(v ? key : ""),
     error: failed && failed.at === spot ? failed.text : null,
-    sending: sending && sending.at === spot && !inIt ? sending.text : null,
     running,
+    moving: moving(chat),
+    held: chat?.held ? (chat.held_text ? tError(chat.held, chat.held_text) : chat.held) : undefined,
     asking: !!chat?.turns.at(-1)?.replies.some((r) => stateKind(r.state) === "wait"),
     stopping,
     cue,
-    send,
+    give,
+    withdraw: (q: string) => line("DELETE", encodeURIComponent(q)),
+    resume: () => line("POST", "go"),
     stop,
   };
 }

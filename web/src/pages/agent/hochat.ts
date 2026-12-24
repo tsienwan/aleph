@@ -38,6 +38,9 @@ export function outcome(c: HoChat): "done" | "failed" | "stopped" {
 // 没答完时多久问一次：一开始勤一点，超过一分钟就放慢。
 export const pollDelay = (waited: number) => (waited < 60_000 ? 2500 : 5000);
 
+// moving 报告后面还有排着的、会自己接着发：上一条答完到下一条发出去之间也要接着问。
+export const moving = (c: HoChat | null) => !!c?.queue?.length && !c.held;
+
 // ---------- 是和谁聊的 ----------
 
 // 会话按“和谁聊”归：直接连着的写种类（hermes），它里面的智能体写 hermes#编号，经 Hostower 的写 peerKey，几个一起聊的是一个群。

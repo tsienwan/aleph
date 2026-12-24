@@ -448,6 +448,9 @@ export interface HoChat {
   waiting: { id: string; level: string; expiresAt?: string; approve_url?: string }[];
   mine: boolean; // 没答完的那条是从 Aleph 发的，可以停
   url?: string;
+  queue?: Queued[]; // Aleph 替它排着的几条
+  held?: string; // 排着的为什么停着：Held 里的，或者一个错误代码
+  held_text?: string;
 }
 
 // Made 是 Agent 在回答里交给你的一个文件；file 有值时已经取来了。
@@ -460,6 +463,7 @@ export interface Made {
 }
 
 export interface ChatMessage {
+  id?: string; // 自己发的这一条的编号，发的时候起的
   role: "user" | "assistant";
   text: string;
   think?: string;
@@ -471,6 +475,18 @@ export interface ChatMessage {
   draft?: "xiaohongshu" | "douyin" | "other"; // 这一条要 Agent 写成哪个平台的发布草稿
   at: number;
 }
+
+// Queued 是排着队的一条：它还在回答时发的，答完接着发。told 是已经用“现在就说”告诉它了。
+export interface Queued {
+  id: string;
+  text: string;
+  files?: Attachment[];
+  draft?: ChatMessage["draft"];
+  told?: boolean;
+}
+
+// Held 是队伍为什么停着：上一条没做成、Aleph 重启过、那个 Agent 没连着、同时在回答的太多（有空位会自己接着发）。
+export type Held = "failed" | "restart" | "off" | "busy";
 
 // AgentKind 是能聊天的 Agent。
 export type AgentKind = "hermes" | "openclaw" | "codex";
@@ -538,6 +554,16 @@ export interface Chat {
   updated: number;
   model?: ModelPick;
   messages: ChatMessage[];
+  queue?: Queued[];
+  held?: Held; // 读回来时放在外面，页面收进来一起用
+}
+
+// ChatView 是读一个会话的回应：run 是正在回答的那一轮；rev 越大越新，先问的后回来时靠它认。
+export interface ChatView {
+  chat: Chat;
+  run: string;
+  held?: Held;
+  rev: number;
 }
 
 // RunView 是一轮正在进行的回答，事件流每次推来整个的样子。

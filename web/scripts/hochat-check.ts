@@ -1,5 +1,5 @@
 // 会话页里那些纯函数的检查：构建时用 Node 直接跑。
-import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind } from "../src/pages/agent/hochat.ts";
+import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind } from "../src/pages/agent/hochat.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -21,6 +21,7 @@ const chat = (...turns: { s: string[]; model?: string; summary?: boolean }[]) =>
 eq("还有一个没答完", [isBusy(chat({ s: ["ok"] }, { s: ["ok", "running"] })), isBusy(chat({ s: ["ok", "failed"] })), isBusy(null)], [true, false, false]);
 eq("最后一条的结果", [["ok", "ok"], ["ok", "failed"], ["ok", "denied"], []].map((s) => outcome(chat({ s: ["failed"] }, { s }))), ["done", "failed", "stopped", "stopped"]);
 eq("沿用上一条的模型，汇总不算", lastPick(chat({ s: ["ok"], model: "a" }, { s: ["ok"], model: "b", summary: true })).model, "a");
+eq("后面还有会自己接着发的", [{ queue: [1] }, { queue: [1], held: "failed" }, { queue: [] }, {}].map((x) => moving(x as never)), [true, false, false, false]);
 eq("一分钟以后放慢", [0, 59_999, 60_000].map(pollDelay), [2500, 2500, 5000]);
 
 const names = [{ host: "a", kind: "hermes", own: true }, { host: "a", kind: "hermes", profile: "x", own: true }, { host: "b", kind: "hermes" }, { host: "b", kind: "codex" }] as never;

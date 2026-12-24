@@ -117,7 +117,15 @@ function keepDraft(id: string, text: string) {
 }
 
 // 没发出去的那条怎么放回现在开着的输入框：等的时候可能离开过这一页，再回来已经是另一个框了
-let takeBack: ((id: string, text: string) => boolean) | null = null;
+let takeBack: ((id: string, text: string, files: Upload[]) => boolean) | null = null;
+
+// 放回输入框，里面已经写着的接在后面；没开着那个话题就存成它的草稿（附件要重新加）
+function giveBack(id: string, text: string, files: Upload[]) {
+  if (!takeBack?.(id, text, files)) keepDraft(id, [text, drafts()[id] ?? ""].filter((x) => x.trim()).join("\n\n"));
+}
+
+// putBack 把撤回的那条放回输入框。
+export const putBack = (id: string, text: string, files: Attachment[] = []) => giveBack(id, text, files.map((f) => ({ key: `${f.id}-${Date.now()}`, name: f.name, size: f.size, progress: 1, file: f })));
 
 export function Composer({
   id,
@@ -151,7 +159,7 @@ export function Composer({
   pick: ModelPick;
   options: ModelOptions | null;
   onPick: (p: ModelPick) => void;
-  onSend: (text: string, files: Attachment[]) => Promise<boolean>;
+  onSend: (text: string, files: Attachment[]) => Promise<string>; // 空的是发出去了，不然是该放回哪个话题的输入框
   onStop?: () => void; // 没有就是这一条不能在这里停
   seed?: { text: string; n: number } | null; // 点了空对话里的建议：把这句话放进输入框
   draft: Platform | ""; // 要 Agent 写成哪个平台的发布草稿
@@ -159,7 +167,6 @@ export function Composer({
   stage?: ReactNode; // 站在输入框上沿的小葵（关掉时没有）
 }) {
   const [text, setText] = useState(() => [takeHandoff(), drafts()[id]].filter(Boolean).join("\n\n"));
-  const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [drag, setDrag] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -195,9 +202,10 @@ export function Composer({
   }, [text, id]);
   useEffect(() => () => keepDraft(at.current, latest.current), []);
   useEffect(() => {
-    takeBack = (id, was) => {
+    takeBack = (id, was, files) => {
       if (at.current !== id) return false;
       setText((now) => [was, now].filter((x) => x.trim()).join("\n\n"));
+      setUploads((now) => [...files, ...now]);
       return true;
     };
     return () => {
@@ -241,22 +249,16 @@ export function Composer({
   const ready = away ? [] : uploads.filter((u) => u.file).map((u) => u.file as Attachment);
   const chars = away ? length(text.trim()) : 0;
   const over = chars > MAX_TEXT;
-  const canSend = (!!text.trim() || ready.length > 0) && !loading && !busy && !running && !over && !wait;
+  const canSend = (!!text.trim() || ready.length > 0) && !loading && !over && !wait;
 
+  // 发出去就清空，接着写下一句：它还在回答、上一条还没交到，都照样能发。没发出去再放回来，等的时候又写了的接在后面
   const submit = async () => {
     if (!canSend) return;
     haptic("tap");
-    setBusy(true);
-    const from = id;
-    const was = { text, uploads };
-    // 发出去就清空，接着写下一句；没发出去再放回来，等的时候又写了的接在后面。没开着这个话题就存成它的草稿
     setText("");
     setUploads([]);
-    if (!(await onSend(text.trim(), ready))) {
-      if (takeBack?.(from, was.text)) setUploads((now) => [...was.uploads, ...now]);
-      else keepDraft(from, [was.text, drafts()[from] ?? ""].filter((x) => x.trim()).join("\n\n"));
-    }
-    setBusy(false);
+    const back = await onSend(text.trim(), ready);
+    if (back) giveBack(back, text, uploads);
   };
 
   // 点名：光标前面是“@几个字”时列出成员
@@ -512,15 +514,14 @@ export function Composer({
             {chars} / {MAX_TEXT}
           </span>
         )}
-        {running && onStop ? (
+        {running && onStop && (
           <button type="button" className="composer-btn composer-stop" disabled={stopping} aria-label={t("停下")} title={t("停下")} onClick={onStop}>
             <Square size={13} fill="currentColor" aria-hidden />
           </button>
-        ) : (
-          <button type="submit" className="composer-btn" disabled={!canSend} aria-label={t("发送")} title={t("发送")}>
-            <ArrowUp size={18} aria-hidden />
-          </button>
         )}
+        <button type="submit" className="composer-btn" disabled={!canSend} aria-label={t("发送")} title={t("发送")}>
+          <ArrowUp size={18} aria-hidden />
+        </button>
       </div>
     </form>
   );

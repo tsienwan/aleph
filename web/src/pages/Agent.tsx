@@ -2,7 +2,7 @@ import { MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { get, send, useBoot } from "../api";
-import type { AgentKind, Attachment, Bot, BotJob, Chat, ChatMessage, ChatSummary, HoReply, HoTurn, ModelOptions, ModelPick, Peer } from "../api";
+import type { AgentKind, Attachment, Bot, BotJob, Chat, ChatMessage, ChatSummary, ChatView, HoReply, HoTurn, ModelOptions, ModelPick, Peer, Queued } from "../api";
 import { Companion } from "../companion/Companion";
 import { ctl } from "../companion/ctl";
 import { usePref } from "../companion/prefs";
@@ -20,22 +20,26 @@ import { t } from "../i18n";
 import { useKept, useLastKnown, usePatient } from "../keep";
 import { backForm, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
-import { Composer, Welcome } from "./agent/Composer";
+import { Composer, Welcome, putBack } from "./agent/Composer";
 import { GroupSheet, LibrarySheet, ProfileSheet, useLibrary } from "./agent/Extras";
 import { FindBar } from "./agent/FindBar";
 import type { FindIn } from "./agent/FindBar";
-import { botKey, hoID, keyOf, leadKey, mentioned, peerKey, samePeer } from "./agent/hochat";
+import { botKey, hoID, hoKey, keyOf, leadKey, mentioned, peerKey, samePeer } from "./agent/hochat";
 import { HostowerThread } from "./agent/HostowerThread";
 import { HostowerTools } from "./agent/HostowerTools";
 import { MadeSlot, useMade } from "./agent/Made";
 import { Answer, ApprovalCard, Bubble, QuestionCard, Speaker, UserMsg, confirmOf } from "./agent/Messages";
 import { botNow, ownBots, peerName, tellApart } from "./agent/names";
 import { NewBot } from "./agent/NewBot";
+import { hand, useOutbox } from "./agent/outbox";
+import type { Out, Posted } from "./agent/outbox";
 import { groupOf, newGroup, peopleOf, stampOf, useUnread, whereOf } from "./agent/people";
 import type { Person } from "./agent/people";
 import { PeopleList } from "./agent/PeopleList";
 import type { Hit } from "./agent/PeopleList";
 import { PeerFace, faceOf } from "./agent/PersonFace";
+import { Queue } from "./agent/Queue";
+import type { Waiting } from "./agent/Queue";
 import { TalkHead, merged } from "./agent/TalkHead";
 import { lostNote, useHoChat, useHoList } from "./agent/useHostower";
 import { useRun } from "./agent/useRun";
@@ -48,6 +52,11 @@ import { useRun } from "./agent/useRun";
 
 const NOBODY: Peer[] = [];
 const NO_ONE: Person[] = [];
+const NO_LINE: Queued[] = [];
+const JUST_ON = { text: "" }; // 刚开始的一轮，还什么都没有
+type Shown = { chat: Chat | null; run: string };
+const NOTHING: Shown = { chat: null, run: "" };
+const has = (c: Chat, id: string) => c.messages.some((m) => m.id === id) || !!c.queue?.some((q) => q.id === id);
 // 选过的模型、能选的模型都按“和谁聊”分开记：Hermes 里的每个智能体各记各的
 const slotOf = (a: AgentKind, b?: Bot) => (b ? `${a}.${b.profile}` : a);
 const pickKey = (a: string) => (a === "hermes" ? "aleph.chat.model" : `aleph.chat.model.${a}`);
@@ -65,9 +74,12 @@ export default function Agent() {
   const [params, setParams] = useSearchParams();
   const current = params.get("c");
   const [list, setList, listed] = useKept<ChatSummary[] | null>("chats", null);
-  const [got, setChat] = useState<Chat | null>(null); // 最后读回来的会话和它正在跑的那一轮；页面上用的是下面的 chat、runID
-  const [gotRun, setRunID] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ text: string; files: Attachment[]; draft: Platform | "" } | null>(null); // 刚发出、还没出现在记录里的那条
+  // 最后读回来的会话和它正在跑的那一轮；页面上用的是下面的 chat、runID。两样总是一起换，答完接着开始下一条时画面才不会空一下
+  const [{ chat: got, run: gotRun }, show] = useState<Shown>(NOTHING);
+  const now = useRef(NOTHING); // 和上面的一样，只是改完马上就能读到：发出去回来时要看手上的是哪一份
+  const setView = useCallback((fn: (v: Shown) => Shown) => show((now.current = fn(now.current))), []);
+  const setChat = useCallback((fn: (c: Chat | null) => Chat | null) => setView((v) => ({ ...v, chat: fn(v.chat) })), [setView]);
+  const { outs, post, seen } = useOutbox(); // 刚发出、还没出现在记录里的那几条
   const [error, setError] = useState<string | null>(null);
   const { hermes, openclaw, codex, hostower_chats } = boot?.services ?? {};
   const own = useMemo(() => [hermes && "hermes", openclaw && "openclaw", codex && "codex"].filter((x): x is AgentKind => !!x), [hermes, openclaw, codex]);
@@ -97,9 +109,7 @@ export default function Agent() {
   const born = useRef(""); // 刚从这里发出去的新话题
   // 只认现在开着的这个：换了话题，上一个的内容就不再画。刚发出第一条时，网址晚一步才换成它的编号，那一下也算
   const chat = got && (got.id === current || (current === "new" && got.id === born.current)) ? got : null;
-  const held = useRef(got); // 发出去回来时，看手上的还是不是发之前那一份
-  held.current = got;
-  const runID = chat && gotRun;
+  const runID = (chat && gotRun) || null;
   const hs = useHoChat(hl, current, far, (key) => {
     born.current = key;
     setParams({ c: key }, { replace: true });
@@ -164,25 +174,35 @@ export default function Agent() {
     );
   }, [setList]);
 
-  const owed = useRef(""); // 刚发了一条、发完还没读到的话题
-  const loadChat = useCallback((id: string) => {
-    get<{ chat: Chat; run: string }>(`/chats/${encodeURIComponent(id)}`).then(
-      (d) => {
-        if (here.current !== id) return; // 等的时候已经去看别的了
-        owed.current = "";
-        setError(null);
-        setChat(d.chat);
-        setRunID(d.run || null);
-        setPending(null);
-      },
-      (e: Error) => {
-        if (here.current !== id) return;
-        setError(e.message);
-        if (owed.current !== id) return setPending(null);
-        window.setTimeout(() => owed.current === id && here.current === id && loadChat(id), 4000); // 刚发的那条已经收下了：留着，过几秒再读
-      },
-    );
-  }, []);
+  const owed = useRef(""); // 有新的还没读到的话题：刚发了一条，或者刚答完一轮
+  const revs = useRef(new Map<string, number>()); // 每个话题最新见过第几版：同时问了几次，旧的后回来就不要
+  const take = useCallback(
+    ({ chat, run, held, rev }: ChatView) => {
+      if (here.current !== chat.id && born.current !== chat.id) return; // 等的时候已经去看别的了
+      if (rev < (revs.current.get(chat.id) ?? 0)) return;
+      revs.current.set(chat.id, rev);
+      owed.current = "";
+      setView(() => ({ chat: { ...chat, held }, run }));
+      seen((o) => o.at === chat.id && (o.sent || has(chat, o.id)));
+    },
+    [seen, setView],
+  );
+  const loadChat = useCallback(
+    (id: string) => {
+      get<ChatView>(`/chats/${encodeURIComponent(id)}`).then(
+        (d) => {
+          if (here.current === id) setError(null);
+          take(d);
+        },
+        (e: Error) => {
+          if (here.current !== id) return;
+          setError(e.message);
+          if (owed.current === id) window.setTimeout(() => owed.current === id && here.current === id && loadChat(id), 4000); // 过几秒再读，画着的先留着
+        },
+      );
+    },
+    [take],
+  );
 
   useEffect(() => {
     if (connected) loadList();
@@ -213,14 +233,8 @@ export default function Agent() {
     if (born.current !== current) {
       born.current = ""; // 只在刚发出去那一下有用：以后再回到它就是普通的换话题
       setDraft(""); // 新话题发出第一条后换到它的编号：不算换话题，草稿开关不复位
-      setPending(null);
     }
-    if (!current || current === "new" || hoID(current)) {
-      setChat(null);
-      setRunID(null);
-      setPending(null);
-      return;
-    }
+    if (!current || current === "new" || hoID(current)) return setView(() => NOTHING);
     if (chat?.id !== current) loadChat(current);
     // 只在换会话时读；同一个会话的更新由回答结束时触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -243,9 +257,16 @@ export default function Agent() {
   const [talking, setTalking] = useState(false); // 最近一小会儿里回答的字还在往外冒
 
   const [run, linkDown] = useRun(runID, () => {
-    if (current && current !== "new") loadChat(current);
+    if (chat) loadChat((owed.current = chat.id));
     loadList();
   });
+  // 同时在回答的太多、排着的在等空位：后端有空了自己接着发，这里隔几秒看一眼
+  const parked = chat?.held === "busy" ? chat.id : "";
+  useEffect(() => {
+    if (!parked) return;
+    const timer = window.setInterval(() => document.visibilityState === "visible" && loadChat(parked), 3000);
+    return () => window.clearInterval(timer);
+  }, [parked, loadChat]);
 
   // 第一轮答完以后 Agent 会另外起一个标题，过几秒才到：标题还是第一条消息时，隔一会儿再看几次。
   const awaitTitle = !!chat && !chat.title_by && !runID && chat.messages.filter((x) => x.role === "assistant").length === 1 && chat.messages.some((x) => x.role === "assistant" && x.state === "completed");
@@ -294,8 +315,8 @@ export default function Agent() {
   }, []);
   useEffect(() => {
     // 会话列表不滚；iPhone 从主屏幕打开时页面总比 innerHeight 高一截，没有内容也硬滚会让画面和点按的位置错开
-    if (near.current && (chat || pending || run || hs.chat || hs.sending !== null)) window.scrollTo({ top: document.documentElement.scrollHeight });
-  }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, run?.question, pending, hs.chat, hs.sending]);
+    if (near.current && (chat || outs.length || run || hs.chat)) window.scrollTo({ top: document.documentElement.scrollHeight });
+  }, [chat, run?.text, run?.think, run?.tools.length, run?.approval, run?.question, outs, hs.chat]);
 
   // 回答里的图片、文件取来以后会变高：本来在底部就跟着往下滚
   const grow = useCallback(() => {
@@ -393,64 +414,72 @@ export default function Agent() {
     return i > 0 ? { host: make!.slice(0, i), kind: "hermes", profile: make!.slice(i + 1) } : null;
   }, [make]);
 
-  // retry 是没做成的那条再发一次：不是从输入框来的，没发出去也不放回输入框
-  const sendText = async (text: string, files: Attachment[], as: Platform | "" = draft, retry = false) => {
+  // sendText 把一条交给发件箱，一条一条地发。retry 是没做成的那条再发一次：不是从输入框来的，没发出去也不放回输入框
+  const sendText = (text: string, files: Attachment[], as: Platform | "" = draft, retry = false): Promise<string> => {
     const from = spot;
-    const was = held.current;
+    if (!from) return Promise.resolve("");
     setError(null);
-    setPending({ text, files, draft: as });
     near.current = true;
-    const mine: ChatMessage = { role: "user", text, files, at: 0, draft: as || undefined };
-    try {
-      const r = await send<{ chat: string; run: string }>("POST", "/chats/send", {
-        chat: current && current !== "new" ? current : "",
-        agent,
-        bot,
-        text,
-        files: files.map((f) => f.id),
-        model: pick,
-        draft: as,
-      });
-      if (here.current !== from) return loadList(), true; // 等的时候已经去看别的了
-      loadList();
-      if (r.chat !== current) {
-        setChat({ id: r.chat, agent, bot, title: text || files[0]?.name || "", created: 0, updated: 0, model: pick, messages: [mine] });
-        born.current = r.chat;
-        setParams({ c: r.chat }, { replace: true });
-      } else if (was?.id === r.chat && held.current === was) {
-        setChat({ ...was, messages: [...was.messages, mine] });
-      } else {
-        // 会话还没读到，或者等的时候重新读过（里面可能已经有这一条）：再读一次，正在跑的那一轮跟着回来
-        owed.current = r.chat;
-        loadChat(r.chat);
-        return true;
+    const open = (key: string) => here.current === from || here.current === key;
+    const mine: ChatMessage = { role: "user", text, files, at: Math.floor(Date.now() / 1000), draft: as || undefined };
+    // key 空的是新话题的第一条
+    const give = async (id: string, key: string): Promise<Posted> => {
+      try {
+        const r = await hand(() =>
+          send<{ chat: string; run: string; queued: boolean; rev: number }>("POST", "/chats/send", {
+            id,
+            chat: key,
+            agent,
+            bot,
+            text,
+            files: files.map((f) => f.id),
+            model: pick,
+            draft: as,
+            first: retry,
+          }),
+        );
+        loadList();
+        if (!open(key)) return { key: r.chat, shown: true }; // 等的时候已经去看别的了
+        if (!key) {
+          born.current = r.chat;
+          revs.current.set(r.chat, r.rev);
+          setView(() => ({ chat: { id: r.chat, agent, bot, title: text || files[0]?.name || "", created: 0, updated: 0, model: pick, messages: [{ ...mine, id }] }, run: r.run }));
+          setParams({ c: r.chat }, { replace: true });
+          return { key: r.chat, shown: true };
+        }
+        // 接得上手上这一份的，直接画上；接不上的（中间又答完了一轮、停着的队伍接着发了）等会话读回来，这一条先照样画着
+        revs.current.set(key, r.rev);
+        const { chat: c, run } = now.current;
+        const mineNow = c?.id === key && !has(c, id);
+        if (mineNow && !r.queued && !run) setView(() => ({ chat: { ...c, messages: [...c.messages, { ...mine, id }] }, run: r.run }));
+        else if (mineNow && r.queued && run && run === r.run && !retry) setView(() => ({ run, chat: { ...c, queue: [...(c.queue ?? []), { id, text, files, draft: as || undefined }] } }));
+        else {
+          loadChat((owed.current = key));
+          return { key, shown: false };
+        }
+        return { key, shown: true };
+      } catch (e) {
+        if (!open(key)) return toast.error(lostNote((e as Error).message, retry, files.length > 0)), null;
+        setError((e as Error).message);
+        setCue({ c: "failed", n: Date.now() });
+        return null;
       }
-      setPending(null);
-      setRunID(r.run);
-      return true;
-    } catch (e) {
-      if (here.current !== from) return toast.error(lostNote((e as Error).message, retry, files.length > 0)), false;
-      setPending(null);
-      setError((e as Error).message);
-      setCue({ c: "failed", n: Date.now() });
-      return false;
-    }
+    };
+    return post({ at: from, text, files, draft: as, n: 0 }, give).then((back) => (retry ? "" : back));
   };
 
   // 群聊里能点名的人；点了谁就只有谁回答
   const members = useMemo(() => (group && viaHo ? person.peers.map((x) => ({ key: peerKey(x), label: [peerName(x, hl.agents), tellApart(x, person.peers, hl.agents)].filter(Boolean).join("·"), peer: x, face: <PeerFace kind={x.kind} bot={faceOf(x, hl.agents)} size={26} /> })) : undefined), [group, viaHo, person, hl.agents]);
-  const sendHo = (text: string) => {
+  const sendHo = (text: string, to?: Peer[], retry = false): Promise<string> => {
+    if (!spot) return Promise.resolve("");
     near.current = true;
-    return hs.send(text, members && mentioned(text, members)?.map((m) => m.peer));
+    return post({ at: spot, text, files: [], draft: "", n: hs.chat?.turns.length ?? 0 }, (id, key) => hs.give(id, key, text, to, retry)).then((back) => (retry ? "" : back));
   };
   // 没做成的那条再发一次
   const again = useRef({ mine: (_: ChatMessage) => {}, far: (_: HoTurn, __: HoReply) => {} });
   again.current = {
     mine: (m) => void sendText(m.text, m.files ?? [], m.draft ?? "", true),
-    far: (x, r) => {
-      near.current = true;
-      void hs.send(x.text, group ? [{ host: r.host, kind: r.kind, profile: r.profile }] : undefined, true);
-    },
+    far: (x, r) => void sendHo(x.text, group ? [{ host: r.host, kind: r.kind, profile: r.profile }] : undefined, true),
   };
   const retryFar = useCallback((x: HoTurn, r: HoReply) => again.current.far(x, r), []);
 
@@ -461,6 +490,37 @@ export default function Agent() {
       await send("POST", `/chats/runs/${encodeURIComponent(runID)}/stop`);
     } catch (e) {
       setError((e as Error).message);
+    }
+  };
+
+  // ---------- 排着队的几条 ----------
+  const lined = async (method: "POST" | "DELETE", path: string) => {
+    const id = chat?.id ?? "";
+    try {
+      const d = await send<ChatView & { item?: Queued }>(method, `/chats/${encodeURIComponent(id)}/queue/${path}`);
+      setError(null);
+      take(d);
+      return d.item;
+    } catch (e) {
+      loadChat(id); // 多半是刚好答完、已经发出去了
+      throw e;
+    }
+  };
+  // 撤回的放回输入框，附件和草稿的开关也放回去
+  const withdraw = async (q: Waiting) => {
+    const from = spot;
+    const it = viaHo ? await hs.withdraw(q.id) : await lined("DELETE", encodeURIComponent(q.id));
+    if (!it || !from) return;
+    putBack(from, it.text, it.files);
+    if (it.draft && here.current === from) setDraft(it.draft);
+  };
+  const [deaf, setDeaf] = useState(false); // 这个 Hermes 太旧，不能中途插话：试过一次就不再放这个按钮
+  const tell = async (q: Waiting) => {
+    try {
+      await lined("POST", `${encodeURIComponent(q.id)}/tell`);
+    } catch (e) {
+      if ((e as { code?: string }).code === "steer_unsupported") setDeaf(true);
+      throw e;
     }
   };
 
@@ -514,9 +574,15 @@ export default function Agent() {
   const inChat = !!current || !!make;
   const running = !!runID && (!run || run.state === "running");
   const messages = chat?.messages;
-  const opening = !!current && current !== "new" && (hs.id ? !hs.chat : chat?.id !== current && !pending); // 点开了一个话题，内容还没取回来
+  // 还没出现在会话里的几条。前面没有别的时，第一条就是正在发的那条，其余的排在它后面
+  const fresher = (o: Out) => (viaHo ? !hs.chat?.queue?.some((q) => q.id === o.id) && !hs.chat?.turns.slice(o.n).some((x) => !x.auto && x.text.trim() === o.text) : !chat || !has(chat, o.id));
+  const mine = outs.filter((o) => (o.at === spot || o.at === (chat?.id ?? (hs.chat ? hoKey(hs.chat.id) : ""))) && fresher(o));
+  const line = (viaHo ? hs.chat?.queue : chat?.queue) ?? NO_LINE;
+  const going = running || hs.running || line.length > 0;
+  const first = going ? undefined : mine[0];
+  const opening = !!current && current !== "new" && (hs.id ? !hs.chat : chat?.id !== current && !mine.length); // 点开了一个话题，内容还没取回来
   const nobody = current === "new" && !person; // 只接了 Hostower，那边又没有登记助手；或者名单还没读到
-  const fresh = !!current && !opening && !nobody && !hs.id && !messages?.length && !pending && !run && hs.sending === null;
+  const fresh = !!current && !opening && !nobody && !hs.id && !messages?.length && !mine.length && !run && !hs.chat;
   const off = !!person && !person.gone && !person.online && viaHo;
   const mute = nobody || !!person?.gone || (off && !hs.running) || (!!hs.id && !hs.chat && !!hs.error); // 没人能聊，或者这个话题打不开：不放一个用不了的输入框
   const twins = person?.agent && !person.bot && !person.peers.length ? (hl.agents ?? []).filter((a) => a.kind === person.agent && !a.own && !a.profile) : [];
@@ -545,7 +611,7 @@ export default function Agent() {
   );
   // 小葵的持续状态：等你批准 > 工具在跑 > 在出字 > 在想（刚发出、还没有任何输出）
   const live = run && run.state === "running" ? run : null;
-  const mood: Mood = live && linkDown ? "wait" : live?.approval || live?.question ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : pending || live ? "think" : hs.asking ? "ask" : hs.running || hs.sending !== null ? "think" : "idle";
+  const mood: Mood = live && linkDown ? "wait" : live?.approval || live?.question ? "ask" : live?.stopping ? "idle" : live?.tools.some((x) => !x.done) ? "tool" : live && talking ? "talk" : first || running ? "think" : hs.asking ? "ask" : hs.running || hs.moving ? "think" : "idle";
   const problem = error ?? hs.error;
 
   if (boot && !connected)
@@ -555,6 +621,19 @@ export default function Agent() {
       </div>
     );
 
+  const queue = (
+    <>
+      {first && <UserMsg key={first.id} text={first.text} files={first.files} draft={first.draft || undefined} sending />}
+      <Queue
+        items={line}
+        sending={mine.filter((o) => o !== first).map((o) => ({ ...o, draft: o.draft || undefined }))}
+        held={viaHo ? hs.held : chat?.held}
+        onBack={withdraw}
+        onTell={!viaHo && agent === "hermes" && !deaf ? tell : undefined}
+        onGo={async () => void (viaHo ? await hs.resume() : await lined("POST", "go"))}
+      />
+    </>
+  );
   const noOne = <p className="ho-nobody">{hl.agents ? t("Hostower 里还没有能选的助手。先到它的“助手 → 团队”里登记一个。") : `${t("没读到 Hostower 上有哪些助手。")}${hl.trouble ?? ""}`}</p>;
   const talk = !!current && (
     <>
@@ -564,7 +643,7 @@ export default function Agent() {
         now={current}
         title={fixed ? chat.title : (hs.chat?.title ?? person?.topics.find((x) => x.id === current)?.title ?? "")}
         url={hs.chat?.url}
-        busy={running || hs.running || !!pending || hs.sending !== null}
+        busy={running || hs.running || hs.moving || !!first}
         files={files?.reduce((n, x) => n + x.mine.length + x.far.length, 0) ?? 0}
         unread={unread}
         names={hl.names}
@@ -585,16 +664,18 @@ export default function Agent() {
         {fresh && person && !mute && <Welcome p={person} lone={hl.leadSet === false} onPick={(text) => setSeed({ text, n: Date.now() })} />}
         {nobody && ready && noOne}
         <MadeSlot.Provider value={madeSlot}>
-          <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar} />
+          <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar}>
+            {viaHo && queue}
+          </HostowerThread>
           <Speaker.Provider value={speaker}>
             <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
-            {pending && <UserMsg text={pending.text} files={pending.files} draft={pending.draft || undefined} sending />}
-            {/* 答完了、会话还没重新读回来：先留着最后的样子，免得闪一下空白 */}
-            {run && (
+            {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
+            {(run || running) && (
               <DraftSlot.Provider value={slotLive}>
-                <Answer m={run} live={!!live} waiting={!!live?.approval || !!live?.question} />
+                <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
               </DraftSlot.Provider>
             )}
+            {!viaHo && queue}
           </Speaker.Provider>
         </MadeSlot.Provider>
         {live && <ApprovalCard key={live.approval?.id} run={live} onError={setError} grow={grow} />}
@@ -609,7 +690,7 @@ export default function Agent() {
       <div className="talk-foot" aria-hidden />
       {!mute ? (
         <Composer
-          id={current === "new" ? `new:${person?.key ?? ""}` : current}
+          id={spot ?? current}
           born={born.current}
           hint={group ? t("发到群里，输入 @ 点名") : person ? t("给 {name} 发消息", { name: person.name }) : t("给 Agent 发消息")}
           running={hs.id ? hs.running : running}
@@ -621,12 +702,12 @@ export default function Agent() {
           pick={pick}
           options={options}
           onPick={setPick}
-          onSend={viaHo ? sendHo : sendText}
+          onSend={viaHo ? (text) => sendHo(text, members && mentioned(text, members)?.map((m) => m.peer)) : sendText}
           onStop={hs.id ? (hs.chat?.mine ? hs.stop : undefined) : stop}
           seed={seed}
           draft={draft}
           onDraft={setDraft}
-          stage={sunnyOn ? <Companion mood={mood} cue={cue} tool={live?.tools.findLast((x) => !x.done)?.tool} ctx={{ idle: !pending && !runID && !hs.running && hs.sending === null && !linkDown && !problem && (fresh || !!chat || !!hs.chat), fresh, runId: runID ?? (hs.running && hs.chat ? `${hs.chat.id}#${hs.chat.turns.length}` : null) }} /> : undefined}
+          stage={sunnyOn ? <Companion mood={mood} cue={cue} tool={live?.tools.findLast((x) => !x.done)?.tool} ctx={{ idle: !first && !runID && !hs.running && !hs.moving && !linkDown && !problem && (fresh || !!chat || !!hs.chat), fresh, runId: runID ?? (hs.running && hs.chat ? `${hs.chat.id}#${hs.chat.turns.length}` : null) }} /> : undefined}
         />
       ) : (
         (person?.gone || off) && (

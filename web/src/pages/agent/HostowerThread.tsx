@@ -1,5 +1,6 @@
 import { CalendarClock, ExternalLink, PencilLine, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { get } from "../../api";
 import type { HoAgent, HoChat, HoReply, HoTurn, Made, Peer } from "../../api";
 import { t } from "../../i18n";
@@ -172,8 +173,8 @@ function WaitCard({ chat, agents }: { chat: HoChat; agents: HoAgent[] | null }) 
   );
 }
 
-// onRetry 把没做成的那条再发一次；群聊里只再问那一个。
-export function HostowerThread({ hs, onRetry }: { hs: Hostower; onRetry?: (turn: HoTurn, r: HoReply) => void }) {
+// onRetry 把没做成的那条再发一次；群聊里只再问那一个。children 是正在发的和排着的，接在说过的后面。
+export function HostowerThread({ hs, onRetry, children }: { hs: Hostower; onRetry?: (turn: HoTurn, r: HoReply) => void; children?: ReactNode }) {
   const { chat, agents } = hs;
   const group = (chat?.peers.length ?? 0) > 1;
   const turns = useMemo(
@@ -196,7 +197,7 @@ export function HostowerThread({ hs, onRetry }: { hs: Hostower; onRetry?: (turn:
   return (
     <>
       {turns}
-      {hs.sending !== null && <UserMsg text={hs.sending} sending />}
+      {children}
       {chat && chat.waiting.length > 0 && <WaitCard chat={chat} agents={agents} />}
       {chat && hs.running && !chat.mine && (
         <p className="ho-elsewhere" data-nofind>

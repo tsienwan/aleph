@@ -822,6 +822,20 @@
   cursor: default;
 }
 
+/* 停下：在发送的左边，只在它回答时出现。发送一直在最右边不动，停下比它轻一些 */
+.composer-stop {
+  margin-right: 4px;
+  background: var(--glass);
+  box-shadow: var(--glass-rim);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .composer-stop:not(:disabled):hover {
+    background: var(--glass-on);
+  }
+}
+
 /* 选模型、选思考强度：一个小胶囊，点开是往上弹的菜单 */
 .mpick {
   position: relative;

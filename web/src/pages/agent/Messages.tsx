@@ -237,11 +237,12 @@ function ConfirmedMsg({ id, text }: { id: string; text: string }) {
   );
 }
 
-export function UserMsg({ text, files, sending, draft, at }: { text: string; files?: Attachment[]; sending?: boolean; draft?: Platform; at?: number }) {
+// sending 是正在交给后端，waiting 是排着队（见 Queue）；children 接在气泡下面。
+export function UserMsg({ text, files, sending, waiting, draft, at, children }: { text: string; files?: Attachment[]; sending?: boolean; waiting?: boolean; draft?: Platform; at?: number; children?: ReactNode }) {
   const confirmed = confirmOf(text);
   if (confirmed) return <ConfirmedMsg id={confirmed} text={text} />;
   return (
-    <div className={`msg msg-user ${sending ? "msg-sending" : ""}`} data-mark={at ? `a${at}` : undefined}>
+    <div className={`msg msg-user ${sending ? "msg-sending" : waiting ? "msg-wait" : ""}`} data-mark={at ? `a${at}` : undefined}>
       {!!files?.length && <Files files={files} />}
       {text && (
         <p className="msg-bubble">
@@ -253,6 +254,7 @@ export function UserMsg({ text, files, sending, draft, at }: { text: string; fil
           <FilePenLine size={13} aria-hidden /> {t("写成{p}草稿", { p: platformName(draft) })}
         </span>
       )}
+      {children}
     </div>
   );
 }
