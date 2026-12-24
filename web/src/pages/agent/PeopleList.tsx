@@ -8,9 +8,8 @@ import { t } from "../../i18n";
 import { Drop } from "./Drop";
 import type { DropItem } from "./Drop";
 import { botKey, hoKey, isGroup, keyOf, plainLine } from "./hochat";
-import { nthOf } from "./names";
 import { PersonFace } from "./PersonFace";
-import { goneText, intro, shortTime } from "./people";
+import { goneText, intro, shortTime, whereOf } from "./people";
 import type { Person, Topic } from "./people";
 import type { HoList } from "./useHostower";
 
@@ -114,7 +113,7 @@ function Row({ p, on, where, unread, onOpen }: { p: Person; on: boolean; where: 
             <span className="ellipsis">
               {last?.bad && <TriangleAlert size={13} className="p-bad" role="img" aria-label={t("没有做成")} />}
               {p.gone && `${goneText(p)} · `}
-              {last ? <At text={last.last || last.title} /> : p.online ? intro(p) : `${t("不在线")} · ${intro(p)}`}
+              {last ? <At text={last.last || last.title} /> : p.online ? intro(p) || t("还没聊过，打个招呼吧") : [t("不在线"), intro(p)].filter(Boolean).join(" · ")}
             </span>
           )}
           {fresh && <i className="p-dot" role="img" aria-label={t("有新回复")} title={t("有新回复")} />}
@@ -134,7 +133,6 @@ export function PeopleList({ people, now, ready, ho, own, unread, onOpen, onHit,
   // 没聊过的助手多的时候收起来；智能体和直接连着的一直在
   const quiet = !word && people.length > FOLD && !all ? found.filter((p) => !p.topics.length && !p.lead && !p.agent && !p.peers[0]?.profile && p.key !== now) : [];
   const shown = quiet.length > 1 ? found.filter((p) => !quiet.includes(p)) : found;
-  const names = people.map((p) => p.name);
   const add: DropItem[] = [
     ...(onBot ? [{ icon: BotMessageSquare, label: t("新建智能体"), act: onBot }] : []),
     ...(onGroup ? [{ icon: Users, label: t("新建群聊"), act: onGroup }] : []),
@@ -170,7 +168,7 @@ export function PeopleList({ people, now, ready, ho, own, unread, onOpen, onHit,
         </p>
       )}
       {shown.map((p) => (
-        <Row key={p.key} p={p} on={p.key === now} where={p.peers.length === 1 && (!p.agent || p.bot) && names.indexOf(p.name) !== names.lastIndexOf(p.name) ? p.peers[0].host + nthOf(p.peers[0], ho.agents ?? [], ho.agents) : ""} unread={unread} onOpen={onOpen} />
+        <Row key={p.key} p={p} on={p.key === now} where={whereOf(p, people, ho.agents)} unread={unread} onOpen={onOpen} />
       ))}
       {quiet.length > 1 && (
         <button type="button" className="folks-more" onClick={() => setAll(true)}>

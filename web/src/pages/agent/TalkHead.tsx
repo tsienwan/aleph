@@ -27,7 +27,7 @@ export interface TalkActs {
   merge?: () => void; // 和 Hostower 里的同一个合并
 }
 
-export function TalkHead({ p, now, title, url, busy, files, unread, names, acts }: { p?: Person; now: string; title: string; url?: string; busy: boolean; files: number; unread: (x: Topic) => boolean; names: boolean; acts: TalkActs }) {
+export function TalkHead({ p, where, now, title, url, busy, files, unread, names, acts }: { p?: Person; where: string; now: string; title: string; url?: string; busy: boolean; files: number; unread: (x: Topic) => boolean; names: boolean; acts: TalkActs }) {
   const wide = useMedia("(min-width: 900px)");
   const hero = useRef<HTMLDivElement>(null); // 手机上点名字换话题；“更多”里的“话题”打开的是同一张单子
   const real = now !== "new"; // 开着一个聊过的话题
@@ -95,12 +95,13 @@ export function TalkHead({ p, now, title, url, busy, files, unread, names, acts 
         {moreBtn || <span className="round round-none" />}
       </header>
     );
+  const sub = p && [where, p.gone ? goneText(p) : p.online ? intro(p) : t("不在线")].filter(Boolean).join(" · ");
   return (
     <header className="talk-head">
       {p && <PersonFace p={p} size={38} mood={busy ? "busy" : undefined} />}
       <div className="talk-who">
         <h2 className="ellipsis">{p?.name}</h2>
-        {p && <p className="ellipsis">{p.gone ? goneText(p) : p.online ? intro(p) : t("不在线")}</p>}
+        {sub && <p className="ellipsis">{sub}</p>}
       </div>
       {talks.length > 1 && (
         <Drop className="talk-topic" label={say(real ? title : t("新话题"))} title={t("话题")} items={talks}>

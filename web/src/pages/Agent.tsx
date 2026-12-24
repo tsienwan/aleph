@@ -30,7 +30,7 @@ import { MadeSlot, useMade } from "./agent/Made";
 import { Answer, ApprovalCard, Bubble, QuestionCard, Speaker, UserMsg, confirmOf } from "./agent/Messages";
 import { botNow, ownBots, peerName, tellApart } from "./agent/names";
 import { NewBot } from "./agent/NewBot";
-import { groupOf, newGroup, peopleOf, stampOf, useUnread } from "./agent/people";
+import { groupOf, newGroup, peopleOf, stampOf, useUnread, whereOf } from "./agent/people";
 import type { Person } from "./agent/people";
 import { PeopleList } from "./agent/PeopleList";
 import type { Hit } from "./agent/PeopleList";
@@ -551,6 +551,7 @@ export default function Agent() {
     <>
       <TalkHead
         p={person}
+        where={person ? whereOf(person, people, hl.agents) : ""}
         now={current}
         title={fixed ? chat.title : (hs.chat?.title ?? person?.topics.find((x) => x.id === current)?.title ?? "")}
         url={hs.chat?.url}

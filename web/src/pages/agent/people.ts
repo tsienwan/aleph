@@ -3,7 +3,7 @@ import type { AgentKind, Bot, ChatSummary, HoAgent, HoBrief, Peer } from "../../
 import { t } from "../../i18n";
 import { anyOnline, botKey, botState, firstSeen, groupKey, hoKey, isGroup, keyOf, linkKey, peerKey, plainLine, samePeer, seeTopics } from "./hochat";
 import type { Seen } from "./hochat";
-import { AGENT_NAMES, kindName, ownBots, ownName, peerName, toBot, twinOf } from "./names";
+import { AGENT_NAMES, kindName, nthOf, ownBots, ownName, peerName, toBot, twinOf } from "./names";
 
 // 会话页按“和谁聊”排：一个 Agent、一个智能体是一行，几个一起聊过就是一个群；和同一个人的几个会话是几个话题。
 // Aleph 自己的会话和 Hostower 那边的归在一起：同一个人不管从哪边聊的，都在他名下。
@@ -107,13 +107,20 @@ export const newGroup = (list: Person[]) => groupKey(list.map((p) => p.peers[0])
 // goneText 说不能再聊的那个现在怎样：智能体是删掉了；直接连着的、合并关掉了的是没有连接。
 export const goneText = (p: Person) => ((p.peers.length || p.bot) && !p.apart ? t("已删除") : t("没有连接"));
 
-// intro 是还没聊过时放在名字下面的一句：它负责什么，没写就说是哪一种、在哪台主机。
+// intro 是名字下面的一句：它负责什么，没写就说是哪一种；名字里已经看得出来就是空的。
+// 从哪边连的、在哪台主机不写在这里，“查看资料”里有；重名时才用 whereOf 写出主机。
 export function intro(p: Person): string {
   if (p.duty) return p.duty;
   if (p.peers.length > 1) return p.members ?? t("{n} 个成员", { n: p.peers.length });
-  if (p.agent) return p.bot ? t("还没聊过，打个招呼吧") : [p.name !== AGENT_NAMES[p.agent] && AGENT_NAMES[p.agent], t("直接连接")].filter(Boolean).join(" · ");
   const one = p.peers[0];
-  return one ? [p.name !== kindName(one.kind) && (one.profile ? t("智能体") : kindName(one.kind)), one.host].filter(Boolean).join(" · ") : "";
+  const kind = p.bot || one?.profile ? t("智能体") : p.agent ? AGENT_NAMES[p.agent] : one ? kindName(one.kind) : "";
+  return p.name === kind ? "" : kind;
+}
+
+// whereOf 只在名单里有重名的时候才有：在哪台主机，同一台上还重名的再写第几个。直接连着的那个不写，别的写了就分得清。
+export function whereOf(p: Person, people: Person[], agents: HoAgent[] | null): string {
+  if (p.peers.length !== 1 || (p.agent && !p.bot) || !people.some((x) => x.key !== p.key && x.name === p.name)) return "";
+  return p.peers[0].host + nthOf(p.peers[0], agents ?? [], agents);
 }
 
 // ---------- 时间 ----------
