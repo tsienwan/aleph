@@ -1780,12 +1780,24 @@ button.steps-line {
   overflow-wrap: anywhere;
 }
 
-/* 表单里和这一行一样宽，名字、强度都排得开 */
+/* 不能调的那一行：只留说明 */
+.mpick-row .mpick-btn:disabled {
+  background: none;
+  cursor: default;
+}
+
+.mpick-row .mpick-btn:disabled > svg:last-child {
+  visibility: hidden;
+}
+
+/* 表单里的在最上层，和这一行一样宽（位置由 Menu.tsx 摆），名字、强度都排得开 */
 .mpick-row .mpick-menu {
-  right: 0;
-  left: 0;
-  width: auto;
+  position: fixed;
+  inset: auto;
   max-width: none;
+  margin: 0;
+  border: 0;
+  color: var(--text);
 }
 
 .nb-tip {

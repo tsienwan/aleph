@@ -890,11 +890,6 @@
   animation: menu-in 0.14s var(--ease);
 }
 
-.mpick-menu[data-down] {
-  top: calc(100% + 10px);
-  bottom: auto;
-}
-
 /* 分组只靠一行小标题和留白，不画线；标题和选项的名字从同一条线开始 */
 .mpick-group:not(:first-child) {
   margin-top: 16px;
