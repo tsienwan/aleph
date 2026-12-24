@@ -11,7 +11,8 @@ import type { Cat, Side } from "./spot";
 import { ask, setHandoff } from "./talk";
 import type { After, Said } from "./talk";
 
-// 和小葵聊天的胶囊：她站在胶囊上面，回答写在她旁边的暖白卡片里，短的就一句，长的能滚动。
+// 和小葵聊天的胶囊。她在哪就在哪说话：胶囊和回答的暖白卡片摆到她身边有地方的那一侧，短的就一句，长的能滚动。
+// 只有手机上要打字时，胶囊贴着键盘或页签栏，她站到胶囊上面来。
 // 回答只当纯文字显示。
 
 const CHIPS: Record<Cat, string[]> = {
@@ -55,26 +56,58 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
     return () => running.current?.abort();
   }, [ready]);
 
-  // 手机键盘弹起来时贴着键盘；摆好以后告诉她站到哪
+  // 摆到她身边；手机上要打字时贴着键盘，摆好以后告诉她站到哪
   const place = useCallback(() => {
     const vv = window.visualViewport;
     const el = box.current;
     if (!el) return;
     // 从 iPhone 主屏幕打开时 innerHeight 会少一截状态栏，量她自己这一层的底边才准
     const end = (el.offsetParent ?? document.documentElement).getBoundingClientRect().bottom;
+    const W = window.innerWidth;
+    if (!ready || W >= 900) {
+      ctl.capsule(0);
+      const { x, y, tall } = ctl.feet;
+      const left = x < W / 2;
+      const gap = tall * 0.68; // 她的中线到卡片边
+      const room = (left ? W - x : x) - gap - 16;
+      const css = (o: Record<string, string>) => Object.entries(o).forEach(([key, v]) => (key.startsWith("--") ? el.style.setProperty(key, v) : (el.style[key as "left"] = v)));
+      if (room >= 240) {
+        el.dataset.near = left ? "left" : "right"; // 她在卡片的哪一边
+        // 她站得高、上面放不下长回答时，回答往下展开
+        const down = ready && y < 350;
+        el.toggleAttribute("data-down", down);
+        const edge = `${Math.round(left ? x + gap : W - x + gap)}px`;
+        css({ left: left ? edge : "auto", right: left ? "auto" : edge, top: "auto", bottom: `${Math.round(end - y)}px`, width: `${Math.round(Math.min(400, room))}px`, "--sunny-face": `${Math.round(tall * 0.5)}px`, "--sunny-room": `${Math.round((down ? end - y : y) - 170)}px` });
+      } else {
+        // 手机上她站在中间，两边都放不下：摆到她头顶上，头顶也不够就摆到脚下
+        const w = Math.min(320, W - 24);
+        const at = Math.max(12, Math.min(W - 12 - w, x - w / 2));
+        const over = y - tall > 170;
+        el.dataset.near = over ? "under" : "over";
+        css({ left: `${Math.round(at)}px`, right: "auto", top: over ? "auto" : `${Math.round(y + 12)}px`, bottom: over ? `${Math.round(end - y + tall + 6)}px` : "auto", width: `${w}px`, "--sunny-tail": `${Math.round(Math.max(18, Math.min(w - 18, x - at)))}px` });
+      }
+      return;
+    }
+    if (el.dataset.near) {
+      delete el.dataset.near;
+      delete el.dataset.down;
+      el.style.cssText = "";
+    }
     const kb = vv ? Math.max(0, end - vv.offsetTop - vv.height) : 0;
     const bar = document.querySelector(".tabbar")?.getBoundingClientRect();
     const floor = bar && bar.height ? end - bar.top : 0;
     el.style.setProperty("--sunny-up", `${Math.round(Math.max(kb, floor))}px`);
     ctl.capsule(row.current?.getBoundingClientRect().top ?? 0);
-  }, []);
+  }, [ready]);
   useLayoutEffect(place);
   useEffect(() => {
     const vv = window.visualViewport;
     vv?.addEventListener("resize", place);
     vv?.addEventListener("scroll", place);
     window.addEventListener("resize", place);
+    ctl.follow(place);
     return () => {
+      ctl.follow(null);
       vv?.removeEventListener("resize", place);
       vv?.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);

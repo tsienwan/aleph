@@ -62,7 +62,8 @@ class Ctl {
   private hop = 0; // 换地方时跳起来多高
   private chat = false;
   private sky: Sky | null = null;
-  private capTop = 0; // 聊天胶囊的上沿，她站在上面
+  private capTop = 0; // 手机上聊天胶囊的上沿，她站在上面；0 是留在原地
+  private onMove: (() => void) | null = null; // 聊天框摆在她身边时，她换了地方要跟着摆
   private busyPage = false; // 正在看片、看书：她不自己找话说
   private blocked = false;
   private timer = 0;
@@ -379,16 +380,27 @@ class Ctl {
     const s = this.sunny;
     const CH = s ? s.height : W >= 900 ? 120 : 96;
     const half = CH * 0.36;
-    if (this.chat && this.capTop) return { x: this.chatSide() === "left" ? 14 + half : W - 14 - half, y: this.capTop - 6, form: "stand" };
+    const beside = this.chatSide() === "left" ? 14 + half : W - 14 - half;
+    if (this.chat && this.capTop) return { x: beside, y: this.capTop - 6, form: "stand" };
     const sp = this.spot;
     if (sp.mode !== "stand") {
       const form = sp.side === "left" ? "edge-left" : "edge-right";
       // 收起来时整个人在屏幕外面，点一下小把手就从那里探进来
       const into = (sp.mode === "tucked" ? -0.25 : s ? s.peek(form) : PEEK_IN) * CH;
       const mid = Math.max(64 + (CH * PEEK_H) / 2, Math.min(this.low() - 8 - (CH * PEEK_H) / 2, sp.y * H));
-      return { x: sp.side === "left" ? into : W - into, y: mid + PEEK_UP * CH, form };
+      const y = mid + PEEK_UP * CH;
+      if (!this.chat) return { x: sp.side === "left" ? into : W - into, y, form };
+      return { ...this.ground(beside, y, CH), form: "stand" }; // 聊天时从边上走出来一步，还在这个高度
     }
-    const x = Math.max(half + 8, Math.min(W - half - 8, sp.x * W));
+    const at = this.ground(sp.x * W, sp.y * H, CH);
+    return this.chat ? { ...at, form: "stand" } : at; // 聊天时就在原地
+  }
+  // ground 站在 x 这里、脚想放在 want 这么高时，实际站在哪、用什么姿势
+  private ground(sx: number, want: number, CH: number): { x: number; y: number; form: Form } {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const half = CH * 0.36;
+    const x = Math.max(half + 8, Math.min(W - half - 8, sx));
     // 地面：屏幕底边；有页签栏、小窗时站在它们上沿
     const pad = this.layer ? parseFloat(getComputedStyle(this.layer).paddingBottom) || 0 : 0;
     let floor = H - pad - 10;
@@ -399,7 +411,7 @@ class Ctl {
     floor = Math.min(floor, top(".tabbar") - 6);
     if (this.perch) floor = Math.min(floor, top(SEAT));
     const mini = top(".mini");
-    let y = Math.max(64 + CH, Math.min(floor, sp.y * H));
+    let y = Math.max(64 + CH, Math.min(floor, want));
     let form: Form = this.cat === "video" ? "watch" : "stand";
     if (mini < Infinity && y > mini - CH * 0.3) {
       y = W >= 900 ? mini : mini - 4;
@@ -442,6 +454,7 @@ class Ctl {
     }
     this.button(t);
     this.poster(t);
+    this.onMove?.();
   }
   // poster 模型还没下完时，先在她该在的地方放一张静态图；模型画出来之后再拿走
   private poster(t: { x: number; y: number; form: Form }) {
@@ -726,10 +739,20 @@ class Ctl {
     if (this.perch) this.after();
     this.emit();
   }
-  /** capsule：聊天胶囊摆好以后告诉她上沿在哪，她站上去。 */
+  /** capsule：手机上聊天胶囊摆好以后告诉她上沿在哪，她站上去；0 是她留在原地。 */
   capsule(top: number) {
+    if (top === this.capTop) return;
     this.capTop = top;
     this.settle(false);
+  }
+  /** follow：聊天框摆在她身边，她换了地方（窗口变了、小窗出来了）就叫它重新摆。 */
+  follow(f: (() => void) | null) {
+    this.onMove = f;
+  }
+  /** feet 是她脚底在屏幕哪里、有多高。 */
+  get feet() {
+    const { x, y } = this.target();
+    return { x, y, tall: this.sunny?.height ?? (window.innerWidth >= 900 ? 120 : 96) };
   }
   /** think、talk、idle：你等她回答、她正在说、说完了。 */
   mood(m: "think" | "talk" | "idle") {

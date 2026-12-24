@@ -164,8 +164,8 @@
   }
 }
 
-/* 和她聊天时，Agent 的输入框先让开：同一屏只留一个能打字的地方 */
-body:has(.sunny-chat) .agent-main > .composer {
+/* 和她聊天时，Agent 的输入框先让开：同一屏只留一个能打字的地方。她只是说句话、没有输入框时不用让 */
+body:has(.sunny-cap) .agent-main > .composer {
   visibility: hidden;
 }
 
@@ -387,10 +387,63 @@ body:has(.sunny-chat) .agent-main > .composer {
   filter: drop-shadow(0 0 0.6px rgba(90, 46, 30, 0.45)) drop-shadow(0 3px 10px rgba(60, 35, 20, 0.16));
 }
 
+/* 她留在原地、框摆到她身边（位置和宽度由脚本给，SunnyChat 的 place）：data-near 是她在卡片的哪一边。
+   卡片叠在胶囊上面，尾巴至少到她脸那么高 */
+.sunny-chat[data-near] .sunny-card {
+  right: auto;
+  bottom: max(calc(100% + 8px), var(--sunny-face, 0px));
+  left: auto;
+  max-width: 100%;
+}
+
+.sunny-chat[data-near="right"] .sunny-card {
+  right: 0;
+}
+
+.sunny-chat[data-near="left"] .sunny-card {
+  left: 0;
+}
+
+/* 上面放不下：回答在输入框下面，尾巴翻上来 */
+.sunny-chat[data-down] .sunny-card {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+.sunny-chat[data-down] .sunny-card::before {
+  top: 0;
+  bottom: auto;
+  transform: scale(-1, -1);
+}
+
+.sunny-chat[data-down][data-near="left"] .sunny-card::before {
+  transform: scaleY(-1);
+}
+
+.sunny-chat:is([data-near="over"], [data-near="under"]) .sunny-card {
+  position: static;
+}
+
+.sunny-chat:is([data-near="over"], [data-near="under"]) .sunny-card::before {
+  right: auto;
+  bottom: -9px;
+  left: calc(var(--sunny-tail) - 9px);
+  width: 18px;
+  height: 10px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform: none;
+}
+
+.sunny-chat[data-near="over"] .sunny-card::before {
+  top: -9px;
+  bottom: auto;
+  transform: scaleY(-1);
+}
+
 .sunny-lines {
   display: grid;
   gap: 6px;
-  max-height: min(38vh, 300px);
+  max-height: min(38vh, 300px, var(--sunny-room, 300px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -578,20 +631,6 @@ body:has(.sunny-chat) .agent-main > .composer {
 }
 
 @media (min-width: 900px) {
-  .sunny-chat {
-    --her: 118px;
-
-    right: 24px;
-    bottom: 20px;
-    left: auto;
-    width: 440px;
-  }
-
-  .sunny-chat[data-side="left"] {
-    right: auto;
-    left: 24px;
-  }
-
   .sunny-cap textarea {
     font-size: 15px;
   }
