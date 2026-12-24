@@ -20,6 +20,7 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
   const [key, setKey] = useState(""); // 只在打开、换一把那一次拿得到
 
   const run = async (method: "POST" | "PUT" | "DELETE", body?: object) => {
+    if (busy) return; // 上一次还没回来，目录还是旧的：连着去掉两个，后一次会把前一个又加回来
     setBusy(true);
     try {
       const { key: got, ...next } = await send<IndexerConf & { key?: string }>(method, path, body);
