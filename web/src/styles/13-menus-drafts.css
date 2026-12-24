@@ -357,12 +357,38 @@
     display: none;
   }
 
-  /* 没单独选过的模型和思考强度：英、德、法文的“默认……”太长，手机上只留图标和箭头，不显示半截 */
+  /* 没单独选过的模型和思考强度：英、德、法、日文的“默认……”太长，手机上只留图标和箭头，不显示半截 */
   .mpick-def:not(.mpick-row) {
     flex: none;
   }
 
-  .mpick-def:not(.mpick-row) .mpick-btn:is(:lang(en), :lang(de), :lang(fr)) > .ellipsis {
+  .mpick-def:not(.mpick-row) .mpick-btn:is(:lang(en), :lang(de), :lang(fr), :lang(ja)) > .ellipsis {
+    display: none;
+  }
+}
+
+/* 手机上它在回答时多一个“停下”，那时也要放得下；为了不在开始和结束时变样，平时就按放得下的来。
+   放不下的不写半截，只留图标：选过一样，没选过的就不写；点亮了草稿或“可改文件”，先让出思考强度 */
+@media (max-width: 520px) {
+  .mpick-effort:not(.mpick-row) {
+    flex: none;
+  }
+
+  /* 还差一点时先缩模型的名字，至少留着图标 */
+  .composer-bar .mpick-model {
+    flex-shrink: 99;
+    min-width: 28px;
+  }
+
+  .composer-bar:has(.mpick-lit, .mpick-model:not(.mpick-def), .mpick-effort:not(.mpick-def)) .mpick-def .mpick-btn > .ellipsis,
+  .composer-bar:has(.mpick-lit) .mpick-effort .mpick-btn > .ellipsis,
+  .composer-bar:has(.composer-tool):has(.mpick-lit) .mpick-model .mpick-btn > .ellipsis {
+    display: none;
+  }
+}
+
+@media (max-width: 389px) {
+  .composer-bar :is(.mpick-def, .mpick-effort) .mpick-btn > .ellipsis {
     display: none;
   }
 }

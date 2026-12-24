@@ -420,7 +420,7 @@ export function Composer({
         )}
         {wait ? null : remote ?? (
           <>
-            <Menu label={claw ? t("选择助手") : t("选择模型")} icon={<Sparkles size={14} aria-hidden />} value={modelName} className={pick.model ? "" : "mpick-def"}>
+            <Menu label={claw ? t("选择助手") : t("选择模型")} icon={<Sparkles size={14} aria-hidden />} value={modelName} className={pick.model ? "mpick-model" : "mpick-model mpick-def"}>
               {(close) => (
                 <>
                   <Option
@@ -462,7 +462,7 @@ export function Composer({
               )}
             </Menu>
             {efforts.length > 0 && (
-              <Menu label={t("思考强度")} icon={<Brain size={14} aria-hidden />} value={t(EFFORTS[pick.effort ?? ""] ?? EFFORTS[""])} className={pick.effort ? "" : "mpick-def"}>
+              <Menu label={t("思考强度")} icon={<Brain size={14} aria-hidden />} value={t(EFFORTS[pick.effort ?? ""] ?? EFFORTS[""])} className={pick.effort ? "mpick-effort" : "mpick-effort mpick-def"}>
                 {(close) =>
                   ["", ...efforts].map((v) => (
                     <Option
