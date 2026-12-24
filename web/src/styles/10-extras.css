@@ -199,9 +199,26 @@
   overflow-wrap: anywhere;
 }
 
-/* ---------- 联网查封面和简介的弹层 ---------- */
+/* ---------- 联网查封面和简介的弹窗 ----------
+   高度固定：换来源、重新搜时只有结果那一块在变，上面的输入框和底下的按钮不动 */
+.pop-sheet .sheet-body:has(> .meta-body) {
+  height: min(80dvh, 640px);
+}
+
 .meta-body {
-  overflow: hidden;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.meta-body > .form-hint {
+  margin-top: -4px;
+}
+
+.meta-body > .form-error {
+  margin: 0;
 }
 
 .meta-wait > .segments,
@@ -228,10 +245,35 @@
 
 .meta-list {
   display: grid;
+  flex: 1;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  min-height: 120px;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--sheet-pad)) calc(-1 * var(--sheet-end));
+  padding: 0 calc(var(--sheet-pad) - 8px) var(--sheet-end);
   overflow-y: auto;
-  margin: 0 -8px;
+  overscroll-behavior: contain;
+}
+
+.meta-list > .form-hint {
+  padding: 0 8px;
+}
+
+/* 底下有“改回”的：列表停在它上面 */
+.meta-body:not(:last-child) .meta-list {
+  margin-bottom: -16px;
+  padding-bottom: 16px;
+}
+
+.sheet-actions.meta-back {
+  justify-content: flex-start;
+}
+
+.meta-back .btn {
+  max-width: 100%;
+  padding-block: 8px;
+  white-space: normal;
 }
 
 .meta-row {
@@ -312,13 +354,6 @@
 
 .meta-key {
   margin-top: 12px;
-}
-
-@media (min-width: 768px) {
-  .meta-sheet {
-    max-width: 560px;
-    margin: auto;
-  }
 }
 
 /* 侧栏“媒体”下的三项：比上一级缩进一点，图标小一号 */

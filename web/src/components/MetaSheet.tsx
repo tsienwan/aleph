@@ -1,14 +1,13 @@
 import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ImageOff, LoaderCircle, Search } from "lucide-react";
+import { ImageOff, LoaderCircle, Search, Undo2 } from "lucide-react";
 import { get, send, useGet } from "../api";
 import type { MediaKind, MetaResult, MetaSource } from "../api";
-import { SheetHead } from "./Reader";
+import { Sheet, toast } from "./Sheet";
 import { Segments } from "./ui";
 import { k, t, useLang } from "../i18n";
 import { haptic } from "../haptics";
-import { openDialog } from "./dialog";
 
 export const sourceName: Record<MetaSource, string> = { tmdb: "TMDB", bangumi: "Bangumi", openlibrary: "Open Library" };
 
@@ -46,7 +45,7 @@ function coverNote(res: { saved?: string; skipped?: string }): string {
   return res.skipped ? (why[res.skipped] ?? why.failed) : "";
 }
 
-// MetaSheet 是“联网查封面和简介”的底部弹层：选来源、搜名字、点一条就用它。
+// MetaSheet 是“联网查封面和简介”的弹窗：选来源、搜名字、点一条就用它。
 // 选定的资料存在 Aleph 这边；封面在 Lumibox 令牌能写时也存一份到作品旁边（不覆盖已有的图）。
 export function MetaSheet({
   kind,
@@ -76,12 +75,6 @@ export function MetaSheet({
   const [results, setResults] = useState<MetaResult[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ code: string; msg: string } | null>(null);
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    openDialog(el);
-    return () => el?.close();
-  }, []);
 
   const search = async (e?: FormEvent, from: MetaSource = src) => {
     e?.preventDefault();
@@ -109,13 +102,12 @@ export function MetaSheet({
 
   const pick = async (r: MetaResult) => {
     setBusy(r.id);
-    setError(null);
     try {
       const res = await send<{ saved?: string; skipped?: string }>("POST", "/meta", { kind, dir, name, source: r.source, id: r.id, lang });
       haptic("done");
       onDone(coverNote(res));
     } catch (err) {
-      setError({ code: "", msg: (err as Error).message });
+      toast.error((err as Error).message);
       setBusy(null);
     }
   };
@@ -125,15 +117,14 @@ export function MetaSheet({
       await send("DELETE", `/meta?${new URLSearchParams({ kind, dir, name })}`);
       onDone();
     } catch (err) {
-      setError({ code: "", msg: (err as Error).message });
+      toast.error((err as Error).message);
       setBusy(null);
     }
   };
 
   return (
-    <dialog ref={ref} className="sheet meta-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <div className={known ? "sheet-body meta-body" : "sheet-body meta-body meta-wait"}>
-        <SheetHead title={t("联网查封面和简介")} onClose={onClose} />
+    <Sheet title={t("联网查封面和简介")} quiet onClose={onClose}>
+      <div className={known ? "meta-body" : "meta-body meta-wait"}>
         {sources.length > 1 && (
           <Segments<MetaSource>
             value={src}
@@ -144,13 +135,13 @@ export function MetaSheet({
             }}
           />
         )}
-        <p className="form-hint">{t(sourceHint[src])}</p>
         <form className="meta-search" onSubmit={search}>
           <input value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" aria-label={t("搜索的名字")} maxLength={200} />
           <button type="submit" className="btn btn-primary" disabled={busy !== null || !known || !q.trim()} aria-busy={busy === "search"}>
             {busy === "search" ? <LoaderCircle size={16} className="spin" aria-hidden /> : <Search size={16} aria-hidden />} {t("搜索")}
           </button>
         </form>
+        <p className="form-hint">{t(sourceHint[src])}</p>
         {error && (
           <p className="form-error" role="alert">
             {error.msg}{" "}
@@ -186,21 +177,21 @@ export function MetaSheet({
               </span>
               <span className="meta-text">
                 <strong>{r.title}</strong>
-                <small>{[r.original && r.original !== r.title ? r.original : "", r.year].filter(Boolean).join(" · ")}</small>
+                {busy === r.id ? <em>{t("正在保存…")}</em> : <small>{[r.original && r.original !== r.title ? r.original : "", r.year].filter(Boolean).join(" · ")}</small>}
                 {r.overview && <span className="meta-over">{r.overview}</span>}
-                {busy === r.id && <em>{t("正在保存…")}</em>}
               </span>
             </button>
           ))}
         </div>
-        {current && (
-          <div className="sheet-actions">
-            <button type="button" className="btn" disabled={busy !== null} onClick={reset}>
-              {t("改回 Lumibox 里的封面和简介")}
-            </button>
-          </div>
-        )}
       </div>
-    </dialog>
+      {current && (
+        <div className="sheet-actions meta-back">
+          <button type="button" className="btn btn-soft" disabled={busy !== null} onClick={reset}>
+            <Undo2 size={16} strokeWidth={2} aria-hidden />
+            {t("改回 Lumibox 里的封面和简介")}
+          </button>
+        </div>
+      )}
+    </Sheet>
   );
 }

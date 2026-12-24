@@ -15,23 +15,24 @@ interface SheetProps {
   icon?: ReactNode; // 标题前面的图标
   onClose: () => void;
   keep?: boolean;
+  quiet?: boolean; // 里面有输入框，但不是一打开就要打字的：焦点不放进去，免得手机上弹出键盘
   wide?: boolean;
   narrow?: boolean; // 只有几个操作时，电脑上窄一点
   cover?: boolean; // 会从别的弹窗里打开：开着时把下面那个收起来，不在四周露出一圈
   children: ReactNode;
 }
 
-export function Sheet({ title, sub, icon, onClose, keep, wide, narrow, cover, children }: SheetProps) {
+export function Sheet({ title, sub, icon, onClose, keep, quiet, wide, narrow, cover, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
-    openDialog(el, true);
+    openDialog(el, !quiet);
     const off = aboveKeys(el);
     return () => {
       off();
       el?.close();
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <dialog
       ref={ref}
