@@ -19,6 +19,7 @@ import (
 
 	"github.com/tsienwan/aleph/internal/indexer"
 	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/names"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -167,20 +168,28 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	defer cancel()
 	cl := lumibox.New(conf.URL, conf.Token)
 	// 目录改了名或移走了，Lumibox 照样收，下完按旧名字重新建一个：先看它还在不在
-	if _, err := cl.Dir(ctx, dst); err != nil {
+	l, err := cl.Dir(ctx, dst)
+	if err != nil {
 		var e *lumibox.Error
 		if errors.As(err, &e) && e.Status == http.StatusNotFound {
 			return "找不到 " + dst + "，可能改了名或者移走了。请用户在 Aleph 的“" + agentResPath + "”里重新选。", true
 		}
 		return "没有存成：" + why(err), false
 	}
-	p := parcel{title: f.Title, agent: true, deal: deal{dst: dst}}
+	// 一边取种子一边定名字，核对慢了不耽误
+	named := make(chan deal, 1)
+	go func() { named <- s.dealFor(ctx, f, dst, l.Items) }()
+	p := parcel{title: f.Title, agent: true}
 	if err := f.fetch(ctx, &p); err != nil { // 坏掉的种子很常见，换一条就是
 		return "没有存成：" + why(err), true
 	}
 	// 取种子可能要好一会儿，这期间可能关掉了、换了密钥、断开了资源搜索或者拿掉了这个目录
 	if !c.still() || !s.rs.valid(f, time.Now()) || !slices.Contains(s.st.AgentRes().Dirs, dst) {
 		return "设置刚刚改过，没有存。", true
+	}
+	p.deal = <-named
+	if s.rs.a.renaming(p.folder()) {
+		return "没有存成：" + tidy(p.folder(), 300) + " 正在改名，等一会儿再存。", true
 	}
 	if _, err := s.rs.a.hand(ctx, cl, p); err != nil {
 		if done = errors.Is(err, errSilent); done { // 当成没交过的话，同一条会反复下，也绕过了上限
@@ -189,7 +198,58 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 		return "没有存成：" + why(err), false
 	}
 	done = true
-	return fmt.Sprintf("已经交给 Lumibox，存到 %s：%s\n进度用 list_downloads 看。", dst, orElse(tidy(f.Title, 200), "没有名字")), true
+	return fmt.Sprintf("已经交给 Lumibox，存到 %s：%s\n进度用 list_downloads 看。", tidy(p.folder(), 300), orElse(tidy(f.Title, 200), "没有名字")), true
+}
+
+// agentMatch 是给 Agent 存的东西核对名字最多花多久：它在等回话，超时就按资源名里的来。
+var agentMatch = 8 * time.Second
+
+// dealFor 定下 Agent 存的这一条叫什么、放进哪个文件夹。名字全由这里定，Agent 说了不算，也不去问模型。
+// 只认十拿九稳的；几部同名、没写年份的按资源名里的，没有人在旁边选。
+// 这个 Lumibox 还不能整理名字，或者认不出是什么的，原样存进选好的目录。
+func (s *agentRes) dealFor(ctx context.Context, f found, dst string, entries []lumibox.Entry) deal {
+	a := s.rs.a
+	ctx, cancel := context.WithTimeout(ctx, agentMatch)
+	defer cancel()
+	g := a.read(f.Title, f.Cats, "", dst)
+	if a.canPlace(ctx) != "ok" {
+		return deal{dst: dst}
+	}
+	if g.Target().Kind == names.Other {
+		return dealOf(names.Target{Kind: names.Other}, saveAs{}, dst, g)
+	}
+	lang := a.lastLang()
+	v := a.check(ctx, g, lang)
+	sh := a.shelfOf(dst, entries)
+	view := settled(g, v, lang, sh)
+	if view.State == matchTaken { // 那个名字的文件夹里是另一部：用资源名当文件夹，不混进去
+		raw := f.Title
+		if n := len(raw) - len(g.Ext) - 1; g.Ext != "" && n > 0 && strings.EqualFold(raw[n:], "."+g.Ext) {
+			raw = raw[:n]
+		}
+		t := names.Target{Kind: view.Save.Kind, Title: names.Clean(raw), Loose: true}
+		h := homeFor(t, "", "", sh)
+		if h.taken || h.folder == "" {
+			return deal{dst: dst}
+		}
+		save := saveOf(t, "", "", lang)
+		save.Folder = h.folder
+		return dealOf(t, save, dst, g)
+	}
+	return dealOf(view.Save.target(g.Ext), view.Save, dst, g)
+}
+
+// lastLang 是最近一次在网页上下载时用的语言，Agent 存的东西跟着它起名字；没有过就用中文。
+func (a *lb) lastLang() string {
+	lang, at := "zh", int64(-1)
+	if a.news != nil {
+		for _, p := range a.news.Plans() {
+			if !p.Agent && p.Lang != "" && p.Created > at {
+				lang, at = p.Lang, p.Created
+			}
+		}
+	}
+	return lang
 }
 
 // take 占住搜到的一条和一次名额；不行时返回为什么。看上限和占名额在同一把锁里，同时来多少个也只放过这么多次。
