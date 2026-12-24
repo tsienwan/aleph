@@ -116,13 +116,15 @@ type lb struct {
 	asked  rests
 	looked ttlCache // 在资料库里搜过的（见 naming.go）
 	placed placing  // Lumibox 支不支持整理名字
+	tidied rests    // 下好的作品没配成资料的，多久以后再试（见 tidy.go）
+	woken  chan struct{}
 
 	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换
 }
 
 func newLB(o Options) *lb {
-	a := &lb{o: o, slots: make(chan struct{}, upstreamN), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
+	a := &lb{o: o, slots: make(chan struct{}, upstreamN), woken: make(chan struct{}, 1), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
 	if o.Store != nil {
 		a.art = newCoverStore(filepath.Join(o.Store.Dir(), "covers"))
 		var err error

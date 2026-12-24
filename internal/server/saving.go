@@ -180,6 +180,7 @@ func (a *lb) hand(ctx context.Context, c *lumibox.Client, p parcel) (ids []int64
 	if err := a.news.SetPlan(ids[0], plan); err != nil {
 		log.Printf("记下载计划：%v", err)
 	}
+	a.wake()
 	return ids, nil
 }
 

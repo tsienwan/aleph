@@ -76,7 +76,10 @@ func coverBeside(dir string, e lumibox.Entry, ctype string) (into, name string) 
 // writeBeside 把海报和资料文件写进作品的文件夹，单个文件的写在旁边。manual 是所有者自己点的：
 // 以前 Aleph 写的、没改过的那份换成新的；自动的只新建，而且写过一次就不再写。写不进去不影响已经存下的资料。
 func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) []fileState {
-	if !manual && len(x.info.Wrote) > 0 {
+	wrote := func(kind string) bool { // 自动的：这一种写过一次就不再写
+		return !manual && slices.ContainsFunc(x.info.Wrote, func(w store.Wrote) bool { return fileKind(w.Name) == kind })
+	}
+	if wrote("cover") && wrote("info") {
 		return nil
 	}
 	into, prefix := t.dir, ""
@@ -88,7 +91,10 @@ func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) 
 	if listErr == nil {
 		infoName, body = infoFile(t, x, list)
 	}
-	hasCover := x.info.CoverFile() != ""
+	hasCover := x.info.CoverFile() != "" && !wrote("cover")
+	if wrote("info") {
+		infoName = ""
+	}
 	if !hasCover && infoName == "" {
 		return nil
 	}
