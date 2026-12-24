@@ -6,10 +6,11 @@ import { iconOf } from "../files";
 import { haptic } from "../haptics";
 import { k, t, useLang } from "../i18n";
 import { draft, isBook, mediaOf, nameOf, partsOf } from "../saving";
-import type { Guess, Match, MatchWork, WorkKind } from "../saving";
+import type { Guess, Match, MatchWork, SaveAs, WorkKind } from "../saving";
 import { DstRow, useDst } from "../pages/search/dst";
 import { Cover } from "./Cover";
-import { sourceName } from "./MetaSheet";
+import { sourceName } from "./MetaPick";
+import { PickSheet } from "./PickSheet";
 import { Sheet, toast } from "./Sheet";
 
 // SaveItem 是要下载的那一条：搜到的资源带编号，粘贴的链接带网址。tidy 是 old 时 Lumibox 还不会整理名字。
@@ -21,10 +22,11 @@ export interface SaveItem {
   tidy: "ok" | "old" | "";
 }
 
-// How 是名字怎么定的：都没有就去核对，pick 是点中了哪一部。换了目录时照它再算一次。
+// How 是名字怎么定的：都没有就去核对，pick 是点中了哪一部，save 是自己写的。换了目录时照它再算一次。
 interface How {
   kind?: WorkKind;
   pick?: { source: string; id: string };
+  save?: SaveAs;
 }
 
 const wait = 2500; // 核对这么久还没回来，就先按资源名里的写（连同问一次后端，三秒内画得出来）
@@ -54,7 +56,7 @@ function stateText(m: Match, checking: boolean): string {
     case "own":
       return t("按你写的来。");
     case "other":
-      return t("没看出是影片还是书，照原样存。");
+      return m.save.title ? t("按你写的来。") : t("没看出是影片还是书，照原样存。");
     default:
       return t("没对上资料库，先按资源名里的写。");
   }
@@ -91,6 +93,7 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
   const [failed, setFailed] = useState("");
   const [moved, setMoved] = useState(false); // 提交时发现文件夹变了，已经换成新的
   const [sending, setSending] = useState(false);
+  const [picking, setPicking] = useState<string | null | false>(false); // 第二个弹窗：开着时是正在处理的那一条，没有在处理是 null
   const how = useRef<How>({});
   const asked = useRef(""); // 已经按哪个目录算过
   const seq = useRef(0);
@@ -117,7 +120,7 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
     setBusy(true);
     setLate(null);
     const timer = window.setTimeout(() => {
-      if (how.current.pick) return;
+      if (how.current.pick || how.current.save) return;
       send<Match>("POST", "/names/match", { ...body, quick: true }).then(
         (m) => {
           if (!live() || shown) return;
@@ -165,7 +168,7 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
 
   // choose 换成选中的那一部；换了一类东西、又没自己选过目录时，目录也换成那一类的。
   const choose = async (next: How) => {
-    const kind = mediaOf(next.kind ?? view?.save.kind ?? item.guess.kind);
+    const kind = mediaOf(next.save?.kind ?? next.kind ?? view?.save.kind ?? item.guess.kind);
     const dst = d.at(kind);
     const n = ++seq.current;
     setBusy(true);
@@ -176,10 +179,12 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
       asked.current = dst;
       setMedia(kind);
       show(m);
+      setPicking(false);
     } catch (err) {
       if (seq.current !== n) return;
       setBusy(false);
       setChecking(false);
+      setPicking((p) => p !== false && null);
       toast.error((err as Error).message);
     }
   };
@@ -226,13 +231,19 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
   const other = view?.save.kind === "other";
   const title = view ? nameOf(view.save) || t("用原来的名字") : "";
   const Icon = iconOf(item.title, false);
-  const acts = now && !busy && !checking && (
+  const change = (label: string, small = false) => (
+    <button type="button" className={small ? "set-text-btn" : "btn btn-soft"} aria-haspopup="dialog" onClick={() => setPicking(null)}>
+      {label}
+    </button>
+  );
+  const acts = now && !busy && (
     <>
-      {now.state === "maybe" && (
+      {!checking && now.state === "maybe" && (
         <button type="button" className="btn btn-soft" onClick={() => choose({ kind: now.results[0].kind || undefined, pick: { source: now.results[0].source, id: now.results[0].id } })}>
           {t("就是它")}
         </button>
       )}
+      {!checking && now.state === "maybe" ? change(t("都不是"), true) : change(moved || now.state === "ok" ? t("换一部") : !checking && now.state === "pick" ? t("选一部") : t("改一改"))}
     </>
   );
 
@@ -351,6 +362,23 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
           {sending ? t("正在提交…") : t("下载")}
         </button>
       </div>
+      {picking !== false && view && (
+        <PickSheet
+          save={view.save}
+          guess={guess}
+          from={now?.results[0]?.source || view.save.source || undefined}
+          busy={picking}
+          onPick={(r, kind) => {
+            setPicking(r.id);
+            void choose({ kind, pick: { source: r.source, id: r.id } });
+          }}
+          onWrite={(save) => {
+            setPicking("own");
+            void choose({ save });
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </Sheet>
   );
 }

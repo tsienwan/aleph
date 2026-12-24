@@ -31,7 +31,7 @@
 .starter,
 .auth-lang,
 .auth > .auth-theme,
-.segments:not(:is(.set-group, .set-fields, .be) .segments) > .segment:not([aria-selected="true"]),
+.segments:not(:is(.set-group, .set-fields, .be) .segments) > .segment:not([aria-selected="true"], [aria-checked="true"]),
 .detail-format:not([aria-current="true"]),
 .set-tile,
 .head-icon,
