@@ -194,7 +194,7 @@ func (h *ho) leadNote(me *store.Bot) string {
 	}
 	return "\n\n你是 Hostower 的主 Agent。能自己做的就自己做；要用到别的主机、或者不在上面队友里的助手时，" +
 		"用 hostower 这个 MCP 服务的工具（list_agents、host_overview、dispatch_task、get_task）交给合适的助手，等它们做完再汇总成一份回答。" +
-		"手上没有这几个工具就直说，不要假装派过。"
+		"工具列表里没直接看到它们时，先用 tool_search 找 hostower；确实没有就直说，不要假装派过。"
 }
 
 // teamNote 告诉直接连着的 Hermes（me 为空），或者它里面的智能体 me：同一个 Hermes 里有哪些队友、怎么找。没有队友时是空的。
