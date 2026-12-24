@@ -348,7 +348,10 @@ body:has(.sunny-cap) .agent-main > .composer {
   position: absolute;
   right: var(--her);
   bottom: calc(100% + 26px);
+  display: flex;
+  flex-direction: column;
   max-width: calc(100% - var(--her));
+  max-height: var(--sunny-room); /* 脚本按屏幕里还剩多少地方给：字多了在里面滚，按钮一直看得到 */
   padding: 10px 14px;
   border-radius: 18px;
   background: var(--say-bg);
@@ -387,11 +390,20 @@ body:has(.sunny-cap) .agent-main > .composer {
   filter: drop-shadow(0 0 0.6px rgba(90, 46, 30, 0.45)) drop-shadow(0 3px 10px rgba(60, 35, 20, 0.16));
 }
 
-/* 她留在原地、框摆到她身边（位置和宽度由脚本给，SunnyChat 的 place）：data-near 是她在卡片的哪一边。
-   卡片叠在胶囊上面，尾巴至少到她脸那么高 */
+/* 剩下的地方很矮（横着拿手机又弹着键盘）：上面那一排先收起来，卡片贴近输入框 */
+.sunny-chat[data-tight] .sunny-row {
+  display: none;
+}
+
+.sunny-chat[data-tight] .sunny-card {
+  bottom: calc(100% + 8px);
+}
+
+/* 她留在原地、框摆到她身边（位置、宽度、往上还是往下由脚本给，SunnyChat 的 place）：
+   data-near 是她在卡片的哪一边，mid 是正对着她的头顶或脚下；data-down 是卡片在框的下面 */
 .sunny-chat[data-near] .sunny-card {
   right: auto;
-  bottom: max(calc(100% + 8px), var(--sunny-face, 0px));
+  bottom: calc(100% + 8px);
   left: auto;
   max-width: 100%;
 }
@@ -404,7 +416,12 @@ body:has(.sunny-cap) .agent-main > .composer {
   left: 0;
 }
 
-/* 上面放不下：回答在输入框下面，尾巴翻上来 */
+.sunny-chat[data-near="mid"] .sunny-card {
+  right: 0;
+  left: 0;
+}
+
+/* 上面放不下：卡片往下长，尾巴翻上来 */
 .sunny-chat[data-down] .sunny-card {
   top: calc(100% + 8px);
   bottom: auto;
@@ -420,11 +437,7 @@ body:has(.sunny-cap) .agent-main > .composer {
   transform: scaleY(-1);
 }
 
-.sunny-chat:is([data-near="over"], [data-near="under"]) .sunny-card {
-  position: static;
-}
-
-.sunny-chat:is([data-near="over"], [data-near="under"]) .sunny-card::before {
+.sunny-chat[data-near="mid"] .sunny-card::before {
   right: auto;
   bottom: -9px;
   left: calc(var(--sunny-tail) - 9px);
@@ -434,18 +447,23 @@ body:has(.sunny-cap) .agent-main > .composer {
   transform: none;
 }
 
-.sunny-chat[data-near="over"] .sunny-card::before {
+.sunny-chat[data-down][data-near="mid"] .sunny-card::before {
   top: -9px;
   bottom: auto;
   transform: scaleY(-1);
 }
 
+.sunny-text,
+.sunny-lines {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .sunny-lines {
   display: grid;
   gap: 6px;
-  max-height: min(38vh, 300px, var(--sunny-room, 300px));
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  max-height: min(38vh, 300px); /* 改这里时 SunnyChat 的 place 里也要改 */
 }
 
 .sunny-card p {
@@ -496,6 +514,7 @@ body:has(.sunny-cap) .agent-main > .composer {
 
 .sunny-card-acts {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: 2px 16px;
   margin-top: 4px;
@@ -625,9 +644,16 @@ body:has(.sunny-cap) .agent-main > .composer {
   display: grid;
   min-width: 190px;
   padding: 6px;
+  overflow-y: auto; /* 往上还是往下、最多多高由脚本给，放不下的在里面滚 */
+  overscroll-behavior: contain;
   border-radius: 14px;
   background: var(--pop); /* 它在玻璃里面，糊不到后面的页面：用实色 */
   box-shadow: var(--glass-rim), var(--glass-lift);
+}
+
+.sunny-menu[data-down] {
+  top: calc(100% + 8px);
+  bottom: auto;
 }
 
 @media (min-width: 900px) {

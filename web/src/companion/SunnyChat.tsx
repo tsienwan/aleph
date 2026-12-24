@@ -22,12 +22,16 @@ const CHIPS: Record<Cat, string[]> = {
   page: [],
 };
 
+// 往上展开放不下、下面又更宽敞，才往下
+const flip = (above: number, below: number, need: number) => above < need && below > above;
+
 export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boolean; side: Side; kind: Cat }) {
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
-  const row = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const note = useRef<HTMLDivElement>(null); // 同意卡片、没接模型的卡片里的字：长短是定的
+  const pop = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [said, setSaid] = useState<Said[]>([]);
   const [now, setNow] = useState<string | null>(null); // 正在说的这一句；null 是没在说
@@ -56,48 +60,82 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
     return () => running.current?.abort();
   }, [ready]);
 
-  // 摆到她身边；手机上要打字时贴着键盘，摆好以后告诉她站到哪
+  // 摆到她身边，她自己不动；手机上要打字时贴着键盘，摆好以后告诉她站到哪。
+  // 先定左右和宽，再量框和卡片要多高，按看得见的那一段定上下：都在画出来之前一次算完。
   const place = useCallback(() => {
-    const vv = window.visualViewport;
     const el = box.current;
     if (!el) return;
+    const css = (o: Record<string, string>) => Object.entries(o).forEach(([key, v]) => el.style.setProperty(key, v));
+    const vv = window.visualViewport;
+    const layer = el.offsetParent ?? document.documentElement;
+    const pad = getComputedStyle(layer); // 状态栏、底边要让出来的
     // 从 iPhone 主屏幕打开时 innerHeight 会少一截状态栏，量她自己这一层的底边才准
-    const end = (el.offsetParent ?? document.documentElement).getBoundingClientRect().bottom;
+    const end = layer.getBoundingClientRect().bottom;
     const W = window.innerWidth;
-    if (!ready || W >= 900) {
+    const kb = vv ? Math.max(0, end - vv.offsetTop - vv.height) : 0;
+    const bar = document.querySelector(".tabbar")?.getBoundingClientRect();
+    const low = Math.max(kb, bar && bar.height ? end - bar.top : 0); // 底下被键盘或页签栏占掉的
+    // 看得见的那一段，上下各留 8px。iPhone 弹键盘时会把画面往上推，状态栏不动、还盖着最上面一截，所以是相加
+    const top = (vv?.offsetTop ?? 0) + parseFloat(pad.paddingTop) + 8;
+    const bottom = end - Math.max(low, parseFloat(pad.paddingBottom)) - 8;
+    // 横着拿又弹着键盘，剩下的很矮：输入框上面那一排先收起来、卡片贴近一点，不然卡片里的字全在屏幕外
+    const tight = bottom - top < 240;
+    el.toggleAttribute("data-tight", tight);
+    let room: number; // 卡片最高能有多高
+    if (ready && W < 900) {
+      if (el.dataset.near) {
+        delete el.dataset.near;
+        delete el.dataset.down;
+        el.style.cssText = "";
+      }
+      css({ "--sunny-up": `${Math.round(low)}px` });
+      const up = el.getBoundingClientRect().top;
+      ctl.capsule(up);
+      room = up - (tight ? 8 : 26) - top;
+    } else {
       ctl.capsule(0);
       const { x, y, tall } = ctl.feet;
       const left = x < W / 2;
       const gap = tall * 0.68; // 她的中线到卡片边
-      const room = (left ? W - x : x) - gap - 16;
-      const css = (o: Record<string, string>) => Object.entries(o).forEach(([key, v]) => (key.startsWith("--") ? el.style.setProperty(key, v) : (el.style[key as "left"] = v)));
-      if (room >= 240) {
-        el.dataset.near = left ? "left" : "right"; // 她在卡片的哪一边
-        // 她站得高、上面放不下长回答时，回答往下展开
-        const down = ready && y < 350;
-        el.toggleAttribute("data-down", down);
-        const edge = `${Math.round(left ? x + gap : W - x + gap)}px`;
-        css({ left: left ? edge : "auto", right: left ? "auto" : edge, top: "auto", bottom: `${Math.round(end - y)}px`, width: `${Math.round(Math.min(400, room))}px`, "--sunny-face": `${Math.round(tall * 0.5)}px`, "--sunny-room": `${Math.round((down ? end - y : y) - 170)}px` });
-      } else {
-        // 手机上她站在中间，两边都放不下：摆到她头顶上，头顶也不够就摆到脚下
-        const w = Math.min(320, W - 24);
-        const at = Math.max(12, Math.min(W - 12 - w, x - w / 2));
-        const over = y - tall > 170;
-        el.dataset.near = over ? "under" : "over";
-        css({ left: `${Math.round(at)}px`, right: "auto", top: over ? "auto" : `${Math.round(y + 12)}px`, bottom: over ? `${Math.round(end - y + tall + 6)}px` : "auto", width: `${w}px`, "--sunny-tail": `${Math.round(Math.max(18, Math.min(w - 18, x - at)))}px` });
-      }
-      return;
+      const wide = (left ? W - x : x) - gap - 16; // 那一侧有多宽
+      const beside = wide >= 240; // 手机上她站在中间，两边都放不下：摆到她头顶上或者脚下
+      const w = Math.round(beside ? Math.min(400, wide) : Math.min(320, W - 24));
+      const edge = Math.round(beside ? (left ? x : W - x) + gap : Math.max(12, Math.min(W - 12 - w, x - w / 2)));
+      el.dataset.near = beside ? (left ? "left" : "right") : "mid"; // 她在卡片的哪一边
+      css({ left: beside && !left ? "auto" : `${edge}px`, right: beside && !left ? `${edge}px` : "auto", width: `${w}px`, "--sunny-tail": `${Math.round(Math.max(18, Math.min(w - 18, x - edge)))}px` });
+
+      const h = el.offsetHeight; // 输入框连同上面那一排；没接模型时是 0
+      const words = note.current;
+      const full = words ? words.parentElement!.offsetHeight - words.clientHeight + words.scrollHeight : 0;
+      // 回答会越说越长：一开始就按最长的留（.sunny-lines 的上限，加内边距和一行按钮），说到一半不用换地方
+      const need = Math.max(full, ready ? Math.min(window.innerHeight * 0.38, 300) + 56 : 0);
+      // 框的底边和她脚底平齐；没有输入框时只有一张卡片，对着她的脸
+      const at = Math.max(top + h, Math.min(bottom, ready ? y : y - tall * 0.5 + 8));
+      const over = beside ? at : y - tall + 2; // 卡片往上长、往下长时，框的底边各在哪
+      const under = beside ? at : y + 4;
+      const above = over - h - 8 - top;
+      const below = bottom - under - 8;
+      const typed = input.current ? input.current.offsetHeight - 40 : 0; // 打了好几行字框会变高，别因此换边
+      const down = flip(above + typed, below, need);
+      // 选了大的那边还不够：框往另一头挪一点，把地方让给卡片。她在卡片上下时不挪，会压到她
+      const lack = beside ? Math.max(0, need - (down ? below : above)) : 0;
+      const line = down ? under - Math.min(lack, under - h - top) : over + Math.min(lack, bottom - over);
+      el.toggleAttribute("data-down", down);
+      css({ bottom: `${Math.round(end - line)}px` });
+      room = down ? bottom - line - 8 : line - h - 8 - top;
     }
-    if (el.dataset.near) {
-      delete el.dataset.near;
-      delete el.dataset.down;
-      el.style.cssText = "";
+    // 键盘弹着又横着拿时可能什么都放不下：至少留一两行字和按钮
+    css({ "--sunny-room": `${Math.max(96, Math.floor(room))}px` });
+
+    const m = pop.current;
+    if (m) {
+      const cap = m.parentElement!.getBoundingClientRect();
+      const above = cap.top - 8 - top;
+      const below = bottom - cap.bottom - 8;
+      const down = flip(above, below, m.scrollHeight);
+      m.toggleAttribute("data-down", down);
+      m.style.maxHeight = `${Math.max(96, Math.floor(down ? below : above))}px`;
     }
-    const kb = vv ? Math.max(0, end - vv.offsetTop - vv.height) : 0;
-    const bar = document.querySelector(".tabbar")?.getBoundingClientRect();
-    const floor = bar && bar.height ? end - bar.top : 0;
-    el.style.setProperty("--sunny-up", `${Math.round(Math.max(kb, floor))}px`);
-    ctl.capsule(row.current?.getBoundingClientRect().top ?? 0);
   }, [ready]);
   useLayoutEffect(place);
   useEffect(() => {
@@ -194,8 +232,10 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
     <div className="sunny-chat" data-side={side} data-kind={kind} ref={box} role="group" aria-label={t("和小葵说话")}>
       {consent ? (
         <div className="sunny-card" role="alertdialog" aria-label={t("让小葵看你正在看的内容？")}>
-          <strong>{t("让小葵看你正在看的内容？")}</strong>
-          <p>{kind === "comic" ? t("你和她聊天、她自己找话说的时候，你正翻到的这一页会发给你给她接的看图模型。后面的页不会发。") : t("你和她聊天时，刚放过的字幕或刚读过的正文（最多两分钟或 1500 字）会发给你给她接的模型。后面的情节不会发，设置、文件和主机里的内容也不会发。")}</p>
+          <div className="sunny-text" ref={note}>
+            <strong>{t("让小葵看你正在看的内容？")}</strong>
+            <p>{kind === "comic" ? t("你和她聊天、她自己找话说的时候，你正翻到的这一页会发给你给她接的看图模型。后面的页不会发。") : t("你和她聊天时，刚放过的字幕或刚读过的正文（最多两分钟或 1500 字）会发给你给她接的模型。后面的情节不会发，设置、文件和主机里的内容也不会发。")}</p>
+          </div>
           <div className="sunny-card-acts">
             <button type="button" onClick={() => answer(false)}>
               {t("先不用")}
@@ -207,7 +247,9 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
         </div>
       ) : !ready ? (
         <div className="sunny-card">
-          <p>{t("我还不会聊天。给我接一个模型就会了，很便宜的。")}</p>
+          <div className="sunny-text" ref={note}>
+            <p>{t("我还不会聊天。给我接一个模型就会了，很便宜的。")}</p>
+          </div>
           <div className="sunny-card-acts">
             <button type="button" onClick={() => navigate("/settings/sunny")}>
               {t("去设置")}
@@ -273,7 +315,7 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
           </div>
         )
       )}
-      <div className="sunny-row" ref={row}>
+      <div className="sunny-row">
         {ready &&
           canSee &&
           eyes &&
@@ -330,7 +372,7 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
           </button>
         )}
         {menu && (
-          <div className="sunny-menu" role="menu" aria-label={t("更多")}>
+          <div className="sunny-menu" role="menu" ref={pop} aria-label={t("更多")}>
             {(
               [
                 [k("站在左边"), place2("stand", "left")],
