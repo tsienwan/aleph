@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -198,5 +199,32 @@ func TestMigrateAgentResources(t *testing.T) {
 	}
 	if n.FromAgent(4, now) || !n.FromAgent(newsNames+4, now) || n.FromAgent(50, now) || n.FromAgent(60, now-3600) || len(n.AgentTasks()) != newsNames-1 {
 		t.Fatalf("只留最新的，编号重用了不算：%d", len(n.AgentTasks()))
+	}
+}
+
+// Lumibox 清空了任务（或者换了一个）以后编号从头来：Agent 新交的照样记得住，挤掉的是最早交的。
+func TestAgentTasksRestart(t *testing.T) {
+	dir := t.TempDir()
+	n, err := OpenNews(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range int64(newsNames) {
+		n.NameTasks([]int64{1000 + id}, "以前交的", true)
+	}
+	n.mu.Lock()
+	for id := range int64(newsNames) {
+		n.s.Agent[strconv.FormatInt(1000+id, 10)] = time.Now().Unix() - 5000 + id
+	}
+	n.mu.Unlock()
+	if err := n.NameTasks([]int64{1}, "刚交的", true); err != nil {
+		t.Fatal(err)
+	}
+	if n, err = OpenNews(dir); err != nil {
+		t.Fatal(err)
+	}
+	tasks := n.AgentTasks()
+	if _, old := tasks["1000"]; !n.FromAgent(1, time.Now().Unix()) || old || len(tasks) != newsNames {
+		t.Fatalf("刚交的要记得住，挤掉最早的：%d 个，最早的还在：%v", len(tasks), old)
 	}
 }

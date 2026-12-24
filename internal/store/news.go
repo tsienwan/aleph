@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -279,24 +280,20 @@ func (n *News) NameTasks(ids []int64, name string, agent bool) error {
 			n.s.Agent[k] = time.Now().Unix()
 		}
 	}
-	keepNewest(n.s.Names)
-	keepNewest(n.s.Agent)
+	keepNewest(n.s.Names, func(_, _ string) int { return 0 }) // 名字没有记时间，只能看编号
+	keepNewest(n.s.Agent, cmp.Compare[int64])
 	return n.save()
 }
 
-// keepNewest 按任务编号只留最新的 newsNames 个。
-func keepNewest[T any](m map[string]T) {
+// keepNewest 只留最新的 newsNames 个。先按 older 比，一样的按任务编号；只看编号不够：Lumibox 清空任务以后，编号会从头来。
+func keepNewest[T any](m map[string]T, older func(a, b T) int) {
 	if len(m) <= newsNames {
 		return
 	}
-	keys := []int64{}
-	for k := range m {
-		id, _ := strconv.ParseInt(k, 10, 64)
-		keys = append(keys, id)
-	}
-	slices.Sort(keys)
-	for _, id := range keys[:len(keys)-newsNames] {
-		delete(m, strconv.FormatInt(id, 10))
+	id := func(k string) int64 { v, _ := strconv.ParseInt(k, 10, 64); return v }
+	keys := slices.SortedFunc(maps.Keys(m), func(a, b string) int { return cmp.Or(older(m[a], m[b]), cmp.Compare(id(a), id(b))) })
+	for _, k := range keys[:len(keys)-newsNames] {
+		delete(m, k)
 	}
 }
 
