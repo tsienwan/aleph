@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { send } from "../../api";
 import { copyText } from "../../components/Markdown";
+import { SecondField } from "../../components/SecondField";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
@@ -133,10 +134,7 @@ function TotpSheet({ onClose }: { onClose: () => void }) {
           <a className="btn btn-soft btn-block" href={totp.uri}>
             {t("在这台设备的验证器应用里打开")}
           </a>
-          <label className="field">
-            <span>{t("新验证器显示的动态码")}</span>
-            <input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code" placeholder="000000" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-          </label>
+          <SecondField spare={false} label={t("新验证器显示的动态码")} value={code} onChange={setCode} />
           <ErrorLine error={error} />
           <FormActions busy={busy} busyLabel={t("正在验证…")} label={t("完成")} onCancel={onClose} />
         </form>
@@ -166,15 +164,17 @@ function CodesSheet({ left, onDone, onClose }: { left: number; onDone: () => voi
             <li key={c}>{c}</li>
           ))}
         </ol>
-        <div className="sheet-actions">
-          <button type="button" className="btn btn-soft" onClick={async () => ((await copyText(text)) ? toast.ok(t("已复制")) : toast.error(t("没能复制，手动抄一下。")))}>
-            <Copy size={17} strokeWidth={1.8} aria-hidden />
+        <div className="codes-acts">
+          <button type="button" className="btn btn-soft btn-sm" onClick={async () => ((await copyText(text)) ? toast.ok(t("已复制")) : toast.error(t("没能复制，手动抄一下。")))}>
+            <Copy size={16} strokeWidth={1.8} aria-hidden />
             {t("复制")}
           </button>
-          <button type="button" className="btn btn-soft" onClick={() => saveFile("aleph-recovery-codes.txt", new Blob([text], { type: "text/plain" }))}>
-            <Download size={17} strokeWidth={1.8} aria-hidden />
+          <button type="button" className="btn btn-soft btn-sm" onClick={() => saveFile("aleph-recovery-codes.txt", new Blob([text], { type: "text/plain" }))}>
+            <Download size={16} strokeWidth={1.8} aria-hidden />
             {t("保存文件")}
           </button>
+        </div>
+        <div className="sheet-actions">
           <button type="button" className="btn btn-primary" onClick={onClose}>
             {t("存好了")}
           </button>
