@@ -4,6 +4,8 @@ import { ChevronRight, CloudDownload, Link2, Search as SearchIcon, TriangleAlert
 import { send, useGet } from "../api";
 import type { Item, MediaKind } from "../api";
 import { playPath } from "../components/Cover";
+import { SaveSheet, breakable } from "../components/SaveSheet";
+import type { SaveItem } from "../components/SaveSheet";
 import { QuickList } from "../components/Quick";
 import { Empty, Page, SearchBar, Section, Segments } from "../components/ui";
 import { dateOf, filesLink, humanSize } from "../files";
@@ -46,14 +48,27 @@ function linksOf(q: string): string[] {
   return parts.length > 0 && parts.every((p) => linkRe.test(p)) ? parts : [];
 }
 
+// linkText 是一条链接写给人看的样子：磁力链写它带的名字，没带就只写前面那一截，后面一长串服务器地址不写。
+function linkText(link: string): string {
+  if (!/^magnet:/i.test(link)) return link;
+  return new URLSearchParams(link.slice(link.indexOf("?") + 1)).get("dn") || link.split("&")[0];
+}
+
 function OfflineCard({ links }: { links: string[] }) {
   const navigate = useNavigate();
   const d = useDst("video");
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<SaveItem | null>(null); // 只有一条时，先在弹窗里定好名字和目录
+  const one = links.length === 1 ? links[0] : null;
 
   const start = async () => {
     setBusy(true);
     try {
+      if (one) {
+        const r = await send<Pick<SaveItem, "title" | "guess" | "tidy">>("POST", "/names/guess", { name: one, dst: d.dst });
+        setOpen({ link: one, ...r });
+        return setBusy(false);
+      }
       await send("POST", "/offline", { urls: links, dst: d.dst });
       d.keep();
       navigate("/downloads");
@@ -67,23 +82,25 @@ function OfflineCard({ links }: { links: string[] }) {
     <Section title={t("离线下载")}>
       <div className="card list">
         {links.map((l) => (
-          <div key={l} className="file-row">
+          <div key={l} className="file-row res-row">
             <span className="file-icon">
               <Link2 size={20} strokeWidth={1.7} aria-hidden />
             </span>
             <span className="file-text">
-              <strong className="ellipsis">{l}</strong>
+              <strong>{breakable(linkText(l))}</strong>
               <span>{l.toLowerCase().startsWith("magnet:") ? t("磁力链") : t("网址")}</span>
             </span>
           </div>
         ))}
-        <DstRow dst={d.dst} onChange={d.choose} />
+        {!one && <DstRow dst={d.dst} onChange={d.choose} />}
       </div>
-      <button type="button" className="btn btn-primary btn-block offline-go" disabled={busy || !d.ready} onClick={start}>
+      <button type="button" className="btn btn-primary btn-block offline-go" disabled={busy || !d.ready} aria-haspopup={one ? "dialog" : undefined} onClick={start}>
         <CloudDownload size={18} strokeWidth={1.8} aria-hidden />
-        {busy ? t("正在提交…") : t("让 Lumibox 下载")}
+        {busy && !one ? t("正在提交…") : t("让 Lumibox 下载")}
       </button>
+      {!one && <p className="note">{t("一次加几条会按原来的名字存，想整理名字就一条一条加。")}</p>}
       <p className="note">{t("由 Lumibox 去下载，手机可以关掉页面。进度在“下载任务”里看。")}</p>
+      {open && <SaveSheet item={open} onClose={() => setOpen(null)} onSaved={() => navigate("/downloads")} />}
     </Section>
   );
 }

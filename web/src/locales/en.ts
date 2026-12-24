@@ -1863,6 +1863,7 @@ const en: Record<string, string> = {
   "都不是": "Not this",
   "换一部": "Change",
   "选一部": "Choose",
+  "一次加几条会按原来的名字存，想整理名字就一条一条加。": "Several at once keep their original names. To tidy names, add them one at a time.",
 };
 
 export default en;

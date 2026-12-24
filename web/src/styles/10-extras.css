@@ -490,6 +490,12 @@
   overflow-wrap: anywhere;
 }
 
+.dst-row .btn-sm,
+.offline-go {
+  min-height: 44px;
+  border-radius: 22px;
+}
+
 .save-none {
   margin: -8px 0 0;
 }

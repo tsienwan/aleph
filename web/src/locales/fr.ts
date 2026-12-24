@@ -1807,6 +1807,7 @@ const dict: Record<string, string> = {
   "都不是": "Non",
   "换一部": "Changer",
   "选一部": "Choisir",
+  "一次加几条会按原来的名字存，想整理名字就一条一条加。": "Ajoutés ensemble, ils gardent leur nom d’origine. Pour ranger les noms, ajoutez-les un par un.",
 };
 
 export default dict;

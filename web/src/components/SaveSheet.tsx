@@ -200,7 +200,7 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
       else await send("POST", "/offline", { urls: [item.link], dst: d.dst, save });
       haptic("done");
       d.keep();
-      toast.ok(t("已交给 Lumibox，存到“{name}”。", { name: save?.folder || d.dst }), { label: t("看下载任务"), to: downloads });
+      toast.ok(t("已交给 Lumibox，存到“{name}”。", { name: save?.folder || d.dst }), item.id ? { label: t("看下载任务"), to: downloads } : undefined);
       onSaved();
     } catch (err) {
       const e = err as Error & { code?: string; match?: Match };
