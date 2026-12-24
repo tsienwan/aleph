@@ -911,8 +911,10 @@ func (a *lb) compose(ctx context.Context, in matchReq, title string, cats []int,
 		if w.season != nil && *w.season > 1 {
 			w = a.firstSeason(ctx, w, in.Lang)
 		}
-		if v, ok := a.looked.get(askKey(title, in.Kind)); ok && g.Kind != names.Movie { // 规则没认出第几集、模型认出来了的
-			if h := v.(names.Guess); g.Season == nil && g.Episode == nil && !g.Pack && !g.Loose {
+		// 规则没认出第几集、模型认出来了的。问的时候没指定是哪一类、现在换了一类的，也用得上
+		for _, k := range []names.Kind{in.Kind, ""} {
+			if v, ok := a.looked.get(askKey(title, k)); ok && g.Kind != names.Movie && g.Season == nil && g.Episode == nil && !g.Pack && !g.Loose {
+				h := v.(names.Guess)
 				g.Season, g.Episode = h.Season, h.Episode
 			}
 		}

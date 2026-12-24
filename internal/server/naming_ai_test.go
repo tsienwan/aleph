@@ -95,9 +95,11 @@ func TestAskModel(t *testing.T) {
 		t.Fatalf("按便宜的那个模型记账：%+v", d)
 	}
 	// 用户点“就是它”：这时才用，第几集也用得上
-	p := k.ask(oddName, "/影视", map[string]any{"pick": map[string]string{"source": "tmdb", "id": "tv:77"}})
-	if p.State != matchOK || p.Save.Folder != "灯火小镇 (2019)" || p.Lines[len(p.Lines)-1].Text != "灯火小镇 S01E03.mkv" {
-		t.Fatalf("就是它：%+v", p)
+	for _, kind := range []string{"", "series"} {
+		p := k.ask(oddName, "/影视", map[string]any{"kind": kind, "pick": map[string]string{"source": "tmdb", "id": "tv:77"}})
+		if p.State != matchOK || p.Save.Folder != "灯火小镇 (2019)" || p.Lines[len(p.Lines)-1].Text != "灯火小镇 S01E03.mkv" {
+			t.Fatalf("就是它（%s）：%+v", kind, p)
+		}
 	}
 	// 一小时内同一条不再问
 	if v := k.try(oddName, "/影视"); v.State != matchMaybe || k.hits.Load() != 1 {
