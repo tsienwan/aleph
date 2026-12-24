@@ -159,17 +159,42 @@ func (h *ho) linkLibrary(w http.ResponseWriter, r *http.Request) {
 
 // ---------- 队友 ----------
 
-// team 是上次从 Hostower 读到的智能体名单。发消息时不去问 Hostower，只用这一份：打开会话页时都会读一次。
+// team 是上次从 Hostower 读到的智能体名单，和主 Agent 是谁。发消息时不去问 Hostower，只用这一份：打开会话页时都会读一次。
 type team struct {
 	mu   sync.Mutex
 	base string
 	list []hostower.ChatAgent
+	lead hostower.ChatAgent // 没指定时是空的
 }
 
 func (t *team) set(base string, list []hostower.ChatAgent) {
 	t.mu.Lock()
-	t.base, t.list = base, slices.DeleteFunc(slices.Clone(list), func(a hostower.ChatAgent) bool { return a.Kind != "hermes" || a.Profile == "" })
-	t.mu.Unlock()
+	defer t.mu.Unlock()
+	t.base, t.lead = base, hostower.ChatAgent{}
+	if i := slices.IndexFunc(list, func(a hostower.ChatAgent) bool { return a.Lead }); i >= 0 {
+		t.lead = list[i]
+	}
+	t.list = slices.DeleteFunc(slices.Clone(list), func(a hostower.ChatAgent) bool { return a.Kind != "hermes" || a.Profile == "" })
+}
+
+// guide 是开始一轮之前另外要告诉直接连着的 Hermes（me 为空）或它里面的智能体 me 的：有哪些队友；它是主 Agent 时，怎么把事情交给别处的助手。
+func (h *ho) guide(me *store.Bot, chat string) string { return h.teamNote(me, chat) + h.leadNote(me) }
+
+// leadNote 只有 Hostower 指定的主 Agent 才有。写法和 Hostower 里的一样，改的时候两边一起改。
+func (h *ho) leadNote(me *store.Bot) string {
+	conf := h.o.Store.Watched()
+	host := h.o.Store.AgentHosts()["hermes"]
+	if conf.URL == "" || conf.ChatToken == "" || host == "" {
+		return ""
+	}
+	h.team.mu.Lock()
+	defer h.team.mu.Unlock()
+	if l := h.team.lead; h.team.base != conf.URL || l.Host != host || l.Kind != "hermes" || l.Profile != me.ID() {
+		return ""
+	}
+	return "\n\n你是 Hostower 的主 Agent。能自己做的就自己做；要用到别的主机、或者不在上面队友里的助手时，" +
+		"用 hostower 这个 MCP 服务的工具（list_agents、host_overview、dispatch_task、get_task）交给合适的助手，等它们做完再汇总成一份回答。" +
+		"手上没有这几个工具就直说，不要假装派过。"
 }
 
 // teamNote 告诉直接连着的 Hermes（me 为空），或者它里面的智能体 me：同一个 Hermes 里有哪些队友、怎么找。没有队友时是空的。

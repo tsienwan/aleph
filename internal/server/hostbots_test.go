@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tsienwan/aleph/internal/hostower"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -24,7 +25,7 @@ func TestHostowerBots(t *testing.T) {
 	f.bots = []any{testBot("xhs-1a2b", "小红书编辑", "写小红书笔记")}
 	f.mu.Unlock()
 	b := h.do("GET", "/api/v1/hostower/agents", "").Body.String()
-	if !strings.Contains(b, `"new_bots":true`) || !strings.Contains(b, `"url":"`+f.URL+`/agents?view=bot\u0026id=web-2%2Fxhs-1a2b"`) {
+	if !strings.Contains(b, `"new_bots":true`) || !strings.Contains(b, `"url":"`+f.URL+`/agents?view=bot\u0026id=web-2%2Fxhs-1a2b"`) || !strings.Contains(b, `"lead_url":"`+f.URL+`/agents?view=team\u0026lead=web-2%2Fhermes%2Fxhs-1a2b"`) {
 		t.Fatalf("能新建时：%s", b)
 	}
 
@@ -131,6 +132,48 @@ func TestTeamNote(t *testing.T) {
 	}
 	o.reset()
 	if s := o.teamNote(nil, "c_1"); s != "" {
+		t.Fatalf("换了连接还留着：%q", s)
+	}
+}
+
+// 主 Agent 的那一段：只给 Hostower 指定的那个；没有队友时也有。没合并、换了连接时没有。
+func TestLeadNote(t *testing.T) {
+	h := newHarness(t)
+	f := newChatlink(t)
+	h.link(f)
+	o := newHO(Options{Store: h.st})
+	if err := h.st.SetHermes(store.AgentConn{URL: "http://hermes.example.com", Key: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	h.st.SetAgentHost("hermes", "web-2")
+	boss := &store.Bot{Profile: "boss-1a2b", Name: "总管"}
+	for _, c := range []struct {
+		name       string
+		lead       hostower.ChatAgent
+		self, bots bool
+	}{
+		{"没指定", hostower.ChatAgent{}, false, false},
+		{"是里面的智能体", hostower.ChatAgent{Host: "web-2", Kind: "hermes", Profile: "boss-1a2b", Lead: true}, false, true},
+		{"是 Hermes 本身", hostower.ChatAgent{Host: "web-2", Kind: "hermes", Lead: true}, true, false},
+		{"在别的主机上", hostower.ChatAgent{Host: "web-1", Kind: "hermes", Lead: true}, false, false},
+		{"是别的助手", hostower.ChatAgent{Host: "web-2", Kind: "claude", Lead: true}, false, false},
+	} {
+		o.team.set(f.URL, []hostower.ChatAgent{{Host: "web-1", Kind: "codex"}, c.lead})
+		if self, bots := o.leadNote(nil) != "", o.leadNote(boss) != ""; self != c.self || bots != c.bots || o.leadNote(&store.Bot{Profile: "trip-1a2b"}) != "" {
+			t.Fatalf("主 Agent %s：Hermes 本身 %v，那个智能体 %v", c.name, self, bots)
+		}
+	}
+	o.team.set(f.URL, []hostower.ChatAgent{{Host: "web-2", Kind: "hermes", Profile: "boss-1a2b", Lead: true}})
+	if s := o.guide(boss, "c_1"); !strings.Contains(s, "dispatch_task") {
+		t.Fatalf("没有队友时也要有：%q", s)
+	}
+	h.st.SetAgentHost("hermes", "")
+	if s := o.guide(boss, "c_1"); s != "" {
+		t.Fatalf("没合并时不知道是不是同一个：%q", s)
+	}
+	h.st.SetAgentHost("hermes", "web-2")
+	o.reset()
+	if s := o.guide(boss, "c_1"); s != "" {
 		t.Fatalf("换了连接还留着：%q", s)
 	}
 }

@@ -51,6 +51,13 @@ export function keyOf(peers: Peer[], agents: HoAgent[] | null, own: AgentKind[])
   const direct = own.includes(p.kind as AgentKind) && agents?.some((a) => a.own && !a.profile && a.host === p.host && a.kind === p.kind);
   return direct ? (p.profile ? botKey(p.profile) : p.kind) : peerKey(p);
 }
+// leadKey 是主 Agent 的那一行：Hostower 里指定了谁就是谁；没指定、没接 Hostower 或者名单没读到时，是直接连着的 Hermes。
+export function leadKey(agents: HoAgent[] | null, own: AgentKind[]): string {
+  const a = agents?.find((x) => x.lead);
+  return a ? keyOf([a], agents, own) : own.includes("hermes") ? "hermes" : "";
+}
+// houses：它是一个 Hermes 自己，里面建过智能体。
+export const houses = (p: Peer, agents: HoAgent[] | null) => p.kind === "hermes" && !p.profile && !!agents?.some((a) => a.profile && a.host === p.host && a.kind === p.kind);
 // anyOnline：几个一起聊的，还有一个在线就能接着发，都不在线才算不在线；名单里没有的不知道在不在线，当它在线。
 export const anyOnline = (peers: Peer[], agents: HoAgent[] | null) => !agents || peers.some((p) => agents.find((a) => samePeer(a, p))?.online ?? true);
 // botState 是直接聊过的那个智能体现在怎样：own 能接着聊；apart 还在，只是和 Hostower 里的合并关掉了；gone 已经删掉。名单没读到时当它能聊。

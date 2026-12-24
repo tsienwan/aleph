@@ -130,9 +130,9 @@ export function PeopleList({ people, now, ready, ho, own, unread, onOpen, onHit,
   const word = q.trim();
   const low = word.toLowerCase();
   const hits = useHits(word, ho, own);
-  const found = word ? people.filter((p) => `${p.name} ${p.members ?? ""} ${p.duty}`.toLowerCase().includes(low)) : people;
+  const found = word ? people.filter((p) => `${p.name} ${p.members ?? ""} ${p.duty}`.toLowerCase().includes(low)) : people.filter((p) => !p.bare || p.key === now);
   // 没聊过的助手多的时候收起来；智能体和直接连着的一直在
-  const quiet = !word && people.length > FOLD && !all ? found.filter((p) => !p.topics.length && !p.lead && !p.agent && !p.peers[0]?.profile && p.key !== now) : [];
+  const quiet = !word && found.length > FOLD && !all ? found.filter((p) => !p.topics.length && !p.lead && !p.agent && !p.peers[0]?.profile && p.key !== now) : [];
   const shown = quiet.length > 1 ? found.filter((p) => !quiet.includes(p)) : found;
   const make: DropItem[] = [
     ...(onBot ? [{ icon: BotMessageSquare, label: t("新建智能体"), act: onBot }] : []),

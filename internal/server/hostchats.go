@@ -136,12 +136,17 @@ func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
 		hostower.ChatAgent
 		Own bool   `json:"own"`           // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里，能直接和它说话
 		URL string `json:"url,omitempty"` // 智能体在 Hostower 里的设定页：改和删都在那里
+		// LeadURL 打开 Hostower 里指定主 Agent 的弹窗、选好这个智能体；这里不能指定。已经是主 Agent 的没有。
+		LeadURL string `json:"lead_url,omitempty"`
 	}
 	hosts, out := h.o.Store.AgentHosts(), make([]agent, len(list))
 	for i, a := range list {
 		out[i] = agent{ChatAgent: a, Own: a.Host != "" && hosts[a.Kind] == a.Host}
 		if a.Profile != "" {
 			out[i].URL = base + "/agents?view=bot&id=" + url.QueryEscape(a.Host+"/"+a.Profile)
+			if !a.Lead {
+				out[i].LeadURL = base + "/agents?view=team&lead=" + url.QueryEscape(a.Host+"/"+a.Kind+"/"+a.Profile)
+			}
 		}
 	}
 	v := map[string]any{"agents": out, "names": can.Names}

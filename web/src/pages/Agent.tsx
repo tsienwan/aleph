@@ -84,8 +84,8 @@ export default function Agent() {
   const listable = ready || (!!list && (!patient || !hl.on || (!!hl.list && !!hl.agents)));
   const who = params.get("w");
   const make = params.get("make");
-  // 正要开的新话题是和谁：没写的是第一个人。名单读全了、或者直接连着 Hermes（它总排第一）才定，免得写到一半换了人
-  const sure = ready || own.includes("hermes");
+  // 正要开的新话题是和谁：没写的是第一个人。名单读全了才定，免得写到一半换了人；直接连着 Hermes 时，知道主 Agent 是谁、或者等了一会儿 Hostower 还没回，就先定
+  const sure = ready || (own.includes("hermes") && (!hl.on || !!hl.agents || !patient));
   const starting = useMemo(
     () => (current !== "new" ? undefined : who ? (people.find((p) => p.key === who) ?? groupOf(who, people, hl.groups)) : sure ? people.find((p) => !p.gone) : undefined),
     [current, who, people, hl.groups, sure],
@@ -579,7 +579,7 @@ export default function Agent() {
       />
       <div className={group ? "thread thread-group" : "thread"} ref={thread}>
         {(opening || (nobody && !ready)) && !problem && <Loading />}
-        {fresh && person && !mute && <Welcome p={person} onPick={(text) => setSeed({ text, n: Date.now() })} />}
+        {fresh && person && !mute && <Welcome p={person} lone={!!hl.agents && !hl.agents.some((a) => a.lead)} onPick={(text) => setSeed({ text, n: Date.now() })} />}
         {nobody && ready && noOne}
         <MadeSlot.Provider value={madeSlot}>
           <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar} />

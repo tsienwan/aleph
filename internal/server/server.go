@@ -59,7 +59,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	a := newLB(o)
 	hw := newHO(o)
 	ch := newChat(o)
-	ch.team = hw.teamNote
+	ch.team = hw.guide
 	su := newSunny(o)
 	au := newAuthn(o)
 

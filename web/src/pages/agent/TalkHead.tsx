@@ -1,4 +1,4 @@
-import { BookMarked, ChevronDown, ChevronLeft, CircleUserRound, Combine, Ellipsis, FileDown, MessagesSquare, PencilLine, Search, SquarePen, Trash2 } from "lucide-react";
+import { BookMarked, ChevronDown, ChevronLeft, CircleUserRound, Combine, Crown, Ellipsis, FileDown, MessagesSquare, PencilLine, Search, SquarePen, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { toast } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
@@ -52,6 +52,7 @@ export function TalkHead({ p, where, now, title, url, busy, files, unread, names
         ...(real && !far ? [{ icon: FileDown, label: t("存成 Markdown"), act: () => void exportChat(now).catch((e: Error) => toast.error(e.message)) }] : []),
         ...(!wide && canFresh && real ? [{ icon: SquarePen, label: t("新话题"), line: true, act: acts.fresh }] : []),
         ...(acts.merge ? [{ icon: Combine, label: t("和 Hostower 里的合并"), line: true, act: acts.merge }] : []),
+        ...(bot?.lead_url ? [{ icon: Crown, label: t("设为主 Agent"), side: "Hostower", line: true, href: bot.lead_url }] : []),
         ...(real && !far ? [{ icon: Trash2, label: t("删除话题"), danger: true, line: true, act: acts.remove }] : []),
         ...(real && far && url ? [{ icon: Trash2, label: t("删除话题"), side: "Hostower", danger: true, line: true, href: url }] : []),
         ...(bot?.url ? [{ icon: Trash2, label: t("删除智能体"), side: "Hostower", danger: true, line: !real, href: bot.url }] : []),

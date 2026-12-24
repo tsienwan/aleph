@@ -1591,6 +1591,8 @@ const dict: Record<string, string> = {
   "查看资料": "Voir le profil",
   "资料库": "Bibliothèque",
   "删除智能体": "Supprimer le bot",
+  "设为主 Agent": "En faire l’agent principal",
+  "有事先找它：它自己做，或者分给合适的助手再汇总。": "Adressez-vous d’abord à lui : il fait le travail lui-même ou le confie aux bons assistants, puis résume.",
   "换个话题": "Changer de conversation",
   "Hostower 里还没有能选的助手。先到它的“助手 → 团队”里登记一个。": "Aucun agent à choisir dans Hostower pour l’instant. Enregistrez-en un dans Assistants → Équipe.",
   "给 {name} 发消息": "Écrire à {name}",

@@ -86,20 +86,33 @@
 
 /* 主 Agent：一顶斜戴着的小皇冠；它高出头像一截，所以在行里头像收小一点，内容照旧居中，也不贴着上边 */
 .lead-mark {
+  --rest-x: calc(var(--sink, 0) * -1.33%);
+  --rest-y: calc(var(--sink, 0) * 3.763%);
   position: absolute;
   z-index: 1;
+  translate: var(--rest-x) var(--rest-y);
   top: -23.8%;
   left: 45.6%;
   width: 44%;
   height: auto;
   overflow: visible;
-  transform: rotate(22deg);
+  transform: translate(calc(var(--tx, 0) * 3.55%), calc(var(--ty, 0) * 4.06%)) translate(-40%, 113.1%) rotate(calc(var(--roll, 0) * 1deg)) translate(40%, -113.1%) rotate(22deg);
   transform-origin: 50% 78.6%;
   fill: #f5b020;
   stroke: #f5b020;
   stroke-width: 1.2;
   stroke-linejoin: round;
 }
+
+/* 智能体的身子会歪、会呼吸，高兴时蹦、干活时一颠一颠：皇冠跟着头顶走，不留在半空。--tx、--ty、--roll 由 BotFace.tsx 给，绕着头像的中心转 */
+.bot-face.live ~ .lead-mark { transition: transform 0.7s cubic-bezier(0.3, 1.5, 0.5, 1); animation: crown-breath 3.6s ease-in-out var(--bf-late, 0s) infinite; }
+.bot-face.live.m-sleep ~ .lead-mark { animation-duration: 5.6s; }
+.bot-face.live.m-busy ~ .lead-mark { animation: crown-bob 0.62s ease-in-out infinite alternate; }
+.bot-face.m-happy ~ .lead-mark, .bf-hover:hover .bot-face.bot-face ~ .lead-mark { animation: crown-jump 0.45s cubic-bezier(0.35, 0, 0.35, 1) 2; }
+@keyframes crown-breath { 0%, 100% { translate: var(--rest-x) var(--rest-y); } 50% { translate: calc(var(--rest-x) + 1.4%) calc(var(--rest-y) + 6.2%); } }
+@keyframes crown-jump { 0%, 100% { translate: calc(var(--rest-x) + 6%) calc(var(--rest-y) + 22%); } 50% { translate: calc(var(--rest-x) - 3%) calc(var(--rest-y) - 40%); } }
+@keyframes crown-bob { from { translate: calc(var(--rest-x) + 3%) calc(var(--rest-y) + 11%); } to { translate: calc(var(--rest-x) - 2%) calc(var(--rest-y) - 11%); } }
+@media (prefers-reduced-motion: reduce) { .lead-mark { animation: none !important; transition: none !important; } }
 
 :is(.p-row, .talk-head > .p-face):has(.lead-mark) .p-face,
 .talk-head > .p-face:has(.lead-mark) {
@@ -585,7 +598,7 @@
   }
 
   /* 智能体的脸下面自带一点空，多收一些才一样 */
-  .p-face:has(> .bot-face:last-child) + .talk-name {
+  .p-face:has(> .bot-face:last-child, > .bot-face + .lead-mark) + .talk-name {
     margin-top: -10px;
   }
 
@@ -609,7 +622,7 @@
   }
 
   .talk-hero .talk-name,
-  .talk-hero .p-face:has(> .bot-face:last-child) + .talk-name {
+  .talk-hero .p-face:has(> .bot-face:last-child, > .bot-face + .lead-mark) + .talk-name {
     min-height: 42px;
     margin-top: 0;
     border-radius: 21px;

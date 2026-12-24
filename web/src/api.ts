@@ -357,6 +357,7 @@ export interface HoAgent extends Peer {
   canWrite: boolean; // 能不能放开改文件
   own: boolean; // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里
   url?: string; // 智能体在 Hostower 里的设定页：改和删都在那里
+  lead_url?: string; // 到 Hostower 里把这个智能体设为主 Agent；已经是的没有
 }
 
 export interface HoModel {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentKind, Bot, ChatSummary, HoAgent, HoBrief, Peer } from "../../api";
 import { t } from "../../i18n";
-import { anyOnline, botKey, botState, firstSeen, groupKey, hoKey, isGroup, keyOf, linkKey, peerKey, plainLine, samePeer, seeTopics } from "./hochat";
+import { anyOnline, botKey, botState, firstSeen, groupKey, hoKey, houses, isGroup, keyOf, leadKey, linkKey, peerKey, plainLine, samePeer, seeTopics } from "./hochat";
 import type { Seen } from "./hochat";
 import { AGENT_NAMES, kindName, nthOf, ownBots, ownName, peerName, toBot, twinOf } from "./names";
 
@@ -27,10 +27,11 @@ export interface Person {
   name: string;
   duty: string;
   members?: string; // 起过名字的群：成员都叫什么
-  lead: boolean; // 主 Agent：直接连着的 Hermes，没有就是 Hostower 里指定的那个
+  lead: boolean; // 主 Agent：Hostower 里指定的那个，没有就是直接连着的 Hermes
   gone: boolean; // 已经删掉了，只能看
   apart?: boolean; // gone 的一种：其实还在，只是和 Hostower 里的合并关掉了
   online: boolean;
+  bare?: boolean; // 建过智能体的 Hermes 自己，没聊过、也不是主 Agent：平时找的是里面的智能体，列表里不单独占一行，搜得到
   topics: Topic[]; // 新的在前
 }
 
@@ -39,7 +40,6 @@ const farTopic = (c: HoBrief): Topic => ({ id: hoKey(c.id), title: c.title || t(
 
 export function peopleOf(own: AgentKind[], agents: HoAgent[] | null, list: ChatSummary[], far: HoBrief[], groups: Record<string, string>): Person[] {
   const m = new Map<string, Person>();
-  const lead = own.includes("hermes") ? null : agents?.find((a) => a.lead);
   const put = (p: Omit<Person, "topics" | "lead" | "gone" | "online"> & Partial<Person>) => {
     const full: Person = { lead: false, gone: false, online: true, topics: [], ...p };
     m.set(p.key, full);
@@ -47,14 +47,14 @@ export function peopleOf(own: AgentKind[], agents: HoAgent[] | null, list: ChatS
   };
   for (const a of own) {
     const twin = twinOf(a, agents);
-    put({ key: a, agent: a, peers: twin ? [twin] : [], cards: twin ? [twin] : [], name: ownName(a, agents), duty: twin?.duty ?? "", lead: a === "hermes" });
+    put({ key: a, agent: a, peers: twin ? [twin] : [], cards: twin ? [twin] : [], name: ownName(a, agents), duty: twin?.duty ?? "" });
   }
   const mine = own.includes("hermes") ? ownBots(agents) : [];
   for (const a of mine) put({ key: botKey(a.profile!), agent: "hermes", bot: toBot(a), peers: [a], cards: [a], name: a.name || a.profile!, duty: a.duty, online: a.online });
   // 别的主机上的：先是智能体，再是助手
   for (const a of [...(agents ?? [])].sort((x, y) => Number(!!y.profile) - Number(!!x.profile))) {
     const key = keyOf([a], agents, own);
-    if (!m.has(key)) put({ key, peers: [a], cards: [a], name: peerName(a, agents), duty: a.duty, online: a.online, lead: a === lead });
+    if (!m.has(key)) put({ key, peers: [a], cards: [a], name: peerName(a, agents), duty: a.duty, online: a.online });
   }
   for (const c of list) {
     const kind = c.agent ?? "hermes";
@@ -81,9 +81,19 @@ export function peopleOf(own: AgentKind[], agents: HoAgent[] | null, list: ChatS
     }
     p.topics.push(farTopic(c));
   }
+  const lead = m.get(leadKey(agents, own));
+  if (lead) lead.lead = true;
   for (const p of m.values()) p.topics.sort((a, b) => b.at - a.at);
+  for (const p of m.values()) p.bare = isBare(p, mine.length > 0, agents);
   // 主 Agent 一直在最前面；别的聊过的按最近排，没聊过的保持原来的先后
-  return [...m.values()].sort((a, b) => Number(b.lead) - Number(a.lead) || (b.topics[0]?.at ?? 0) - (a.topics[0]?.at ?? 0));
+  return [...m.values()].sort((a, b) => Number(b.lead) - Number(a.lead) || (b.topics[0]?.at ?? 0) - (a.topics[0]?.at ?? 0) || Number(!!a.bare) - Number(!!b.bare));
+}
+
+// isBare：mine 是直接连着的 Hermes 里有没有智能体。
+function isBare(p: Person, mine: boolean, agents: HoAgent[] | null): boolean {
+  if (p.lead || p.gone || p.topics.length || p.bot) return false;
+  if (p.agent) return p.agent === "hermes" && mine;
+  return p.peers.length === 1 && houses(p.peers[0], agents);
 }
 
 // groupName：群起过名字的用名字，没起过的写成员。

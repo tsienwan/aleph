@@ -210,7 +210,7 @@ type chat struct {
 
 	onDone func(ch store.Chat, v RunView, took time.Duration) // 一轮回答结束后（推送通知用）
 
-	// team 是要告诉 Hermes 的队友名单，见 hostbots.go；测试里可以没有
+	// team 是要告诉 Hermes 的队友名单和主 Agent 该怎么派任务，见 hostbots.go；测试里可以没有
 	team func(me *store.Bot, chat string) string
 }
 

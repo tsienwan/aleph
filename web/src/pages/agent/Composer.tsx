@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, Brain, Clapperboard, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, AtSign, Brain, Clapperboard, Crown, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -63,7 +63,8 @@ const STARTERS = [
 
 // Welcome 是新话题的开场：是谁、它负责什么。手机上顶上已经有大头像和名字，就不再放一遍（样式里管）。
 // 几条建议只给直接连着的和主机上的助手：智能体各有各的事，那几条不一定归它管。
-export function Welcome({ p, onPick }: { p: Person; onPick: (text: string) => void }) {
+// lone 是 Hostower 里还没指定主 Agent：刚建好第一个智能体的，在这里就能去设。
+export function Welcome({ p, lone, onPick }: { p: Person; lone: boolean; onPick: (text: string) => void }) {
   const far = !p.agent;
   const bot = !!p.bot || !!p.peers[0]?.profile;
   const group = p.peers.length > 1;
@@ -80,6 +81,14 @@ export function Welcome({ p, onPick }: { p: Person; onPick: (text: string) => vo
               <span>{t(s.label)}</span>
             </button>
           ))}
+        </div>
+      )}
+      {lone && p.cards[0]?.lead_url && (
+        <div className="starters">
+          <a className="starter" href={p.cards[0].lead_url} target="_blank" rel="noopener noreferrer" title={t("有事先找它：它自己做，或者分给合适的助手再汇总。")}>
+            <Crown size={16} strokeWidth={1.8} aria-hidden />
+            <span>{t("设为主 Agent")}</span>
+          </a>
         </div>
       )}
       <p className="hello-note">{far ? t("会话存在 Hostower，两边都能接着聊；要批准的事到 Hostower 里批准。") : t("可以发图片和文件；Agent 要做危险的事时会先停下来问你。")}</p>

@@ -10,8 +10,8 @@ const colors: Record<string, string> = {
 
 /** 看向哪边：左右、上下、歪头，都是度。 */
 type Look = [yaw: number, pitch: number, roll: number];
-/** 形状；眼睛能走多远（圆的是 1）、中心在哪、平时看向哪边。 */
-type Shape = { d: ReactNode; reach?: number; y?: number; x?: number; look: Look };
+/** 形状；眼睛能走多远（圆的是 1）、中心在哪、平时看向哪边；戴皇冠时往下多贴几格（右上角缺一块的形状要，不然悬空）。 */
+type Shape = { d: ReactNode; reach?: number; y?: number; x?: number; look: Look; crown?: number };
 const soft = (w: number) => ({ strokeWidth: w, strokeLinejoin: "round" as const });
 /** 一圈小圆拼成的：花、三叶草。 */
 const petals = (n: number, dist: number, r: number, turn = 0) => Array.from({ length: n }, (_, i) => {
@@ -25,12 +25,12 @@ const points = (n: number, out: number, inn = 0, turn = 0) => Array.from({ lengt
 }).join(" ");
 const shapes: Record<string, Shape> = {
   ball: { d: <circle cx="32" cy="32" r="27" />, look: [26, 20, -22] },
-  cloud: { d: <><circle cx="17" cy="38" r="13" /><circle cx="33" cy="25" r="16.5" /><circle cx="48.5" cy="38.5" r="12.5" /><rect x="17" y="33" width="31.5" height="18" /></>, reach: 0.72, y: 2, look: [-14, 6, 0] },
-  tile: { d: <rect x="10" y="10" width="44" height="44" rx="12" transform="rotate(-11 32 32)" />, reach: 0.82, look: [18, 12, -11] },
-  arch: { d: <path d="M8 31a24 24 0 0 1 48 0v17a9 9 0 0 1-9 9H17a9 9 0 0 1-9-9z" />, reach: 0.85, y: -2, look: [-14, 14, 0] },
-  drop: { d: <path d="M22 8c2.5-3.5 7.5-3.5 11-1 8 5.5 24 14.5 24 29.5C57 49 46.5 58 33 58S8.5 49.5 8.5 36.5C8.5 25 16 17 22 8z" />, reach: 0.82, x: 1, y: 4, look: [20, 14, -16] },
-  bean: { d: <ellipse cx="32" cy="32" rx="28.5" ry="20.5" transform="rotate(-16 32 32)" />, reach: 0.78, look: [24, 12, -16] },
-  wedge: { d: <polygon points={points(3, 21, 0, 82)} {...soft(19)} />, reach: 0.56, x: -2, look: [16, 8, -8] },
+  cloud: { d: <><circle cx="17" cy="38" r="13" /><circle cx="33" cy="25" r="16.5" /><circle cx="48.5" cy="38.5" r="12.5" /><rect x="17" y="33" width="31.5" height="18" /></>, reach: 0.72, y: 2, look: [-14, 6, 0], crown: 4.6 },
+  tile: { d: <rect x="10" y="10" width="44" height="44" rx="12" transform="rotate(-11 32 32)" />, reach: 0.82, look: [18, 12, -11], crown: 1.6 },
+  arch: { d: <path d="M8 31a24 24 0 0 1 48 0v17a9 9 0 0 1-9 9H17a9 9 0 0 1-9-9z" />, reach: 0.85, y: -2, look: [-14, 14, 0], crown: 2.8 },
+  drop: { d: <path d="M22 8c2.5-3.5 7.5-3.5 11-1 8 5.5 24 14.5 24 29.5C57 49 46.5 58 33 58S8.5 49.5 8.5 36.5C8.5 25 16 17 22 8z" />, reach: 0.82, x: 1, y: 4, look: [20, 14, -16], crown: 3.7 },
+  bean: { d: <ellipse cx="32" cy="32" rx="28.5" ry="20.5" transform="rotate(-16 32 32)" />, reach: 0.78, look: [24, 12, -16], crown: 1.9 },
+  wedge: { d: <polygon points={points(3, 21, 0, 82)} {...soft(19)} />, reach: 0.56, x: -2, look: [16, 8, -8], crown: 6.5 },
   hex: { d: <polygon points={points(6, 23.5, 0, 14)} {...soft(9)} />, reach: 0.82, look: [-18, 14, 14] },
   clover: { d: <><circle cx="32" cy="32" r="12" />{petals(4, 16, 11.6, 6)}</>, reach: 0.72, look: [16, 12, -14] },
   bloom: { d: <><circle cx="32" cy="32" r="17" />{petals(6, 19.5, 8.6, 8)}</>, reach: 0.7, look: [-14, 10, 12] },
@@ -43,6 +43,8 @@ export const parseFace = (face?: string): [string, string] => {
   const [s, c] = (face ?? "").split(".");
   return [shapes[s] ? s : "ball", colors[c] ? c : "ink"];
 };
+/** 皇冠往下多贴几格（64 格里的）；不是智能体的是 0。 */
+export const crownSink = (face?: string) => (face ? shapes[parseFace(face)[0]].crown ?? 0 : 0);
 /** 它的颜色。 */
 export const faceColor = (face?: string) => colors[parseFace(face)[1]];
 export function randomFace(not?: string): string {
@@ -80,6 +82,11 @@ export const BotFace = memo(function BotFace({ face, size = 22, live, follow, mo
       left.current.style.transform = l;
       right.current.style.transform = r;
       body.current.style.transform = `translate(${(to[0] * 0.045).toFixed(2)}px, ${(-to[1] * 0.045).toFixed(2)}px) rotate(${(to[2] * 0.3).toFixed(1)}deg)`;
+      // 戴着皇冠的，皇冠跟着身子一起歪、一起呼吸（皇冠是紧挨在后面的另一个元素，它的位置按平时的样子摆好，这里只给差多少）。
+      const crown = svg.current?.nextElementSibling;
+      if (!(crown instanceof SVGElement) || !crown.classList.contains("lead-mark")) return;
+      [["--tx", (to[0] - p.look[0]) * 0.045], ["--ty", (p.look[1] - to[1]) * 0.045], ["--roll", (to[2] - p.look[2]) * 0.3]].forEach(([k, v]) => crown.style.setProperty(k as string, (v as number).toFixed(2)));
+      crown.style.setProperty("--bf-late", late);
     };
     look(rest);
     if (!live || mood === "sleep" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;

@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { Bot, HoAgent, Peer } from "../../api";
-import { BotFace } from "../../components/BotFace";
+import { BotFace, crownSink } from "../../components/BotFace";
 import type { Mood } from "../../components/BotFace";
 import { t } from "../../i18n";
 import { samePeer } from "./hochat";
@@ -21,9 +21,10 @@ export function PeerFace({ kind, bot, size, mood, follow }: { kind: string; bot?
   );
 }
 
-function LeadMark() {
+// 皇冠紧跟在脸后面：BotFace 会让它跟着身子一起动；face 是智能体的脸，右上角缺一块的形状往下多贴一点。
+function LeadMark({ face }: { face?: string }) {
   return (
-    <svg className="lead-mark" viewBox="0 0 32 28" role="img" aria-label={t("主 Agent")} data-tip={t("主 Agent")}>
+    <svg className="lead-mark" style={{ "--sink": crownSink(face) } as CSSProperties} viewBox="0 0 32 28" role="img" aria-label={t("主 Agent")} data-tip={t("主 Agent")}>
       <path d="M6 23.6 4.4 12.4Q8.4 16.6 11.4 15.8 14.6 14.8 16 9 17.4 14.8 20.6 15.8 23.6 16.6 27.6 12.4L26 23.6Q16 19 6 23.6z" />
       <circle cx="3.6" cy="7.2" r="1.9" />
       <circle cx="16" cy="3.4" r="2.2" />
@@ -46,10 +47,11 @@ export function PersonFace({ p, size, mood, follow }: { p: Person; size: number;
       </span>
     );
   const one = p.peers[0];
+  const bot = p.bot ?? (one && faceOf(one, p.cards));
   return (
     <span className={cls} style={px(size)}>
-      <PeerFace kind={p.agent ?? one?.kind ?? ""} bot={p.bot ?? (one && faceOf(one, p.cards))} size={size} mood={mood} follow={follow} />
-      {p.lead && <LeadMark />}
+      <PeerFace kind={p.agent ?? one?.kind ?? ""} bot={bot} size={size} mood={mood} follow={follow} />
+      {p.lead && <LeadMark face={bot && (bot.face || "ball.ink")} />}
     </span>
   );
 }
