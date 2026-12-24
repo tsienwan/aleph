@@ -155,10 +155,9 @@ export function useBookmarks(query: string | null) {
   };
 }
 
-// stem 去掉扩展名，当作章节名显示。
+// stem 去掉认得的扩展名，当作章节名显示。文件夹“Ch.007.5”里的点不是扩展名。
 function stem(id: string): string {
-  const i = id.lastIndexOf(".");
-  return i > 0 ? id.slice(0, i) : id;
+  return id.replace(/\.(cbz|cbr|cb7|zip|rar|7z|pdf|epub|mobi|azw3|txt|md)$/i, "");
 }
 
 export function BookmarksSheet({
