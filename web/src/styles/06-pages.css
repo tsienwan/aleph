@@ -485,9 +485,12 @@
 
 .bill-text strong {
   max-width: 100%;
+  /* 名字长的放两行，再长才省略 */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 28px;
   line-height: 36px;
   letter-spacing: -0.005em; /* 中文字收得太紧会挤，只轻轻收一点 */
@@ -918,10 +921,6 @@
   .bill-text strong {
     font-size: 52px;
     line-height: 60px;
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
   }
 
   .bill-text > span {
