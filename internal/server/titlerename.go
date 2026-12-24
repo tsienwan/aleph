@@ -92,6 +92,14 @@ func retitled(name string, swaps [][2]string) (string, bool) {
 // sidecarExt 是跟着视频改名的附属文件：它们的名字是“视频名.语言.扩展名”。
 var sidecarExt = set("srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "mka", "nfo")
 
+// ownNames 是媒体库软件认的固定名字，不带扩展名。作品正好叫这个名字时，它们也不跟着改。
+var ownNames = set("movie", "tvshow", "season", "poster", "folder", "cover", "fanart", "backdrop", "banner", "logo")
+
+func ownFile(e lumibox.Entry) bool {
+	stem, ext := splitExt(strings.ToLower(e.Name))
+	return !e.IsDir && (ext == "nfo" || imageExt[ext]) && ownNames[stem]
+}
+
 // renamePlan 算出要改哪些名字。siblings 是作品所在的目录，inside 是作品里面的各个目录（键是相对作品的路径，最外层是空的），
 // was 是资料里的片名。author 只有漫画、小说有，写了作者就不写年份。新名字已经被占着的那几个不改，记在 Kept 里。
 func renamePlan(t target, title, year, author, was string, siblings []lumibox.Entry, inside map[string][]lumibox.Entry) store.Rename {
@@ -174,7 +182,7 @@ func renamePlan(t target, title, year, author, was string, siblings []lumibox.En
 	slices.Sort(dirs)
 	for _, d := range dirs {
 		for _, e := range inside[d] {
-			if e.IsDir && t.kind != "comic" || strings.HasPrefix(e.Name, ".") {
+			if e.IsDir && t.kind != "comic" || strings.HasPrefix(e.Name, ".") || ownFile(e) {
 				continue
 			}
 			to, ok := retitled(e.Name, swaps)
@@ -255,8 +263,8 @@ var renameErrors = map[string]string{
 	"rename_unread": "Lumibox 一直读不到，不知道改成了没有。",
 }
 
-// titleRename 给一部作品改名。改得快的当场给结果，慢的先回 running，页面再用编号来问。
-func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
+// renameJob 读一次改名的请求，算出要改哪些名字；busy 是新名字已经有别的作品在用。不对时已经写好响应。
+func (a *lb) renameJob(ctx context.Context, w http.ResponseWriter, r *http.Request) (t target, job store.Rename, busy, ok bool) {
 	var in struct {
 		Kind  string `json:"kind"`
 		Dir   string `json:"dir"`
@@ -282,19 +290,12 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_year", "年份写四位数，不知道就空着。")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-	defer cancel()
-	a.cache.reset() // 重名要照现在的目录查
 	t, err := a.lookup(ctx, in.Kind, in.Dir, in.Name)
 	if err != nil {
 		a.notFoundOrFail(w, err)
 		return
 	}
 	if a.editable(w, t.full) == "" {
-		return
-	}
-	if a.news == nil {
-		writeErr(w, http.StatusInternalServerError, "save_failed", "更新记录的文件读不了，看看日志。")
 		return
 	}
 	siblings, err := a.list(ctx, c, t.dir)
@@ -311,17 +312,58 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 		info, _ := a.o.Infos.Get(t.kind, t.dir, t.e.Name)
 		was = names.Clean(info.Title)
 	}
-	job := renamePlan(t, title, year, names.Author(in.Author), was, siblings, inside)
+	author := names.Author(in.Author)
+	job = renamePlan(t, title, year, author, was, siblings, inside)
 	if len(job.New) > 255 {
 		writeErr(w, http.StatusBadRequest, "bad_work_title", "写个名字，最多三十个字左右。")
 		return
 	}
-	if taken(t, job, siblings) {
+	job.Title, job.Year = lineText(in.Title, 200), year
+	if t.kind != "video" {
+		job.Author = author
+	}
+	return t, job, taken(t, job, siblings), true
+}
+
+// titleRenamePreview 是改名弹窗里的“会改成”：和真的改用同一套算法，什么都不动。
+func (a *lb) titleRenamePreview(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	_, job, busy, ok := a.renameJob(ctx, w, r)
+	if !ok {
+		return
+	}
+	state, n := "ok", len(job.Inside)+len(job.Beside)
+	switch {
+	case busy:
+		state = "exists"
+	case job.Old == job.New && n == 0:
+		state = "same"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"to": job.New, "state": state, "files": n, "kept": len(job.Kept)})
+}
+
+// titleRename 给一部作品改名。改得快的当场给结果，慢的先回 running，页面再用编号来问。
+func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
+	if a.news == nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "更新记录的文件读不了，看看日志。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	a.cache.reset() // 重名要照现在的目录查
+	t, job, busy, ok := a.renameJob(ctx, w, r)
+	if !ok {
+		return
+	}
+	if busy {
 		writeErr(w, http.StatusConflict, "rename_exists", "已经有一部叫这个名字的，换一个。")
 		return
 	}
+	c := t.c
 	job.ID, job.URL, job.Started, job.State = store.NewID(), a.o.Store.Lumibox().URL, time.Now().Unix(), "running"
 	if job.Old == job.New && len(job.Inside)+len(job.Beside) == 0 {
+		a.retitle(job)
 		if job.State = "done"; len(job.Kept) > 0 {
 			job.State = "partial"
 		}
@@ -342,6 +384,7 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 	if !a.bookRename(ctx, w, t, job) {
 		return
 	}
+	var err error
 	job.Task, err = sendRename(ctx, c, job)
 	var le *lumibox.Error
 	if errors.As(err, &le) && le.Status < 500 { // 明说不收的
@@ -597,6 +640,9 @@ func (a *lb) settleRename(ctx context.Context, c *lumibox.Client, r store.Rename
 		moves = append(moves, store.Move{Dir: r.Dir, Old: r.Old, New: r.New}) // 最后换作品自己的：前面几条里写的都是旧名字
 	}
 	a.renamed(moves)
+	if moved {
+		a.retitle(r)
+	}
 	r.Kept = kept
 	switch {
 	case both:
@@ -609,6 +655,16 @@ func (a *lb) settleRename(ctx context.Context, c *lumibox.Client, r store.Rename
 		return a.endRename(r, "partial", "", ""), true
 	}
 	return a.endRename(r, "done", "", ""), true
+}
+
+// retitle 把资料里的标题换成所有者写的：页面上的标题跟着变。来源和编号不动。
+func (a *lb) retitle(r store.Rename) {
+	if a.o.Infos == nil || r.Title == "" {
+		return
+	}
+	if err := a.o.Infos.Retitle(r.Kind, r.Dir, r.New, r.Title, r.Year, r.Author); err != nil {
+		log.Printf("改名以后换资料里的标题：%v", err)
+	}
 }
 
 func (a *lb) endRename(r store.Rename, state, code, detail string) store.Rename {

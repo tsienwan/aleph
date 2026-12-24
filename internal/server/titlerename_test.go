@@ -244,7 +244,7 @@ func TestTitleRename(t *testing.T) {
 	if st.Progress[0] != ref(next, "Season 01/星海摆渡人 S01E01.mkv") || st.Progress[1].Name != "群星渡口外传" || st.Favorites[0].Name != next || st.Tweaks[0].Name != next || st.AgentRes.Dirs[1] != "/影视/"+next {
 		t.Fatalf("进度、收藏这些没跟上：%+v", st)
 	}
-	if in, ok := a.o.Infos.Get("video", "/影视", next); !ok || in.SourceID != "7" {
+	if in, ok := a.o.Infos.Get("video", "/影视", next); !ok || in.SourceID != "7" || in.Title != "星海摆渡人" || in.Year != "2023" {
 		t.Fatalf("资料没跟上：%+v", in)
 	}
 	if _, works, _ := a.foot.h.View(); works[0].Name != next {
@@ -533,5 +533,54 @@ func TestTitleRenameComic(t *testing.T) {
 	st := h.st.Get()
 	if p := st.Progress[0]; p.Name != "归航 (林某)" || p.Part != "归航 Ch.007.5" || st.Favorites[0].Name != "归航 (林某)" {
 		t.Errorf("记录没跟着走：%+v %+v", p, st.Favorites)
+	}
+}
+
+// “会改成”和真的改算出来的一样，而且什么都不动。
+func TestTitleRenamePreview(t *testing.T) {
+	f, _, a := newRenames(t, map[string][]string{
+		"/影视":           {"movie/", "旧城 (2020)/", "movie-poster.jpg"},
+		"/影视/movie":     {"movie.mkv", "movie.chs.srt", "movie.nfo", "poster.jpg"},
+		"/影视/旧城 (2020)": {"旧城 (2020).mkv"},
+		"/漫画":           {"星港漫游/"},
+		"/漫画/星港漫游":      {"星港漫游 Vol.01.cbz", "cover.jpg"},
+	})
+	ask := func(in map[string]string) (int, string) {
+		rec := call(a.titleRenamePreview, "POST", "/x", in)
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	for _, c := range []struct {
+		in   map[string]string
+		code int
+		want string
+	}{
+		{map[string]string{"kind": "video", "name": "movie", "title": "雾港: 来信", "year": "2021"}, 200, `{"files":3,"kept":0,"state":"ok","to":"雾港 - 来信 (2021)"}`},
+		{map[string]string{"kind": "video", "name": "movie", "title": "旧城", "year": "2020"}, 200, `{"files":3,"kept":0,"state":"exists","to":"旧城 (2020)"}`},
+		{map[string]string{"kind": "video", "name": "旧城 (2020)", "title": "旧城", "year": "2020"}, 200, `{"files":0,"kept":0,"state":"same","to":"旧城 (2020)"}`},
+		{map[string]string{"kind": "comic", "name": "星港漫游", "title": "星港漫游", "author": "林某"}, 200, `{"files":0,"kept":0,"state":"ok","to":"星港漫游 (林某)"}`},
+		{map[string]string{"kind": "video", "name": "movie", "title": " "}, 400, `bad_work_title`},
+		{map[string]string{"kind": "video", "name": "movie", "title": "雾", "year": "21"}, 400, `bad_year`},
+		{map[string]string{"kind": "video", "name": "没有的", "title": "雾"}, 404, `not_found`},
+	} {
+		if code, s := ask(c.in); code != c.code || !strings.Contains(s, c.want) {
+			t.Errorf("%v：%d %s", c.in, code, s)
+		}
+	}
+	if len(f.sent) != 0 || len(a.news.Renames()) != 0 {
+		t.Fatalf("只是看看，不能动：%v", f.sent)
+	}
+	// 作品正好叫 movie：里面固定叫 movie.nfo、poster.jpg 的不动
+	if code, out := retitle(t, a, "video", "/影视", "movie", "雾港来信", "2021"); code != 200 || out.State != "done" {
+		t.Fatalf("%d %+v", code, out)
+	}
+	eq(t, "里面的", f.names("/影视/雾港来信 (2021)"), "雾港来信 (2021).mkv", "雾港来信 (2021).chs.srt", "movie.nfo", "poster.jpg")
+
+	// 文件夹的名字不用改、只是资料里的标题不一样：标题也换成写的
+	a.o.Infos.Put(store.Info{Kind: "comic", Dir: "/漫画", Name: "星港漫游", Title: "Harbor Roam", Author: "旧的", SourceID: "5"})
+	if code, _ := retitle(t, a, "comic", "/漫画", "星港漫游", "星港漫游", ""); code != 200 {
+		t.Fatal(code)
+	}
+	if in, _ := a.o.Infos.Get("comic", "/漫画", "星港漫游"); in.Title != "星港漫游" || in.Author != "旧的" || in.SourceID != "5" {
+		t.Fatalf("资料里的标题：%+v", in)
 	}
 }

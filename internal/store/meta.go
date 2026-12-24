@@ -265,11 +265,14 @@ func (s *Infos) Delete(kind, dir, name string) error {
 	return s.commit(next, nil)
 }
 
-// Retitle 在改名以后把资料里的标题和年份换成用户写的；没有资料时什么都不做。
-func (s *Infos) Retitle(kind, dir, name, title, year string) error {
+// Retitle 在改名以后把资料里的标题、年份和作者换成用户写的，空着的不动；没有资料时什么都不做。
+func (s *Infos) Retitle(kind, dir, name, title, year, author string) error {
 	_, err := s.Change(kind, dir, name, func(it *Info, had bool) ([]Person, bool) {
 		if it.Title = title; year != "" {
 			it.Year = year
+		}
+		if author != "" {
+			it.Author = author
 		}
 		return nil, had
 	})

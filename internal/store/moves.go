@@ -48,6 +48,10 @@ type Rename struct {
 	New    string `json:"new"`
 	Inside []Pair `json:"inside,omitempty"` // 文件夹里面跟着改的
 	Beside []Pair `json:"beside,omitempty"` // 旁边跟着改的：同系列的“第几话”、字幕、封面
+	// 所有者写的名字，改成以后资料里的也换成它
+	Title  string `json:"title,omitempty"`
+	Year   string `json:"year,omitempty"`
+	Author string `json:"author,omitempty"`
 	Task   int64  `json:"task"`             // Lumibox 的任务编号；0 是交出去时没有回话
 	// Created 是 Lumibox 说这个任务什么时候建的：清空任务以后编号会重用，只看编号会认错
 	Created int64  `json:"created"`

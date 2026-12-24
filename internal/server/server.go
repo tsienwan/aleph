@@ -172,6 +172,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/item", a.item)
 	// 给一部作品改名，连里面的文件和旁边的一起，见 titlerename.go。
 	api.HandleFunc("POST /api/v1/title/rename", a.titleRename)
+	api.HandleFunc("POST /api/v1/title/rename/preview", a.titleRenamePreview)
 	api.HandleFunc("GET /api/v1/title/rename/{id}", a.titleRenameState)
 	api.HandleFunc("GET /api/v1/pages", a.pages)
 	api.HandleFunc("GET /api/v1/page", a.page)

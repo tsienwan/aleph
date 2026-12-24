@@ -187,8 +187,8 @@ func TestChangeInfo(t *testing.T) {
 	if it, _ := s.Get("video", "/影视", "甲"); saved || err != nil || it.Title != "甲" || len(s.people) != 0 {
 		t.Fatalf("不该存：%v %v %+v", saved, err, it)
 	}
-	s.Retitle("video", "/影视", "甲", "乙", "")
-	s.Retitle("video", "/影视", "没有这部", "乙", "2020")
+	s.Retitle("video", "/影视", "甲", "乙", "", "")
+	s.Retitle("video", "/影视", "没有这部", "乙", "2020", "")
 	if it, _ := s.Get("video", "/影视", "甲"); it.Title != "乙" || it.SourceID != "movie:甲" || len(s.m) != 1 {
 		t.Fatalf("标题没换：%+v", it)
 	}
