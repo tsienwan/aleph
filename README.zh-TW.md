@@ -20,7 +20,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 | 漫畫、小說、PDF | 連續捲動、單頁、雙頁並排，由左往右或由右往左。小說支援 txt、md、epub，有目錄、書籤、書內搜尋和朗讀，可以調整字級和背景。 |
 | 檔案 | 瀏覽、預覽、上傳、重新命名、刪除 Lumibox 裡的檔案。 |
 | 搜尋和下載 | 按 Ctrl+K 直接開啟作品、對話、主機或某項設定。搜尋自己的檔案，或搜尋你自己的 Prowlarr、Jackett、Torznab 索引，由 Lumibox 去下載。也可以讓 Hermes 這樣的 Agent 幫你找，挑好了就存進你允許的目錄。Android 上可以把連結分享給 Aleph。Aleph 不自帶任何資源站。 |
-| 作品資料 | 從 TMDB、Bangumi、Open Library 查封面、簡介、演職人員和評分，封面可以存到原檔案旁邊。 |
+| 作品資料 | 從 TMDB、Bangumi、Open Library 查封面、簡介、演職人員和評分，封面和標準的資料檔（`movie.nfo` 這類）可以存進作品的資料夾。 |
 | 離線 | 把作品儲存到這台裝置上，沒有網路也能開啟。 |
 | Agent | 和 Hermes、OpenClaw、Codex 聊天，可以傳圖片和檔案，看得到它們用了什麼工具，Hermes 做的圖片、PDF、PPT、Word、試算表和網頁直接在對話裡看，它有事會問你，危險的步驟由你批准。要發布的內容先成草稿，你確認後才發。對話可以搜尋，也能存成 Markdown。填上 Hostower 的對話權杖，那邊和助手的對話也會出現在這裡，能接著聊；對話仍然只存在 Hostower。 |
 | 主機 | 查看伺服器的處理器、記憶體、磁碟和流量，連不上或快滿了會提醒。要在主機上做什麼，跟 Agent 說就行，批准只在 Hostower 裡進行。預設不顯示，在**設定 → 一般**裡打開。 |
@@ -133,7 +133,7 @@ go run ./tools/check
 
 ## 致謝
 
-- 作品資料和圖片可以來自 [TMDB](https://www.themoviedb.org/)、[Bangumi](https://bgm.tv/) 和 [Open Library](https://openlibrary.org/)。本產品使用 TMDB API，但未獲 TMDB 認可或認證。
+- 作品資料和圖片可以來自 [TMDB](https://www.themoviedb.org/)、[Bangumi](https://bgm.tv/) 和 [Open Library](https://openlibrary.org/)。本產品使用 TMDB 和 TMDB API，但未獲 TMDB 認可、認證或以其他方式核准。
 - 天氣資料來自 [Open-Meteo](https://open-meteo.com/)（CC BY 4.0）。
 - 字型：Inter、思源黑體（Noto Sans SC）和 Geist Mono（SIL Open Font License）。
 - 用到了 React、three.js、pdf.js、Lucide 和 Vite。

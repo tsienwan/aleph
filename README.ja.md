@@ -20,7 +20,7 @@ Aleph は、自分で動かしているサービスへの入り口です。作�
 | 漫画・小説・PDF | 連続スクロール、1 ページ、見開き。左開きにも右開きにも対応。小説は txt、md、epub で、目次、しおり、本の中の検索、読み上げ、文字サイズと背景の変更ができます。 |
 | ファイル | Lumibox のファイルの閲覧、プレビュー、アップロード、名前の変更、削除。 |
 | 検索とダウンロード | Ctrl+K で作品、チャット、ホスト、設定をすぐに開けます。自分のファイルや、自分の Prowlarr、Jackett、Torznab を検索し、ダウンロードは Lumibox が行います。Hermes などの Agent に探してもらい、選んだものを許可したフォルダに保存させることもできます。Android ではリンクを Aleph に共有できます。ダウンロードサイトは同梱していません。 |
-| 作品情報 | TMDB、Bangumi、Open Library から表紙、あらすじ、出演者、評価を取得。表紙は元のファイルの隣に保存できます。 |
+| 作品情報 | TMDB、Bangumi、Open Library から表紙、あらすじ、出演者、評価を取得。表紙と標準の情報ファイル（`movie.nfo` など）を作品のフォルダーに保存できます。 |
 | オフライン | 作品を端末に保存し、通信がなくても開けます。 |
 | Agent | Hermes、OpenClaw、Codex とチャット。画像とファイルも送れます。使ったツールが見え、質問には選択肢から答えられ、危険な操作は自分で承認します。Hermes が作った画像、PDF、スライド、文書、表、ウェブページはチャットの中で開けます。公開する内容は、下書きを確認してから送られます。過去のチャットを検索でき、Markdown で保存できます。Hostower のチャットトークンを入力すると、Hostower でのエージェントとの会話もここに並び、続きを話せます。会話は Hostower にだけ保存されます。 |
 | ホスト | サーバーの CPU、メモリ、ディスク、通信量。つながらないときや容量が少ないときは知らせます。ホストで何かしたいときは Agent に頼みます。承認は Hostower でのみ行います。最初は非表示で、**設定 → 一般**でオンにします。 |
@@ -133,7 +133,7 @@ go run ./tools/check
 
 ## クレジット
 
-- 作品の情報と画像は [TMDB](https://www.themoviedb.org/)、[Bangumi](https://bgm.tv/)、[Open Library](https://openlibrary.org/) から取得できます。本製品は TMDB API を使用していますが、TMDB の承認や認定を受けたものではありません。
+- 作品の情報と画像は [TMDB](https://www.themoviedb.org/)、[Bangumi](https://bgm.tv/)、[Open Library](https://openlibrary.org/) から取得できます。本製品は TMDB および TMDB API を使用していますが、TMDB による推奨、認定、その他いかなる承認も受けていません。
 - 天気データ：[Open-Meteo](https://open-meteo.com/)（CC BY 4.0）。
 - フォント：Inter、Noto Sans SC、Geist Mono（SIL Open Font License）。
 - React、three.js、pdf.js、Lucide、Vite を使用しています。

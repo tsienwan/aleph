@@ -20,7 +20,7 @@ Aktuelle Version: **v0.12.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe
 | Comics, Romane, PDFs | Fortlaufend, Einzel- oder Doppelseite, von links nach rechts oder umgekehrt. Romane als txt, md und epub mit Kapiteln, Lesezeichen, Suche im Buch, Vorlesen, Schriftgröße und Hintergrund. |
 | Dateien | Dateien in Lumibox durchsuchen, ansehen, hochladen, umbenennen und löschen. |
 | Suche und Downloads | Strg+K öffnet direkt ein Werk, einen Chat, einen Host oder eine Einstellung. Durchsuche deine Dateien oder deinen eigenen Prowlarr-, Jackett- oder Torznab-Indexer; das Herunterladen übernimmt Lumibox. Auch ein Agent wie Hermes kann für dich suchen und deine Auswahl speichern, aber nur in erlaubten Ordnern. Unter Android kannst du Links an Aleph teilen. Download-Seiten sind nicht enthalten. |
-| Werkdetails | Cover, Inhalt, Besetzung und Bewertungen von TMDB, Bangumi oder Open Library; das Cover lässt sich neben der Originaldatei speichern. |
+| Werkdetails | Cover, Inhalt, Besetzung und Bewertungen von TMDB, Bangumi oder Open Library; das Cover und eine übliche Infodatei (etwa `movie.nfo`) lassen sich im Ordner des Werks speichern. |
 | Offline | Werke auf dem Gerät speichern und ohne Verbindung öffnen. |
 | Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Bilder, PDFs, Präsentationen, Dokumente, Tabellen und Webseiten von Hermes öffnest du direkt im Chat. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. Chats lassen sich durchsuchen und als Markdown speichern. Mit einem Hostower-Chat-Token erscheinen hier auch deine Hostower-Chats mit Agenten und du kannst sie fortsetzen; gespeichert bleiben sie in Hostower. |
 | Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server, mit Warnung bei Ausfall oder wenig Platz. Soll auf einem Host etwas passieren, sag es einem Agenten; Freigaben erfolgen immer in Hostower. Ausgeblendet, bis du es unter **Einstellungen → Allgemein** einschaltest. |
@@ -133,7 +133,7 @@ go run ./tools/check
 
 ## Danksagung
 
-- Werkdaten und Bilder können von [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/) und [Open Library](https://openlibrary.org/) kommen. Dieses Produkt verwendet die TMDB-API, wird aber von TMDB weder unterstützt noch zertifiziert.
+- Werkdaten und Bilder können von [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/) und [Open Library](https://openlibrary.org/) kommen. Dieses Produkt verwendet TMDB und die TMDB-APIs, wird von TMDB aber weder unterstützt noch zertifiziert oder anderweitig genehmigt.
 - Wetterdaten von [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
 - Schriften: Inter, Noto Sans SC und Geist Mono (SIL Open Font License).
 - Gebaut mit React, three.js, pdf.js, Lucide und Vite.

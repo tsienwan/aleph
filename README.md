@@ -20,7 +20,7 @@ Current version: **v0.12.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had 
 | Comics, novels, PDFs | Scroll, single page or two-page spread, left-to-right or right-to-left. Novels in txt, md and epub with chapters, bookmarks, in-book search, reading aloud, font size and background. |
 | Files | Browse, preview, upload, rename and delete files in Lumibox. |
 | Search and downloads | Press Ctrl+K to open a title, chat, host or setting. Search your own files, or your own Prowlarr, Jackett or Torznab indexer. Lumibox does the downloading. An Agent such as Hermes can also search for you and save what you pick, only in folders you allow. On Android you can share links to Aleph. Aleph ships with no download sites. |
-| Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover next to the original file. |
+| Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover and a standard info file (such as `movie.nfo`) in the title's folder. |
 | Offline | Save a title to the device and open it without a connection. |
 | Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Open the images, PDFs, slides, documents, spreadsheets and web pages Hermes makes right in the chat. Review drafts before an agent publishes them. Search past chats and save them as Markdown. With a Hostower chat token, your Hostower chats with agents show up here too and you can continue them; they stay in Hostower. |
 | Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up. To get something done on a host, ask an agent; approval always happens in Hostower. Off until you turn it on in **Settings → General**. |
@@ -133,7 +133,7 @@ go run ./tools/check
 
 ## Credits
 
-- Title data and images can come from [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/) and [Open Library](https://openlibrary.org/). This product uses the TMDB API but is not endorsed or certified by TMDB.
+- Title data and images can come from [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/) and [Open Library](https://openlibrary.org/). This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
 - Weather data by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
 - Fonts: Inter, Noto Sans SC and Geist Mono (SIL Open Font License).
 - Built with React, three.js, pdf.js, Lucide and Vite.

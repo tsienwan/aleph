@@ -49,7 +49,12 @@
 - 分享给 Aleph：安卓手机把 Aleph 装到主屏幕后，在别的应用里点“分享”选 Aleph，链接就填进离线下载，普通文字就当作要搜的名字。iPhone 的网页应用不能出现在分享菜单里，要复制链接再粘贴到搜索框。
 - 离线下载：在搜索框里粘贴网址或磁力链（一次最多 20 个），选好保存目录，由 Lumibox 去下载；“下载任务”页显示进度，可以取消。Agent 回答里的下载链接和磁力链旁边有“存到 Lumibox”，点一下就带着这个链接进到同一个流程。
 - 收藏：详情页上点星标收藏，首页有“收藏”一栏，媒体页可以只看收藏的。收藏存在 Aleph 这边，最多 1000 项。
-- 联网查资料：详情页上“换封面和简介”可以从 TMDB（影视，要在设置里填自己的 API 密钥）、Bangumi（动画、漫画、书）、Open Library（书）搜索，选定一条之后，标题、年份、类型、评分、简介、封面和演职人员（带照片）都换成查到的。资料和图片存在 Aleph 的数据目录里，只读的令牌也能用；令牌能写时，封面还会存一份到作品旁边，已有的图不覆盖。浏览器不直接访问这些网站。随时可以改回 Lumibox 里的封面和简介。
+- 联网查资料：详情页上“换封面和简介”可以从 TMDB（影视，要在设置里填自己的 API 密钥）、Bangumi（动画、漫画、书）、Open Library（书）搜索，选定一条之后，标题、年份、类型、评分、简介、封面和演职人员（带照片）都换成查到的。资料和图片存在 Aleph 的数据目录里，只读的令牌也能用。浏览器不直接访问这些网站。随时可以改回 Lumibox 里的封面和简介。
+  - 令牌能写时，还会往作品的文件夹里放最多两个文件：一张海报 `poster.jpg`（或 png、webp），和一个标准的资料文件（简介、演职人员这些）：电影 `movie.nfo`，剧集 `tvshow.nfo`，单本小说 `metadata.opf`，漫画的文件夹 `ComicInfo.xml`。库里单独一个视频文件的写在旁边，叫 `<文件名>-poster.jpg` 和 `<文件名>.nfo`；单独的漫画、小说文件只放海报。
+  - 只新建，不覆盖：已经有封面、同名文件，或者文件夹里有别的软件写的资料文件时都不写。一个文件夹里有几部不同的电影、几卷不同的小说时不写资料文件，免得每一部都套上同一份。换一条资料时，Aleph 自己写的、你没改过的那两个会换成新的（Lumibox 令牌的主人要有删除的权限）；你改过的不动。改回 Lumibox 里的封面和简介时，放进去的文件不会替你删。
+  - 没选过资料时，简介从文件夹里读：`简介.txt`、`description.txt` 这类文本，或者上面说的几种资料文件，Calibre 导出的 `metadata.opf` 也认。
+  - 演职人员的照片不进网盘：选好资料以后在后台取，存在 Aleph 里，同一个人在几部作品里只存一份。没取到的，看到时再取；一共最多占 200 MB，超过时先删最久没看的，以后看到再取。资料取过 150 天以后，再打开那部作品时在后台重新取一次，你选的标题、封面和简介不变。
+  - 作品从网盘里删掉以后资料先留着，从回收站找回来还在；连续 90 天都找不到才删。
 - 存到本机：详情页上“存到本机”把一部视频、漫画或小说存进这台设备的浏览器里，没网时也能打开 Aleph 看（要先装到桌面或至少打开过一次）。需要转换的视频存的是转换好的 mp4。“下载任务”页列出存了什么、占多少空间，可以删；退出登录时一起删掉。
 - Agent：在设置里接 Hermes、OpenClaw（可以借 Hostower 一键开启它们的接口服务）或 Codex，像 Claude、ChatGPT 那样聊天，能发图片和文件，看得到思考过程和工具调用；Agent 要做危险的事时会先停下来问你。
   - 列表按人排：一个 Agent 一行，写着最后一句和时间；蓝点是有新回复还没看，在回答的写着“正在回答”。点进去接着最近那个话题，换一件事就从右上角开“新话题”，所有话题也在那里切换。助手多的时候，没聊过的收在最下面。
@@ -120,7 +125,7 @@
 - 用 Hostower 一键开启：连接 Hermes、OpenClaw 时，“用 Hostower 一键开启”只用 Hostower 的网址打开它的页面，由所有者在那里登录并批准，用不到令牌，也拿不到主机的数据。没连着 Hostower 时会先问网址，不保存。
 - 主机的别名：在 Hostower 里给主机设了别名，Aleph 里写主机名的地方（主机页、告警和通知、快速打开、和 Hostower 里的助手聊天时）都写别名，没设的写原来的名字；助手回答里提到的主机名是它自己写的，不替它改。别名在 Hostower 的主机详情里改（要 Hostower 支持别名的版本），改了以后这里下次刷新就跟着变，不用重新连接，也不会因为换了名字把同一件事再提醒一遍。
 - 主机告警：接了 Hostower 的指标令牌以后，Aleph 每分钟看一次（只读，不在 Hostower 留审计）：主机连着两次看不到、磁盘用到 90%、内存连着 5 分钟在 95% 以上、流量用到每月额度的 90%，就放进铃铛，打开了通知的也推一条。每一样提醒的线在“设置 → Hostower”里改，也可以关掉；降到线下 3 个百分点才算好了，免得来回提醒。
-- 备份和恢复：在“设置 → 备份和恢复”里。设置（包括各个服务的令牌）、看到哪里、收藏、书签、会话、草稿、足迹、角色的记忆和查来的资料都在里面；聊天附件、转换好的视频、缩小的封面和收通知的设备不在。
+- 备份和恢复：在“设置 → 备份和恢复”里。设置（包括各个服务的令牌）、看到哪里、收藏、书签、会话、草稿、足迹、角色的记忆和查来的资料都在里面，封面也在（图片一共最多 64 MB），演职人员的照片恢复以后看到时重新取；聊天附件、转换好的视频、缩小的封面和收通知的设备不在。
   - 导出备份：当场设一个密码（至少 10 个字符），下载一个加密的 `.aleph` 文件（PBKDF2-HMAC-SHA256 60 万次加 AES-256-GCM）。忘了密码就打不开。
   - 自动传到 Lumibox：选一个目录、设一个备份密码，每天存一份同样加密的文件，留最近 7 份；只删自己存的那种文件名。
   - 自动留的：每天在数据目录的 `backups` 里留一份，留最近 7 份，用这台机器的加密口令加密，不用另外设密码，也只能在这台机器上用。
@@ -174,13 +179,13 @@
 
 - `cmd/aleph`：程序入口。
 - `cmd/aleph-node`：装在有 Codex 的机器上的节点，逻辑在 `internal/node`。
-- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`、剧的季文件夹 `seasons.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、排队和现在就说 `queue.go`、计时 `clock.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go` 和排队 `hostqueue.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，给 Agent 用的两个接口：查记忆 `recall.go`、找资源 `agentres.go`，它们共用的收发和认密钥 `mcp.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
+- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`、剧的季文件夹 `seasons.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料的几个来源 `meta.go`、存和补资料 `metainfo.go`、资料里的图片 `metaimage.go`、点开一个人 `metaperson.go`、写进网盘的海报和资料文件 `metafiles.go`、每天的清理 `infoclean.go`，聊天 `chat.go`、排队和现在就说 `queue.go`、计时 `clock.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go` 和排队 `hostqueue.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，给 Agent 用的两个接口：查记忆 `recall.go`、找资源 `agentres.go`，它们共用的收发和认密钥 `mcp.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
 - `internal/update`：检查新版本、下载、校验签名、换成新版本，启动不了就退回；`tools/relsign` 是发布时用的签名工具。
 - `internal/auth`：登录用的密码学（密码哈希、动态码、Passkey 的校验），只用标准库。
 - `internal/lumibox`、`internal/hostower`、`internal/hermes`、`internal/openclaw`、`internal/codex`：访问这几个服务（Codex 是访问节点）的客户端，令牌只放在请求头里，不跟随跳转。后四个共用 `internal/httpx` 的连接池：连接、握手、等响应头都有上限。
 - `internal/indexer`：资源索引（Prowlarr、Torznab）的客户端。
 - `internal/webpush`：Web Push 的加密（RFC 8291）和 VAPID 签名（RFC 8292），只用标准库。
-- `internal/store`：连接设置、进度和收藏写在数据目录的 `config.json` 里，聊天记录在 `chats.json` 里，等着发给 Hostower 的在 `hostqueue.json` 里，发布草稿在 `drafts.json` 里，足迹在 `history.json` 里；备份的打包、加密和恢复在 `bundle.go`；联网查到的资料和图片在 `meta` 文件夹里。
+- `internal/store`：连接设置、进度和收藏写在数据目录的 `config.json` 里，聊天记录在 `chats.json` 里，等着发给 Hostower 的在 `hostqueue.json` 里，发布草稿在 `drafts.json` 里，足迹在 `history.json` 里；备份的打包、加密和恢复在 `bundle.go`；联网查到的资料在 `meta` 文件夹里：`index.json` 是每部作品，`people.json` 是人物库（一个人一份，作品里只记是谁、演谁），图片按来源网址起名，同一张只有一个文件。
 - `web`：React + TypeScript 前端，构建产物嵌进程序。除首页和登录页外，每个页面单独打包、打开时才下载，登录后空闲时会预先取好。`web/scripts` 是构建用的脚本（检查词典、检查字幕解析、检查 Hostower 会话的纯函数、预压缩）。样式按区域分在 `web/src/styles/` 下，由 `web/src/styles.css` 按顺序引入，后面的文件覆盖前面的。设置、对话、播放这几个大页面按区域拆在 `pages/settings/`、`pages/agent/`、`pages/play/` 里。
 - `tools/check`：提交前的一键检查。
 - `AGENTS.md`：给 AI 编码助手（和人）的规则。

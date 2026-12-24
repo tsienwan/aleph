@@ -20,7 +20,7 @@ Version actuelle : **v0.12.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit 
 | BD, romans, PDF | Défilement continu, page simple ou double, de gauche à droite ou de droite à gauche. Romans en txt, md et epub avec chapitres, signets, recherche dans le livre, lecture à voix haute, taille du texte et fond réglables. |
 | Fichiers | Parcourir, prévisualiser, envoyer, renommer et supprimer les fichiers de Lumibox. |
 | Recherche et téléchargements | Ctrl+K ouvre directement une œuvre, une discussion, un hôte ou un réglage. Cherchez dans vos fichiers ou dans votre propre indexeur Prowlarr, Jackett ou Torznab ; Lumibox se charge du téléchargement. Un Agent comme Hermes peut aussi chercher pour vous et enregistrer ce que vous choisissez, uniquement dans les dossiers autorisés. Sur Android, vous pouvez partager un lien vers Aleph. Aucun site de téléchargement n'est fourni. |
-| Fiches des œuvres | Affiches, résumés, distribution et notes depuis TMDB, Bangumi ou Open Library ; l'affiche peut être enregistrée à côté du fichier d'origine. |
+| Fiches des œuvres | Affiches, résumés, distribution et notes depuis TMDB, Bangumi ou Open Library ; l'affiche et un fichier d'informations standard (comme `movie.nfo`) peuvent être enregistrés dans le dossier de l'œuvre. |
 | Hors ligne | Enregistrez une œuvre sur l'appareil et ouvrez-la sans connexion. |
 | Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés, répondez à leurs questions et approuvez vous-même les étapes risquées. Les images, PDF, présentations, documents, tableurs et pages web créés par Hermes s'ouvrent dans la discussion. Vous relisez les brouillons avant qu'un agent ne les publie. Les discussions se recherchent et s'enregistrent en Markdown. Avec un jeton de discussion Hostower, vos discussions Hostower avec des agents apparaissent aussi ici et vous pouvez les poursuivre ; elles restent dans Hostower. |
 | Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein. Pour agir sur un hôte, demandez à un agent ; l'approbation se fait toujours dans Hostower. Masqué tant que vous ne l'activez pas dans **Réglages → Général**. |
@@ -133,7 +133,7 @@ go run ./tools/check
 
 ## Crédits
 
-- Les fiches et les images peuvent venir de [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/) et [Open Library](https://openlibrary.org/). Ce produit utilise l'API de TMDB mais n'est ni approuvé ni certifié par TMDB.
+- Les fiches et les images peuvent venir de [TMDB](https://www.themoviedb.org/), [Bangumi](https://bgm.tv/) et [Open Library](https://openlibrary.org/). Ce produit utilise TMDB et les API de TMDB, mais n'est ni soutenu, ni certifié, ni approuvé de quelque manière que ce soit par TMDB.
 - Données météo : [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
 - Polices : Inter, Noto Sans SC et Geist Mono (SIL Open Font License).
 - Réalisé avec React, three.js, pdf.js, Lucide et Vite.
