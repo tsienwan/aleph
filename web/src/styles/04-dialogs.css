@@ -920,6 +920,53 @@ button.file-row {
   min-width: 0;
 }
 
+.task-tap {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  text-align: left;
+}
+
+.upload-row > .btn {
+  min-height: 44px;
+  border-radius: 22px;
+}
+
+/* 小叉看着小，能点的有 44px */
+.upload-row > .lib-remove {
+  position: relative;
+}
+
+.upload-row > .lib-remove::before {
+  position: absolute;
+  inset: -8px;
+  content: "";
+}
+
+.task-why {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.task-why p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-bad {
+  color: var(--warn);
+}
+
+.pop-sheet .sheet-actions.task-acts .btn {
+  min-height: 44px;
+  border-radius: 22px;
+}
+
 .task-by + .task-info:not(:empty)::before {
   content: "\00a0· ";
   color: var(--dim);

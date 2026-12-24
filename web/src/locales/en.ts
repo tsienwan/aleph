@@ -1864,6 +1864,14 @@ const en: Record<string, string> = {
   "换一部": "Change",
   "选一部": "Choose",
   "一次加几条会按原来的名字存，想整理名字就一条一条加。": "Several at once keep their original names. To tidy names, add them one at a time.",
+  "存好了 {n} 个，还有 {m} 个没存进去。": "{n} saved, {m} not saved yet.",
+  "存在 {path}": "Saved in {path}",
+  "存到 {path}": "Saving to {path}",
+  "没存进去的还占着 Lumibox {size}": "The rest still takes up {size} on Lumibox",
+  "重试": "Retry",
+  "下好的还留在 Lumibox 那边，修好以后点“重试”就接着存，不用重新下。": "What was downloaded is still on Lumibox. Fix the problem, then press Retry to finish saving. Nothing is downloaded again.",
+  "会删掉还没存进去的那些，已经存好的不动。": "This deletes the files that haven’t been saved yet. Saved ones stay.",
+  "从列表里去掉这一条，已经存好的不动。": "This removes it from the list. Saved files stay.",
 };
 
 export default en;

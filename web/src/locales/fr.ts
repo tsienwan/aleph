@@ -1808,6 +1808,14 @@ const dict: Record<string, string> = {
   "换一部": "Changer",
   "选一部": "Choisir",
   "一次加几条会按原来的名字存，想整理名字就一条一条加。": "Ajoutés ensemble, ils gardent leur nom d’origine. Pour ranger les noms, ajoutez-les un par un.",
+  "存好了 {n} 个，还有 {m} 个没存进去。": "Enregistrés : {n}. Restants : {m}.",
+  "存在 {path}": "Enregistré dans {path}",
+  "存到 {path}": "Destination : {path}",
+  "没存进去的还占着 Lumibox {size}": "Le reste occupe encore {size} sur Lumibox",
+  "重试": "Réessayer",
+  "下好的还留在 Lumibox 那边，修好以后点“重试”就接着存，不用重新下。": "Les fichiers téléchargés sont encore sur Lumibox. Réglez le problème, puis « Réessayer » : l’enregistrement reprend sans tout retélécharger.",
+  "会删掉还没存进去的那些，已经存好的不动。": "Les fichiers non enregistrés seront supprimés. Ceux déjà enregistrés restent.",
+  "从列表里去掉这一条，已经存好的不动。": "Cet élément sera retiré de la liste. Les fichiers enregistrés restent.",
 };
 
 export default dict;

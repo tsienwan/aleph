@@ -121,11 +121,20 @@ export interface Task {
   id: number;
   state: "waiting" | "running" | "succeeded" | "failed" | "canceled";
   title: string;
+  done_items: number; // 存好了几个文件
+  total_items: number;
   done_bytes: number;
   total_bytes: number;
   speed: number;
   error: string;
+  kept?: number; // 没存成的，还占着 Lumibox 那边多少字节
   agent?: boolean; // 是 Agent 加的
+  saved?: {
+    kind: string;
+    dst: string;
+    folder: string; // 在 dst 里的哪个文件夹，原样存的是空的
+    work?: { kind: MediaKind; dir: string; name: string }; // 下完了、在媒体库里打得开时，是哪一部
+  };
 }
 
 export interface DownloadsData {

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CloudDownload, TriangleAlert, X } from "lucide-react";
+import { ChevronRight, CloudDownload, TriangleAlert, X } from "lucide-react";
 import { send, useGet } from "../api";
 import type { DownloadsData, Task } from "../api";
 import { Empty, Page, Pill, Section } from "../components/ui";
 import { detailPath } from "../components/Cover";
-import { humanSize } from "../files";
-import { toast } from "../components/Sheet";
+import { filesLink, humanSize, join } from "../files";
+import { breakable } from "../components/SaveSheet";
+import { Sheet, ask, toast } from "../components/Sheet";
 import { k, t } from "../i18n";
 import { offlineSupported, remove, useSaved } from "../offline";
 
@@ -18,11 +19,97 @@ const stateLabel: Record<Task["state"], string> = {
   canceled: k("已取消"),
 };
 
-// detail 是一个任务的小字：为什么失败，或者下了多少、多快。
+// detail 是一个任务的小字：下了多少、多快；没存完的写存好了几个、还差几个，全没存成的写 Lumibox 给的原因。
 function detail(x: Task): string {
-  if (x.state === "failed" && x.error) return x.error;
+  if (x.state === "failed") return x.done_items > 0 && x.total_items > x.done_items ? t("存好了 {n} 个，还有 {m} 个没存进去。", { n: x.done_items, m: x.total_items - x.done_items }) : x.error;
   if (x.state === "running" && x.total_bytes > 0) return `${humanSize(x.done_bytes)} / ${humanSize(x.total_bytes)}${x.speed > 0 ? ` · ${humanSize(x.speed)}/s` : ""}`;
   return x.done_bytes > 0 ? humanSize(x.done_bytes) : "";
+}
+
+const placeOf = (x: Task) => (x.saved ? (x.saved.folder ? join(x.saved.dst, x.saved.folder) : x.saved.dst) : "");
+
+// 没做完又占着地方的，或者失败了的，点开能重试、能不要
+const stuck = (x: Task) => x.state === "failed" || (x.state === "canceled" && !!x.kept);
+
+// TaskRow 是一个下载任务。下完的整行能点：媒体库里打得开的到它的详情页，别的到文件页那个目录。
+function TaskRow({ x, busy, onCancel, onRetry, onOpen }: { x: Task; busy: boolean; onCancel: () => void; onRetry: () => void; onOpen: () => void }) {
+  const live = x.state === "waiting" || x.state === "running";
+  const moving = x.state === "running" && x.total_bytes > 0;
+  const place = placeOf(x);
+  const info = detail(x);
+  const text = (
+    <span className="file-text task-text">
+      <strong>{breakable(x.title)}</strong>
+      <span className="task-sub">
+        {x.agent && <span className="task-by">{t("Agent 加的")}</span>}
+        <span className={x.state === "failed" ? "task-info upload-error" : "task-info"}>{info}</span>
+      </span>
+      {place && <span>{x.state === "succeeded" ? t("存在 {path}", { path: breakable(place) }) : t("存到 {path}", { path: breakable(place) })}</span>}
+      {!!x.kept && <span>{t("没存进去的还占着 Lumibox {size}", { size: humanSize(x.kept) })}</span>}
+      {moving && <progress value={x.done_bytes / x.total_bytes} max={1} aria-label={t("下载进度")} />}
+    </span>
+  );
+  const pill = <Pill ok={x.state === "succeeded"}>{t(stateLabel[x.state])}</Pill>;
+  if (x.state === "succeeded" && x.saved) {
+    const w = x.saved.work;
+    return (
+      <Link className="upload-row task-open" to={w ? detailPath({ kind: w.kind, id: w.name, dir: w.dir }) : filesLink(place)}>
+        {text}
+        {pill}
+        <ChevronRight className="file-tail" size={18} strokeWidth={1.8} aria-hidden />
+      </Link>
+    );
+  }
+  return (
+    <div className={moving ? "upload-row task-moving" : "upload-row"}>
+      {stuck(x) ? (
+        <button type="button" className="task-tap" aria-haspopup="dialog" onClick={onOpen}>
+          {text}
+        </button>
+      ) : (
+        text
+      )}
+      {x.state === "failed" ? (
+        <button type="button" className="btn btn-soft" disabled={busy} onClick={onRetry}>
+          {t("重试")}
+        </button>
+      ) : (
+        pill
+      )}
+      {live && (
+        <button type="button" className="lib-remove" aria-label={t("取消")} title={t("取消")} onClick={onCancel}>
+          <X size={16} strokeWidth={2} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// TaskSheet 是没存成的任务点开以后：为什么、下好的还在不在，重试还是不要了。
+function TaskSheet({ x, busy, onRetry, onDrop, onClose }: { x: Task; busy: boolean; onRetry: () => void; onDrop: () => void; onClose: () => void }) {
+  const some = x.done_items > 0 && x.total_items > x.done_items;
+  return (
+    <Sheet title={x.title} narrow onClose={onClose}>
+      <div className="task-why">
+        {some && <p>{detail(x)}</p>}
+        {x.error && <p className={some ? undefined : "task-bad"}>{x.error}</p>}
+        {!!x.kept && (
+          <>
+            <p>{t("下好的还留在 Lumibox 那边，修好以后点“重试”就接着存，不用重新下。")}</p>
+            <p className="form-hint">{t("没存进去的还占着 Lumibox {size}", { size: humanSize(x.kept) })}</p>
+          </>
+        )}
+      </div>
+      <div className="sheet-actions task-acts">
+        <button type="button" className="btn btn-soft" disabled={busy} onClick={onDrop}>
+          {t("不要了")}
+        </button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={onRetry}>
+          {t("重试")}
+        </button>
+      </div>
+    </Sheet>
+  );
 }
 
 // SavedList 是存在这台设备上的作品：没网时也能点开看。
@@ -82,13 +169,25 @@ export default function Downloads() {
     return () => window.clearInterval(id);
   }, [active]);
 
-  const cancel = async (id: number) => {
+  const [open, setOpen] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const picked = open === null ? undefined : data?.tasks.find((x) => x.id === open && stuck(x));
+
+  // act 做一件事再刷新；做成了但有要留神的（比如下载工具里的没删掉）也说一声
+  const act = async (method: "POST" | "DELETE", path: string) => {
+    setBusy(true);
     try {
-      await send("POST", `/offline/${id}/cancel`);
-      setRev((n) => n + 1);
+      const r = await send<{ warning?: string }>(method, path);
+      if (r?.warning) toast.error(r.warning);
+      setOpen(null);
     } catch (err) {
       toast.error((err as Error).message);
     }
+    setBusy(false);
+    setRev((n) => n + 1);
+  };
+  const drop = async (x: Task) => {
+    if (await ask(x.kept ? t("会删掉还没存进去的那些，已经存好的不动。") : t("从列表里去掉这一条，已经存好的不动。"), t("不要了"), { danger: true })) await act("DELETE", `/offline/${x.id}`);
   };
 
   const tasks = (
@@ -105,28 +204,9 @@ export default function Downloads() {
       )}
       {data && data.tasks.length > 0 && (
         <div className="card list">
-          {data.tasks.map((x) => {
-            const live = x.state === "waiting" || x.state === "running";
-            const frac = x.total_bytes > 0 ? x.done_bytes / x.total_bytes : 0;
-            return (
-              <div key={x.id} className={x.state === "running" && x.total_bytes > 0 ? "upload-row task-moving" : "upload-row"}>
-                <span className="file-text task-text">
-                  <strong>{x.title}</strong>
-                  <span className="task-sub">
-                    {x.agent && <span className="task-by">{t("Agent 加的")}</span>}
-                    <span className={x.state === "failed" ? "task-info upload-error" : "task-info"}>{detail(x)}</span>
-                  </span>
-                  {x.state === "running" && x.total_bytes > 0 && <progress value={frac} max={1} aria-label={t("下载进度")} />}
-                </span>
-                <Pill ok={x.state === "succeeded"}>{t(stateLabel[x.state])}</Pill>
-                {live && (
-                  <button type="button" className="lib-remove" aria-label={t("取消")} title={t("取消")} onClick={() => cancel(x.id)}>
-                    <X size={16} strokeWidth={2} aria-hidden />
-                  </button>
-                )}
-              </div>
-            );
-          })}
+          {data.tasks.map((x) => (
+            <TaskRow key={x.id} x={x} busy={busy} onCancel={() => act("POST", `/offline/${x.id}/cancel`)} onRetry={() => act("POST", `/offline/${x.id}/retry`)} onOpen={() => setOpen(x.id)} />
+          ))}
         </div>
       )}
     </>
@@ -136,6 +216,7 @@ export default function Downloads() {
     <Page title={t("下载任务")}>
       <SavedList />
       {saved.length > 0 && offlineSupported() ? <Section title={t("Lumibox 离线下载")}>{tasks}</Section> : tasks}
+      {picked && <TaskSheet x={picked} busy={busy} onRetry={() => act("POST", `/offline/${picked.id}/retry`)} onDrop={() => drop(picked)} onClose={() => setOpen(null)} />}
     </Page>
   );
 }
