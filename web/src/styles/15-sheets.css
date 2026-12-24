@@ -65,6 +65,11 @@
   background: linear-gradient(transparent, var(--pop) 14px);
 }
 
+/* 它们自己裁圆角，弹窗放不下时会被压矮，里面的几行就再也滚不到了 */
+.pop-sheet .sheet-body > :is(.set-group, .md-code) {
+  flex: none;
+}
+
 .pop-sheet .set-form {
   padding: 0;
   border-radius: 0;
