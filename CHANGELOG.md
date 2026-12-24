@@ -2,6 +2,20 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.12.0
+
+- You can keep sending messages while an agent is still answering. They wait in line and go out one after another, even if you close the page. "Take back" returns a waiting message so you can edit it, and with a Hermes that Aleph connects to directly, "Say it now" lets it hear you while it works. "Stop" ends only the current answer. If one fails, the rest wait until you choose "Keep sending".
+- While an agent is working you can see how long it has been, and afterwards how long the whole answer took. If the agent shares its thinking, you also see how long it thought. Time spent waiting for your approval isn't counted.
+- Edit your bots right in Aleph: name, look, description, instructions, default model and backup models, separately for each bot. Go to "More → View profile" and choose "Edit". Whether a change needs your approval in Hostower depends on the mode you set there for Aleph, or the host's mode if you set none. Requires Hostower v0.41.0.
+- When the default model can't be used and a backup answers instead, a line below the answer says which model you had chosen, why it was replaced and which one answered. Requires Hostower v0.41.0.
+- If you give a host an alias in Hostower, Aleph shows the alias on the Hosts page, in alerts and in chats. Searching finds both the alias and the original name. Requires Hostower v0.41.0.
+- The player has the same glass controls as the rest of the app. Playback speed is a simple list with one speed per line, and external subtitles are listed by language name. The settings for playing, reading and reading aloud, and the bookmarks, have a new layout too, and the screen no longer goes black between episodes.
+- The Files page has been redesigned. "More" menus, the model menu and Sunny's menu now share one look, open next to their button and work from the keyboard. On a phone, "More" slides up from the bottom.
+- The dialogs for choosing a folder, confirming it's you, recovery codes, publishing a draft, restoring a backup and more have been redone. Titles and buttons no longer scroll away with the content, and dialogs make room for the phone keyboard. When you confirm it's you, the code is checked as soon as you've typed all 6 digits.
+- When you create a bot, Sunny stands clear of the form instead of covering the model and thinking effort. With the phone held sideways, she also keeps clear of the notch.
+- When the Lumibox token is read-only, the Files page now says so. If you change the token's permissions or folders in Lumibox, you no longer have to reconnect.
+- Fixed: an answer in progress reconnects by itself when the connection drops without the browser noticing; you can keep chatting in the same topic after Hermes restarts; notices no longer cover the input box; clicking Sunny no longer clicks what's behind her; long host names, and long titles on the phone's home page, wrap instead of being cut off; a long episode name no longer makes the details page slide sideways; on a computer, the search page no longer shows two search boxes.
+
 ## v0.11.0 (2026-12-24)
 
 - The main agent now follows Hostower: whoever you chose there wears the crown in Aleph, comes first in the list and opens by default, including agents you created yourself. Without Hostower, or if you haven't chosen one, it is still the Hermes that Aleph connects to directly. Requires Hostower v0.40.0.
