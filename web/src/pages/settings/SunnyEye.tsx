@@ -129,8 +129,8 @@ export function SunnyEye({ conf, stale, onChange, children }: { conf: SunnyConf;
           ) : (
             <div className="set-group">
               {row(t("和聊天用同一个接口"), t("地址和密钥都不用再填，只要填一个能看图的模型名"), () => open("same", mine && filled(mine)))}
-              {mine !== openai && row(t("OpenAI · 官方接口"), t("gpt-6-luna 能看图，也便宜。服务器要在 OpenAI 支持的地区"), () => open("other", filled(openai)))}
-              {mine !== deepseek && row(t("DeepSeek · 官方接口"), t("deepseek-flash 能看图。工作日白天的高峰时段价格翻倍"), () => open("other", filled(deepseek)))}
+              {mine !== openai && row(t("OpenAI · 官方接口"), t("gpt-6-luna 能看图。服务器要在 OpenAI 支持的地区"), () => open("other", filled(openai)))}
+              {mine !== deepseek && row(t("DeepSeek · 官方接口"), t("deepseek-flash 能看图。密钥在 DeepSeek 的开放平台创建"), () => open("other", filled(deepseek)))}
               {row(t("智谱 · 免费模型"), t("glm-4.6v-flash 不花钱，忙的时候会慢一点。要在智谱的开放平台申请密钥"), () => open("other", { url: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4.6v-flash" }))}
               {row(t("别的接口"), t("任何兼容 OpenAI、能收图片的接口"), () => open("other"))}
             </div>

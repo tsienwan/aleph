@@ -42,7 +42,7 @@ const presets = (): Preset[] => [
   {
     id: "bailian-us",
     name: t("阿里云百炼 · 美国"),
-    note: t("角色扮演专用的千问模型，每百万 token 输入 0.25 元、输出 1.5 元。服务器在国外时选这个，密钥要在同一个地域创建。"),
+    note: t("角色扮演专用的千问模型。服务器在国外时选这个，密钥要在同一个地域创建。"),
     url: (s) => `https://${s}.us-east-1.maas.aliyuncs.com/compatible-mode/v1`,
     space: true,
     model: "qwen-flash-character",
@@ -60,7 +60,7 @@ const presets = (): Preset[] => [
   {
     id: "openai",
     name: t("OpenAI · 官方接口"),
-    note: t("便宜的 gpt-6-luna，每百万 token 输入 0.1 美元、输出 0.5 美元，按 1 美元合 7 元填好。服务器要在 OpenAI 支持的地区。"),
+    note: t("官方的小模型 gpt-6-luna。服务器要在 OpenAI 支持的地区。"),
     url: () => openai.url,
     model: openai.model,
     price: openai.price,
@@ -68,7 +68,7 @@ const presets = (): Preset[] => [
   {
     id: "deepseek",
     name: t("DeepSeek · 官方接口"),
-    note: t("deepseek-flash，每百万 token 输入 1 元、输出 4 元；工作日白天的高峰时段翻倍，按高峰价填好。"),
+    note: t("官方的小模型 deepseek-flash。密钥在 DeepSeek 的开放平台创建。"),
     url: () => deepseek.url,
     model: deepseek.model,
     price: deepseek.price,
@@ -255,7 +255,7 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
             {field("model", t("模型"), { required: true, placeholder: "qwen-flash-character" }, true)}
             <Prices input={f.in} output={f.out} onInput={(v) => setF({ ...f, in: v })} onOutput={(v) => setF({ ...f, out: v })} />
             {field("daily", t("每天最多花多少（元）"), { inputMode: "decimal", required: true })}
-            <p className="set-note field-side">{t("价格只用来算花了多少、到上限就停；免费或者不知道价格时，按每天 20 万 token 封顶。")}</p>
+            <p className="set-note field-side">{t("价格会变，以官网为准；只用来算花了多少、到上限就停。免费或者不知道价格时，按每天 20 万 token 封顶。")}</p>
           </div>
           <div className="set-group">
             <div className="set-row">
