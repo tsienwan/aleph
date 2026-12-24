@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -622,7 +623,8 @@ func (s *Store) Update(fn func(*State)) error {
 	return nil
 }
 
-// Renamed 在 dir 里的 old 改名成 name 以后，把它（和它里面的东西）的进度、收藏、书签、播放微调换到新名字上。
+// Renamed 在 dir 里的 old 改名成 name 以后，把它（和它里面的东西）的进度、收藏、书签、播放微调换到新名字上；
+// 让 Agent 存到的目录也跟着换：不然它存到旧名字那里，以后别的文件夹叫了那个名字，它就能存进去了。
 func (s *Store) Renamed(dir, old, name string) error {
 	return s.Update(func(st *State) {
 		fix := renamer(dir, old, name)
@@ -640,6 +642,11 @@ func (s *Store) Renamed(dir, old, name string) error {
 		}
 		for i := range st.Tweaks {
 			fix(&st.Tweaks[i].Dir, &st.Tweaks[i].Name, nil)
+		}
+		for i, d := range st.AgentRes.Dirs {
+			if rest, ok := strings.CutPrefix(d+"/", path.Join(dir, old)+"/"); ok {
+				st.AgentRes.Dirs[i] = path.Join(dir, name, rest)
+			}
 		}
 	})
 }

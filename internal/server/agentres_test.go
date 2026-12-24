@@ -30,6 +30,7 @@ type agentEnv struct {
 	tasks   []map[string]any // Lumibox 上的任务
 	got     []string         // Lumibox 收到的离线下载
 	down    atomic.Bool      // Lumibox 不收
+	gone    sync.Map         // 改了名或移走了的目录
 	onFetch func()           // 取种子的时候
 }
 
@@ -83,6 +84,15 @@ func newAgentEnv(t *testing.T, dirs string) *agentEnv {
 		slices.Reverse(ts) // 真的 Lumibox 新的在前
 		json.NewEncoder(w).Encode(ts)
 	})
+	lm.HandleFunc("GET /api/v1/fs/list", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := e.gone.Load(r.URL.Query().Get("path")); ok {
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"error":{"code":"not_found","message":"文件或目录不存在"}}`))
+			return
+		}
+		w.Write([]byte(`{"items":[],"write":true}`))
+	})
+	lm.HandleFunc("POST /api/v1/fs/rename", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{}`)) })
 	ls := httptest.NewServer(lm)
 	t.Cleanup(ls.Close)
 	e.st.SetLumibox(store.Lumibox{URL: ls.URL, Token: "t", Libraries: store.Libraries{Video: []string{"/视频/电影", "/视频/剧"}}})
@@ -576,5 +586,32 @@ func TestAgentDownloadsNewest(t *testing.T) {
 	}
 	if s := e.do("GET", "/api/v1/inbox", "").Body.String(); !strings.Contains(s, `"download:130"`) || strings.Contains(s, `"download:1"`) {
 		t.Fatalf("铃铛里也是最近的：%s", s)
+	}
+}
+
+// 选好的目录在 Aleph 里改了名，跟着换；在别处改名或移走了，不存（不然 Lumibox 会照旧名字重新建一个）。
+func TestAgentDirMoved(t *testing.T) {
+	e := newAgentEnv(t, `["/下载/电影","/下载/电影二","/剧"]`)
+	e.seed(3)
+	id := e.find("片子")
+	if rec := e.do("POST", "/api/v1/files/rename", `{"path":"/下载","name":"收件"}`); rec.Code != 200 {
+		t.Fatalf("改名：%s", rec.Body)
+	}
+	if rec := e.do("POST", "/api/v1/files/rename", `{"path":"/收件/电影","name":"影片"}`); rec.Code != 200 {
+		t.Fatalf("改名：%s", rec.Body)
+	}
+	if d := e.st.AgentRes().Dirs; !slices.Equal(d, []string{"/收件/影片", "/收件/电影二", "/剧"}) {
+		t.Fatalf("改名以后要跟着换：%v", d)
+	}
+	if s, ok := e.tool("save_resource", map[string]any{"id": id[0], "folder": "影片"}); !ok || e.got[0] != "/收件/影片 片子 00.torrent" {
+		t.Fatalf("改了名照样能存：%s，Lumibox 收到 %v", s, e.got)
+	}
+	e.gone.Store("/剧", true)
+	if s, ok := e.tool("save_resource", map[string]any{"id": id[1], "folder": "剧"}); ok || !strings.Contains(s, "/剧") || !strings.Contains(s, "找不到") || e.sent() != 1 {
+		t.Fatalf("目录不在了要说清楚、不能存：%s", s)
+	}
+	e.gone.Delete("/剧")
+	if s, ok := e.tool("save_resource", map[string]any{"id": id[1], "folder": "剧"}); !ok {
+		t.Fatalf("没存成的不算，目录回来了还能存：%s", s)
 	}
 }

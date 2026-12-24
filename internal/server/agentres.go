@@ -151,6 +151,15 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	// 不跟着这次请求取消：交到一半断开连接，Lumibox 那边可能已经收下了，不能当成没交过
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), 90*time.Second)
 	defer cancel()
+	cl := lumibox.New(conf.URL, conf.Token)
+	// 目录改了名或移走了，Lumibox 照样收，下完按旧名字重新建一个：先看它还在不在
+	if _, err := cl.Dir(ctx, dst); err != nil {
+		var e *lumibox.Error
+		if errors.As(err, &e) && e.Status == http.StatusNotFound {
+			return "找不到 " + dst + "，可能改了名或者移走了。请用户在 Aleph 的“" + agentResPath + "”里重新选。", false
+		}
+		return "没有存成：" + why(err), false
+	}
 	magnet, torrent, err := f.fetch(ctx)
 	if err != nil {
 		return "没有存成：" + why(err), false
@@ -159,7 +168,7 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	if !c.still() || !s.rs.valid(f, time.Now()) || !slices.Contains(s.st.AgentRes().Dirs, dst) {
 		return "设置刚刚改过，没有存。", false
 	}
-	if _, err := s.rs.hand(ctx, lumibox.New(conf.URL, conf.Token), f, magnet, torrent, dst); err != nil {
+	if _, err := s.rs.hand(ctx, cl, f, magnet, torrent, dst); err != nil {
 		return "没有存成：" + why(err), false
 	}
 	done = true
