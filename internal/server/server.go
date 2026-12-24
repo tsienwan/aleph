@@ -202,7 +202,9 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/search", a.search)
 	api.HandleFunc("POST /api/v1/offline", a.offline)
 	api.HandleFunc("GET /api/v1/offline", a.downloads)
-	api.HandleFunc("POST /api/v1/offline/{id}/cancel", a.cancelDownload)
+	api.HandleFunc("POST /api/v1/offline/{id}/cancel", a.cancelDownload())
+	api.HandleFunc("POST /api/v1/offline/{id}/retry", a.retryDownload())
+	api.HandleFunc("DELETE /api/v1/offline/{id}", a.dropDownload())
 	// 找外部资源，见 resources.go。
 	rs := &resources{a: a, su: su}
 	api.HandleFunc("GET /api/v1/settings/indexer", rs.get)

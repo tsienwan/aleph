@@ -1234,6 +1234,8 @@ const dict: Record<string, string> = {
   "error.indexer_bad_url": "Die Adresse ist ungültig. Öffentliche Adressen brauchen https.",
   "error.indexer_key_required": "Trage den Schlüssel ein. Nach einer Adressänderung ist er erneut nötig.",
   "error.resource_gone": "Dieses Ergebnis ist abgelaufen. Such noch einmal.",
+  "error.task_gone": "Diesen Download gibt es nicht mehr.",
+  "error.task_changed": "Dieser Download hat sich gerade geändert. Sieh nach und versuche es dann noch einmal.",
   "error.lumibox_old": "Dieses Lumibox kann noch nicht mit einheitlichen Namen speichern. Aktualisiere Lumibox oder wähle „Andere“, um alles unverändert zu speichern.",
   "error.lumibox_silent": "Lumibox hat nicht geantwortet. Ob der Download angenommen wurde, ist unklar. Sieh unter „Downloads“ nach, bevor du es noch einmal versuchst.",
   "error.folder_changed": "Der Zielordner hat sich gerade geändert. Sieh dir den neuen an und tippe noch einmal auf „Herunterladen“.",

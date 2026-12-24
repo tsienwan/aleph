@@ -185,8 +185,36 @@ func (a *lb) demoTasks(now time.Time) []taskRow {
 		{Task: lumibox.Task{ID: 105, State: "canceled", Title: "夏夜 (1998)", DoneBytes: gb, TotalBytes: 9 * gb, CreatedAt: at(3000), FinishedAt: at(2900)}, Saved: at0(names.Movie, "/影视", "夏夜 (1998)", false)},
 		{Task: lumibox.Task{ID: 104, State: "succeeded", Title: "sample-archive.zip", DoneItems: 1, TotalItems: 1, DoneBytes: 40 << 20, TotalBytes: 40 << 20, CreatedAt: at(4000), FinishedAt: at(3990)}}, // 以前加的，不知道存到了哪里
 	}
-	for i := range list {
-		list[i].Kind = "offline"
+	out := list[:0]
+	for _, t := range list {
+		t.Kind = "offline"
+		if v, ok := a.acted.Load(t.ID); ok {
+			if t.State = v.(string); t.State == "" {
+				continue
+			}
+			t.Error = ""
+			if t.State != "canceled" {
+				t.Kept, t.Speed = 0, 5<<20
+			}
+		}
+		out = append(out, t)
 	}
-	return list
+	return out
+}
+
+// demoAct 假装做了，刷新以后看得到变化；重启就恢复。
+func (a *lb) demoAct(w http.ResponseWriter, id int64, what string) {
+	out := map[string]any{"ok": true}
+	switch {
+	case strings.HasSuffix(what, "cancel"):
+		a.acted.Store(id, "canceled")
+	case strings.HasSuffix(what, "retry"):
+		a.acted.Store(id, "running")
+	default:
+		a.acted.Store(id, "")
+		if id == 109 { // 有一条看得到没清干净时的说明
+			out["warning"] = "任务删掉了，下载工具里的那个没有删成，去下载工具里看看。"
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

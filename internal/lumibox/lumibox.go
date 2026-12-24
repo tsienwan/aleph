@@ -464,7 +464,36 @@ func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
 	return ts, err
 }
 
-// CancelTask 取消一个任务。
-func (c *Client) CancelTask(ctx context.Context, id int64) error {
-	return c.postJSON(ctx, "/api/v1/tasks/"+strconv.FormatInt(id, 10)+"/cancel", struct{}{}, nil)
+// CancelTask 取消一个任务。warning 是取消了、但有东西没清干净时的说明。
+func (c *Client) CancelTask(ctx context.Context, id int64) (warning string, err error) {
+	return c.taskDo(ctx, http.MethodPost, id, "/cancel")
+}
+
+// RetryTask 重试一个失败或取消了的任务，从上次停下的地方接着做。
+func (c *Client) RetryTask(ctx context.Context, id int64) error {
+	_, err := c.taskDo(ctx, http.MethodPost, id, "/retry")
+	return err
+}
+
+// DeleteTask 删掉一个已经结束的任务，连同它还占着的磁盘；存进网盘的不动。warning 同 CancelTask。
+func (c *Client) DeleteTask(ctx context.Context, id int64) (warning string, err error) {
+	return c.taskDo(ctx, http.MethodDelete, id, "")
+}
+
+func (c *Client) taskDo(ctx context.Context, method string, id int64, what string) (warning string, err error) {
+	h, body := http.Header{}, []byte(nil)
+	if method == http.MethodPost {
+		h.Set("Content-Type", "application/json")
+		body = []byte("{}")
+	}
+	res, err := c.do(ctx, httpClient, method, "/api/v1/tasks/"+strconv.FormatInt(id, 10)+what, nil, h, bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	var out struct {
+		Warning string `json:"warning"`
+	}
+	json.NewDecoder(io.LimitReader(res.Body, maxJSON)).Decode(&out) // 做成了就行，读不懂的回话不当成失败
+	return out.Warning, nil
 }

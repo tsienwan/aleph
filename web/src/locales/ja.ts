@@ -1234,6 +1234,8 @@ const dict: Record<string, string> = {
   "error.indexer_bad_url": "アドレスが正しくありません。公開アドレスでは https が必要です。",
   "error.indexer_key_required": "キーを入力してください。アドレスが変わったときも再入力が必要です。",
   "error.resource_gone": "この結果は期限切れです。もう一度検索してください。",
+  "error.task_gone": "このダウンロードはもうありません。",
+  "error.task_changed": "このダウンロードの状態がたった今変わりました。確認してからもう一度押してください。",
   "error.lumibox_old": "この Lumibox はまだ標準の名前で保存できません。先に Lumibox を更新するか、「その他」を選んでそのまま保存してください。",
   "error.lumibox_silent": "Lumibox から応答がなく、受け付けられたか分かりません。もう一度押す前に「ダウンロード」を確認してください。",
   "error.folder_changed": "保存先のフォルダがたった今変わりました。新しいものを確認して、もう一度「ダウンロード」を押してください。",

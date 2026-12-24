@@ -118,6 +118,7 @@ type lb struct {
 	placed placing  // Lumibox 支不支持整理名字
 	tidied rests    // 下好的作品没配成资料的，多久以后再试（见 tidy.go）
 	woken  chan struct{}
+	acted  sync.Map // 演示时点过取消、重试、不要了的任务，编号 → 现在的样子
 
 	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换

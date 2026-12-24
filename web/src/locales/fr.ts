@@ -1234,6 +1234,8 @@ const dict: Record<string, string> = {
   "error.indexer_bad_url": "Adresse non valide. Une adresse publique doit utiliser https.",
   "error.indexer_key_required": "Saisissez la clé. Si l'adresse a changé, saisissez-la de nouveau.",
   "error.resource_gone": "Ce résultat a expiré. Relancez la recherche.",
+  "error.task_gone": "Ce téléchargement n'existe plus.",
+  "error.task_changed": "Ce téléchargement vient de changer. Regardez où il en est, puis réessayez.",
   "error.lumibox_old": "Ce Lumibox ne sait pas encore enregistrer avec des noms standard. Mettez-le à jour, ou choisissez « Autre » pour enregistrer tel quel.",
   "error.lumibox_silent": "Lumibox n'a pas répondu : impossible de savoir s'il a pris le téléchargement. Vérifiez dans Téléchargements avant de réessayer.",
   "error.folder_changed": "Le dossier de destination vient de changer. Vérifiez le nouveau, puis relancez le téléchargement.",

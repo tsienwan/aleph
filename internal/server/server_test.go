@@ -106,6 +106,9 @@ func fakeLumibox(t *testing.T) *httptest.Server {
 			`{"id":7,"kind":"offline","state":"running","title":"离线下载 https://example.com/a.iso","done_bytes":5,"total_bytes":10},`+
 			`{"id":8,"kind":"offline","state":"failed","title":"离线下载 https://example.com/b.iso","error":"连接超时","finished_at":%d}]`, now, now-3*86400, now-60)
 	})
+	mux.HandleFunc("GET /api/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"id":` + r.PathValue("id") + `,"kind":"offline","state":"running"}`))
+	})
 	mux.HandleFunc("POST /api/v1/tasks/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		lastImage.Store("cancel " + r.PathValue("id"))
 		w.Write([]byte(`{}`))

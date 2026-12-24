@@ -366,3 +366,112 @@ func TestDemoSave(t *testing.T) {
 		}
 	}
 }
+
+// act 点一个任务的取消、重试或不要了。
+func act(h http.HandlerFunc, method string, id int64, what string) (int, string) {
+	r := httptest.NewRequest(method, fmt.Sprintf("/api/v1/offline/%d%s", id, what), nil)
+	r.SetPathValue("id", strconv.FormatInt(id, 10))
+	rec := httptest.NewRecorder()
+	h(rec, r)
+	return rec.Code, rec.Body.String()
+}
+
+// 部分没存进去：先配上资料，重试以后把后来存进去的再配一遍；不要了就清掉。
+func TestTaskActs(t *testing.T) {
+	v, _ := fogSaving(t)
+	retry := func(id int64) (int, string) { return act(v.a.retryDownload(), "POST", id, "/retry") }
+	drop := func(id int64) (int, string) { return act(v.a.dropDownload(), "DELETE", id, "") }
+	cancel := func(id int64) (int, string) { return act(v.a.cancelDownload(), "POST", id, "/cancel") }
+
+	id := v.order(fogTitle, "/影视")
+	if c, s := retry(id); c != 409 || !strings.Contains(s, "task_changed") {
+		t.Fatalf("还在下的不能重试：%d %s", c, s)
+	}
+	if c, s := drop(id); c != 409 || len(v.l.calls) != 0 {
+		t.Fatalf("还在下的不能删：%d %s", c, s)
+	}
+	v.l.end(id, "failed", 0, 0)
+	v.a.tidyAll(t.Context())
+	if v.plan(id).Done {
+		t.Fatal("一个都没存进去的留着等重试")
+	}
+	if c, s := retry(id); c != 200 || s != "{\"ok\":true}\n" {
+		t.Fatalf("重试：%d %s", c, s)
+	}
+	v.l.landed(fogDir, "雾港来信 (2021).mkv")
+	v.l.end(id, "failed", 1, 2)
+	v.a.tidyAll(t.Context())
+	if len(v.d.wrote()) != 2 || !v.plan(id).Done {
+		t.Fatalf("存进去一部分：%v %+v", v.d.wrote(), v.plan(id))
+	}
+	retry(id)
+	if p := v.plan(id); p.Done || p.Tries != 0 || !p.Ready {
+		t.Fatalf("重试以后要再整理一遍：%+v", p)
+	}
+	v.l.end(id, "succeeded", 2, 2)
+	v.a.tidyAll(t.Context())
+	if len(v.d.wrote()) != 2 || !v.plan(id).Done {
+		t.Fatalf("再整理也不重写：%v %+v", v.d.wrote(), v.plan(id))
+	}
+	if c, s := cancel(id); c != 409 {
+		t.Fatalf("下完的不能取消：%d %s", c, s)
+	}
+
+	// 取消了的也能重试
+	id = v.order(fogTitle, "/影视")
+	v.l.with(func() { v.l.warn = "没清干净" })
+	if c, s := cancel(id); c != 200 || !strings.Contains(s, `"warning":"没清干净`) {
+		t.Fatalf("取消时的说明要带回来：%d %s", c, s)
+	}
+	v.l.with(func() { v.l.warn = "" })
+	v.a.tidyAll(t.Context())
+	if !v.plan(id).Done {
+		t.Fatal("取消了就不用整理")
+	}
+	if retry(id); v.plan(id).Done {
+		t.Fatal("取消以后重试，下完还要整理")
+	}
+	v.l.end(id, "failed", 0, 0)
+	v.l.with(func() { v.l.warn = "下载工具里的没删成" })
+	if c, s := drop(id); c != 200 || !strings.Contains(s, "下载工具里的没删成") {
+		t.Fatalf("不要了：%d %s", c, s)
+	}
+	if _, ok := v.a.news.Plans()[strconv.FormatInt(id, 10)]; ok {
+		t.Fatal("计划也一起去掉")
+	}
+	if c, s := drop(id); c != 404 || !strings.Contains(s, "task_gone") {
+		t.Fatalf("已经不在了：%d %s", c, s)
+	}
+	// 别的后台任务不让从这里动
+	v.l.with(func() { v.l.tasks = append(v.l.tasks, lumibox.Task{ID: 50, Kind: "copy", State: "failed"}) })
+	n := len(v.l.calls)
+	if c, _ := drop(50); c != 404 || len(v.l.calls) != n {
+		t.Fatalf("不是离线下载的：%d %v", c, v.l.calls)
+	}
+
+	// 任务行带着占了多少磁盘、存进去几个
+	v.l.with(func() {
+		v.l.tasks[0].Kept, v.l.tasks[0].DoneItems, v.l.tasks[0].TotalItems = 8<<30, 10, 12
+	})
+	if s := call(v.a.downloads, "GET", "/x", nil).Body.String(); !strings.Contains(s, `"kept":8589934592`) || !strings.Contains(s, `"done_items":10,"total_items":12`) {
+		t.Fatalf("任务行：%s", s)
+	}
+}
+
+func TestDemoActs(t *testing.T) {
+	st, _ := store.Open(t.TempDir(), "")
+	a := newLB(Options{Store: st, Demo: true})
+	states := func() map[int64]string {
+		m := map[int64]string{}
+		for _, r := range a.demoTasks(time.Now()) {
+			m[r.ID] = r.State
+		}
+		return m
+	}
+	act(a.cancelDownload(), "POST", 111, "/cancel")
+	act(a.retryDownload(), "POST", 108, "/retry")
+	_, s := act(a.dropDownload(), "DELETE", 109, "")
+	if m := states(); m[111] != "canceled" || m[108] != "running" || m[109] != "" || !strings.Contains(s, "warning") {
+		t.Fatalf("%v %s", m, s)
+	}
+}

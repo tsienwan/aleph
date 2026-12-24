@@ -1290,6 +1290,8 @@ const en: Record<string, string> = {
   "error.indexer_bad_url": "That address isn't valid. Public addresses must use https.",
   "error.indexer_key_required": "Enter the key. If the address changed, enter it again.",
   "error.resource_gone": "That result has expired. Search again.",
+  "error.task_gone": "This download is no longer there.",
+  "error.task_changed": "This download has just changed. Take a look, then try again.",
   "error.lumibox_old": "This Lumibox can't save with standard names yet. Update Lumibox first, or choose “Other” to save it as is.",
   "error.lumibox_silent": "Lumibox didn't reply, so it's unclear whether it took the download. Check Downloads before trying again.",
   "error.folder_changed": "The folder it will be saved in has just changed. Check the new one, then tap Download again.",

@@ -232,3 +232,86 @@ func (a *lb) savedOf(t lumibox.Task, plans map[string]store.Plan) *savedAt {
 	}
 	return out
 }
+
+// taskAct 是对一个离线下载任务做一件事。Lumibox 的别的后台任务不让从这里动。
+func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (warning string, err error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			http.NotFound(w, r)
+			return
+		}
+		if a.demo() {
+			a.demoAct(w, id, r.Method+path.Base(r.URL.Path))
+			return
+		}
+		c := a.client(w)
+		if c == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		t, err := c.Task(ctx, id)
+		var le *lumibox.Error
+		switch {
+		case errors.As(err, &le) && le.Status == http.StatusNotFound, err == nil && t.Kind != "offline":
+			writeErr(w, http.StatusNotFound, "task_gone", "这个下载已经不在了。")
+			return
+		case err != nil:
+			fail(w, err)
+			return
+		case !can(t):
+			writeErr(w, http.StatusConflict, "task_changed", "这个下载刚刚变了样子，看一眼再点。")
+			return
+		}
+		warning, err := act(ctx, c, t)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		out := map[string]any{"ok": true}
+		if warning != "" {
+			out["warning"] = lineText(warning, 300)
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// cancelDownload 取消还没下完的。
+func (a *lb) cancelDownload() http.HandlerFunc {
+	return a.taskAct(taskAlive, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
+		return c.CancelTask(ctx, t.ID)
+	})
+}
+
+// retryDownload 重试没下成、取消了的。下好的那部分不用重新下，只把没存进网盘的接着存；存好以后资料和海报重新来一遍。
+func (a *lb) retryDownload() http.HandlerFunc {
+	return a.taskAct(func(t lumibox.Task) bool { return t.State == "failed" || t.State == "canceled" }, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
+		if err := c.RetryTask(ctx, t.ID); err != nil {
+			return "", err
+		}
+		if a.news != nil {
+			if p, ok := planOf(t, a.news.Plans()); ok && p.Folder != "" {
+				p.Done, p.Tries = false, 0
+				a.setPlan(t.ID, p)
+				a.wake()
+			}
+		}
+		return "", nil
+	})
+}
+
+// dropDownload 是“不要了”：删掉已经结束的任务，它还占着的磁盘一起清掉。存进网盘的不动。
+func (a *lb) dropDownload() http.HandlerFunc {
+	return a.taskAct(func(t lumibox.Task) bool { return !taskAlive(t) }, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
+		warning, err := c.DeleteTask(ctx, t.ID)
+		if err == nil && a.news != nil && t.DoneItems == 0 { // 一个都没存进去的，没有什么要整理了
+			if _, ok := planOf(t, a.news.Plans()); ok {
+				if err := a.news.DropPlan(t.ID); err != nil {
+					log.Printf("清掉下载计划：%v", err)
+				}
+			}
+		}
+		return warning, err
+	})
+}
