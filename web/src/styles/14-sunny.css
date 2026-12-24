@@ -108,22 +108,11 @@
   .agent-sunny .thread {
     padding-bottom: 156px;
   }
-
-  /* 桌面上的新对话：输入框在页面中间、不是 sticky，她照样站在它上面，问候和建议往上让出位置 */
-  .agent-sunny.agent .agent-fresh .composer {
-    position: relative;
-    bottom: auto;
-  }
-
-  .agent-sunny .agent-fresh .thread {
-    padding-bottom: 140px;
-  }
 }
 
 /* 屏幕太矮（手机横着拿）时她不站在输入框上，也就不用留位置 */
 @media (max-height: 479.98px) {
-  .agent-sunny .thread,
-  .agent-sunny .agent-fresh .thread {
+  .agent-sunny .thread {
     padding-bottom: 20px;
   }
 

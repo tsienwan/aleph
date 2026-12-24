@@ -32,22 +32,6 @@
   transform: scale(0.97);
 }
 
-/* 桌面上空对话时，问候和输入框一起放在中间（像 ChatGPT、Claude）；发出第一句话后输入框回到底部 */
-@media (min-width: 900px) {
-
-  .agent-fresh .thread {
-    flex: none;
-    padding-bottom: 28px;
-  }
-
-  .agent-fresh .composer {
-    position: static;
-    margin-top: 0;
-    margin-bottom: auto;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.1), inset 0 0 0 1px var(--line);
-  }
-}
-
 /* ---------- 详情页：类型标签、评分、按钮（收藏是黄色的星） ---------- */
 :root,
 :root[data-theme="dark"] {

@@ -617,10 +617,6 @@
 }
 
 @media (min-width: 900px) {
-  .agent-fresh .talk-foot {
-    display: none; /* 新对话的输入框在页面中间 */
-  }
-
   .talk-head {
     top: calc(var(--topbar) + var(--safe-t));
     align-items: center;
@@ -1058,6 +1054,17 @@ button.steps-line {
 @media (max-width: 899.98px) {
   .hello > :is(.p-face, h3) {
     display: none;
+  }
+}
+
+/* 窗口矮的电脑（小笔记本）：不画大头像，省得站在输入框上的她挡到下面的建议。顶上那一行已经有头像 */
+@media (min-width: 900px) and (max-height: 749.98px) {
+  .hello > .p-face {
+    display: none;
+  }
+
+  .hello h3 {
+    margin-top: 0;
   }
 }
 
@@ -1872,10 +1879,6 @@ button.steps-line {
 
   .bub {
     font-size: 15px;
-  }
-
-  .agent-fresh .talk-head {
-    margin-bottom: auto;
   }
 
   .nb {

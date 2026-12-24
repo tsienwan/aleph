@@ -672,7 +672,7 @@ export default function Agent() {
           onGroup={canGroup ? () => setSheet("group") : undefined}
         />
       </aside>
-      <section className={fresh && !mute ? "agent-main agent-fresh" : "agent-main"} aria-label={t("对话")}>
+      <section className="agent-main" aria-label={t("对话")}>
         {make ? (
           <NewBot key={shown.nth} at={making} agents={hl.agents} onAt={(p) => setParams({ make: `${p.host}/${p.profile}` }, { replace: true })} onDone={setArrive} onClose={() => go({})} />
         ) : (
