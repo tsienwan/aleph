@@ -52,7 +52,7 @@ type Rename struct {
 	Title  string `json:"title,omitempty"`
 	Year   string `json:"year,omitempty"`
 	Author string `json:"author,omitempty"`
-	Task   int64  `json:"task"`             // Lumibox 的任务编号；0 是交出去时没有回话
+	Task   int64  `json:"task"` // Lumibox 的任务编号；0 是交出去时没有回话
 	// Created 是 Lumibox 说这个任务什么时候建的：清空任务以后编号会重用，只看编号会认错
 	Created int64  `json:"created"`
 	Started int64  `json:"started"`
