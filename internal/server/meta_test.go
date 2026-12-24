@@ -82,8 +82,8 @@ func fakeMeta(t *testing.T) *httptest.Server {
 		}
 		w.Write([]byte(`{"id":7,"title":"电影七","original_title":"Seven","release_date":"2001-02-03","overview":"完整的简介七","poster_path":"/p7.png",
 			"tagline":"一句话","vote_average":8.04,"genres":[{"name":"剧情"},{"name":"科幻"}],
-			"credits":{"cast":[{"name":"演员甲","character":"船长","profile_path":"/a.png"},{"name":"演员乙","character":"领航员","profile_path":"/../x.png"}],
-			"crew":[{"name":"导演丙","job":"Director","profile_path":""},{"name":"灯光丁","job":"Gaffer"}]}}`))
+			"credits":{"cast":[{"name":"演员甲","id":11,"character":"船长","profile_path":"/a.png"},{"name":"演员乙","id":12,"character":"领航员","profile_path":"/../x.png"}],
+			"crew":[{"name":"导演丙","id":13,"job":"Director","profile_path":""},{"name":"灯光丁","job":"Gaffer"}]}}`))
 	})
 	mux.HandleFunc("POST /v0/search/subjects", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -103,7 +103,7 @@ func fakeMeta(t *testing.T) *httptest.Server {
 	mux.HandleFunc("GET /t/p/w500/p7.png", png)
 	mux.HandleFunc("GET /t/p/w185/a.png", png)
 	mux.HandleFunc("GET /v0/subjects/42/persons", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`[{"name":"画师","relation":"作者","images":{"medium":"` + srv.URL + `/img/b.png"}},{"name":"编辑","relation":"责任编辑"}]`))
+		w.Write([]byte(`[{"id":21,"name":"画师","relation":"作者","images":{"medium":"` + srv.URL + `/img/b.png"}},{"name":"编辑","relation":"责任编辑"}]`))
 	})
 	mux.HandleFunc("GET /img/b.png", png)
 	mux.HandleFunc("GET /img/evil.html", func(w http.ResponseWriter, r *http.Request) {
@@ -193,8 +193,8 @@ func TestMeta(t *testing.T) {
 	if rec := h.do("GET", ppl[1].Photo, ""); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("演员的照片应该存在 Aleph 这边：%d", rec.Code)
 	}
-	if rec := h.do("GET", "/api/v1/meta/photo?kind=video&dir=/视频&name=电影.mkv&n=0", ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("没有照片的那位应该 404，得到 %d", rec.Code)
+	if rec := h.do("GET", "/api/v1/meta/image?f=../index.json", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("不是资料里的图片应该 404，得到 %d", rec.Code)
 	}
 	var media struct{ Items []Item }
 	json.Unmarshal(h.do("GET", "/api/v1/media?kind=video", "").Body.Bytes(), &media)

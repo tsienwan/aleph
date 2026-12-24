@@ -9,11 +9,14 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 )
 
-// Info 是联网查到、由所有者选定的一项媒体的资料：标题、年份、简介和封面。
-// 存在数据目录的 meta 文件夹里，不写回 Lumibox，所以只读的 Lumibox 令牌也能用。
+// Info 是联网查到的一部作品的资料：标题、年份、简介、演职人员、每集的标题这些。
+// 都在数据目录的 meta 文件夹里：index.json 记每部作品，people.json 是人物库（见 people.go），图片按来源网址起名（见 images.go）。
+// 作品里只记是哪个人、演谁、什么职务；名字、照片和生平在人物库里，一个人只有一份。
 type Info struct {
 	Kind     string `json:"kind"`
 	Dir      string `json:"dir"`
@@ -21,39 +24,138 @@ type Info struct {
 	Source   string `json:"source"` // tmdb、bangumi 或 openlibrary
 	SourceID string `json:"source_id"`
 	Title    string `json:"title"`
+	Original string `json:"original,omitempty"` // 原名，和标题一样时是空的
+	Author   string `json:"author,omitempty"`   // 漫画、小说的作者，起文件夹名用；几位时只有第一位
 	Year     string `json:"year"`
 	Overview string `json:"overview"`
-	Cover    string `json:"cover"` // 封面的内容类型；为空表示没有封面
-	Updated  int64  `json:"updated"`
-	// 下面这些不是每个来源都有：类型（最多几个）、评分（满分 10，0 表示没有）、一句话简介、演职人员。
-	Genres  []string `json:"genres,omitempty"`
-	Rating  float64  `json:"rating,omitempty"`
-	Tagline string   `json:"tagline,omitempty"`
-	People  []Person `json:"people,omitempty"`
+	Lang     string `json:"lang,omitempty"`      // 简介实际是哪种语言（zh-CN、en 这类）；来源没说时是空的
+	Cover    string `json:"cover,omitempty"`     // 封面的来源网址，为空表示没有封面
+	CoverOld string `json:"cover_old,omitempty"` // 以前存的封面没记网址，这里是它在 meta 文件夹里的文件名
+	Updated  int64  `json:"updated"`             // 什么时候选定的，毫秒；封面的地址带着它
+	// 下面这些不是每个来源都有：类型（最多几个）、评分（满分 10，0 表示没有）、一句话简介、片长（分钟）、国家（两位代码）、演职人员。
+	Genres    []string `json:"genres,omitempty"`
+	Rating    float64  `json:"rating,omitempty"`
+	Tagline   string   `json:"tagline,omitempty"`
+	Minutes   int      `json:"minutes,omitempty"`
+	Countries []string `json:"countries,omitempty"`
+	People    []Credit `json:"people,omitempty"`
+	// 每集的标题和简介，只有文件夹里有的那几季；EpisodesAt 是上次取的时间。
+	Episodes   []Episode `json:"episodes,omitempty"`
+	EpisodesAt int64     `json:"episodes_at,omitempty"`
+	Filled     int64     `json:"filled,omitempty"` // 上次把资料取全的时间，0 是还没取全
+	Wrote      []Wrote   `json:"wrote,omitempty"`  // Aleph 放进网盘的封面和资料文件
+	Gone       int64     `json:"gone,omitempty"`   // 从什么时候起在网盘里找不到，0 是还在
 }
 
-// Person 是演职人员里的一位。Job 是职务的代号（director、author 这类，界面上翻译），
-// 演员没有 Job，Role 是饰演的角色名。Photo 是照片的内容类型，为空表示没有照片。
-type Person struct {
-	Name  string `json:"name"`
-	Role  string `json:"role,omitempty"`
-	Job   string `json:"job,omitempty"`
-	Photo string `json:"photo,omitempty"`
+// CoverFile 是封面存成什么名字；没有封面时是空的。
+func (it Info) CoverFile() string {
+	if it.Cover != "" {
+		return ImageFile(it.Cover)
+	}
+	return it.CoverOld
 }
 
-// MaxPeople 是一项最多存几位演职人员。
-const MaxPeople = 16
+// Credit 是一部作品里的一位，排在前面的先显示。Job 是职务的代号（director、author 这类，界面上翻译），
+// 演员没有 Job，Role 是饰演的角色名。
+// 有编号（Ref）的人，名字和照片在人物库里。没有编号的才写在这里：漫画、小说的角色，和以前存的、还没补过编号的人。
+type Credit struct {
+	Ref      string `json:"ref,omitempty"`
+	Role     string `json:"role,omitempty"`
+	Job      string `json:"job,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Photo    string `json:"photo,omitempty"`     // 照片的来源网址
+	PhotoOld string `json:"photo_old,omitempty"` // 以前存的照片没记网址，这里是文件名
+	About    string `json:"about,omitempty"`     // 角色的介绍
+}
 
-// Infos 是数据目录里的全部资料。索引放在内存里，封面图片按需从盘上读。
+// Episode 是一集的资料。N 是跨季连着数的第几集，和 E 一样时是 0。
+type Episode struct {
+	S       int    `json:"s"`
+	E       int    `json:"e"`
+	N       int    `json:"n,omitempty"`
+	Title   string `json:"title,omitempty"`
+	About   string `json:"about,omitempty"`
+	Date    string `json:"date,omitempty"`
+	Minutes int    `json:"minutes,omitempty"`
+}
+
+// Wrote 是 Aleph 放进网盘的一个文件：相对作品所在目录的路径，和内容的 SHA-256。
+// 换一部资料时先对一遍，内容还是当初写的那份才换掉。
+type Wrote struct {
+	Name string `json:"name"`
+	Sum  string `json:"sum"`
+}
+
+// MaxPeople 是一部作品最多记几位演职人员：来源给的最多 16 位，再加上以前存的、对不上编号又带着照片的。
+const MaxPeople = 32
+
+// Infos 是数据目录里的全部资料。索引和人物库放在内存里，图片按需从盘上读。
 type Infos struct {
 	dir string
-	mu  sync.RWMutex
-	m   map[string]Info
+	// busy：取资料的全程拿着读锁，清理和恢复备份要写锁，所以不会在取资料的中途动手（见 Fetching）。
+	busy   sync.RWMutex
+	mu     sync.RWMutex
+	m      map[string]Info
+	people map[string]Person
+	// 下面两样由上面两样算出来，读入和每次保存以后重算。
+	works map[string][]string // 人物编号 → 有这个人的作品
+	used  map[string]Image    // 用着的图片的文件名
+	files sync.Mutex          // 写图片、删图片时拿着
 }
 
 func infoKey(kind, dir, name string) string {
 	h := sha256.Sum256([]byte(kind + "\x00" + dir + "\x00" + name))
 	return hex.EncodeToString(h[:16])
+}
+
+// infoMigrations 和设置的 migrations 一样：只在末尾追加。
+var infoMigrations = []func(raw map[string]any){
+	// 1 → 2：封面和照片改成记来源网址。以前的没有网址，把文件名写进去接着用；不搬文件，也不联网。
+	func(raw map[string]any) {
+		items, _ := raw["items"].([]any)
+		for _, x := range items {
+			it, _ := x.(map[string]any)
+			if it == nil {
+				continue
+			}
+			text := func(k string) string { s, _ := it[k].(string); return s }
+			key := infoKey(text("kind"), text("dir"), text("name"))
+			if text("cover") != "" {
+				it["cover_old"] = key + ".img"
+			}
+			delete(it, "cover")
+			people, _ := it["people"].([]any)
+			for n, y := range people {
+				p, _ := y.(map[string]any)
+				if p == nil {
+					continue
+				}
+				if s, _ := p["photo"].(string); s != "" {
+					p["photo_old"] = fmt.Sprintf("%s-p%d.img", key, n)
+				}
+				delete(p, "photo")
+			}
+		}
+	},
+}
+
+type infoFile struct {
+	Version int    `json:"version"`
+	Items   []Info `json:"items"`
+}
+
+// parseInfos 读一份索引，旧格式的先升级；upgraded 报告有没有升级过。
+func parseInfos(b []byte, what string) (m map[string]Info, upgraded bool, err error) {
+	var f infoFile
+	from, err := upgrade(b, what, infoMigrations, &f)
+	if err != nil {
+		return nil, false, err
+	}
+	m = make(map[string]Info, len(f.Items))
+	for _, it := range f.Items {
+		m[infoKey(it.Kind, it.Dir, it.Name)] = it
+	}
+	return m, from != f.Version, nil
 }
 
 // OpenInfos 打开数据目录里的资料，目录不存在时创建。
@@ -62,46 +164,48 @@ func OpenInfos(data string) (*Infos, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("创建资料目录：%w", err)
 	}
-	s := &Infos{dir: dir, m: map[string]Info{}}
-	b, err := os.ReadFile(filepath.Join(dir, "index.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
+	s := &Infos{dir: dir, m: map[string]Info{}, people: map[string]Person{}}
+	b, err := os.ReadFile(filepath.Join(dir, "people.json"))
+	if err == nil {
+		s.people, err = parsePeople(b, "人物库")
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("读人物库：%w", err)
+	}
+	b, err = os.ReadFile(filepath.Join(dir, "index.json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("读资料索引：%w", err)
 	}
-	if s.m, err = parseInfos(b); err != nil {
-		return nil, err
+	if err == nil {
+		var upgraded bool
+		if s.m, upgraded, err = parseInfos(b, "资料索引"); err != nil {
+			return nil, err
+		}
+		if upgraded {
+			if err := s.save(s.m, nil); err != nil {
+				return nil, err
+			}
+		}
 	}
+	s.index()
 	return s, nil
 }
 
-type infoFile struct {
-	Version int    `json:"version"`
-	Items   []Info `json:"items"`
-}
-
-func parseInfos(b []byte) (map[string]Info, error) {
-	var f infoFile
-	if err := json.Unmarshal(b, &f); err != nil || f.Version != 1 {
-		return nil, errors.New("资料索引损坏或版本不对")
-	}
-	m := make(map[string]Info, len(f.Items))
-	for _, it := range f.Items {
-		m[infoKey(it.Kind, it.Dir, it.Name)] = it
-	}
-	return m, nil
+// Fetching 在取一部作品或一个人的资料期间占着，做完调用返回的函数。同一个协程里不要套着用。
+func (s *Infos) Fetching() (done func()) {
+	s.busy.RLock()
+	return s.busy.RUnlock
 }
 
 func (s *Infos) file(m map[string]Info) infoFile {
 	items := make([]Info, 0, len(m))
-	for _, v := range m {
-		items = append(items, v)
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		items = append(items, m[k])
 	}
-	return infoFile{Version: 1, Items: items}
+	return infoFile{Version: len(infoMigrations) + 1, Items: items}
 }
 
-// Get 返回一项的资料。
+// Get 返回一项的资料。里面的列表是共用的，不要改；要改用 Change。
 func (s *Infos) Get(kind, dir, name string) (Info, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -109,106 +213,111 @@ func (s *Infos) Get(kind, dir, name string) (Info, bool) {
 	return it, ok
 }
 
-// CoverPath 返回一项封面图片在盘上的位置。
-func (s *Infos) CoverPath(kind, dir, name string) string {
-	return filepath.Join(s.dir, infoKey(kind, dir, name)+".img")
-}
-
-// PhotoPath 返回一项第 n 位演职人员的照片在盘上的位置。
-func (s *Infos) PhotoPath(kind, dir, name string, n int) string {
-	return filepath.Join(s.dir, fmt.Sprintf("%s-p%d.img", infoKey(kind, dir, name), n))
-}
-
-// Put 保存一项的资料；cover 为 nil 时不改封面图片（也不删）。
-// photos 和 it.People 一一对应，没有照片的那位是 nil；以前存的多出来的照片会删掉。
-func (s *Infos) Put(it Info, cover []byte, photos [][]byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	k := infoKey(it.Kind, it.Dir, it.Name)
-	if len(it.People) > MaxPeople || len(photos) > len(it.People) {
-		return errors.New("演职人员太多了")
-	}
-	if cover != nil {
-		if err := writeAtomic(filepath.Join(s.dir, k+".img"), cover); err != nil {
-			return fmt.Errorf("写资料：%w", err)
-		}
-	}
-	for n := 0; n < MaxPeople; n++ {
-		p := filepath.Join(s.dir, fmt.Sprintf("%s-p%d.img", k, n))
-		if n < len(photos) && photos[n] != nil {
-			if err := writeAtomic(p, photos[n]); err != nil {
-				return fmt.Errorf("写资料：%w", err)
-			}
-		} else {
-			os.Remove(p)
-		}
-	}
-	next := make(map[string]Info, len(s.m)+1)
-	for key, v := range s.m {
-		next[key] = v
-	}
-	next[k] = it
-	if err := s.save(next); err != nil {
-		return err
-	}
-	s.m = next
-	return nil
-}
-
-// Delete 删掉一项的资料和封面。
-func (s *Infos) Delete(kind, dir, name string) error {
+// Change 在锁里改一项的资料。fn 拿到现在的那份（had 是 false 时还没有），改好以后返回要并进人物库的人；
+// ok 是 false 就什么都不存。两边同时存时，后来的那个看得到前一个存好的样子，由 fn 决定要不要盖掉。
+func (s *Infos) Change(kind, dir, name string, fn func(it *Info, had bool) (people []Person, ok bool)) (saved bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := infoKey(kind, dir, name)
-	next := make(map[string]Info, len(s.m))
-	for key, v := range s.m {
-		if key != k {
-			next[key] = v
-		}
+	it, had := s.m[k]
+	it.Genres, it.Countries, it.People = slices.Clone(it.Genres), slices.Clone(it.Countries), slices.Clone(it.People)
+	it.Episodes, it.Wrote = slices.Clone(it.Episodes), slices.Clone(it.Wrote)
+	people, ok := fn(&it, had)
+	if !ok {
+		return false, nil
 	}
-	if err := s.save(next); err != nil {
-		return err
+	it.Kind, it.Dir, it.Name = kind, dir, name
+	if len(it.People) > MaxPeople {
+		return false, errors.New("演职人员太多了")
 	}
-	s.m = next
-	os.Remove(filepath.Join(s.dir, k+".img"))
-	for n := 0; n < MaxPeople; n++ {
-		os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s-p%d.img", k, n)))
-	}
-	return nil
+	next := maps.Clone(s.m)
+	next[k] = it
+	return true, s.commit(next, s.merged(people))
 }
 
-// Renamed 在 dir 里的 old 改名成 name 以后，把它的资料和图片换到新名字上。
-func (s *Infos) Renamed(dir, old, name string) error {
+// Put 保存一项的资料，换掉以前的；people 是里面提到的人。
+func (s *Infos) Put(it Info, people ...Person) error {
+	_, err := s.Change(it.Kind, it.Dir, it.Name, func(now *Info, _ bool) ([]Person, bool) {
+		*now = it
+		return people, true
+	})
+	return err
+}
+
+// Delete 删掉一项的资料。人和图片是几部作品共用的，不当场删，留给每天的清理。
+func (s *Infos) Delete(kind, dir, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := maps.Clone(s.m)
-	moved := map[string]string{}
-	for key, v := range s.m {
-		if v.Dir == dir && v.Name == old {
-			v.Name = name
-			moved[key] = infoKey(v.Kind, v.Dir, v.Name)
-			delete(next, key)
-			next[moved[key]] = v // 新名字上可能还留着早就删掉的那部的资料，换成现在这部的
+	delete(next, infoKey(kind, dir, name))
+	return s.commit(next, nil)
+}
+
+// Retitle 在改名以后把资料里的标题和年份换成用户写的；没有资料时什么都不做。
+func (s *Infos) Retitle(kind, dir, name, title, year string) error {
+	_, err := s.Change(kind, dir, name, func(it *Info, had bool) ([]Person, bool) {
+		if it.Title = title; year != "" {
+			it.Year = year
 		}
+		return nil, had
+	})
+	return err
+}
+
+// Renamed 在 dir 里的 old 改名成 name 以后，把它的资料换到新名字上，记着的文件名也跟着换。图片名和作品名无关，不用动。
+func (s *Infos) Renamed(dir, old, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next, hit := maps.Clone(s.m), false
+	for key, v := range s.m {
+		if v.Dir != dir {
+			continue
+		}
+		was := v.Name
+		if v.Name == old {
+			v.Name = name
+		}
+		wrote := slices.Clone(v.Wrote)
+		for i, w := range wrote {
+			if w.Name == old { // 旁边的字幕、封面、资料文件各改各的名字
+				wrote[i].Name = name
+			} else if rest, ok := strings.CutPrefix(w.Name, old+"/"); ok && was == old {
+				wrote[i].Name = name + "/" + rest
+			}
+		}
+		if v.Name == was && slices.Equal(wrote, v.Wrote) {
+			continue
+		}
+		v.Wrote, hit = wrote, true
+		delete(next, key)
+		next[infoKey(v.Kind, v.Dir, v.Name)] = v // 新名字上可能还留着早就删掉的那部的资料，换成现在这部的
 	}
-	if len(moved) == 0 {
+	if !hit {
 		return nil
 	}
-	for from, to := range moved {
-		os.Rename(filepath.Join(s.dir, from+".img"), filepath.Join(s.dir, to+".img"))
-		for n := 0; n < MaxPeople; n++ {
-			os.Rename(filepath.Join(s.dir, fmt.Sprintf("%s-p%d.img", from, n)), filepath.Join(s.dir, fmt.Sprintf("%s-p%d.img", to, n)))
-		}
-	}
-	if err := s.save(next); err != nil {
+	return s.commit(next, nil)
+}
+
+// commit 存下来并换上；people 是 nil 时人物库没变。先写人物库再写索引：中间断电最多多出没人用的人，不会有找不到人的作品。
+func (s *Infos) commit(m map[string]Info, people map[string]Person) error {
+	if err := s.save(m, people); err != nil {
 		return err
 	}
-	s.m = next
+	s.m = m
+	if people != nil {
+		s.people = people
+	}
+	s.index()
 	return nil
 }
 
-func (s *Infos) save(m map[string]Info) error {
-	b, err := json.MarshalIndent(s.file(m), "", "  ")
+func (s *Infos) save(m map[string]Info, people map[string]Person) error {
+	if people != nil {
+		if err := s.savePeople(people); err != nil {
+			return err
+		}
+	}
+	b, err := json.Marshal(s.file(m))
 	if err != nil {
 		return err
 	}
@@ -216,4 +325,31 @@ func (s *Infos) save(m map[string]Info) error {
 		return fmt.Errorf("写资料：%w", err)
 	}
 	return nil
+}
+
+// index 重算谁在哪些作品里、哪些图片用着。
+func (s *Infos) index() {
+	s.works, s.used = map[string][]string{}, map[string]Image{}
+	use := func(url, old string, cover bool) {
+		f := old
+		if url != "" {
+			f = ImageFile(url)
+		}
+		if f != "" {
+			s.used[f] = Image{URL: url, Cover: cover || s.used[f].Cover}
+		}
+	}
+	for k, it := range s.m {
+		use(it.Cover, it.CoverOld, true)
+		for _, c := range it.People {
+			if c.Ref == "" {
+				use(c.Photo, c.PhotoOld, false)
+				continue
+			}
+			if list := s.works[c.Ref]; !slices.Contains(list, k) {
+				s.works[c.Ref] = append(list, k)
+			}
+			use(s.people[c.Ref].Photo, c.PhotoOld, false)
+		}
+	}
 }

@@ -10,7 +10,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
 	"github.com/tsienwan/aleph/internal/store"
@@ -101,8 +101,9 @@ type metaResult struct {
 }
 
 // metaPerson 是资料网站上的一位演职人员；photo 是原始的照片地址。
+// ref 是他在人物库里的编号；没有的是漫画、小说的角色。
 type metaPerson struct {
-	name, role, job, photo string
+	ref, name, role, job, photo string
 }
 
 // 演职人员最多取几位：主创（导演、作者这类）和演员（角色）分开数。
@@ -111,18 +112,42 @@ const (
 	maxCast = 12
 )
 
-// addPerson 加一位演职人员；同一个人担任多个职务时只留第一次。
+// addPerson 加一位演职人员。同一个人担任多个职务时只留第一次，演几个角色时写在一起。
+// 认人按编号：同一部里可能有两位同名的导演；没有编号的才按名字。
 func addPerson(list []metaPerson, p metaPerson) []metaPerson {
-	p.name, p.role = clipText(p.name, 80), clipText(p.role, 80)
+	p.name, p.role = personText(p.name), personText(p.role)
 	if p.name == "" {
 		return list
 	}
-	for _, q := range list {
-		if q.name == p.name && q.job != "" && p.job != "" {
-			return list
+	for i, q := range list {
+		if q.ref != p.ref || q.ref == "" && q.name != p.name || (q.job == "") != (p.job == "") {
+			continue
 		}
+		if p.job == "" && p.role != "" && q.role != p.role {
+			list[i].role = clipText(strings.TrimPrefix(q.role+" / "+p.role, " / "), 80)
+		}
+		return list
 	}
 	return append(list, p)
+}
+
+// personText 整理资料网站给的名字、角色名这类短文字：去掉控制字符和会打乱文字方向的字符，最多 80 字。
+func personText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200d' {
+			return ' '
+		}
+		return r
+	}, s)
+	return clipText(strings.Join(strings.Fields(s), " "), 80)
+}
+
+// refOf 拼出人物编号；来源没给编号时是空的。
+func refOf(source string, id int64) string {
+	if id <= 0 {
+		return ""
+	}
+	return source + ":" + strconv.FormatInt(id, 10)
 }
 
 // httpsURL 把资料网站给的 http 图片地址换成 https（测试里的假服务除外）。
@@ -243,6 +268,7 @@ type tmdbItem struct {
 }
 
 type tmdbPerson struct {
+	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Character   string `json:"character"`
 	Job         string `json:"job"`
@@ -309,19 +335,19 @@ func tmdbDetail(ctx context.Context, key, id, lang string) (metaResult, error) {
 	crew := 0
 	for _, p := range it.CreatedBy {
 		if crew < maxCrew {
-			r.people, crew = addPerson(r.people, metaPerson{name: p.Name, job: "creator", photo: tmdbPhoto(p.ProfilePath)}), crew+1
+			r.people, crew = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, job: "creator", photo: tmdbPhoto(p.ProfilePath)}), crew+1
 		}
 	}
 	for _, p := range it.Credits.Crew {
 		if p.Job == "Director" && crew < maxCrew {
-			r.people, crew = addPerson(r.people, metaPerson{name: p.Name, job: "director", photo: tmdbPhoto(p.ProfilePath)}), crew+1
+			r.people, crew = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, job: "director", photo: tmdbPhoto(p.ProfilePath)}), crew+1
 		}
 	}
 	for i, p := range it.Credits.Cast {
 		if i >= maxCast {
 			break
 		}
-		r.people = addPerson(r.people, metaPerson{name: p.Name, role: p.Character, photo: tmdbPhoto(p.ProfilePath)})
+		r.people = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, role: p.Character, photo: tmdbPhoto(p.ProfilePath)})
 	}
 	return r, nil
 }
@@ -404,6 +430,7 @@ func bgmDetail(ctx context.Context, id, lang string) (metaResult, error) {
 	r.rating = s.Rating.Score
 	// 演职人员在另外两个接口里；取不到不影响别的资料。
 	var persons []struct {
+		ID       int64     `json:"id"`
 		Name     string    `json:"name"`
 		Relation string    `json:"relation"`
 		Images   bgmImages `json:"images"`
@@ -414,7 +441,7 @@ func bgmDetail(ctx context.Context, id, lang string) (metaResult, error) {
 			for _, p := range persons {
 				if p.Relation == j.relation && crew < maxCrew {
 					before := len(r.people)
-					r.people = addPerson(r.people, metaPerson{name: p.Name, job: j.job, photo: p.Images.best()})
+					r.people = addPerson(r.people, metaPerson{ref: refOf("bangumi", p.ID), name: p.Name, job: j.job, photo: p.Images.best()})
 					if len(r.people) > before {
 						crew++
 					}
@@ -427,6 +454,7 @@ func bgmDetail(ctx context.Context, id, lang string) (metaResult, error) {
 		Relation string    `json:"relation"`
 		Images   bgmImages `json:"images"`
 		Actors   []struct {
+			ID     int64     `json:"id"`
 			Name   string    `json:"name"`
 			Images bgmImages `json:"images"`
 		} `json:"actors"`
@@ -440,7 +468,7 @@ func bgmDetail(ctx context.Context, id, lang string) (metaResult, error) {
 				}
 				if len(c.Actors) > 0 {
 					// 有配音或演员时显示演员本人和他演的角色，和影视一样
-					r.people = addPerson(r.people, metaPerson{name: c.Actors[0].Name, role: c.Name, photo: c.Actors[0].Images.best()})
+					r.people = addPerson(r.people, metaPerson{ref: refOf("bangumi", c.Actors[0].ID), name: c.Actors[0].Name, role: c.Name, photo: c.Actors[0].Images.best()})
 				} else {
 					r.people = addPerson(r.people, metaPerson{name: c.Name, job: "character", photo: c.Images.best()})
 				}
@@ -566,7 +594,7 @@ func olDetail(ctx context.Context, id string) (metaResult, error) {
 		if metaGet(ctx, "GET", olAPI+au.Author.Key+".json", nil, nil, &a) != nil {
 			continue
 		}
-		p := metaPerson{name: a.Name, job: "author"}
+		p := metaPerson{ref: "openlibrary:" + path.Base(au.Author.Key), name: a.Name, job: "author"}
 		for _, ph := range a.Photos {
 			if ph > 0 {
 				p.photo = olCovers + "/a/id/" + strconv.FormatInt(ph, 10) + "-M.jpg"
@@ -675,13 +703,13 @@ func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
 	return b, ctype, nil
 }
 
-// fetchPhotos 同时下载演职人员的照片（最多四张一起），下载不到的那位就没有照片。
-func fetchPhotos(ctx context.Context, people []metaPerson) ([][]byte, []string) {
-	photos, types := make([][]byte, len(people)), make([]string, len(people))
+// fetchPhotos 同时下载演职人员的照片（最多四张一起），盘上已经有的不下，下载不到的那位就没有照片。
+func (a *lb) fetchPhotos(ctx context.Context, people []metaPerson) {
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
-	for i, p := range people {
-		if p.photo == "" {
+	for _, p := range people {
+		file := store.ImageFile(p.photo)
+		if p.photo == "" || a.o.Infos.HasImage(file) {
 			continue
 		}
 		wg.Add(1)
@@ -689,40 +717,56 @@ func fetchPhotos(ctx context.Context, people []metaPerson) ([][]byte, []string) 
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if b, ctype, err := fetchImage(ctx, p.photo); err == nil && len(b) <= maxPhoto {
-				photos[i], types[i] = b, ctype
+			if b, _, err := fetchImage(ctx, p.photo); err == nil && len(b) <= maxPhoto {
+				a.o.Infos.PutImage(file, b)
 			}
 		}()
 	}
 	wg.Wait()
-	return photos, types
 }
 
-// metaPhoto 发一项第 n 位演职人员的照片。
-func (a *lb) metaPhoto(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	kind, name := q.Get("kind"), q.Get("name")
-	dir := libDir(a.o.Store.Lumibox().Libraries, kind, q.Get("dir"))
-	n, err := strconv.Atoi(q.Get("n"))
-	if dir == "" || !validName(name) || a.o.Infos == nil || err != nil || n < 0 {
-		http.NotFound(w, r)
-		return
+// imageURL 是资料里一张图片的地址；没有图片时是空的。
+func imageURL(file string) string {
+	if file == "" {
+		return ""
 	}
-	info, ok := a.o.Infos.Get(kind, dir, name)
-	if !ok || n >= len(info.People) || !imageTypes[info.People[n].Photo] {
-		http.NotFound(w, r)
-		return
+	return "/api/v1/meta/image?" + url.Values{"f": {file}}.Encode()
+}
+
+// metaImage 发资料里的一张照片：只发有作品用着的。
+func (a *lb) metaImage(w http.ResponseWriter, r *http.Request) {
+	file := r.URL.Query().Get("f")
+	if a.o.Infos != nil {
+		if _, ok := a.o.Infos.Image(file); ok && a.sendImage(w, file) {
+			return
+		}
 	}
-	b, err := os.ReadFile(a.o.Infos.PhotoPath(kind, dir, name, n))
+	http.NotFound(w, r)
+}
+
+// sendImage 发一张存着的图片；没有时返回 false。文件名由来源网址算出来，内容不会变，可以一直缓存。
+func (a *lb) sendImage(w http.ResponseWriter, file string) bool {
+	b, err := a.o.Infos.ReadImage(file)
 	if err != nil {
-		http.NotFound(w, r)
-		return
+		return false
 	}
-	h := w.Header()
-	h.Set("Content-Type", info.People[n].Photo)
-	h.Set("Cache-Control", "private, max-age=604800, immutable")
-	h.Set("Content-Length", strconv.Itoa(len(b)))
-	w.Write(b)
+	ctype := savedType(b)
+	if ctype == "" {
+		return false
+	}
+	writeCover(w, b, ctype)
+	return true
+}
+
+// savedType 认存着的图片是什么格式：现在只收 imageType 认识的那几种，以前还存过 AVIF 和 BMP。
+func savedType(b []byte) string {
+	switch {
+	case bytes.HasPrefix(b, []byte("BM")):
+		return "image/bmp"
+	case len(b) > 12 && string(b[4:12]) == "ftypavif":
+		return "image/avif"
+	}
+	return imageType(b)
 }
 
 // metaPoster 转发搜索结果里的封面图片，给选的时候看。
@@ -784,34 +828,37 @@ func (a *lb) metaApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info := store.Info{Kind: in.Kind, Dir: dir, Name: in.Name, Source: in.Source, SourceID: in.ID,
-		Title: clipText(d.Title, 200), Year: d.Year, Overview: clipText(d.Overview, maxDescRunes), Updated: time.Now().UnixMilli(),
+		Title: clipText(d.Title, 200), Year: d.Year, Overview: clipText(d.Overview, maxDescRunes), Cover: d.poster, Updated: time.Now().UnixMilli(),
 		Genres: d.genres, Tagline: clipText(d.tagline, 200)}
 	if d.rating > 0 && d.rating <= 10 {
 		info.Rating = math.Round(d.rating*10) / 10
 	}
-	if len(d.people) > store.MaxPeople {
-		d.people = d.people[:store.MaxPeople]
-	}
-	photos, types := fetchPhotos(ctx, d.people)
-	for i, p := range d.people {
-		info.People = append(info.People, store.Person{Name: p.name, Role: p.role, Job: p.job, Photo: types[i]})
+	defer a.o.Infos.Fetching()()
+	a.fetchPhotos(ctx, d.people)
+	people := []store.Person{}
+	for _, p := range d.people {
+		c := store.Credit{Ref: p.ref, Role: p.role, Job: p.job}
+		if p.ref == "" {
+			c.Name, c.Photo = p.name, p.photo
+		} else {
+			people = append(people, store.Person{Ref: p.ref, Name: p.name, Photo: p.photo})
+		}
+		info.People = append(info.People, c)
 	}
 	var img []byte
+	ctype := ""
 	if d.poster != "" {
-		if img, info.Cover, err = fetchImage(ctx, d.poster); err != nil {
-			img, info.Cover = nil, ""
+		if img, ctype, err = fetchImage(ctx, d.poster); err != nil || a.o.Infos.PutImage(store.ImageFile(d.poster), img) != nil {
+			img, info.Cover = nil, "" // 没取到封面：改用 Lumibox 里的
 		}
 	}
-	if img == nil {
-		img = []byte{} // 新选的这条没有封面：清掉以前存的那张，改用 Lumibox 里的
-	}
-	if err := a.o.Infos.Put(info, img, photos); err != nil {
+	if err := a.o.Infos.Put(info, people...); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
 	out := map[string]any{"ok": true, "title": info.Title, "has_cover": info.Cover != ""}
 	if len(img) > 0 {
-		saved, skipped := a.saveCoverBeside(ctx, c, in.Kind, dir, target, img, info.Cover)
+		saved, skipped := a.saveCoverBeside(ctx, c, in.Kind, dir, target, img, ctype)
 		out["saved"], out["skipped"] = saved, skipped
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -954,18 +1001,7 @@ func (a *lb) serveInfoCover(w http.ResponseWriter, kind, dir, name string) bool 
 	if a.o.Infos == nil {
 		return false
 	}
-	info, ok := a.o.Infos.Get(kind, dir, name)
-	if !ok || info.Cover == "" || !imageTypes[info.Cover] {
-		return false
-	}
-	b, err := os.ReadFile(a.o.Infos.CoverPath(kind, dir, name))
-	if err != nil {
-		return false
-	}
-	h := w.Header()
-	h.Set("Content-Type", info.Cover)
-	h.Set("Cache-Control", "private, max-age=604800, immutable")
-	h.Set("Content-Length", strconv.Itoa(len(b)))
-	w.Write(b)
-	return true
+	info, _ := a.o.Infos.Get(kind, dir, name)
+	file := info.CoverFile()
+	return file != "" && a.sendImage(w, file)
 }

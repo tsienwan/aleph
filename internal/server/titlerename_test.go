@@ -221,8 +221,8 @@ func TestTitleRename(t *testing.T) {
 		s.Tweaks = []store.Tweak{{Dir: "/影视", Name: old, Intro: 80}}
 		s.AgentRes.Dirs = []string{"/影视", "/影视/群星渡口 全集"}
 	})
-	a.o.Infos.Put(store.Info{Kind: "video", Dir: "/影视", Name: old, Title: "群星渡口", Source: "tmdb", SourceID: "7"}, []byte("图"), nil)
-	a.o.Infos.Put(store.Info{Kind: "video", Dir: "/影视", Name: next, Title: "早就删掉的那部"}, nil, nil)
+	a.o.Infos.Put(store.Info{Kind: "video", Dir: "/影视", Name: old, Title: "群星渡口", Source: "tmdb", SourceID: "7"})
+	a.o.Infos.Put(store.Info{Kind: "video", Dir: "/影视", Name: next, Title: "早就删掉的那部"})
 	a.foot.h.Add("video", "/影视", old, "2026-05-20", 60, false, time.Now())
 	a.news.Observe(store.Followed{Kind: "video", Dir: "/影视", Name: old, Parts: []store.FollowedPart{{ID: "甲"}}}, time.Now())
 	a.news.Observe(store.Followed{Kind: "video", Dir: "/影视", Name: old, Parts: []store.FollowedPart{{ID: "甲"}, {ID: "乙"}}}, time.Now())

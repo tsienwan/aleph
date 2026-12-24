@@ -190,7 +190,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("PUT /api/v1/favorites", a.setFavorite)
 	api.HandleFunc("GET /api/v1/meta/search", a.metaSearch)
 	api.HandleFunc("GET /api/v1/meta/poster", a.metaPoster)
-	api.HandleFunc("GET /api/v1/meta/photo", a.metaPhoto)
+	api.HandleFunc("GET /api/v1/meta/image", a.metaImage)
 	api.HandleFunc("POST /api/v1/meta", a.metaApply)
 	api.HandleFunc("DELETE /api/v1/meta", a.metaClear)
 	api.HandleFunc("GET /api/v1/settings/meta", a.metaSettings)

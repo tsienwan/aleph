@@ -3,6 +3,7 @@ package store
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/pbkdf2"
@@ -12,9 +13,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -31,7 +33,7 @@ const (
 	bundleMagic  = "ALEPH-BACKUP-1\n"
 	bundleIters  = 600_000
 	bundleFormat = 1
-	// bundleImages 是备份里图片一共最多多大：先放封面，再放演职人员的照片，放不下的以后重新查。
+	// bundleImages 是备份里图片一共最多多大。只放取不回来的（以前存的，没记网址）和封面；别的照片恢复以后看到哪张取哪张。
 	bundleImages = 64 << 20
 	// MaxBundle 是恢复时最多接受多大的文件，解开以后也不超过它的两倍。
 	MaxBundle = 128 << 20
@@ -86,6 +88,7 @@ type Packed struct {
 	history *historyState
 	memory  []byte
 	infos   map[string]Info
+	people  map[string]Person
 	images  map[string][]byte
 }
 
@@ -138,6 +141,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	}
 	if d.Infos != nil {
 		d.Infos.mu.RLock()
+		js("meta/people.json", filePeople(d.Infos.people))
 		js("meta/index.json", d.Infos.file(d.Infos.m))
 		if images {
 			err = d.Infos.eachImage(bundleImages, func(name string, b []byte) error {
@@ -156,24 +160,30 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// eachImage 依次给出图片：封面在前，照片在后，一共不超过 limit。
+// eachImage 依次给出要备份的图片，一共不超过 limit：没有网址、取不回来的在前（先封面，再照片），然后是别的封面。
 func (s *Infos) eachImage(limit int64, fn func(name string, b []byte) error) error {
-	names := []string{}
-	for k := range s.m {
-		names = append(names, k+".img")
+	rank := func(im Image) int {
+		switch {
+		case im.URL == "" && im.Cover:
+			return 0
+		case im.URL == "":
+			return 1
+		}
+		return 2
 	}
-	sort.Strings(names)
-	for n := 0; n < MaxPeople; n++ {
-		for k, it := range s.m {
-			if n < len(it.People) && it.People[n].Photo != "" {
-				names = append(names, fmt.Sprintf("%s-p%d.img", k, n))
-			}
+	names := []string{}
+	for name, im := range s.used {
+		if im.URL == "" || im.Cover {
+			names = append(names, name)
 		}
 	}
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank(s.used[a]), rank(s.used[b])), cmp.Compare(a, b))
+	})
 	for _, name := range names {
 		b, err := os.ReadFile(filepath.Join(s.dir, name))
 		if err != nil {
-			continue // 没有封面的
+			continue // 还没取到的
 		}
 		if limit -= int64(len(b)); limit < 0 {
 			return nil
@@ -238,12 +248,17 @@ func Unpack(b []byte) (*Packed, error) {
 		p.Works = len(p.history.Works)
 	}
 	if c := files["meta/index.json"]; c != nil {
-		if p.infos, err = parseInfos(c); err != nil {
+		if p.infos, _, err = parseInfos(c, "备份里的资料"); err != nil {
+			return nil, err
+		}
+	}
+	if c := files["meta/people.json"]; c != nil {
+		if p.people, err = parsePeople(c, "备份里的人物库"); err != nil {
 			return nil, err
 		}
 	}
 	for name, c := range files {
-		if img, ok := strings.CutPrefix(name, "meta/"); ok && strings.HasSuffix(img, ".img") && filepath.Base(img) == img && !strings.ContainsAny(img, `/\:`) {
+		if img, ok := strings.CutPrefix(name, "meta/"); ok && ImageName.MatchString(img) {
 			p.images[img] = c
 		}
 	}
@@ -322,7 +337,7 @@ func (d Data) Restore(p *Packed) error {
 		}
 	}
 	if d.Infos != nil && p.infos != nil {
-		if err := d.Infos.replace(p.infos, p.images); err != nil {
+		if err := d.Infos.replace(p.infos, p.people, p.images); err != nil {
 			return err
 		}
 	}
@@ -341,20 +356,36 @@ func (c *Chats) replace(list []Chat) error {
 	return c.save(list)
 }
 
-// replace 换成备份里的资料。备份里没有图片的那几项（本机快照不带图片），盘上有就接着用。
-func (s *Infos) replace(m map[string]Info, images map[string][]byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// replace 换成备份里的资料，先等正在取的做完。备份里没有的图片，盘上有就接着用，没有的看到时按网址重取。
+// 备份里的人并进现在的人物库，先写下去再换索引：在哪一步断电都不会有找不到人的作品，多出来的人留给每天的清理。
+func (s *Infos) replace(m map[string]Info, people map[string]Person, images map[string][]byte) error {
+	s.busy.Lock()
+	defer s.busy.Unlock()
 	for name, b := range images {
-		if err := writeAtomic(filepath.Join(s.dir, name), b); err != nil {
-			return fmt.Errorf("写资料：%w", err)
+		if err := s.PutImage(name, b); err != nil {
+			return err
 		}
 	}
-	if err := s.save(m); err != nil {
-		return err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := maps.Clone(people)
+	for ref, now := range s.people {
+		was, ok := all[ref]
+		if !ok || now.Read > was.Read { // 生平是哪边新用哪边的
+			if now.Photo == "" {
+				now.Photo = was.Photo
+			}
+			was = now
+		}
+		if all == nil {
+			all = map[string]Person{}
+		}
+		all[ref] = was
 	}
-	s.m = m
-	return nil
+	if all == nil {
+		all = map[string]Person{}
+	}
+	return s.commit(m, all)
 }
 
 func bundleKey(password string, salt []byte) (cipher.AEAD, error) {

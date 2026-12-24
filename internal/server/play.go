@@ -310,31 +310,11 @@ func (a *lb) item(w http.ResponseWriter, r *http.Request) {
 	it := Item{ID: t.e.Name, Dir: t.dir, Kind: t.kind, Title: title,
 		Cover: "/api/v1/cover?" + url.Values{"kind": {t.kind}, "dir": {t.dir}, "name": {t.e.Name}, "v": {"0"}}.Encode()}
 	a.decorate(&it)
-	desc, from := "", ""
-	var info any
-	if a.o.Infos != nil {
-		if in, ok := a.o.Infos.Get(t.kind, t.dir, t.e.Name); ok {
-			desc, from = in.Overview, in.Source
-			// 照片的地址带上更新时间，重新选过资料之后浏览器不会用旧的缓存
-			people := make([]map[string]string, 0, len(in.People))
-			for n, p := range in.People {
-				photo := ""
-				if p.Photo != "" {
-					photo = "/api/v1/meta/photo?" + url.Values{"kind": {t.kind}, "dir": {t.dir}, "name": {t.e.Name}, "n": {strconv.Itoa(n)}, "v": {strconv.FormatInt(in.Updated, 10)}}.Encode()
-				}
-				people = append(people, map[string]string{"name": p.Name, "role": p.Role, "job": p.Job, "photo": photo})
-			}
-			genres := in.Genres
-			if genres == nil {
-				genres = []string{}
-			}
-			info = map[string]any{"source": in.Source, "title": in.Title, "year": in.Year, "genres": genres, "rating": in.Rating, "tagline": in.Tagline, "people": people}
-		}
-	}
+	desc, from, info := a.infoView(t, list)
 	if desc == "" {
 		desc, from = a.description(r.Context(), t), ""
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeBig(w, r, map[string]any{
 		"kind": t.kind, "dir": t.dir, "name": t.e.Name, "title": it.Title, "file_title": title, "parts": list, "progress": prog, "finished": done, "tweak": tweakView(tweakOf(st, t.dir, t.e.Name)),
 		"cover": it.Cover, "description": desc, "description_source": from, "info": info, "favorite": isFavorite(st, t.kind, t.dir, t.e.Name),
 		"added": t.e.Mtime, "size": t.e.Size, "is_dir": t.e.IsDir, "alts": a.altFormats(r.Context(), t),
