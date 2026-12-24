@@ -2,6 +2,17 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.11.0 (2026-12-24)
+
+- The main agent now follows Hostower: whoever you chose there wears the crown in Aleph, comes first in the list and opens by default, including agents you created yourself. Without Hostower, or if you haven't chosen one, it is still the Hermes that Aleph connects to directly. Requires Hostower v0.40.0.
+- "Make it the main agent" is under "More" for each agent, and on the page you see right after creating your first one. It opens Hostower with that agent selected, and the switch happens once you verify there. Aleph itself can't choose the main agent.
+- Providers you gave an API key in Hermes, such as OpenAI, now appear in the model menu on their own, so you no longer have to turn them on in Settings. Providers Hermes merely found sign-in details for are still left out, and the last row of the menu takes you to the page where you can turn them on.
+- Once you have created agents, a Hermes you've never chatted with no longer takes up a row of its own. You can find it by searching for its name.
+- Sunny stays where she is when you click her instead of jumping to the corner, and the chat box opens on whichever side of her has room. On a phone it still sits right above the keyboard when you type.
+- Sunny's "More" menu, replies and cards no longer run off the screen. When she stands high up, the window is short or the phone is held sideways, they open the other way; anything that doesn't fit scrolls, and the buttons always stay within reach.
+- When the main agent doesn't see the tools for assigning tasks right away, it looks for them first instead of saying it can't.
+- If the host the main agent runs on is offline, a new topic opens with an agent that is online.
+
 ## v0.10.2 (2026-12-24)
 
 - On a computer, the message box stays at the bottom of the window when you start a new topic, in the same place as in a chat with messages. It used to sit in the middle of the page and jump down after the first message. In short windows, the opening screen leaves out the large avatar so the character doesn't cover the suggestions.
