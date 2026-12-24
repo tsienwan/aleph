@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, Download, LoaderCircle } from "lucide-react";
 import type { MediaKind, Part } from "../api";
 import { findSaved, offlineSupported, remove, save, useSaved } from "../offline";
+import { mains } from "../episodes";
 import { humanSize } from "../files";
 import { haptic } from "../haptics";
 import { t } from "../i18n";
@@ -40,7 +41,7 @@ export function SaveButton({ kind, dir, name, title, cover, parts }: { kind: Med
       title={s?.state === "failed" ? s.error : undefined}
       onClick={() => {
         haptic("tap");
-        save({ kind, dir, name, title, cover, parts });
+        save({ kind, dir, name, title, cover, parts: mains(parts) }); // 同一集的另一个版本不重复存
       }}
     >
       <Download size={16} strokeWidth={1.9} aria-hidden />

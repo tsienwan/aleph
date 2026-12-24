@@ -274,11 +274,7 @@ const dict: Record<string, string> = {
   "error.setup_expired": "Cette configuration a expiré. Veuillez recommencer.",
   "error.bad_code": "Code d'authentification incorrect.",
   "error.need_verify": "Saisissez d'abord votre code d'authentification.",
-  "封面也存进了 Lumibox：{name}，以后不用再联网下载。": "La jaquette a aussi été enregistrée dans Lumibox sous le nom {name} ; elle n'aura plus besoin d'être retéléchargée.",
-  "Lumibox 里这一项旁边已经有封面图，没有覆盖；Aleph 里显示的是刚选的这张。": "Une image de jaquette existe déjà à côté de ce titre dans Lumibox ; elle n'a pas été remplacée. Aleph affiche celle que vous venez de choisir.",
-  "Lumibox 令牌不能写这个目录，封面只存在 Aleph 里。": "Le jeton Lumibox ne peut pas écrire dans ce dossier ; la jaquette est conservée uniquement dans Aleph.",
   "这张封面的格式或名字不适合写进 Lumibox，只存在 Aleph 里。": "Le format ou le nom de cette jaquette ne permet pas de l'écrire dans Lumibox ; elle est conservée uniquement dans Aleph.",
-  "封面没能写进 Lumibox，只存在 Aleph 里。": "Impossible d'enregistrer la jaquette dans Lumibox ; elle est conservée uniquement dans Aleph.",
   "确认是你本人": "Confirmez que c'est vous",
   "正在验证…": "Vérification…",
   "确认": "Confirmer",
@@ -1828,6 +1824,16 @@ const dict: Record<string, string> = {
   "存在这台设备上的那份还是旧名字，照样能看；想跟着换，删掉再存一次。": "La copie enregistrée sur cet appareil garde l’ancien nom et reste lisible. Pour la mettre à jour, supprimez-la puis enregistrez-la à nouveau.",
   "会改成": "Nouveau nom",
   "还在改，大文件要久一点，改好了会自己更新。": "Encore en cours. Les gros fichiers prennent du temps ; la page se mettra à jour toute seule.",
+  "Lumibox 令牌不能写这个目录，只存在 Aleph 里。": "Le jeton Lumibox ne peut pas écrire dans ce dossier : tout reste dans Aleph.",
+  "Lumibox 里那份旧的没换成，令牌不能删改。": "Les anciens fichiers de Lumibox n’ont pas été remplacés : le jeton ne peut ni modifier ni supprimer.",
+  "Lumibox 里那份你改过，没有动它。": "Vous aviez modifié le fichier dans Lumibox : il n’a pas été touché.",
+  "Lumibox 里已经有封面或资料，没有覆盖。": "Lumibox a déjà une couverture ou des infos : rien n’a été écrasé.",
+  "封面或资料没能写进 Lumibox，只存在 Aleph 里。": "La couverture ou les infos n’ont pas pu être écrites dans Lumibox : elles restent dans Aleph.",
+  "封面和资料也存进了 Lumibox，换了设备也还在。": "La couverture et les infos sont aussi dans Lumibox et y resteront si vous changez d’appareil.",
+  "文件夹里还有以前放的封面和资料，要自己删。": "La couverture et les infos enregistrées avant sont encore dans le dossier. À supprimer vous-même.",
+  "只有{lang}的": "En {lang} seulement",
+  "这一集讲什么": "Résumé de l’épisode",
+  "版本": "Versions",
 };
 
 export default dict;

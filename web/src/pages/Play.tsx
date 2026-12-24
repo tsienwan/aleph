@@ -5,6 +5,7 @@ import { useGet } from "../api";
 import type { ItemData, MediaKind } from "../api";
 import { useReadPrefs } from "../components/Reader";
 import { provideScene } from "../companion/scene";
+import { beside, mains, numberOf } from "../episodes";
 import { t } from "../i18n";
 import { saveProgress } from "../player";
 import { ComicView, PdfView } from "./play/Comic";
@@ -40,7 +41,9 @@ export default function Play() {
   const wanted = urlPart !== null && parts.some((p) => p.id === urlPart) ? urlPart : null;
   const part = chosen ?? wanted ?? saved?.part ?? parts[0]?.id ?? "";
   const index = parts.findIndex((p) => p.id === part);
-  const many = parts.length > 1 && index >= 0; // 不止一卷（一话）：顶上写出正在看哪一卷，右边能换
+  const many = parts.length > 1 && index >= 0; // 不止一卷（一话），或者有别的格式：顶上写出正在看哪一卷，右边能换
+  const count = mains(parts).length;
+  const next = beside(parts, part, 1);
   const isPdf = /\.pdf$/i.test(part || (data?.name ?? ""));
   const View = kind === "video" ? null : isPdf ? PdfView : readers[kind as Exclude<MediaKind, "video">];
   const readKind = isPdf ? "comic" : kind; // PDF 用漫画的阅读设置
@@ -97,9 +100,11 @@ export default function Play() {
             <span className="play-title">{data?.title ?? name}</span>
             {many && (
               <span className="play-at">
-                <span>
-                  {index + 1}/{parts.length}
-                </span>
+                {count > 1 && (
+                  <span>
+                    {numberOf(parts, part) + 1}/{count}
+                  </span>
+                )}
                 <span className="ellipsis">{parts[index].title}</span>
               </span>
             )}
@@ -120,8 +125,8 @@ export default function Play() {
             key={part}
             query={`${base}&part=${encodeURIComponent(part)}`}
             resume={resume}
-            onProgress={(pos, total) => saveProgress(kind, dir, name, part, pos, total, data.title, index === parts.length - 1)}
-            onNext={index < parts.length - 1 ? () => pick(parts[index + 1].id) : null}
+            onProgress={(pos, total) => saveProgress(kind, dir, name, part, pos, total, data.title, next === null)}
+            onNext={next ? () => pick(next.id) : null}
             prefs={prefs}
             ctl={ctl}
           />

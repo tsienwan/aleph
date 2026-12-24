@@ -677,15 +677,28 @@ div.rename-note > p {
   border-radius: 24px;
 }
 
-/* 详情页那一排按钮看着矮一点，能点的有 44px */
-.detail-tools .pill-btn {
+.detail-fact {
+  display: inline-block;
+}
+
+/* 详情页、播放页那几排按钮看着矮一点，能点的有 44px */
+:is(.detail-acts, .watch-acts) .pill-btn {
   position: relative;
 }
 
-.detail-tools .pill-btn::before {
+:is(.detail-acts, .watch-acts) .pill-btn::before {
   position: absolute;
   inset: -4px;
   content: "";
+}
+
+/* 一集讲什么 */
+.ep-story {
+  margin: 0;
+  font-size: 15px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 /* 侧栏“媒体”下的三项：比上一级缩进一点，图标小一号 */

@@ -311,12 +311,7 @@ const en: Record<string, string> = {
   "error.setup_expired": "This setup has expired. Please start over.",
   "error.bad_code": "Wrong authenticator code.",
   "error.need_verify": "Enter your authenticator code first.",
-  "封面也存进了 Lumibox：{name}，以后不用再联网下载。": "The cover was also saved in Lumibox as {name}, so it won't need downloading again.",
-  "Lumibox 里这一项旁边已经有封面图，没有覆盖；Aleph 里显示的是刚选的这张。":
-    "There's already a cover image next to this title in Lumibox, so it was left alone. Aleph shows the one you just picked.",
-  "Lumibox 令牌不能写这个目录，封面只存在 Aleph 里。": "The Lumibox token can't write to this folder, so the cover is kept in Aleph only.",
   "这张封面的格式或名字不适合写进 Lumibox，只存在 Aleph 里。": "This cover's format or name can't be written to Lumibox, so it's kept in Aleph only.",
-  "封面没能写进 Lumibox，只存在 Aleph 里。": "Couldn't save the cover to Lumibox, so it's kept in Aleph only.",
   "确认是你本人": "Confirm it's you",
   "正在验证…": "Verifying…",
   "确认": "Confirm",
@@ -1884,6 +1879,16 @@ const en: Record<string, string> = {
   "存在这台设备上的那份还是旧名字，照样能看；想跟着换，删掉再存一次。": "The copy saved on this device keeps the old name and still works. To update it, delete it and save it again.",
   "会改成": "New name",
   "还在改，大文件要久一点，改好了会自己更新。": "Still renaming. Large files take a while; this page updates by itself when it’s done.",
+  "Lumibox 令牌不能写这个目录，只存在 Aleph 里。": "The Lumibox token can’t write to this folder, so they’re kept in Aleph only.",
+  "Lumibox 里那份旧的没换成，令牌不能删改。": "The old files in Lumibox weren’t replaced: the token can’t change or delete files.",
+  "Lumibox 里那份你改过，没有动它。": "You edited the file in Lumibox, so it was left alone.",
+  "Lumibox 里已经有封面或资料，没有覆盖。": "Lumibox already has a cover or info file, so nothing was overwritten.",
+  "封面或资料没能写进 Lumibox，只存在 Aleph 里。": "The cover or info couldn’t be saved to Lumibox, so it’s kept in Aleph only.",
+  "封面和资料也存进了 Lumibox，换了设备也还在。": "The cover and info were saved to Lumibox too, so they’ll be there on any device.",
+  "文件夹里还有以前放的封面和资料，要自己删。": "The cover and info saved earlier are still in the folder. Delete them yourself if you don’t want them.",
+  "只有{lang}的": "{lang} only",
+  "这一集讲什么": "What this episode is about",
+  "版本": "Versions",
 };
 
 export default en;

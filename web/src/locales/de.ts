@@ -274,11 +274,7 @@ const dict: Record<string, string> = {
   "error.setup_expired": "Diese Einrichtung ist abgelaufen. Bitte beginne von vorn.",
   "error.bad_code": "Falscher Authenticator-Code.",
   "error.need_verify": "Gib zuerst deinen Authenticator-Code ein.",
-  "封面也存进了 Lumibox：{name}，以后不用再联网下载。": "Das Cover wurde auch in Lumibox gespeichert ({name}) und muss nicht erneut heruntergeladen werden.",
-  "Lumibox 里这一项旁边已经有封面图，没有覆盖；Aleph 里显示的是刚选的这张。": "In Lumibox liegt neben diesem Titel bereits ein Cover-Bild, es wurde nicht überschrieben. Aleph zeigt das soeben gewählte.",
-  "Lumibox 令牌不能写这个目录，封面只存在 Aleph 里。": "Das Lumibox-Token darf nicht in diesen Ordner schreiben, das Cover wird nur in Aleph gespeichert.",
   "这张封面的格式或名字不适合写进 Lumibox，只存在 Aleph 里。": "Format oder Name dieses Covers eignen sich nicht zum Speichern in Lumibox, es wird nur in Aleph gespeichert.",
-  "封面没能写进 Lumibox，只存在 Aleph 里。": "Das Cover konnte nicht in Lumibox gespeichert werden und liegt nur in Aleph.",
   "确认是你本人": "Bestätige, dass du es bist",
   "正在验证…": "Überprüfen …",
   "确认": "Bestätigen",
@@ -1828,6 +1824,16 @@ const dict: Record<string, string> = {
   "存在这台设备上的那份还是旧名字，照样能看；想跟着换，删掉再存一次。": "Die auf diesem Gerät gespeicherte Kopie behält den alten Namen und funktioniert weiter. Zum Ändern löschen und erneut speichern.",
   "会改成": "Neuer Name",
   "还在改，大文件要久一点，改好了会自己更新。": "Läuft noch. Große Dateien dauern länger; die Seite aktualisiert sich danach von selbst.",
+  "Lumibox 令牌不能写这个目录，只存在 Aleph 里。": "Das Lumibox-Token darf hier nicht schreiben. Gespeichert wird nur in Aleph.",
+  "Lumibox 里那份旧的没换成，令牌不能删改。": "Die alten Dateien in Lumibox blieben: Das Token darf nichts ändern oder löschen.",
+  "Lumibox 里那份你改过，没有动它。": "Die Datei in Lumibox hast du selbst geändert, deshalb blieb sie unberührt.",
+  "Lumibox 里已经有封面或资料，没有覆盖。": "In Lumibox gibt es schon ein Cover oder Infos. Nichts wurde überschrieben.",
+  "封面或资料没能写进 Lumibox，只存在 Aleph 里。": "Cover oder Infos ließen sich nicht in Lumibox speichern und liegen nur in Aleph.",
+  "封面和资料也存进了 Lumibox，换了设备也还在。": "Cover und Infos liegen jetzt auch in Lumibox und bleiben beim Gerätewechsel erhalten.",
+  "文件夹里还有以前放的封面和资料，要自己删。": "Das früher gespeicherte Cover und die Infos liegen noch im Ordner. Lösche sie bei Bedarf selbst.",
+  "只有{lang}的": "Nur auf {lang}",
+  "这一集讲什么": "Worum es in der Folge geht",
+  "版本": "Versionen",
 };
 
 export default dict;

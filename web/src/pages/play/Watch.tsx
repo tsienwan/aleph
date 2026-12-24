@@ -7,6 +7,7 @@ import { detailPath } from "../../components/Cover";
 import { provideScene, subtitlesBefore } from "../../companion/scene";
 import { Controls } from "../../components/VideoControls";
 import { downloadURL, join } from "../../files";
+import { beside, mains, numberOf } from "../../episodes";
 import { clock } from "../../gestures";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
@@ -28,6 +29,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   const wanted = urlPart !== null && parts.some((p) => p.id === urlPart) ? urlPart : null;
   const part = mine ? player.now!.part : (wanted ?? saved?.part ?? parts[0].id);
   const index = parts.findIndex((p) => p.id === part);
+  const count = mains(parts).length;
   const slot = useSlot(true);
   const page = useRef<HTMLDivElement>(null);
   useTint(page, useCoverColor(data.cover));
@@ -46,16 +48,16 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
     navigate(`?dir=${encodeURIComponent(data.dir)}&part=${encodeURIComponent(id)}`, { replace: true });
     if (window.matchMedia("(max-width: 899px)").matches) window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const multi = parts.length > 1;
+  const multi = parts.length > 1; // 有得选：不止一集，或者同一部有别的版本
   const hasSubs = mine && player.subs.length > 0;
   const names = subNames(player.subs);
   const savedIndex = saved ? parts.findIndex((p) => p.id === saved.part) : -1;
-  const next = index >= 0 && index < parts.length - 1 ? parts[index + 1] : null;
+  const next = beside(parts, part, 1);
   const stage = useRef<HTMLDivElement>(null);
   const silent = useSilent(player.video, mine && player.canConvert && needsConvert(part || data.name) && !player.remux);
   // 告诉小葵在看哪一集、放到哪；字幕只给已经放过的，而且你同意以后才给
   const about = useRef({ title: "", part: "", dir: "", name: "", file: "" });
-  about.current = { dir: data.dir, name: data.name, file: part, title: data.title, part: multi ? `${index + 1} ${parts[index]?.title ?? ""}` : "" };
+  about.current = { dir: data.dir, name: data.name, file: part, title: data.title, part: count > 1 ? `${numberOf(parts, part) + 1} ${parts[index]?.title ?? ""}` : "" };
   useEffect(
     () =>
       provideScene((withText) => {
@@ -67,7 +69,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   const [sheet, setSheet] = useState<"set" | "keys" | null>(null);
   const [held, setHeld] = useState(false);
   const lastSub = useRef(""); // 快捷键 C 关掉的那一条，再按一次打开它
-  const prev = index > 0 ? parts[index - 1] : null;
+  const prev = beside(parts, part, -1);
   const file = part ? join(join(data.dir, data.name), part) : join(data.dir, data.name); // 原来的文件：转换过的也是下载原来的
   const setRate = (r: number) => {
     player.setRate(r);
@@ -152,7 +154,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
         </div>
         <div className="watch-info">
           <h1>{multi ? parts[index]?.title : data.title}</h1>
-          {multi && <p className="watch-sub">{t("{title} · 第 {n} 集，共 {m} 集", { title: data.title, n: index + 1, m: parts.length })}</p>}
+          {multi && <p className="watch-sub">{count > 1 ? t("{title} · 第 {n} 集，共 {m} 集", { title: data.title, n: numberOf(parts, part) + 1, m: count }) : data.title}</p>}
           <div className="watch-acts">
             {mine && player.canConvert && needsConvert(part || data.name) && !player.remux && (
               <button type="button" className={silent ? "pill-btn pill-main" : "pill-btn pill-soft"} onClick={player.convert} title={t("没有声音或画面不对时，转成 mp4 再放")}>
@@ -177,15 +179,15 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
         </div>
       </div>
       {multi && (
-        <aside className="watch-side" aria-label={t("分集")}>
+        <aside className="watch-side" aria-label={count > 1 ? t("分集") : t("版本")}>
           <div className="watch-side-head">
-            <h2>{t("分集")}</h2>
-            <span>{t("共 {n} 集", { n: parts.length })}</span>
+            <h2>{count > 1 ? t("分集") : t("版本")}</h2>
+            {count > 1 && <span>{t("共 {n} 集", { n: count })}</span>}
           </div>
-          <EpisodeList parts={parts} current={part} savedIndex={savedIndex} onPick={pick} />
+          <EpisodeList parts={parts} episodes={data.info?.episodes} current={part} savedIndex={savedIndex} onPick={pick} />
         </aside>
       )}
-      {sheet === "set" && <PlaySheet multi={multi} onKeys={() => setSheet("keys")} onClose={() => setSheet(null)} />}
+      {sheet === "set" && <PlaySheet multi={count > 1} onKeys={() => setSheet("keys")} onClose={() => setSheet(null)} />}
       {sheet === "keys" && <KeysSheet onClose={() => setSheet(null)} />}
     </div>
   );

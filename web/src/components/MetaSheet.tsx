@@ -4,7 +4,7 @@ import { send } from "../api";
 import type { MediaKind, MetaResult, MetaSource } from "../api";
 import { MetaPick } from "./MetaPick";
 import { Sheet, toast } from "./Sheet";
-import { t, useLang } from "../i18n";
+import { k, t, useLang } from "../i18n";
 import { haptic } from "../haptics";
 
 // guessQuery 从文件名猜一个适合搜索的名字：去掉方括号里的字幕组、分辨率、年份这类标记。
@@ -17,20 +17,26 @@ export function guessQuery(name: string): string {
   return s || name;
 }
 
-// coverNote 说明这次选的封面有没有写进 Lumibox：写进去了说文件名，没写说为什么。没有封面时返回空字符串。
-function coverNote(res: { saved?: string; skipped?: string }): string {
-  if (res.saved) return t("封面也存进了 Lumibox：{name}，以后不用再联网下载。", { name: res.saved });
-  const why: Record<string, string> = {
-    exists: t("Lumibox 里这一项旁边已经有封面图，没有覆盖；Aleph 里显示的是刚选的这张。"),
-    read_only: t("Lumibox 令牌不能写这个目录，封面只存在 Aleph 里。"),
-    unsupported: t("这张封面的格式或名字不适合写进 Lumibox，只存在 Aleph 里。"),
-    failed: t("封面没能写进 Lumibox，只存在 Aleph 里。"),
-  };
-  return res.skipped ? (why[res.skipped] ?? why.failed) : "";
+interface FileState {
+  kind: "cover" | "info";
+  state: string;
 }
 
+const notes: [string, string][] = [
+  ["read_only", k("Lumibox 令牌不能写这个目录，只存在 Aleph 里。")],
+  ["denied", k("Lumibox 里那份旧的没换成，令牌不能删改。")],
+  ["edited", k("Lumibox 里那份你改过，没有动它。")],
+  ["exists", k("Lumibox 里已经有封面或资料，没有覆盖。")],
+  ["failed", k("封面或资料没能写进 Lumibox，只存在 Aleph 里。")],
+  ["unsupported", k("这张封面的格式或名字不适合写进 Lumibox，只存在 Aleph 里。")],
+  ["saved", k("封面和资料也存进了 Lumibox，换了设备也还在。")],
+];
+
+// filesNote 说明这次选的封面和资料有没有写进作品的文件夹：有一样没写进去就说没写进去的那样。
+const filesNote = (files: FileState[]) => t(notes.find(([state]) => files.some((f) => f.state === state))?.[1] ?? "");
+
 // MetaSheet 是“联网查封面和简介”的弹窗：选来源、搜名字、点一条就用它。
-// 选定的资料存在 Aleph 这边；封面在 Lumibox 令牌能写时也存一份到作品旁边（不覆盖已有的图）。
+// 选定的资料存在 Aleph 这边；Lumibox 令牌能写时，封面和资料也存一份到作品的文件夹里（不覆盖别人放的）。
 export function MetaSheet({
   kind,
   dir,
@@ -54,9 +60,9 @@ export function MetaSheet({
   const pick = async (r: MetaResult) => {
     setBusy(r.id);
     try {
-      const res = await send<{ saved?: string; skipped?: string }>("POST", "/meta", { kind, dir, name, source: r.source, id: r.id, lang });
+      const res = await send<{ files: FileState[] }>("POST", "/meta", { kind, dir, name, source: r.source, id: r.id, lang });
       haptic("done");
-      onDone(coverNote(res));
+      onDone(filesNote(res.files));
     } catch (err) {
       toast.error((err as Error).message);
       setBusy(null);
@@ -65,8 +71,8 @@ export function MetaSheet({
   const reset = async () => {
     setBusy("reset");
     try {
-      await send("DELETE", `/meta?${new URLSearchParams({ kind, dir, name })}`);
-      onDone();
+      const res = await send<{ left?: boolean }>("DELETE", `/meta?${new URLSearchParams({ kind, dir, name })}`);
+      onDone(res?.left ? t("文件夹里还有以前放的封面和资料，要自己删。") : undefined);
     } catch (err) {
       toast.error((err as Error).message);
       setBusy(null);
@@ -75,7 +81,7 @@ export function MetaSheet({
 
   return (
     <Sheet title={t("联网查封面和简介")} quiet onClose={onClose}>
-      <MetaPick kind={kind} query={query} busy={busy} busyLabel={t("正在保存…")} onPick={pick} />
+      <MetaPick kind={kind} query={query} from={current ?? undefined} busy={busy} busyLabel={t("正在保存…")} onPick={pick} />
       {current && (
         <div className="sheet-actions meta-back">
           <button type="button" className="btn btn-soft" disabled={busy !== null} onClick={reset}>

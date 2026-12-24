@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CircleCheck, ImageUp, PencilLine, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
 import { get, send, useGet } from "../api";
@@ -11,11 +11,13 @@ import { RenameSheet, tell } from "../components/RenameSheet";
 import type { Renamed } from "../components/RenameSheet";
 import { SaveButton } from "../components/SaveButton";
 import { Section } from "../components/ui";
+import { countryName, fullTitle, lasts, mains, onlyIn } from "../episodes";
+import type { Episode } from "../episodes";
 import { useCoverColor, useTint } from "../color";
 import { humanSize } from "../files";
 import { haptic } from "../haptics";
-import { toast } from "../components/Sheet";
-import { day, k, t } from "../i18n";
+import { Sheet, toast } from "../components/Sheet";
+import { day, k, t, useLang } from "../i18n";
 import { usePlayer } from "../player";
 import { Desc } from "./play/parts";
 import { EpisodeList } from "./play/Episodes";
@@ -54,6 +56,17 @@ function People({ list }: { list: Person[] }) {
   );
 }
 
+// EpisodeSheet 是点开一集的小按钮以后：标题、播出日期、片长和整段简介。
+function EpisodeSheet({ title, ep, onClose }: { title: string; ep: Episode; onClose: () => void }) {
+  const [y, m, d] = ep.date.split("-").map(Number);
+  const sub = [ep.date ? day(new Date(y, m - 1, d).getTime() / 1000) || ep.date : "", lasts(ep.minutes)].filter(Boolean).join(" · ");
+  return (
+    <Sheet title={title} sub={sub} narrow onClose={onClose}>
+      <p className="ep-story">{ep.about}</p>
+    </Sheet>
+  );
+}
+
 // Title 是一部作品的详情页：封面、标题、格式和大小这类信息、简介、剧集（目录），从这里开始播放或阅读，
 // 也在这里收藏、存到本机、联网查封面和简介。
 export default function Title() {
@@ -66,9 +79,17 @@ export default function Title() {
   const [fav, setFav] = useState<{ key: string; on: boolean } | null>(null);
   const [meta, setMeta] = useState(false);
   const [rename, setRename] = useState(false);
+  const [story, setStory] = useState<string | null>(null); // 点开了哪一集的简介
   const [moving, setMoving] = useState<string | null>(null); // 改得慢、还没改完的那一次
   const hero = useRef<HTMLElement>(null);
   useTint(hero, useCoverColor(data?.cover));
+
+  // 资料还缺东西（以前存的没有编号、没有每集标题）：画出来以后让后台去补，这次不动，下次打开就有
+  const lang = useLang();
+  const lacks = !!data?.info?.fill;
+  useEffect(() => {
+    if (lacks) void send("POST", "/meta/fill", { kind, dir, name, lang }).catch(() => null);
+  }, [lacks, kind, dir, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 改完了换到新名字的地址；名字没变（只换了标题）就再读一次
   const renamed = (r: Renamed) => {
@@ -128,10 +149,15 @@ export default function Title() {
   const extOf = (n: string) => (n.includes(".") ? n.slice(n.lastIndexOf(".") + 1).toUpperCase() : "");
   const ext = data.is_dir ? "" : extOf(data.name);
   const alts = data.alts ?? [];
+  const info = data.info;
+  const count = mains(parts).length;
+  const title = data.title;
   const facts = [
-    data.info?.year ?? "",
-    data.info?.genres.slice(0, 3).join(" / ") ?? "",
-    parts.length > 1 ? t(partCount[k2], { n: parts.length }) : "",
+    info?.year ?? "",
+    info?.genres.slice(0, 3).join(" / ") ?? "",
+    lasts(info?.minutes ?? 0),
+    info?.countries.slice(0, 3).map(countryName).join(" / ") ?? "",
+    count > 1 ? t(partCount[k2], { n: count }) : "",
     alts.length ? "" : ext, // 有别的格式时格式写在下面那一排里
     !data.is_dir && data.size > 0 ? humanSize(data.size) : "",
     day(data.added) ? t("{date} 加入", { date: day(data.added) }) : "",
@@ -161,8 +187,10 @@ export default function Title() {
         <div className="detail-text">
           <em>{t(kindName[k2])}</em>
           <h1>{data.title}</h1>
-          {data.info?.tagline && <p className="detail-tagline">{data.info.tagline}</p>}
-          {data.info && data.file_title !== data.title && <p className="detail-file">{data.file_title}</p>}
+          {info?.original && info.original !== title && <p className="detail-file">{info.original}</p>}
+          {info?.tagline && <p className="detail-tagline">{info.tagline}</p>}
+          {/* 整理过的文件夹就叫“片名 (年份)”“书名 (作者)”，不再写一遍 */}
+          {info && ![title, `${title} (${info.year})`, `${title} (${info.author})`].includes(data.file_title) && <p className="detail-file">{data.file_title}</p>}
           {(facts.length > 0 || !!data.info?.rating) && (
             <p className="detail-meta">
               {!!data.info?.rating && (
@@ -171,7 +199,12 @@ export default function Title() {
                   <b>{data.info.rating.toFixed(1)}</b>
                 </span>
               )}
-              {facts.join(" · ")}
+              {/* 一样东西尽量不拆成两行：先在点后面换行 */}
+              {facts.map((x, i) => (
+                <Fragment key={x}>
+                  <span className="detail-fact">{i < facts.length - 1 ? `${x} ·` : x}</span>{" "}
+                </Fragment>
+              ))}
             </p>
           )}
           {alts.length > 0 && (
@@ -195,7 +228,7 @@ export default function Title() {
                 <Play size={16} fill="currentColor" strokeWidth={0} aria-hidden />
                 {done ? t("再看一遍") : saved ? t(resumeAction[k2]) : t(startAction[k2])}
               </Link>
-              {saved && !done && parts.length > 1 && <span className="detail-where">{t("上次看到：{part}", { part: parts[savedIndex].title })}</span>}
+              {saved && !done && parts.length > 1 && <span className="detail-where">{t("上次看到：{part}", { part: fullTitle(parts[savedIndex].title, info?.episodes[parts[savedIndex].id]) })}</span>}
             </div>
           ) : (
             <p className="detail-meta">{t("这种格式暂时打不开。视频要是视频文件，漫画要是图片文件夹或 cbz、zip，小说要是 txt、md 或 epub。")}</p>
@@ -216,15 +249,18 @@ export default function Title() {
               <PencilLine size={16} strokeWidth={1.9} aria-hidden />
               <span>{moving ? t("正在改…") : t("改名")}</span>
             </button>
-            <button type="button" className="pill-btn pill-soft" onClick={() => setMeta(true)}>
-              <ImageUp size={16} strokeWidth={1.9} aria-hidden />
-              <span>{t("换封面和简介")}</span>
-            </button>
+            {/* 没查过资料时，下面有一整块“联网查”，这里不再放一个一样的 */}
+            {info && (
+              <button type="button" className="pill-btn pill-soft" onClick={() => setMeta(true)} aria-haspopup="dialog">
+                <ImageUp size={16} strokeWidth={1.9} aria-hidden />
+                <span>{t("换封面和简介")}</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
       {data.description && (
-        <Section title={data.description_source ? t("简介 · 来自 {source}", { source: sourceName[data.description_source] }) : t("简介")}>
+        <Section title={data.description_source ? t("简介 · 来自 {source}", { source: sourceName[data.description_source] }) : t("简介")} aside={onlyIn(info?.overview_lang ?? "")}>
           <Desc text={data.description} />
         </Section>
       )}
@@ -243,9 +279,12 @@ export default function Title() {
         </Section>
       )}
       {parts.length > 1 && (
-        <Section title={t(listTitle[k2])} aside={t(partCount[k2], { n: parts.length })}>
-          <EpisodeList parts={parts} current={mine ? player.now!.part : null} savedIndex={savedIndex} onPick={(id) => navigate(at(id))} />
+        <Section title={count > 1 ? t(listTitle[k2]) : k2 === "video" ? t("版本") : t("格式")} aside={count > 1 && t(partCount[k2], { n: count })}>
+          <EpisodeList parts={parts} episodes={info?.episodes} onAbout={setStory} current={mine ? player.now!.part : null} savedIndex={savedIndex} onPick={(id) => navigate(at(id))} />
         </Section>
+      )}
+      {story !== null && info?.episodes[story] && (
+        <EpisodeSheet title={fullTitle(parts.find((p) => p.id === story)?.title ?? "", info.episodes[story])} ep={info.episodes[story]} onClose={() => setStory(null)} />
       )}
       {rename && (
         <RenameSheet
@@ -268,7 +307,7 @@ export default function Title() {
           onClose={() => setMeta(false)}
           onDone={(note) => {
             setMeta(false);
-            if (note) toast.ok(note); // 说一声封面有没有存进 Lumibox
+            if (note) toast.ok(note); // 说一声封面和资料有没有存进 Lumibox
             setRev((r) => r + 1);
           }}
         />

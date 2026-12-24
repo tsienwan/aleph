@@ -228,9 +228,17 @@
 }
 
 .desc-more {
+  position: relative;
   margin-top: 4px;
   font-weight: 600;
   font-size: 14px;
+}
+
+/* 字小，能点的有 44px */
+.desc-more::before {
+  position: absolute;
+  inset: -11px -12px;
+  content: "";
 }
 
 .section .desc {
@@ -270,14 +278,31 @@
 }
 
 .eplist > li {
+  display: flex;
+  align-items: center;
   min-width: 0;
+}
+
+.ep-about {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--dim);
+}
+
+.ep-about:active {
+  background: var(--chip-2);
 }
 
 .ep {
   display: flex;
   align-items: center;
   gap: 12px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 52px;
   padding: 6px 10px;
   border-radius: 10px;
@@ -314,9 +339,7 @@
 }
 
 .ep-t strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere; /* 集名长就换行，写全 */
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;

@@ -12,6 +12,7 @@ import { decodeText } from "./files";
 import { parseSubtitle, pickSubtitle } from "./subs";
 import type { Cue, SubInfo } from "./subs";
 import { HOLD_RATE, NO_TWEAK, loadCue, loadRate, saveCue, saveRate } from "./playback";
+import { beside, mains } from "./episodes";
 import type { Sleep } from "./playback";
 import { ctl } from "./companion/ctl";
 import { setCues } from "./companion/scene";
@@ -170,7 +171,10 @@ export function saveProgress(kind: string, dir: string, name: string, part: stri
 }
 
 // 只有一个文件，或者正在放最后一集
-const whole = (n: Now) => n.parts.length <= 1 || n.parts[n.parts.length - 1].id === n.part;
+const whole = (n: Now) => !beside(n.parts, n.part, 1);
+
+// 不止一集；同一部电影的两个版本不算
+const series = (n: Now | null) => !!n && mains(n.parts).length > 1;
 
 // 关掉过字幕就记住，下一集、下次打开都先关着；选过字幕就恢复成自动打开。
 const subsOffKey = "aleph.subs-off";
@@ -492,7 +496,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const step = useCallback(
     (d: 1 | -1) => {
       const n = nowRef.current;
-      const to = n?.parts[n.parts.findIndex((p) => p.id === n.part) + d];
+      const to = n && beside(n.parts, n.part, d);
       if (n && to) start({ ...n, part: to.id }, 0);
     },
     [start],
@@ -510,7 +514,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const pos = outro > 0 && last >= video.duration - outro ? video.duration : last; // 放到片尾里就算看完
       saveProgress("video", n.dir, n.name, n.part, pos, video.duration, n.title, whole(n));
     };
-    const many = () => (nowRef.current?.parts.length ?? 0) > 1;
+    const many = () => series(nowRef.current);
     const onMeta = () => {
       const r = resumeAt.current;
       const intro = many() ? tweakRef.current.intro : 0;
@@ -535,7 +539,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const onEnded = () => {
       const n = nowRef.current;
       if (!n) return;
-      const last = n.parts[n.parts.length - 1].id === n.part;
+      const last = whole(n);
       const stop = sleepRef.current === "end";
       if (last && !stop && !video.ended) return; // 最后一集的片尾照常放完
       saveProgress("video", n.dir, n.name, n.part, video.duration, video.duration, n.title, whole(n));
@@ -572,17 +576,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!now || !("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
-    const i = now.parts.findIndex((p) => p.id === now.part);
     const seek = (d: number) => video.duration && (video.currentTime = Math.min(video.duration - 0.5, Math.max(0, video.currentTime + d)));
-    const one = now.parts.length < 2; // 只有一个文件时按钮是快进快退，有好几集时是上一集下一集（苹果的锁屏上两种只显示一种）
+    const one = !series(now); // 只有一个文件时按钮是快进快退，有好几集时是上一集下一集（苹果的锁屏上两种只显示一种）
     const acts: [MediaSessionAction, MediaSessionActionHandler | null][] = [
       ["play", () => void video.play().catch(() => null)],
       ["pause", () => video.pause()],
       ["seekto", (d) => d.seekTime !== undefined && void (video.currentTime = d.seekTime)],
       ["seekbackward", one ? (d) => void seek(-(d.seekOffset || 10)) : null],
       ["seekforward", one ? (d) => void seek(d.seekOffset || 10) : null],
-      ["previoustrack", i > 0 ? () => step(-1) : null],
-      ["nexttrack", i >= 0 && i < now.parts.length - 1 ? () => step(1) : null],
+      ["previoustrack", beside(now.parts, now.part, -1) ? () => step(-1) : null],
+      ["nexttrack", beside(now.parts, now.part, 1) ? () => step(1) : null],
     ];
     const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
       try {

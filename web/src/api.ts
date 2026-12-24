@@ -92,12 +92,18 @@ export interface ItemData {
   info: {
     source: MetaSource;
     title: string;
+    original: string; // 原名，和标题一样时是空的
     author: string; // 漫画、小说的作者
     year: string;
     genres: string[];
     rating: number; // 满分 10，0 表示没有
     tagline: string;
+    minutes: number; // 片长，0 表示不知道
+    countries: string[]; // 两个字母的国家代码
+    overview_lang: string; // 简介是哪种语言，空的是不知道
     people: Person[];
+    episodes: Record<string, { title: string; about: string; date: string; minutes: number }>; // 键是 parts 里的 id
+    fill?: boolean; // 还有缺的：画出来以后让后台去补，下次打开就有
   } | null;
   favorite: boolean;
   file_title: string;
@@ -110,6 +116,7 @@ export interface ItemData {
 export interface Part {
   id: string;
   title: string;
+  same?: boolean; // 和前面那一项是同一集（同一卷），只是版本或格式不同
 }
 
 export interface InboxData {
