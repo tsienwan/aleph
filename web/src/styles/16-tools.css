@@ -261,18 +261,23 @@
   transition: opacity 0.15s;
 }
 
+/* 三个按钮按字的长短分，多出来的多给“播放”一些；一行放不下（德语、法语），“播放”自己占下面一整行 */
 .luck-acts {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .luck-acts .btn {
+  flex: 1 0 auto;
   gap: 7px;
-  min-width: 0;
   min-height: 44px;
-  padding: 0 8px;
+  padding: 0 14px;
   border-radius: 22px;
+}
+
+.luck-acts .btn-primary {
+  flex-grow: 2;
 }
 
 @keyframes luck-in {
