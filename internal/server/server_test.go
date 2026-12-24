@@ -675,6 +675,51 @@ func TestFiles(t *testing.T) {
 	}
 }
 
+// 不能写要分清是令牌只读还是只有这个目录不能写；令牌在 Lumibox 里改了权限或目录，不用重新连接。
+func TestFilesTokenChanged(t *testing.T) {
+	var token, write atomic.Value
+	token.Store(`{"user":{"id":1,"name":"tester"},"paths":["/"],"read_only":true}`)
+	write.Store(false)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/token", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, token.Load().(string)) })
+	mux.HandleFunc("/api/v1/fs/list", func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Query().Get("path"); p == "/" && strings.Contains(token.Load().(string), "视频") {
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, `{"error":{"code":"forbidden","message":"没有权限"}}`)
+			return
+		}
+		fmt.Fprintf(w, `{"items":[{"name":"一","is_dir":true}],"write":%v}`, write.Load())
+	})
+	lbx := httptest.NewServer(mux)
+	defer lbx.Close()
+	h := newHarness(t)
+	h.connect(lbx.URL)
+	see := func(path string, want ...string) {
+		t.Helper()
+		got := h.do("GET", "/api/v1/files"+path, "").Body.String()
+		for _, s := range want {
+			if !strings.Contains(got, s) {
+				t.Fatalf("少了 %s：%s", s, got)
+			}
+		}
+	}
+	see("", `"write":false`, `"read_only":true`)
+
+	// 令牌放开了写，最外层照样不能写，但不能再说是令牌只读
+	token.Store(`{"user":{"id":1,"name":"tester"},"paths":["/"],"read_only":false}`)
+	write.Store(true)
+	see("?path=/一", `"write":true`, `"read_only":false`)
+	write.Store(false)
+	see("", `"write":false`, `"read_only":false`)
+
+	// 令牌改成只能进一个目录：从新的目录开始
+	token.Store(`{"user":{"id":1,"name":"tester"},"paths":["/视频"],"read_only":false}`)
+	see("", `"path":"/视频"`, `"root":"/视频"`)
+	if s := h.st.Lumibox().Scopes; len(s) != 1 || s[0] != "/视频" {
+		t.Fatalf("新的目录没存下来：%v", s)
+	}
+}
+
 func TestSearchAndOffline(t *testing.T) {
 	lbx := fakeLumibox(t)
 	defer lbx.Close()

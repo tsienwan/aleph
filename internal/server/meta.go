@@ -858,9 +858,6 @@ func (a *lb) saveCoverBeside(ctx context.Context, c *lumibox.Client, kind, dir s
 	if len(name) > 255 {
 		return "", unsupported
 	}
-	if a.o.Store.Lumibox().ReadOnly {
-		return "", readOnly
-	}
 	if err := a.acquire(ctx); err != nil {
 		return "", failed
 	}

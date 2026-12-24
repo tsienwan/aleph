@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,23 +48,37 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"state": "disconnected", "path": "/", "root": "/", "write": false, "items": []fileEntry{}})
 		return
 	}
-	root := cfg.Root()
-	dir := root
-	if p := r.URL.Query().Get("path"); p != "" {
-		if dir = cleanDir(p); dir == "" {
+	asked := r.URL.Query().Get("path")
+	dir := cfg.Root()
+	if asked != "" {
+		if dir = cleanDir(asked); dir == "" {
 			writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
 			return
 		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if err := a.acquire(ctx); err != nil {
-		return
+	list := func() (lumibox.Listing, error) {
+		if err := a.acquire(ctx); err != nil {
+			return lumibox.Listing{}, err
+		}
+		defer a.release()
+		return lumibox.New(cfg.URL, cfg.Token).Dir(ctx, dir)
 	}
-	l, err := lumibox.New(cfg.URL, cfg.Token).Dir(ctx, dir)
-	a.release()
+	l, err := list()
+	switch {
+	case err != nil && asked == "": // 令牌能进的目录可能在 Lumibox 里改过了
+		if cfg = a.relearn(ctx, cfg); cfg.Root() != dir {
+			dir = cfg.Root()
+			l, err = list()
+		}
+	case err == nil && l.Write && cfg.ReadOnly: // 令牌原来是只读的，后来放开了
+		cfg = a.relearn(ctx, cfg)
+	}
 	if err != nil {
-		fail(w, err)
+		if ctx.Err() == nil {
+			fail(w, err)
+		}
 		return
 	}
 	items := make([]fileEntry, 0, len(l.Items))
@@ -80,7 +95,36 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		}
 		return naturalLess(strings.ToLower(items[i].Name), strings.ToLower(items[j].Name))
 	})
-	writeBig(w, r, map[string]any{"state": "ok", "path": dir, "root": root, "write": l.Write && !cfg.ReadOnly, "items": items})
+	// 不能写有两种：令牌是只读的，或者只是这一个目录不能写（比如放着各个存储的最外层）
+	writeBig(w, r, map[string]any{"state": "ok", "path": dir, "root": cfg.Root(), "write": l.Write && !cfg.ReadOnly, "read_only": cfg.ReadOnly, "items": items})
+}
+
+// relearn 重新问一次令牌的信息，返回最新的。令牌的权限和能进的目录都能在 Lumibox 里改，存着的那份可能已经旧了。
+func (a *lb) relearn(ctx context.Context, cfg store.Lumibox) store.Lumibox {
+	info, err := lumibox.New(cfg.URL, cfg.Token).Token(ctx)
+	if err != nil {
+		return cfg
+	}
+	return a.learned(cfg, info)
+}
+
+// learned 把刚问到的令牌信息和存着的对一遍，不一样就存下来。
+func (a *lb) learned(cfg store.Lumibox, info lumibox.TokenInfo) store.Lumibox {
+	now := cfg
+	now.User, now.Scopes, now.ReadOnly = info.User.Name, info.Paths, info.ReadOnly
+	moved := !slices.Equal(now.Scopes, cfg.Scopes)
+	if !moved && now.User == cfg.User && now.ReadOnly == cfg.ReadOnly {
+		return cfg
+	}
+	err := a.o.Store.Update(func(st *store.State) {
+		if st.Lumibox.URL == cfg.URL && st.Lumibox.Token == cfg.Token { // 问的时候可能已经换了一个令牌
+			st.Lumibox.User, st.Lumibox.Scopes, st.Lumibox.ReadOnly = now.User, now.Scopes, now.ReadOnly
+		}
+	})
+	if err == nil && moved {
+		a.cache.reset()
+	}
+	return now
 }
 
 // filePath 取出并整理请求里的文件路径；不对时写好响应并返回空。

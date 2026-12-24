@@ -86,6 +86,7 @@ func (a *lb) checkLumibox(ctx context.Context) diagCheck {
 		if err != nil {
 			return err
 		}
+		a.learned(l, info)
 		d.Facts["user"], d.Facts["scopes"], d.Facts["read_only"] = info.User.Name, scopesView(info.Paths), info.ReadOnly
 		dirs := append(append(append([]string{}, l.Libraries.Video...), l.Libraries.Comic...), l.Libraries.Novel...)
 		var (
