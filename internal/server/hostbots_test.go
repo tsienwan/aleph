@@ -109,8 +109,15 @@ func TestHostowerBotEdit(t *testing.T) {
 		t.Fatalf("清空的几项：%s", body)
 	}
 
+	// 名字特殊的备用模型只告诉页面有几个；交回去的里面不能带
+	set(map[string]any{"fallback": map[string]any{"mode": "own", "list": []any{}, "odd": 2}, "hermes": map[string]any{"provider": "a", "model": "m3", "fallback": []any{}, "fallbackOdd": 1}, "maxFallback": 3})
+	if b := h.do("GET", at, "").Body.String(); !strings.Contains(b, `"fallback":{"mode":"own","list":[],"odd":2},"hermes":{"provider":"a","model":"m3","fallback":[],"fallbackOdd":1}`) {
+		t.Fatalf("名字特殊的有几个：%s", b)
+	}
+
 	n := f.seen()
 	for _, c := range []struct{ body, code string }{
+		{`{"fallback":{"mode":"own","list":[{"provider":"b","model":"m2"}],"odd":2}}`, "bad_request"},
 		{`{}`, "bad_bot"}, {`{"name":" "}`, "bad_bot"}, {`{"face":""}`, "bad_bot"}, {`{"face":"../x"}`, "bad_bot"},
 		{`{"name":"` + strings.Repeat("长", maxBotName+1) + `"}`, "bad_bot"}, {`{"duty":"` + strings.Repeat("长", maxBotDuty+1) + `"}`, "bad_bot"}, {`{"persona":"` + strings.Repeat("长", maxBotPersona+1) + `"}`, "bad_bot"},
 		{`{"tune":{"model":"` + strings.Repeat("m", maxModelName+1) + `"}}`, "bad_model"},

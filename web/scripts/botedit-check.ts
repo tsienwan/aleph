@@ -1,5 +1,5 @@
 // 修改智能体那些纯函数的检查：构建时用 Node 直接跑。
-import { blocked, changesOf, clashes, draftOf, everything, keepDraft, mainOf, moved, mustDrop, nowOf, openEdits, ownList, sameModel } from "../src/pages/agent/botedit.ts";
+import { blocked, changesOf, clashes, draftOf, everything, keepDraft, mainOf, moved, mustDrop, nowOf, oddOf, openEdits, ownList, sameModel } from "../src/pages/agent/botedit.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -36,6 +36,15 @@ eq("自己选却一个没选不能存", may({ ...was, fallback: { mode: "own", l
 eq("默认模型不能当备用", [may({ ...was, fallback: { mode: "own", list: [m("a", "m1")] } }), may({ ...own, tune: { ...m("c", "m3"), effort: "" } }, own), may({ ...own, tune: { ...m("a", "m9"), effort: "" } }, own)], [false, false, true]);
 const odd = { ...was, fallback: { mode: "own" as const, list: [m("a", "m1")] } };
 eq("原来就和默认模型一样的，不妨碍改别的", may({ ...odd, name: "新名字" }, odd), true);
+
+// 名字特殊的那几个只能用命令改：不交回去；自己选的只有它们时，名单是空的，也不算没选
+const strange = nowOf({ name: "编辑", face: "drop.teal", edit: { duty: "", persona: "", provider: "", model: "", effort: "", fallback: { mode: "own", list: [], odd: 2 } } } as never)!;
+eq("只有名字特殊的，不妨碍改别的", [may({ ...strange, name: "新名字" }, strange), changesOf(strange, { ...strange, name: "新名字" })], [true, { name: "新名字" }]);
+eq("只有名字特殊的，整份再交一次也不带", [Object.keys(changesOf(strange, strange, everything)), blocked(strange, changesOf(strange, strange, everything))], [["name", "face", "duty", "persona", "tune"], false]);
+eq("有几个名字特殊的不交回去", changesOf(strange, { ...strange, fallback: { ...strange.fallback, list: [m("b", "m2")] } }), { fallback: { mode: "own", list: [m("b", "m2")] } });
+eq("本来有的都去掉，还是要选一个", may({ ...own, fallback: { mode: "own", list: [] } }, own), false);
+const odds = (mode: string, odd?: number, theirs?: number) => (["follow", "own", "off"] as const).map((to) => oddOf({ fallback: { mode, list: [], odd }, hermes: { fallback: [], fallbackOdd: theirs } } as never, to));
+eq("另有几个名字特殊的", [odds("own", 2, 1), odds("own", 0, 1), odds("follow", undefined, 1), odds("off", 0, 1), odds("own")], [[1, 2, 0], [1, 0, 0], [1, 1, 0], [1, 0, 0], [0, 0, 0]]);
 
 const box = new Map<string, string>();
 (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) };

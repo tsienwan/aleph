@@ -294,14 +294,19 @@ type BotFallback struct {
 }
 
 // BotEdit 是一个智能体现在的内容，拿来修改。Hermes 是它所在的那个 Hermes 自己用的模型和备用模型，空的是 Hostower 还没读到。
+// Odd、FallbackOdd 是另外有几个名字特殊的备用模型：只能用命令改，这里只显示有几个，修改时不交回去，Hostower 原样留着。
 type BotEdit struct {
 	Duty    string `json:"duty"`
 	Persona string `json:"persona"`
 	BotTune
-	Fallback BotFallback `json:"fallback"`
-	Hermes   *struct {
+	Fallback struct {
+		BotFallback
+		Odd int `json:"odd,omitempty"`
+	} `json:"fallback"`
+	Hermes *struct {
 		ModelRef
-		Fallback []ModelRef `json:"fallback"`
+		Fallback    []ModelRef `json:"fallback"`
+		FallbackOdd int        `json:"fallbackOdd,omitempty"`
 	} `json:"hermes"`
 	MaxFallback int `json:"maxFallback"`
 	// Job 是最近一次没做完、或者没做成的修改；做成了就没有。State 和 BotJob 的一样，没有 ready。

@@ -11,7 +11,7 @@ import { k, t } from "../../i18n";
 import { usePatient } from "../../keep";
 import { suspect } from "../../net";
 import { RadioCards } from "../settings/parts";
-import { blocked, changesOf, draftOf, everything, isEmpty, keepDraft, mainOf, moved, mustDrop, nowOf, openEdits, ownList, sameHouse, sameModel } from "./botedit";
+import { blocked, changesOf, draftOf, everything, isEmpty, keepDraft, mainOf, moved, mustDrop, nowOf, oddOf, openEdits, ownList, sameHouse, sameModel } from "./botedit";
 import type { BotNow } from "./botedit";
 import { jobKey } from "./botform";
 import { DressSheet, DutyField, Making, NameField, PersonaField } from "./BotParts";
@@ -387,7 +387,7 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
               </div>
               <div className="be-model">
                 <Tune form={form} hermes={hermes} choices={choices} onChange={(tune) => set({ tune })} />
-                <Backup key={again ? "half" : "whole"} value={form.fallback} main={main} chain={hermes?.fallback ?? null} max={bot!.edit!.maxFallback || 3} choices={choices} drop={drop} onChange={(fallback) => set({ fallback })} />
+                <Backup key={again ? "half" : "whole"} value={form.fallback} main={main} chain={hermes?.fallback ?? null} odd={oddOf(bot!.edit!, form.fallback.mode)} max={bot!.edit!.maxFallback || 3} choices={choices} drop={drop} onChange={(fallback) => set({ fallback })} />
               </div>
             </div>
             <div className="sheet-actions">
@@ -489,8 +489,8 @@ const modes: { key: BotFallback["mode"]; label: string }[] = [
   { key: "off", label: k("不用备用") },
 ];
 
-// Backup 是备用模型：跟着 Hermes、自己排几个、不用备用。drop 是和默认模型一样、要先去掉才能存的。
-function Backup({ value, main, chain, max, choices, drop, onChange }: { value: BotFallback; main: ModelRef | null; chain: ModelRef[] | null; max: number; choices: Choices | null; drop: ModelRef[]; onChange: (v: BotFallback) => void }) {
+// Backup 是备用模型：跟着 Hermes、自己排几个、不用备用。odd 是另外有几个这里改不了的；drop 是和默认模型一样、要先去掉才能存的。
+function Backup({ value, main, chain, odd, max, choices, drop, onChange }: { value: BotFallback; main: ModelRef | null; chain: ModelRef[] | null; odd: number; max: number; choices: Choices | null; drop: ModelRef[]; onChange: (v: BotFallback) => void }) {
   const [kept, setKept] = useState(value.mode === "own" ? value.list : null); // 换到别的又换回来，刚才排的还在
   const part = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLOListElement>(null);
@@ -566,7 +566,7 @@ function Backup({ value, main, chain, max, choices, drop, onChange }: { value: B
         {(_, __, name) => name}
       </RadioCards>
       {value.mode === "follow" &&
-        (chain?.length ? <ol className="nb-set still">{chain.map((m, i) => row(m, i, false))}</ol> : <p className="nb-tip">{chain ? t("Hermes 还没设备用模型。") : t("还没读到 Hermes 现在的备用模型。")}</p>)}
+        (chain?.length ? <ol className="nb-set still">{chain.map((m, i) => row(m, i, false))}</ol> : !odd && <p className="nb-tip">{chain ? t("Hermes 还没设备用模型。") : t("还没读到 Hermes 现在的备用模型。")}</p>)}
       {value.mode === "own" && (
         <ol className="nb-set" ref={box}>
           {value.list.map((m, i) => row(m, i, true))}
@@ -589,6 +589,7 @@ function Backup({ value, main, chain, max, choices, drop, onChange }: { value: B
           )}
         </ol>
       )}
+      {odd > 0 && <p className="nb-tip">{t("另有 {n} 个名字特殊的，这里改不了，原样留着。", { n: odd })}</p>}
       <p className="nb-tip">{value.mode === "off" ? t("默认模型用不了时直接报错，不换别的。") : t("默认模型限流、额度用完、出错或连不上时，按顺序换下一个；下一条消息再先试默认的。")}</p>
     </div>
   );

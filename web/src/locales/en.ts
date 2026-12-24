@@ -1759,6 +1759,7 @@ const en: Record<string, string> = {
   "下移": "Move down",
   "移除": "Remove",
   "还没读到 Hermes 现在的备用模型。": "Hermes’s current backup models haven’t been read yet.",
+  "另有 {n} 个名字特殊的，这里改不了，原样留着。": "With unusual names, not editable here and left as they are: {n}",
   "上一次的改动还没做完": "The last change isn’t finished yet",
   "它在等你到 Hostower 里批准，有了结果这里就能接着改。": "It’s waiting for your approval in Hostower. Once that’s settled, you can edit here.",
   "等它做完，这里就能接着改。": "Once it finishes, you can edit here.",

@@ -1,4 +1,4 @@
-import type { BotChange, BotFallback, BotJob, BotTune, ModelRef } from "../../api";
+import type { BotChange, BotEdit, BotFallback, BotJob, BotTune, ModelRef } from "../../api";
 
 // 修改智能体时只算不画的部分：哪几项改过、备用模型怎么排；还有改了一半的、交出去没做完的，存在这台设备上。
 // 构建时用 scripts/botedit-check.ts 检查。
@@ -31,10 +31,13 @@ function tidy(x: BotNow): BotNow {
 }
 
 // changesOf 是要交出去的几项：和读到的 was 不一样的，再加上 also 里的（上次交过、没做成的，内容可能已经和读到的一样了）。
+// 自己选的只有名字特殊的那几个时，读到的名单是空的：没动过就不交，不然会被当成一个没选。
 export function changesOf(was: BotNow, form: BotNow, also: readonly string[] = []): BotChange {
   const [a, b] = [tidy(was), tidy(form)];
-  return Object.fromEntries(FIELDS.filter((f) => also.includes(f) || JSON.stringify(a[f]) !== JSON.stringify(b[f])).map((f) => [f, b[f]])) as BotChange;
+  const again = also.filter((f) => f !== "fallback" || !unpicked(b.fallback));
+  return Object.fromEntries(FIELDS.filter((f) => again.includes(f) || JSON.stringify(a[f]) !== JSON.stringify(b[f])).map((f) => [f, b[f]])) as BotChange;
 }
+const unpicked = (f?: BotFallback) => f?.mode === "own" && !f.list.length;
 export const isEmpty = (c: BotChange) => Object.keys(c).length === 0;
 export const everything = FIELDS as readonly Field[];
 
@@ -64,7 +67,14 @@ export function moved(list: ModelRef[], i: number, by: -1 | 1): ModelRef[] {
 export const mustDrop = (form: BotNow, main: ModelRef | null, c: BotChange) => (c.tune || c.fallback ? clashes(form.fallback, main) : []);
 
 // blocked 是现在存不了：名字空着，或者说自己选却一个没选。
-export const blocked = (form: BotNow, c: BotChange) => !form.name.trim() || (c.fallback?.mode === "own" && !c.fallback.list.length);
+export const blocked = (form: BotNow, c: BotChange) => !form.name.trim() || unpicked(c.fallback);
+
+// oddOf 是换成 mode 以后，另外有几个名字特殊的、这里改不了的。智能体跟着 Hermes 时用的就是 Hermes 的那几个，改成自己选也还在；不用备用就都没有了。
+export function oddOf(e: BotEdit, mode: BotFallback["mode"]): number {
+  const theirs = e.hermes?.fallbackOdd ?? 0;
+  if (mode === "follow") return theirs;
+  return mode === "own" ? e.fallback.odd || (e.fallback.mode === "follow" ? theirs : 0) : 0;
+}
 
 // ---------- 存在这台设备上的 ----------
 

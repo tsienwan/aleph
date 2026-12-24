@@ -1703,6 +1703,7 @@ const dict: Record<string, string> = {
   "下移": "Nach unten",
   "移除": "Entfernen",
   "还没读到 Hermes 现在的备用模型。": "Die aktuellen Ersatzmodelle von Hermes wurden noch nicht gelesen.",
+  "另有 {n} 个名字特殊的，这里改不了，原样留着。": "Mit ungewöhnlichem Namen, hier nicht änderbar und unverändert beibehalten: {n}",
   "上一次的改动还没做完": "Die letzte Änderung ist noch nicht fertig",
   "它在等你到 Hostower 里批准，有了结果这里就能接着改。": "Sie wartet auf deine Genehmigung in Hostower. Danach kannst du hier bearbeiten.",
   "等它做完，这里就能接着改。": "Sobald sie fertig ist, kannst du hier bearbeiten.",

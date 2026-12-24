@@ -442,12 +442,13 @@ export interface BotFallback {
 }
 
 // BotEdit 是智能体现在的内容，拿来修改；hermes 是它所在的那个 Hermes 自己用的，没读到是 null。
+// odd、fallbackOdd 是另外有几个名字特殊的备用模型，只能用命令改：显示有几个，不交回去，Hostower 原样留着。
 // job 是最近一次没做完、没批准或者没做成的修改，做成了就没有；不是从 Aleph 改的只有 state。
 export interface BotEdit extends BotTune {
   duty: string;
   persona: string;
-  fallback: BotFallback;
-  hermes: (ModelRef & { fallback: ModelRef[] }) | null;
+  fallback: BotFallback & { odd?: number };
+  hermes: (ModelRef & { fallback: ModelRef[]; fallbackOdd?: number }) | null;
   maxFallback: number;
   job?: ApproveWait & { state: "pending" | "running" | "denied" | "failed"; error?: string };
 }
