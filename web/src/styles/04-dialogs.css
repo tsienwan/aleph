@@ -901,7 +901,12 @@ button.file-row {
   flex: none;
 }
 
-/* 下载任务的小字：是 Agent 加的先说一声。手机上各占一行，不把进度和速度挤掉 */
+/* 下载任务的名字和失败的原因都写全：手机上没有别处能看到被截掉的部分 */
+.task-text {
+  overflow-wrap: anywhere;
+}
+
+/* 小字：是 Agent 加的先说一声。手机上各占一行，不把进度和速度挤掉 */
 .task-sub {
   display: flex;
   min-width: 0;
@@ -911,7 +916,11 @@ button.file-row {
   flex: none;
 }
 
-.task-by + .ellipsis:not(:empty)::before {
+.task-info {
+  min-width: 0;
+}
+
+.task-by + .task-info:not(:empty)::before {
   content: "\00a0· ";
   color: var(--dim);
 }
@@ -921,7 +930,12 @@ button.file-row {
     flex-direction: column;
   }
 
-  .task-by + .ellipsis:not(:empty)::before {
+  /* 有进度条和数字就知道在下，不再写“下载中”，地方留给名字 */
+  .task-moving .pill {
+    display: none;
+  }
+
+  .task-by + .task-info:not(:empty)::before {
     content: none;
   }
 }

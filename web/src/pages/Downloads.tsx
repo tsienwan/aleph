@@ -109,12 +109,12 @@ export default function Downloads() {
             const live = x.state === "waiting" || x.state === "running";
             const frac = x.total_bytes > 0 ? x.done_bytes / x.total_bytes : 0;
             return (
-              <div key={x.id} className="upload-row">
-                <span className="file-text">
-                  <strong className="ellipsis">{x.title}</strong>
+              <div key={x.id} className={x.state === "running" && x.total_bytes > 0 ? "upload-row task-moving" : "upload-row"}>
+                <span className="file-text task-text">
+                  <strong>{x.title}</strong>
                   <span className="task-sub">
                     {x.agent && <span className="task-by">{t("Agent 加的")}</span>}
-                    <span className={x.state === "failed" ? "upload-error ellipsis" : "ellipsis"}>{detail(x)}</span>
+                    <span className={x.state === "failed" ? "task-info upload-error" : "task-info"}>{detail(x)}</span>
                   </span>
                   {x.state === "running" && x.total_bytes > 0 && <progress value={frac} max={1} aria-label={t("下载进度")} />}
                 </span>
