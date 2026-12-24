@@ -2,6 +2,10 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.10.2 (2026-12-24)
+
+- On a computer, the message box stays at the bottom of the window when you start a new topic, in the same place as in a chat with messages. It used to sit in the middle of the page and jump down after the first message. In short windows, the opening screen leaves out the large avatar so the character doesn't cover the suggestions.
+
 ## v0.10.1 (2026-12-24)
 
 - Host data updates every 5 seconds instead of every 15, and immediately when you come back to the page or your connection returns. Together with the server-side wait, what you saw could be up to about 30 seconds old; now it is about 15 at most.
