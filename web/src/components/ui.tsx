@@ -1,5 +1,5 @@
 import type { FormEvent, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { haptic } from "../haptics";
 import { Link, useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
@@ -84,6 +84,18 @@ export function Pill({ ok, children }: { ok: boolean; children: ReactNode }) {
 export function SearchBar({ initial = "", autoFocus = false, web = false, onType }: { initial?: string; autoFocus?: boolean; web?: boolean; onType?: (q: string) => void }) {
   const [q, setQ] = useState(initial);
   const navigate = useNavigate();
+  const input = useRef<HTMLInputElement>(null);
+  // 电脑上搜索页的顶栏不再放搜索框，⌘K / Ctrl+K 到这一个里来
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
+      e.preventDefault();
+      input.current?.focus();
+      input.current?.select();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const v = q.trim();
@@ -93,6 +105,7 @@ export function SearchBar({ initial = "", autoFocus = false, web = false, onType
     <form className="search" role="search" onSubmit={submit}>
       <Search size={18} strokeWidth={1.8} aria-hidden />
       <input
+        ref={input}
         type="search"
         enterKeyHint="search"
         autoFocus={autoFocus}

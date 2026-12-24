@@ -321,7 +321,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <span>Aleph</span>
         </Link>
         <div className="top-search only-desk">
-          <TopSearch />
+          {pathname !== "/search" && <TopSearch /> /* 搜索页自己有一个，不摆两个一样的 */}
         </div>
         <span className="top-sp" />
         {/* 几个图标合在一个胶囊里，和页面自己的按钮分得开 */}
