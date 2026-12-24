@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.10.1 (2026-12-24)
+
+- Host data updates every 5 seconds instead of every 15, and immediately when you come back to the page or your connection returns. Together with the server-side wait, what you saw could be up to about 30 seconds old; now it is about 15 at most.
+- Pages no longer draw one thing and then change it once the data arrives. The "+" next to the search box on the Agent page is there from the start; the Files page no longer shows its view buttons for a moment before saying that Lumibox isn't connected; settings, the chat's model button and the "Last 7 days" card appear complete. Going back to a tab shows what you last saw while it refreshes.
+- Chats no longer say where an agent comes from ("Connected directly", or the name of the host). It is shown only when two have the same name, and under "More → View details".
+
 ## v0.10.0 (2026-12-24)
 
 - Chats are now listed by who you talk to: one row per agent, with the last message, the time and a blue dot for new replies. Open one to continue its latest topic, or start a new topic for something else. Messages you haven't sent are kept, and you can retry one that failed.
