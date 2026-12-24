@@ -817,6 +817,12 @@
   margin-right: 8px;
 }
 
+.wait-write {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .wait-act {
   min-height: 32px;
   margin-left: 2px;

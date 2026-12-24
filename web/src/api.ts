@@ -487,6 +487,7 @@ export interface Queued {
   files?: Attachment[];
   draft?: ChatMessage["draft"];
   told?: boolean;
+  write?: boolean; // 经 Hostower 的：发的时候放开了改文件
 }
 
 // Held 是队伍为什么停着：上一条没做成、Aleph 重启过、那个 Agent 没连着、同时在回答的太多（有空位会自己接着发）。

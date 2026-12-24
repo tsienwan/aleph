@@ -1,3 +1,4 @@
+import { PencilLine } from "lucide-react";
 import { useState } from "react";
 import type { Attachment, Held } from "../../api";
 import { toast } from "../../components/Sheet";
@@ -14,6 +15,7 @@ export interface Waiting {
   files?: Attachment[];
   draft?: Platform;
   told?: boolean; // 已经告诉正在干活的它了
+  write?: boolean; // 发的时候放开了改文件
 }
 
 // heldText 说清队伍为什么停着。
@@ -58,6 +60,11 @@ export function Queue({ items, sending, held, onBack, onTell, onGo }: {
         return (
           <UserMsg key={q.id} text={q.text} files={q.files} draft={q.draft} waiting>
             <p className="wait-line" data-nofind>
+              {q.write && (
+                <span className="wait-write">
+                  <PencilLine size={12} aria-hidden /> {t("可改文件")}
+                </span>
+              )}
               <span>{q.told ? t("已告诉它") : held ? t("还没发") : t("排队中")}</span>
               {mine && onTell && !held && q.text && !q.files?.length && !q.draft && (
                 <button type="button" className="wait-act" disabled={!!busy} title={t("不等这条答完，马上告诉它")} onClick={act(q.id, () => onTell(q))}>
