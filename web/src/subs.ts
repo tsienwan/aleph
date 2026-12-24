@@ -33,6 +33,28 @@ export function langName(code: string, uiLang: string): string {
   }
 }
 
+// 字幕文件名里常见的简写：不是标准的语言代码，或者撞上了别的语言（sc 本来是撒丁语）。
+const alias: Record<string, string> = {
+  chs: "zh-Hans", sc: "zh-Hans", gb: "zh-Hans", cn: "zh-Hans", "zh-cn": "zh-Hans", "zh-sg": "zh-Hans", 简: "zh-Hans", 简体: "zh-Hans", 简中: "zh-Hans",
+  cht: "zh-Hant", tc: "zh-Hant", big5: "zh-Hant", "zh-tw": "zh-Hant", "zh-hk": "zh-Hant", 繁: "zh-Hant", 繁体: "zh-Hant", 繁體: "zh-Hant", 繁中: "zh-Hant",
+  jp: "ja", jap: "ja", kr: "ko",
+};
+
+// subLang 把外挂字幕文件名里的那一段说成语言的名字：zh → 中文，chs&eng → 简体中文 + 英语，en.forced → 英语 · forced。
+// 只有开头那一截当语言看（后面的 sdh 是“听障用”，不是南库尔德语）；认不出来时返回空字符串。
+export function subLang(label: string, uiLang: string): string {
+  const [first, ...rest] = label.trim().replace(/_/g, "-").split(/[. ]+/);
+  const names = first.split(/[&+]|-(?=(?:en|eng|chs|cht|jpn|kor)$)/i).map((code) => {
+    const c = code.toLowerCase();
+    try {
+      return new Intl.DisplayNames([uiLang], { type: "language", fallback: "none" }).of(alias[c] ?? bibliographic[c] ?? code) ?? "";
+    } catch {
+      return ""; // 根本不是语言代码的写法
+    }
+  });
+  return names.every(Boolean) ? [names.join(" + "), ...rest].join(" · ") : "";
+}
+
 // time 把“01:02:03,456”“02:03.456”“1:02:03.45”这样的时间说成秒；认不出时是 NaN。
 function time(s: string): number {
   const m = /^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?$/.exec(s.trim());

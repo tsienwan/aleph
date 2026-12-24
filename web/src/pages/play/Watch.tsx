@@ -15,7 +15,7 @@ import type { Sleep } from "../../playback";
 import { needsConvert, usePlayer, useSlot } from "../../player";
 import { EpisodeList } from "./Episodes";
 import { KeysSheet, PlaySheet } from "./PlaySheet";
-import { Ambient, Desc, subName } from "./parts";
+import { Ambient, Desc, subNames } from "./parts";
 
 // Watch 是视频的播放页：左边（手机上是上面）是播放器、标题、操作和简介，右边（手机上是下面）是剧集列表。
 // 视频交给全局播放器放，离开这一页会在小窗里接着放。
@@ -48,6 +48,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   };
   const multi = parts.length > 1;
   const hasSubs = mine && player.subs.length > 0;
+  const names = subNames(player.subs);
   const savedIndex = saved ? parts.findIndex((p) => p.id === saved.part) : -1;
   const next = index >= 0 && index < parts.length - 1 ? parts[index + 1] : null;
   const stage = useRef<HTMLDivElement>(null);
@@ -103,7 +104,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
             }}
             subs={{
               value: hasSubs ? player.sub : "",
-              options: hasSubs ? player.subs.map((s) => ({ value: s.id, label: subName(s) })) : [],
+              options: hasSubs ? player.subs.map((s, i) => ({ value: s.id, label: names[i] })) : [],
               note: mine && player.subsRead ? t("没有字幕") : t("正在读取…"),
               onPick: player.pickSub,
             }}

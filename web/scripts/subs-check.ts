@@ -1,5 +1,5 @@
 // 字幕解析的检查：构建时用 Node 直接跑（Node 自己去掉类型标注），不需要测试框架。
-import { parseSubtitle, pickSubtitle } from "../src/subs.ts";
+import { parseSubtitle, pickSubtitle, subLang } from "../src/subs.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -45,6 +45,12 @@ const subs = [
   { id: "a.zh-tw.srt", label: "zh-tw", format: "srt" },
   { id: "a.chs.ass", label: "chs", format: "ass" },
 ];
+for (const [label, want] of [
+  ["zh", "中文"], ["chs", "简体中文"], ["zh_TW", "繁体中文"], ["sc", "简体中文"], ["eng", "英语"], ["jp", "日语"], ["chs&eng", "简体中文 + 英语"], ["zh-en", "中文 + 英语"],
+  ["pt-BR", "巴西葡萄牙语"], ["en.sdh", "英语 · sdh"], ["", ""], ["特效", ""], ["default", ""], ["v2", ""],
+]) eq(`name ${label}`, subLang(label, "zh-CN"), want);
+eq("name in de", subLang("zh", "de"), "Chinesisch");
+
 eq("pick zh", pickSubtitle(subs, "zh-CN")?.id, "a.chs.ass");
 eq("pick zh hant", pickSubtitle([subs[0], subs[2]], "zh-CN")?.id, "a.zh-tw.srt");
 eq("pick en", pickSubtitle(subs, "en")?.id, "a.en.srt");

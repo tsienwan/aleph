@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import type { Here, ReadPrefs } from "../../components/Reader";
 import { t } from "../../i18n";
-import { langName } from "../../subs";
+import { langName, subLang } from "../../subs";
 import type { SubInfo } from "../../subs";
 import type { Hit } from "./find";
 
@@ -32,14 +32,20 @@ export interface ReaderCtl {
   goHit?: (h: Hit) => void;
 }
 
-// subName 是字幕菜单里的一项：外挂字幕写文件名里的语言和格式，内嵌的写“内嵌 · 英语 · 字幕轨名”。
-export function subName(s: SubInfo): string {
+// subNames 是字幕菜单里的每一项：外挂字幕写语言的名字，几条重名时才带上格式；认不出语言的写文件名里原来那一段。内嵌的写“内嵌 · 英语 · 字幕轨名”。
+export function subNames(subs: SubInfo[]): string[] {
+  const names = subs.map(subName);
+  return names.map((name, i) => (!subs[i].embedded && names.indexOf(name) !== names.lastIndexOf(name) ? `${name} · ${subs[i].format.toUpperCase()}` : name));
+}
+
+function subName(s: SubInfo): string {
   if (s.embedded) {
     const lang = langName(s.label, document.documentElement.lang);
     const bits = [lang, s.name && s.name !== lang ? s.name : ""].filter(Boolean);
     return [t("内嵌"), ...(bits.length ? bits : [t("字幕")])].join(" · ");
   }
-  return s.label ? `${s.label} · ${s.format.toUpperCase()}` : t("字幕 · {format}", { format: s.format.toUpperCase() });
+  const known = subLang(s.label, document.documentElement.lang);
+  return known || (s.label ? `${s.label} · ${s.format.toUpperCase()}` : t("字幕 · {format}", { format: s.format.toUpperCase() }));
 }
 
 // Opening 是书和漫画还没取回来时的样子：网盘在远处时要等几秒，不能一片空白。
