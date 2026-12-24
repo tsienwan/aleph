@@ -9,18 +9,29 @@
 #   - 变量 ALEPH_UPDATE_KEY：发布公钥，会编译进可执行文件和镜像；
 #   - 机密 ALEPH_RELEASE_KEY：发布私钥种子，只在这里用来签名。
 # 没有它们时照常发布，只是这一版不能自我更新。
+#
+# 镜像单独是一个任务：拉基础镜像偶尔会失败，这时在 Actions 里点“Re-run failed jobs”只重跑它，不碰已经建好的发布页。
+# 也可以手动运行这个流程，填上最新一版的标签，只补推镜像。
 name: release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 只补推镜像：最新一版的标签，比如 v1.2.3
+        required: true
 permissions:
-  contents: write
-  packages: write
+  contents: read
 env:
   IMAGE: ghcr.io/${{ github.repository }}
+  TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -70,6 +81,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+
+  image:
+    needs: release
+    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: 核对标签
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 会同时推 latest，所以只认最新的那一版，补推旧版会把 latest 退回去。
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::标签要写成 v1.2.3 这样"; exit 1; }
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          [ "$TAG" = "$latest" ] || { echo "::error::最新的一版是 $latest，不是 $TAG"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -80,7 +111,7 @@ jobs:
       - name: 镜像标签
         id: v
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="${TAG#v}"
           echo "full=$v" >> "$GITHUB_OUTPUT"
           echo "major=${v%%.*}" >> "$GITHUB_OUTPUT"
           echo "image=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
@@ -91,7 +122,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            VERSION=${{ github.ref_name }}
+            VERSION=${{ env.TAG }}
             UPDATE_REPO=${{ github.repository }}
             UPDATE_KEY=${{ vars.ALEPH_UPDATE_KEY }}
           tags: |
