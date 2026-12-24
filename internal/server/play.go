@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -155,7 +156,7 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, loose := []part{}, false
+	out := []part{}
 	for _, e := range inside {
 		if strings.HasPrefix(e.Name, ".") || strings.HasPrefix(e.Name, seriesMark) {
 			continue // seriesMark 开头的编号留给并进来的系列（见 series.go）
@@ -168,8 +169,6 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 			out = append(out, part{ID: e.Name, Title: s})
 		case t.kind == "comic" && e.IsDir:
 			out = append(out, part{ID: e.Name, Title: e.Name})
-		case t.kind == "comic" && !e.IsDir && imageExt[x]:
-			loose = true
 		}
 	}
 	seasons := false
@@ -201,11 +200,50 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 	if t.kind == "video" {
 		markVersions(out)
 	}
-	if loose {
-		// 文件夹里直接放着图片：它本身就是一话。
-		out = append([]part{{ID: "", Title: t.e.Name}}, out...)
+	if t.kind == "comic" {
+		// 文件夹里直接放着图片：它本身就是一话。旁边有别的话、图又只有一两张的，多半是招募图、说明图：
+		// 排到最后，不会一点开就是它，看完最后一话也算看完了。
+		self := part{ID: "", Title: t.e.Name}
+		switch n := len(loosePages(inside)); {
+		case n == 0:
+		case n <= fewPages && len(out) > 0:
+			self.Same = true
+			out = append(out, self)
+		default:
+			out = append([]part{self}, out...)
+		}
 	}
 	return out, nil
+}
+
+// fewPages 是漫画文件夹里直接放着的图最多几张时，不当成正经的一话。
+const fewPages = 3
+
+// loosePages 挑出漫画作品的文件夹里直接放着的图片中哪些算页（没有排顺序）。
+// poster 是写进来的封面，从来不算；旁边有别的卷或话时，cover、folder、front、封面 也只是封面。
+// 全是散图时 cover.jpg 照旧是第一页。一话的文件夹和压缩包里面不看这些：那里叫 poster 的照样是一页。
+func loosePages(inside []lumibox.Entry) []string {
+	volumes := slices.ContainsFunc(inside, func(e lumibox.Entry) bool {
+		_, ext := splitExt(e.Name)
+		return !strings.HasPrefix(e.Name, ".") && (e.IsDir || comicExt[ext] || novelExt[ext])
+	})
+	var out []string
+	for _, e := range inside {
+		stem, ext := splitExt(e.Name)
+		if e.IsDir || !imageExt[ext] || strings.HasPrefix(e.Name, ".") {
+			continue
+		}
+		switch strings.ToLower(stem) {
+		case "poster":
+			continue
+		case "cover", "folder", "front", "封面":
+			if volumes {
+				continue
+			}
+		}
+		out = append(out, e.Name)
+	}
+	return out
 }
 
 // resolve 找出一部分在 Lumibox 里的路径，以及它是不是文件夹。part 必须是 parts 列得出来的其中一个。
@@ -319,9 +357,13 @@ func (a *lb) pageList(ctx context.Context, t target, id string) (full string, is
 		if err != nil {
 			return "", false, nil, err
 		}
-		for _, e := range inside {
-			if _, ext := splitExt(e.Name); !e.IsDir && pageTypes[ext] != "" {
-				pages = append(pages, e.Name)
+		if id == "" {
+			pages = append(pages, loosePages(inside)...)
+		} else {
+			for _, e := range inside {
+				if _, ext := splitExt(e.Name); !e.IsDir && pageTypes[ext] != "" {
+					pages = append(pages, e.Name)
+				}
 			}
 		}
 	} else {
