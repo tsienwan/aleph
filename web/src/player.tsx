@@ -57,7 +57,7 @@ interface PlayerCtx {
   say: (text: string) => void;
   open: (now: Now, resume: number, tweak?: Tweak) => void;
   close: () => void;
-  attach: (slot: HTMLElement, controls: boolean) => void;
+  attach: (slot: HTMLElement) => void;
   detach: (slot: HTMLElement) => void;
 }
 
@@ -232,7 +232,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     noteTimer.current = window.setTimeout(() => setNote(""), 1800);
   }, []);
 
-  // 倍速：浏览器自带的控制条也能改，改了同样记住；换视频时浏览器会把它变回 defaultPlaybackRate，所以两个一起设。
+  // 倍速：系统的播放界面（iPhone 的全屏、画中画）也能改，改了同样记住；换视频时浏览器会把它变回 defaultPlaybackRate，所以两个一起设。
   const [rate, setRateState] = useState(loadRate);
   const holding = useRef(false);
   const setRate = useCallback(
@@ -600,8 +600,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   // attach、detach 不随播放状态变，槽才不会在每次状态变化时把视频搬走再搬回来。
   const attach = useCallback(
-    (slot: HTMLElement, controls: boolean) => {
-      video.controls = controls;
+    (slot: HTMLElement) => {
       if (video.parentElement !== slot) slot.appendChild(video);
     },
     [video],
@@ -676,15 +675,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 }
 
 // useSlot 把视频放进一个元素里，卸载时还回去。
-export function useSlot(controls: boolean, active: boolean) {
+export function useSlot(active: boolean) {
   const { attach, detach } = usePlayer();
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !active) return;
-    attach(el, controls);
+    attach(el);
     return () => detach(el);
-  }, [attach, detach, controls, active]);
+  }, [attach, detach, active]);
   return ref;
 }
 
@@ -762,7 +761,7 @@ function useSwipeAway(ref: RefObject<HTMLElement | null>, active: boolean, onAwa
 export function MiniPlayer() {
   const { video, now, close } = usePlayer();
   const navigate = useNavigate();
-  const slot = useSlot(false, !!now);
+  const slot = useSlot(!!now);
   const box = useRef<HTMLDivElement>(null);
   useTint(box, useCoverColor(now?.cover));
   const { playing, frac } = usePlaying(video);

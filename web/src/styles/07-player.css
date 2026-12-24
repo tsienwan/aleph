@@ -153,39 +153,6 @@
   color: var(--on-acc);
 }
 
-/* 字幕选择：长得像一个胶囊按钮，里面是原生的下拉框（手机上弹系统的选择器） */
-.pill-select {
-  position: relative;
-  cursor: pointer;
-}
-
-.pill-select select {
-  max-width: 160px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  appearance: none;
-  -webkit-appearance: none;
-  cursor: pointer;
-  text-overflow: ellipsis;
-}
-
-.pill-select select:focus-visible {
-  outline: none;
-}
-
-.pill-select:focus-within {
-  outline: 2px solid var(--acc-fill);
-  outline-offset: 2px;
-}
-
-.pill-select option {
-  background: var(--pop);
-  color: var(--text);
-}
-
 /* 外挂字幕：用界面的字体，半透明黑底，深浅色外观下都看得清 */
 .player-video::cue {
   font-family: var(--sans);

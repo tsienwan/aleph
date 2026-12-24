@@ -1,7 +1,6 @@
-import { Check, LoaderCircle, TriangleAlert } from "lucide-react";
+import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { MutableRefObject, ReactNode } from "react";
-import { useFit } from "../../components/fit";
+import type { MutableRefObject } from "react";
 import type { Here, ReadPrefs } from "../../components/Reader";
 import { t } from "../../i18n";
 import { langName } from "../../subs";
@@ -98,76 +97,6 @@ export function Ambient({ video, cover }: { video: HTMLVideoElement; cover: stri
       {cover && !noCover && <img className="ambient ambient-cover" src={cover} alt="" aria-hidden onError={() => setNoCover(true)} />}
       <canvas ref={ref} className="ambient" width={32} height={18} aria-hidden />
     </>
-  );
-}
-
-// Menu 是一个按钮加一张弹出的选项单（代替系统的下拉框）：选中的那项打勾；点外面、按 Esc 收起，方向键在选项间移动。
-export function Menu({
-  label,
-  className,
-  disabled,
-  trigger,
-  value,
-  options,
-  onPick,
-}: {
-  label: string;
-  className: string;
-  disabled?: boolean;
-  trigger: ReactNode;
-  value: string;
-  options: { value: string; label: string }[];
-  onPick: (v: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
-  useFit(pop, open);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-      const items = [...(box.current?.querySelectorAll<HTMLButtonElement>("[role=menuitemradio]") ?? [])];
-      const i = items.indexOf(document.activeElement as HTMLButtonElement);
-      items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-      e.preventDefault();
-    };
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", key);
-    box.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", key);
-    };
-  }, [open]);
-  return (
-    <div className="menu" ref={box}>
-      <button type="button" className={className} disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
-        {trigger}
-      </button>
-      {open && (
-        <div className="menu-pop" ref={pop} role="menu" aria-label={label}>
-          {options.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              role="menuitemradio"
-              aria-checked={o.value === value}
-              className="menu-item"
-              onClick={() => {
-                setOpen(false);
-                onPick(o.value);
-              }}
-            >
-              <span className="ellipsis">{o.label}</span>
-              {o.value === value && <Check size={16} strokeWidth={2.4} aria-hidden />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
 

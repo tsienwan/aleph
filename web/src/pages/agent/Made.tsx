@@ -4,6 +4,8 @@ import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useR
 import type { CSSProperties, ReactNode } from "react";
 import { get, send } from "../../api";
 import type { Chat, Made } from "../../api";
+import { AudioClip } from "../../components/AudioClip";
+import { Clip } from "../../components/VideoControls";
 import { Viewer } from "../../components/Viewer";
 import type { ViewFile, ViewKind } from "../../components/Viewer";
 import { humanSize } from "../../files";
@@ -168,8 +170,13 @@ function Face({ m, kind, onOpen, onFail }: { m: Made; kind: ViewKind; onOpen: ()
     return () => seen.disconnect();
   }, []);
   const src = srcOf(m);
-  if (kind === "video") return <video className="made-video" src={src} controls playsInline preload="metadata" onError={onFail} />;
-  if (kind === "audio") return <audio className="made-audio" src={src} controls preload="metadata" onError={onFail} />;
+  if (kind === "video") return <Clip className="made-video" src={src} onError={onFail} />;
+  if (kind === "audio")
+    return (
+      <div className="made-audio">
+        <AudioClip src={src} onError={onFail} />
+      </div>
+    );
   return (
     <div className="made-face" ref={box} onClick={onOpen} aria-hidden>
       {near && <Suspense fallback={null}>{kind === "pdf" ? <PdfThumb url={src} onFail={onFail} /> : <Thumb file={view(m)} kind={kind} onFail={onFail} />}</Suspense>}

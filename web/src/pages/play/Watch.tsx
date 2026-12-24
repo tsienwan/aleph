@@ -1,20 +1,21 @@
-import { Captions, CaptionsOff, ChevronDown, ChevronsLeft, ChevronsRight, FastForward, Gauge, Info, LoaderCircle, PictureInPicture2, RefreshCw, SkipForward, SlidersHorizontal, Timer, TriangleAlert } from "lucide-react";
+import { Download, Info, LoaderCircle, RefreshCw, SlidersHorizontal, Timer, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ItemData } from "../../api";
 import { useCoverColor, useTint } from "../../color";
 import { detailPath } from "../../components/Cover";
 import { provideScene, subtitlesBefore } from "../../companion/scene";
-import { useMedia } from "../../components/ui";
-import { clock, useVideoGestures } from "../../gestures";
+import { Controls } from "../../components/VideoControls";
+import { downloadURL, join } from "../../files";
+import { clock } from "../../gestures";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
-import { HOLD_RATE, RATES, canPip, nextRate, rateText, togglePip } from "../../playback";
+import { rateText } from "../../playback";
 import type { Sleep } from "../../playback";
 import { needsConvert, usePlayer, useSlot } from "../../player";
 import { EpisodeList } from "./Episodes";
 import { KeysSheet, PlaySheet } from "./PlaySheet";
-import { Ambient, Desc, Menu, subName } from "./parts";
+import { Ambient, Desc, subName } from "./parts";
 
 // Watch 是视频的播放页：左边（手机上是上面）是播放器、标题、操作和简介，右边（手机上是下面）是剧集列表。
 // 视频交给全局播放器放，离开这一页会在小窗里接着放。
@@ -27,7 +28,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   const wanted = urlPart !== null && parts.some((p) => p.id === urlPart) ? urlPart : null;
   const part = mine ? player.now!.part : (wanted ?? saved?.part ?? parts[0].id);
   const index = parts.findIndex((p) => p.id === part);
-  const slot = useSlot(true, true);
+  const slot = useSlot(true);
   const page = useRef<HTMLDivElement>(null);
   useTint(page, useCoverColor(data.cover));
 
@@ -47,7 +48,6 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   };
   const multi = parts.length > 1;
   const hasSubs = mine && player.subs.length > 0;
-  const narrow = useMedia("(max-width: 899px)");
   const savedIndex = saved ? parts.findIndex((p) => p.id === saved.part) : -1;
   const next = index >= 0 && index < parts.length - 1 ? parts[index + 1] : null;
   const stage = useRef<HTMLDivElement>(null);
@@ -67,29 +67,18 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   const [held, setHeld] = useState(false);
   const lastSub = useRef(""); // 快捷键 C 关掉的那一条，再按一次打开它
   const prev = index > 0 ? parts[index - 1] : null;
-  const pip = canPip(player.video);
+  const file = part ? join(join(data.dir, data.name), part) : join(data.dir, data.name); // 原来的文件：转换过的也是下载原来的
   const setRate = (r: number) => {
     player.setRate(r);
     player.say(rateText(r));
   };
-  const { ripple, scrub } = useVideoGestures(stage, player.video, {
-    next: next ? () => pick(next.id) : null,
-    prev: prev ? () => pick(prev.id) : null,
-    rate: (d) => setRate(nextRate(player.rate, d)),
-    subs: () => {
-      if (!player.subs.length) return player.say(player.subsRead ? t("没有字幕") : t("正在读取…"));
-      if (player.sub) lastSub.current = player.sub;
-      const id = player.sub ? "" : player.subs.some((s) => s.id === lastSub.current) ? lastSub.current : player.subs[0].id;
-      player.pickSub(id);
-      player.say(id ? t("打开字幕") : t("关闭字幕"));
-    },
-    pip: () => pip && togglePip(player.video),
-    help: () => setSheet("keys"),
-    hold: (on) => {
-      player.hold(on);
-      setHeld(on);
-    },
-  });
+  const flipSubs = () => {
+    if (!player.subs.length) return player.say(player.subsRead ? t("没有字幕") : t("正在读取…"));
+    if (player.sub) lastSub.current = player.sub;
+    const id = player.sub ? "" : player.subs.some((s) => s.id === lastSub.current) ? lastSub.current : player.subs[0].id;
+    player.pickSub(id);
+    player.say(id ? t("打开字幕") : t("关闭字幕"));
+  };
   const sleepLeft = useSleepLeft(player.sleep);
 
   return (
@@ -101,28 +90,28 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
       <div className="watch-main">
         <div className="watch-stage" ref={stage}>
           <div className="watch-slot" ref={slot} />
-          {ripple && (
-            <div key={ripple.key} className={`seek-ripple seek-${ripple.side}`} aria-live="polite">
-              {ripple.side === "back" ? <ChevronsLeft size={26} strokeWidth={2} aria-hidden /> : <ChevronsRight size={26} strokeWidth={2} aria-hidden />}
-              <span>{ripple.side === "back" ? t("快退 {n} 秒", { n: ripple.secs }) : t("快进 {n} 秒", { n: ripple.secs })}</span>
-            </div>
-          )}
-          {scrub && (
-            <div className="seek-scrub" aria-live="polite">
-              <strong>
-                {scrub.delta >= 0 ? "+" : "−"}
-                {clock(Math.abs(scrub.delta))}
-              </strong>
-              <span>
-                {clock(scrub.target)} / {clock(player.video.duration || 0)}
-              </span>
-            </div>
-          )}
-          {held && (
-            <div className="watch-note watch-fast" role="status">
-              <FastForward size={15} fill="currentColor" strokeWidth={0} aria-hidden /> {t("{n} 倍速", { n: HOLD_RATE })}
-            </div>
-          )}
+          <Controls
+            video={player.video}
+            stage={stage}
+            keys="page"
+            auto
+            rate={player.rate}
+            onRate={setRate}
+            onHold={(on) => {
+              player.hold(on);
+              setHeld(on);
+            }}
+            subs={{
+              value: hasSubs ? player.sub : "",
+              options: hasSubs ? player.subs.map((s) => ({ value: s.id, label: subName(s) })) : [],
+              note: mine && player.subsRead ? t("没有字幕") : t("正在读取…"),
+              onPick: player.pickSub,
+            }}
+            onSubs={flipSubs}
+            onNext={next ? () => pick(next.id) : null}
+            onPrev={prev ? () => pick(prev.id) : null}
+            onHelp={() => setSheet("keys")}
+          />
           {mine && !held && player.note && (
             <div className="watch-note" role="status">
               {player.note}
@@ -164,34 +153,10 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
           <h1>{multi ? parts[index]?.title : data.title}</h1>
           {multi && <p className="watch-sub">{t("{title} · 第 {n} 集，共 {m} 集", { title: data.title, n: index + 1, m: parts.length })}</p>}
           <div className="watch-acts">
-            {next && (
-              <button type="button" className="pill-btn pill-soft" onClick={() => pick(next.id)}>
-                <SkipForward size={18} strokeWidth={1.8} aria-hidden />
-                {t("下一集")}
-              </button>
-            )}
             {mine && player.canConvert && needsConvert(part || data.name) && !player.remux && (
               <button type="button" className={silent ? "pill-btn pill-main" : "pill-btn pill-soft"} onClick={player.convert} title={t("没有声音或画面不对时，转成 mp4 再放")}>
                 <RefreshCw size={18} strokeWidth={1.8} aria-hidden />
                 {silent ? t("没有声音？转换后播放") : t("转换后播放")}
-              </button>
-            )}
-            <Menu
-              label={t("倍速")}
-              className={player.rate !== 1 ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"}
-              trigger={
-                <>
-                  <Gauge size={18} strokeWidth={1.8} aria-hidden />
-                  {rateText(player.rate)}
-                </>
-              }
-              value={String(player.rate)}
-              options={[...new Set([...RATES, player.rate])].sort((a, b) => a - b).map((r) => ({ value: String(r), label: rateText(r) }))}
-              onPick={(v) => setRate(Number(v))}
-            />
-            {pip && (
-              <button type="button" className="pill-btn pill-soft pill-icon" onClick={() => togglePip(player.video)} aria-label={t("画中画")} title={t("画中画")}>
-                <PictureInPicture2 size={18} strokeWidth={1.8} aria-hidden />
               </button>
             )}
             <button type="button" className={player.sleep ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"} onClick={() => setSheet("set")} aria-haspopup="dialog">
@@ -202,23 +167,10 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
               <Info size={18} strokeWidth={1.8} aria-hidden />
               {t("详情")}
             </Link>
-            {/* 字幕比别的晚一拍才列得出来，每换一集还要重列：按钮一直在、排最后，没有时点不了。这样换成字幕的名字也推不动别的按钮；
-                手机上只写“字幕”：换成名字会变宽，多折出一行，把下面的都推下去 */}
-            <Menu
-              label={hasSubs ? t("字幕") : mine && player.subsRead ? t("没有字幕") : t("正在读取…")}
-              className={hasSubs && player.sub ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"}
-              disabled={!hasSubs}
-              trigger={
-                <>
-                  {hasSubs && player.sub ? <Captions size={18} strokeWidth={1.8} aria-hidden /> : <CaptionsOff size={18} strokeWidth={1.8} aria-hidden />}
-                  <span className="ellipsis pill-menu-text">{hasSubs && player.sub && !narrow ? subName(player.subs.find((s) => s.id === player.sub) ?? player.subs[0]) : t("字幕")}</span>
-                  <ChevronDown size={15} strokeWidth={2} aria-hidden />
-                </>
-              }
-              value={player.sub}
-              options={[{ value: "", label: t("关闭字幕") }, ...player.subs.map((s) => ({ value: s.id, label: subName(s) }))]}
-              onPick={player.pickSub}
-            />
+            <a className="pill-btn pill-soft" href={downloadURL(file)} download={file.slice(file.lastIndexOf("/") + 1)}>
+              <Download size={18} strokeWidth={1.8} aria-hidden />
+              {t("下载")}
+            </a>
           </div>
           {data.description && <Desc text={data.description} />}
         </div>

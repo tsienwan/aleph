@@ -1,0 +1,816 @@
+/* ================= 播放控件 =================
+   视频上的控件是自己画的（components/VideoControls.tsx、AudioClip.tsx），不用浏览器自带的那一套。
+   盖在画面上的玻璃固定用深色、字用白色，不跟着页面的主题：画面有深有浅。收起来时整个不画，糊背景不白费性能。 */
+
+.vp {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  touch-action: pan-y; /* 竖着滑照常滚动，横着拖交给进度手势 */
+}
+
+.vp > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.vp,
+.watch-stage {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 放着又收起了控件：鼠标指针也藏起来 */
+:is(.vp, .watch-stage)[data-ui="off"] {
+  cursor: none;
+}
+
+.vc {
+  --vc-glass: rgba(40, 40, 46, 0.5);
+  --vc-rim: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 0.5px 0.5px rgba(255, 255, 255, 0.28), 0 4px 18px rgba(0, 0, 0, 0.18);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  container: vc / size;
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+.vc-in,
+.vc-ui {
+  position: absolute;
+  inset: 0;
+}
+
+.vc-bar,
+.vc-top,
+.vc-big,
+.vc-round,
+.vc-len,
+.vc-wait {
+  background: var(--vc-glass);
+  -webkit-backdrop-filter: blur(12px) saturate(1.6);
+  backdrop-filter: blur(12px) saturate(1.6);
+  box-shadow: var(--vc-rim);
+}
+
+/* 每一块自己淡入淡出：放在外面一起淡的话，淡的那一下玻璃糊不到后面的画面 */
+.vc-ui > .vc-bar,
+.vc-ui > .vc-top,
+.vc-mid > button {
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s, visibility 0s 0.2s, transform 0.18s var(--ease), background 0.15s;
+}
+
+.vc-shown .vc-ui > .vc-bar,
+.vc-shown .vc-ui > .vc-top,
+.vc-shown .vc-mid > button {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.15s, visibility 0s, transform 0.18s var(--ease), background 0.15s;
+}
+
+.vc-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 46px;
+  padding: 0 5px;
+  border-radius: 23px;
+}
+
+/* 手机上最左边是时间，不是按钮：离边远一点 */
+.vc-bar > .vc-at:first-child {
+  margin-left: 10px;
+}
+
+.vc-bar > .vc-dur:last-child {
+  margin-right: 10px;
+}
+
+.vc-top {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding: 2px 3px;
+  border-radius: 20px;
+}
+
+.vc-ib {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  color: #fff;
+  transition: background 0.15s;
+}
+
+.vc-ib:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.vc-ib:not(:disabled):active,
+.vc-ib[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.vc-rate {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* 开着的字幕、改过的倍速：垫一块底，不只靠图标分辨 */
+.vc-ib.vc-on {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.vc-time {
+  flex: none;
+  min-width: 32px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.vc-vol {
+  display: flex;
+  align-items: center;
+}
+
+.vc-bar .vc-loud {
+  flex: none;
+  width: 68px;
+  margin: 0 10px 0 4px;
+}
+
+@container vc (width < 760px) {
+  .vc-bar .vc-loud {
+    display: none;
+  }
+}
+
+/* 中间：手机上是快退、播放、快进 */
+.vc-mid {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+}
+
+.vc-big,
+.vc-round {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  pointer-events: auto;
+}
+
+.vc-big {
+  width: 62px;
+  height: 62px;
+}
+
+/* 三角形的重心偏左，挪一点才像在正中 */
+.vc-big .lucide-play {
+  transform: translateX(2px);
+}
+
+.vc-round {
+  width: 46px;
+  height: 46px;
+}
+
+.vc-round small {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-top: 1px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.vc-big:active,
+.vc-round:active {
+  transform: scale(0.93);
+}
+
+/* 还没放过的：中间一个播放按钮，右下角写着多长 */
+.vc-in > .vc-big {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transition: transform 0.18s var(--ease), background 0.15s;
+}
+
+/* 一打开就会自己放的：先等一下，浏览器不让自动放时才露出播放按钮，不闪一下又没了 */
+.vc-auto .vc-in > .vc-big,
+.vc-auto .vc-in > .vc-len,
+.vc-wait {
+  animation: vc-late 0.2s 0.45s both;
+}
+
+@keyframes vc-late {
+  from {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
+
+.vc-len {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 2px 9px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin: auto;
+  border-radius: 50%;
+}
+
+@media (hover: hover) {
+  .vc-ib:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .vc-big:hover,
+  .vc-round:hover {
+    background: rgba(84, 84, 92, 0.6);
+  }
+}
+
+.vc :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+/* 画面很小的（对话里竖着的视频）：收紧一点，总时长不写 */
+@container vc (width < 300px) {
+  .vc-bar {
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+  }
+
+  .vc-dur {
+    display: none;
+  }
+
+  .vc-mid {
+    gap: 14px;
+  }
+}
+
+@container vc (height < 240px) {
+  .vc-bar {
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    height: 40px;
+    border-radius: 20px;
+  }
+
+  .vc-top {
+    top: 8px;
+    right: 8px;
+  }
+
+  .vc-big {
+    width: 52px;
+    height: 52px;
+  }
+
+  .vc-round {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ---------- 滑条：进度、音量 ---------- */
+
+.vslide {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.vslide[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.vc-seek {
+  margin: 0 10px;
+}
+
+.vslide-rail {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 4px;
+  margin-top: -2px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 24%, transparent);
+  transition: height 0.12s, margin 0.12s;
+}
+
+.vslide-ahead,
+.vslide-done {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+}
+
+.vslide-ahead {
+  background: color-mix(in srgb, currentColor 26%, transparent);
+  transform: scaleX(var(--ahead));
+}
+
+.vslide-done {
+  background: currentColor;
+  transform: scaleX(var(--at));
+}
+
+.vslide-knob {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--at) * 100%);
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 0.14s var(--ease);
+}
+
+.vslide-drag .vslide-knob {
+  transform: scale(1.2);
+}
+
+@media (hover: hover) {
+  .vslide-knob {
+    transform: scale(0);
+  }
+
+  .vslide:hover .vslide-knob,
+  .vslide:focus-visible .vslide-knob {
+    transform: scale(1);
+  }
+
+  .vslide-drag .vslide-knob {
+    transform: scale(1.15);
+  }
+
+  .vslide:hover .vslide-rail,
+  .vslide-drag .vslide-rail {
+    height: 6px;
+    margin-top: -3px;
+  }
+}
+
+.vslide[aria-disabled="true"] .vslide-knob {
+  visibility: hidden;
+}
+
+.vslide:focus-visible {
+  border-radius: 8px;
+}
+
+.vslide-hint {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: calc(var(--spot) * 100%);
+  padding: 2px 9px;
+  border-radius: 11px;
+  background: rgba(36, 36, 40, 0.94);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* ---------- 字幕、倍速的选项 ---------- */
+
+.vc-pick {
+  position: relative;
+}
+
+.vc-pop {
+  position: absolute;
+  right: -4px;
+  bottom: calc(100% + 13px);
+  z-index: 3;
+  min-width: 190px;
+  max-width: min(320px, 90cqw);
+  max-height: calc(100cqh - 82px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: 18px;
+  background: rgba(38, 38, 42, 0.94);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), 0 10px 34px rgba(0, 0, 0, 0.36);
+  animation: menu-in 0.14s var(--ease);
+}
+
+.vc-pop-down {
+  top: calc(100% + 9px);
+  bottom: auto;
+  max-height: calc(100cqh - 68px);
+}
+
+.vc-list {
+  display: grid;
+  gap: 2px;
+}
+
+.vc-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  color: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.vc-list button svg {
+  flex: none;
+}
+
+.vc-list button[aria-checked="true"] {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  font-weight: 600;
+}
+
+/* 倍速：一条横着的胶囊，和播放条一样高、一样圆 */
+.vc-pop-strip {
+  min-width: 0;
+  max-width: none;
+  padding: 4px;
+  overflow: visible;
+  border-radius: 23px;
+}
+
+.vc-rates {
+  display: flex;
+}
+
+.vc-rates button {
+  flex: 1 0 auto;
+  display: grid;
+  place-items: center;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 7px;
+  border-radius: 19px;
+  color: color-mix(in srgb, currentColor 82%, transparent);
+  font-size: 13.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-rates button[aria-checked="true"] {
+  background: #fff;
+  color: #17171a;
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .vc-list button:hover,
+  .vc-rates button:not([aria-checked="true"]):hover {
+    background: color-mix(in srgb, currentColor 18%, transparent);
+  }
+}
+
+/* 手机上放在底部的弹窗里，颜色跟着页面的主题 */
+.vc-sheet .vc-list button {
+  min-height: 50px;
+  margin: 0 -12px;
+  border-radius: 16px;
+  font-size: 16px;
+}
+
+.vc-sheet .vc-rates {
+  padding: 4px;
+  border-radius: 27px;
+  background: var(--glass);
+  box-shadow: var(--glass-rim);
+}
+
+.vc-sheet .vc-rates button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 46px;
+  padding: 0;
+  border-radius: 23px;
+  font-size: 15px;
+}
+
+.vc-sheet .vc-rates button[aria-checked="true"] {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+/* ---------- 画面上的提示、字幕、全屏 ---------- */
+
+.watch-stage .watch-note,
+.vc .watch-note {
+  z-index: 2;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 14px;
+  border-radius: 17px;
+  background: rgba(40, 40, 46, 0.78);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22);
+  line-height: 20px;
+  text-align: center;
+  white-space: normal;
+}
+
+/* 右上角有按钮时让到它们下面 */
+@media (hover: none) {
+  .watch-stage[data-ui="on"] .watch-note {
+    top: 58px;
+  }
+}
+
+.vc .seek-ripple {
+  bottom: 0;
+}
+
+.vc .seek-scrub {
+  border-radius: 20px;
+  background: rgba(40, 40, 46, 0.78);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22);
+}
+
+/* 控件露出来时字幕往上让，收起来再落回去 */
+:is(.vp, .watch-stage) video::-webkit-media-text-track-container {
+  transition: transform 0.2s var(--ease);
+}
+
+:is(.vp, .watch-stage)[data-ui="on"] video::-webkit-media-text-track-container {
+  transform: translateY(-65px);
+}
+
+:is(.vp, .watch-stage).vp-low[data-ui="on"] video::-webkit-media-text-track-container {
+  transform: translateY(-52px);
+}
+
+/* 说放不了、正在转换的那一层盖住控件 */
+.watch-failed {
+  z-index: 3;
+}
+
+:is(.vp, .watch-stage):fullscreen {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+
+:is(.vp, .watch-stage):-webkit-full-screen {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+
+.watch-stage:fullscreen .watch-slot {
+  border-radius: 0;
+}
+
+.watch-stage:-webkit-full-screen .watch-slot {
+  border-radius: 0;
+}
+
+:is(.vp, .watch-stage):fullscreen .vc {
+  inset: var(--safe-t) max(env(safe-area-inset-right), 0px) var(--safe-b) max(env(safe-area-inset-left), 0px);
+}
+
+/* 占满屏幕的（全屏、文件预览）：控件不用铺到两头，离边也远一点 */
+:is(.vp, .watch-stage):fullscreen .vc-bar,
+.preview-media .vc-bar {
+  right: 16px;
+  bottom: 18px;
+  left: 16px;
+  max-width: 1080px;
+  margin-inline: auto;
+}
+
+/* 文件预览：上面是关闭、名字和下载，右上角那一组放到它们下面 */
+.preview-media:not(:fullscreen) .vc-top {
+  top: calc(var(--safe-t) + 64px);
+  right: 16px;
+}
+
+.preview-media:not(:fullscreen) .vc-bar {
+  bottom: calc(var(--safe-b) + 18px);
+}
+
+.preview-media .vc-len {
+  display: none;
+}
+
+/* ---------- 音频 ---------- */
+
+.tune {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  color: var(--text);
+}
+
+.tune .vc-time {
+  color: var(--dim);
+}
+
+.tune .vc-pop {
+  color: #fff;
+}
+
+.tune-play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--acc);
+  color: var(--on-acc);
+  transition: transform 0.18s var(--ease);
+}
+
+.tune-play:active {
+  transform: scale(0.93);
+}
+
+.tune-play .lucide-play {
+  transform: translateX(1px);
+}
+
+.tune .vslide-hint {
+  bottom: calc(100% - 2px);
+}
+
+.tune .vc-ib {
+  color: var(--text);
+}
+
+.tune .vc-ib:not(:disabled):active,
+.tune .vc-ib[aria-expanded="true"],
+.tune .vc-ib.vc-on {
+  background: var(--glass-on);
+}
+
+@media (hover: hover) {
+  .tune .vc-ib:hover {
+    background: var(--glass-on);
+  }
+}
+
+/* 预览里占一张卡：名字、进度一行，下面一排按钮 */
+.tune-big {
+  flex-wrap: wrap;
+  gap: 0;
+}
+
+.tune-line {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.tune-big .vc-seek {
+  margin: 0 12px;
+}
+
+.tune-keys {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  width: 100%;
+  margin-top: 14px;
+}
+
+.tune-keys > div:nth-child(2) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.tune-keys .vc-round {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.tune-big .tune-play {
+  width: 60px;
+  height: 60px;
+  margin: 0;
+}
+
+.tune-big .tune-play .lucide-play {
+  transform: translateX(2px);
+}
+
+.tune-keys .vc-ib {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+}
+
+@media (hover: hover) {
+  .tune-keys .vc-round:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vslide-knob,
+  .vslide-rail,
+  .vc-pop,
+  .vc-wait,
+  :is(.vp, .watch-stage) video::-webkit-media-text-track-container {
+    animation: none;
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .vc-bar,
+  .vc-top,
+  .vc-big,
+  .vc-round,
+  .vc-pop {
+    border: 1px solid;
+  }
+
+  .vslide-done,
+  .vslide-knob {
+    background: Highlight;
+  }
+}

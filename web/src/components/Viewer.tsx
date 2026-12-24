@@ -3,7 +3,9 @@ import type { CSSProperties } from "react";
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from "lucide-react";
 import { decodeText, humanSize, pageURL } from "../files";
 import { t } from "../i18n";
+import { AudioClip } from "./AudioClip";
 import { openDialog } from "./dialog";
+import { Clip } from "./VideoControls";
 
 // Viewer 占满屏幕显示一个文件：Files 页里 Lumibox 的文件和聊天里 Agent 交来的文件都用它。
 // 内容来自远端：图片放进 <img>；PDF 用 pdf.js 画成图片；Office 文档、表格、文本和电子书读成纯数据再画成元素；网页放在隔离的框里运行（PageView）。
@@ -125,11 +127,11 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
       >
         {kind === "image" && <img key={url} className="preview-image" src={url} alt={file.name} decoding="async" />}
         {bad === url && <p className="preview-note">{t("这个浏览器放不了这种格式，可以下载以后用别的软件打开。")}</p>}
-        {kind === "video" && bad !== url && <video key={url} className="preview-media" src={url} controls autoPlay playsInline preload="metadata" onError={() => setBad(url)} />}
+        {kind === "video" && bad !== url && <Clip key={url} className="preview-media" src={url} autoPlay keys="dialog" onError={() => setBad(url)} />}
         {kind === "audio" && bad !== url && (
           <div className="preview-audio glass">
             <strong className="ellipsis">{file.name.replace(/\.[^.]+$/, "")}</strong>
-            <audio key={url} src={url} controls autoPlay preload="metadata" onError={() => setBad(url)} />
+            <AudioClip key={url} src={url} big autoPlay onError={() => setBad(url)} />
           </div>
         )}
         {kind === "text" && <TextView key={url} url={url} size={file.size} />}

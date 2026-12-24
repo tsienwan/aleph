@@ -351,8 +351,8 @@ class Ctl {
   private check(force = false) {
     const vv = window.visualViewport;
     const keyboard = !!vv && vv.height < window.innerHeight * 0.75;
-    const native = document.querySelector("video") as (HTMLVideoElement & { webkitDisplayingFullscreen?: boolean }) | null;
-    const blocked = !!document.fullscreenElement || !!native?.webkitDisplayingFullscreen || !!document.querySelector("dialog[open], .preview, [role=dialog]:not(.sunny-chat)") || (keyboard && !this.chat && !this.held);
+    const native = [...document.querySelectorAll<HTMLVideoElement & { webkitDisplayingFullscreen?: boolean }>("video")].some((v) => v.webkitDisplayingFullscreen);
+    const blocked = !!document.fullscreenElement || native || !!document.querySelector("dialog[open], .preview, [role=dialog]:not(.sunny-chat)") || (keyboard && !this.chat && !this.held);
     if (blocked === this.blocked && !force) {
       if (!blocked && !this.slot && !this.held) this.settle(false);
       return;

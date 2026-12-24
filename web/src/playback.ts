@@ -59,3 +59,29 @@ export function togglePip(video: HTMLVideoElement) {
     v.webkitSetPresentationMode(v.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
   }
 }
+
+// 全屏的是整个画面框，我们自己的控件才跟得进去。iPhone 上只有视频本身能全屏，用的是系统的播放界面。
+type AppleDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+type AppleStage = HTMLElement & { webkitRequestFullscreen?: () => void };
+type ApplePlayer = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitSupportsFullscreen?: boolean };
+const doc = document as AppleDoc;
+
+export const isFull = () => !!(doc.fullscreenElement ?? doc.webkitFullscreenElement);
+export const canFull = (video: HTMLVideoElement) => !!document.documentElement.requestFullscreen || !!(document.documentElement as AppleStage).webkitRequestFullscreen || !!(video as ApplePlayer).webkitEnterFullscreen;
+
+export function toggleFull(stage: HTMLElement, video: HTMLVideoElement) {
+  if (isFull()) {
+    if (doc.exitFullscreen) doc.exitFullscreen().catch(() => null);
+    else doc.webkitExitFullscreen?.();
+    return;
+  }
+  const el = stage as AppleStage;
+  if (el.requestFullscreen) {
+    // 手机上横的视频，全屏时跟着横过来（浏览器自带的全屏就是这样）；不支持锁方向的浏览器不管它
+    const turn = video.videoWidth > video.videoHeight && window.matchMedia("(pointer: coarse)").matches;
+    el.requestFullscreen({ navigationUI: "hide" })
+      .then(() => (turn ? (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape") : undefined))
+      .catch(() => null);
+  } else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  else (video as ApplePlayer).webkitEnterFullscreen?.();
+}

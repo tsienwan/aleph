@@ -1269,6 +1269,8 @@ const dict: Record<string, string> = {
   "放慢、加快": "Ralentir ou accélérer",
   "上一集": "Épisode précédent",
   "全屏": "Plein écran",
+  "取消静音": "Rétablir le son",
+  "音量": "Volume",
   "画中画": "Image dans l'image",
   "打开或关上字幕": "Activer ou couper les sous-titres",
   "静音": "Couper le son",

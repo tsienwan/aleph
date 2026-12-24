@@ -104,18 +104,18 @@
 }
 
 .made-video {
-  display: block;
-  width: 100%;
   max-height: min(420px, 56vh);
   border-bottom: 1px solid var(--line);
-  background: #000;
+}
+
+/* 还没读到有多宽多高时先按 16:9 占着，免得读到以后把下面的推开 */
+.made-video > video {
+  aspect-ratio: auto 16 / 9;
+  max-height: min(420px, 56vh);
 }
 
 .made-audio {
-  display: block;
-  width: calc(100% - 24px);
-  height: 40px;
-  margin: 12px 12px 2px;
+  padding: 12px 8px 4px 12px;
 }
 
 .thumb {

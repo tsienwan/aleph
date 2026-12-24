@@ -1328,6 +1328,8 @@ const en: Record<string, string> = {
   "跳到总长的 0% 到 90%": "Jump to 0%–90% of the video",
   "放慢、加快": "Slower or faster",
   "上一集": "Previous episode",
+  "取消静音": "Unmute",
+  "音量": "Volume",
   "全屏": "Full screen",
   "画中画": "Picture-in-picture",
   "打开或关上字幕": "Subtitles on or off",
