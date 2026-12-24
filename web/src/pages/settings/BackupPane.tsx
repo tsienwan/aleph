@@ -2,7 +2,7 @@ import { Archive, ChevronRight, CloudUpload, Download, FolderOpen, History, Load
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { fetchFile, send, sendForm, useGet } from "../../api";
-import { Act, Acts } from "../../components/Acts";
+import { DropMenu } from "../../components/Drop";
 import { DirPicker } from "../../components/DirPicker";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { humanSize } from "../../files";
@@ -49,7 +49,7 @@ export function BackupPane({ onSaved }: { onSaved: () => void }) {
   const [saved, setSaved] = useState<BackupState | null>(null);
   const st = saved ?? loaded.data;
   const [open, setOpen] = useState<"export" | "cloud" | null>(null);
-  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [snap, setSnap] = useState<(Snapshot & { anchor: HTMLElement }) | null>(null); // 开着哪一份的菜单
   const [from, setFrom] = useState<File | Snapshot | null>(null);
   const [busy, setBusy] = useState<"snap" | "cloud" | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -139,7 +139,7 @@ export function BackupPane({ onSaved }: { onSaved: () => void }) {
           {busy === "snap" ? <LoaderCircle size={18} className="spin set-chev" aria-hidden /> : chev}
         </button>
         {st.snapshots.map((s) => (
-          <button key={s.id} type="button" className="set-row set-row-btn" onClick={() => setSnap(s)} aria-haspopup="dialog">
+          <button key={s.id} type="button" className="set-row set-row-btn" onClick={(e) => setSnap(snap ? null : { ...s, anchor: e.currentTarget })} aria-haspopup="menu" aria-expanded={snap?.id === s.id}>
             <Tile icon={s.kind === "undo" ? RotateCcw : History} />
             <span className="row-text">
               <strong>{when(s.at)}</strong>
@@ -155,28 +155,25 @@ export function BackupPane({ onSaved }: { onSaved: () => void }) {
       {open === "cloud" && <CloudSheet cloud={cloud} onSaved={put} onClose={() => setOpen(null)} />}
       {from && <RestoreSheet from={from} onClose={() => setFrom(null)} />}
       {snap && (
-        <Sheet narrow title={when(snap.at)} sub={snap.kind === "undo" ? t("恢复之前留的") : t("自动留的")} onClose={() => setSnap(null)}>
-          <Acts>
-            <Act
-              icon={RotateCcw}
-              label={t("恢复成这一份")}
-              onClick={() => {
-                setFrom(snap);
-                setSnap(null);
-              }}
-            />
-            <Act
-              icon={Trash2}
-              label={t("删除")}
-              danger
-              onClick={async () => {
-                const { id } = snap;
-                setSnap(null);
-                if (await ask(t("删掉这一份备份？"), t("删除"), { danger: true })) await run("snap", () => send<BackupState>("DELETE", `/backup/snapshots/${encodeURIComponent(id)}`), t("删掉了"));
-              }}
-            />
-          </Acts>
-        </Sheet>
+        <DropMenu
+          anchor={snap.anchor}
+          label={when(snap.at)}
+          title={when(snap.at)}
+          sub={snap.kind === "undo" ? t("恢复之前留的") : t("自动留的")}
+          items={[
+            { icon: RotateCcw, label: t("恢复成这一份"), act: () => setFrom(snap) },
+            {
+              icon: Trash2,
+              label: t("删除"),
+              danger: true,
+              line: true,
+              act: async () => {
+                if (await ask(t("删掉这一份备份？"), t("删除"), { danger: true })) await run("snap", () => send<BackupState>("DELETE", `/backup/snapshots/${encodeURIComponent(snap.id)}`), t("删掉了"));
+              },
+            },
+          ]}
+          onClose={() => setSnap(null)}
+        />
       )}
     </>
   );

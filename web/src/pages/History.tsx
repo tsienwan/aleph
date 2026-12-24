@@ -3,18 +3,16 @@ import { Link, useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Ellipsis, EyeOff, Footprints as FootIcon, Info, MoreHorizontal, Pause, Play, Trash2 } from "lucide-react";
 import { send, useGet } from "../api";
 import type { Footprints } from "../api";
-import { Act, Acts } from "../components/Acts";
 import { PageBack } from "../components/Back";
 import { Cover, detailPath } from "../components/Cover";
+import { Drop } from "../components/Drop";
 import { Heat, Week, addDays, dur, kindName, monday, shortDay, streak, sum, weekTotal } from "../components/Footprints";
 import { Loading } from "../components/Loading";
-import { Sheet, ask, toast } from "../components/Sheet";
+import { ask, toast } from "../components/Sheet";
 import { Empty, Section, Segments } from "../components/ui";
 import { haptic } from "../haptics";
 import { ago, t } from "../i18n";
 import { today } from "../player";
-
-type Work = Footprints["works"][number];
 
 // History 是足迹：这一周每天看了多久、最近半年哪些天看过、看过和看完了哪些。只在自己的 Aleph 里记，可以停、可以清空。
 export default function History() {
@@ -23,13 +21,9 @@ export default function History() {
   const data = saved ?? loaded;
   const [back, setBack] = useState(0); // 往前翻了几周
   const [tab, setTab] = useState<"all" | "done">("all");
-  const [menu, setMenu] = useState(false);
-  const [more, setMore] = useState<Work | null>(null);
   const navigate = useNavigate();
 
   const run = async (body: Record<string, string>, note: string) => {
-    setMenu(false);
-    setMore(null);
     try {
       setSaved(await send<Footprints>("POST", "/history", body));
       haptic("done");
@@ -69,9 +63,25 @@ export default function History() {
           {t("足迹")}
           {data.paused && <span className="tag fp-paused">{t("暂停了，新看的不会记")}</span>}
         </h1>
-        <button type="button" className="icon-btn" aria-label={t("更多")} title={t("更多")} aria-haspopup="dialog" onClick={() => setMenu(true)}>
+        <Drop
+          className="icon-btn"
+          label={t("更多")}
+          title={t("足迹")}
+          items={[
+            data.paused ? { icon: Play, label: t("继续记"), act: () => run({ do: "resume" }, t("接着记了")) } : { icon: Pause, label: t("先不记"), act: () => run({ do: "pause" }, t("先不记了，已经记下的还在")) },
+            {
+              icon: Trash2,
+              label: t("全部清空"),
+              danger: true,
+              line: true,
+              act: async () => {
+                if (await ask(t("清空所有足迹？看到哪里的进度和收藏不受影响。清掉就找不回来了。"), t("清空"), { danger: true })) await run({ do: "clear" }, t("清空了"));
+              },
+            },
+          ]}
+        >
           <Ellipsis size={20} aria-hidden />
-        </button>
+        </Drop>
       </header>
       {empty ? (
         <Empty icon={FootIcon} title={t("还没有足迹")} hint={t("在 Aleph 里看视频、漫画和小说，每天看了多久、看完了哪些就会记在这里。只存在你自己的 Aleph 里。")} to="/media" action={t("去看看")} />
@@ -141,43 +151,24 @@ export default function History() {
                         </span>
                       </span>
                     </Link>
-                    <button type="button" className="icon-btn" aria-label={t("更多：{title}", { title: x.title })} title={t("更多")} aria-haspopup="dialog" onClick={() => setMore(x)}>
+                    <Drop
+                      className="icon-btn"
+                      label={t("更多：{title}", { title: x.title })}
+                      tip={t("更多")}
+                      title={x.title}
+                      items={[
+                        { icon: Info, label: t("详情"), act: () => navigate(detailPath(x)) },
+                        { icon: EyeOff, label: t("从足迹里去掉"), act: () => run({ do: "forget", kind: x.kind, dir: x.dir, name: x.id }, t("去掉了")) },
+                      ]}
+                    >
                       <MoreHorizontal size={19} aria-hidden />
-                    </button>
+                    </Drop>
                   </div>
                 ))}
               </div>
             )}
           </Section>
         </>
-      )}
-      {menu && (
-        <Sheet narrow title={t("足迹")} onClose={() => setMenu(false)}>
-          <Acts>
-            {data.paused ? (
-              <Act icon={Play} label={t("继续记")} onClick={() => run({ do: "resume" }, t("接着记了"))} />
-            ) : (
-              <Act icon={Pause} label={t("先不记")} onClick={() => run({ do: "pause" }, t("先不记了，已经记下的还在"))} />
-            )}
-            <Act
-              icon={Trash2}
-              label={t("全部清空")}
-              danger
-              onClick={async () => {
-                setMenu(false);
-                if (await ask(t("清空所有足迹？看到哪里的进度和收藏不受影响。清掉就找不回来了。"), t("清空"), { danger: true })) await run({ do: "clear" }, t("清空了"));
-              }}
-            />
-          </Acts>
-        </Sheet>
-      )}
-      {more && (
-        <Sheet narrow title={more.title} onClose={() => setMore(null)}>
-          <Acts>
-            <Act icon={Info} label={t("详情")} onClick={() => navigate(detailPath(more))} />
-            <Act icon={EyeOff} label={t("从足迹里去掉")} onClick={() => run({ do: "forget", kind: more.kind, dir: more.dir, name: more.id }, t("去掉了"))} />
-          </Acts>
-        </Sheet>
       )}
     </div>
   );

@@ -6,9 +6,10 @@ import type { Item, MediaKind } from "../api";
 import { playPath } from "../components/Cover";
 import { QuickList } from "../components/Quick";
 import { Empty, Page, SearchBar, Section, Segments } from "../components/ui";
-import { dateOf, filesLink, humanSize, iconOf } from "../files";
+import { dateOf, filesLink, humanSize } from "../files";
 import { toast } from "../components/Sheet";
 import { t } from "../i18n";
+import { Thumb } from "./files/Thumb";
 import { Resources } from "./search/Resources";
 import { DstRow, useDst } from "./search/dst";
 
@@ -67,7 +68,7 @@ function OfflineCard({ links }: { links: string[] }) {
       <div className="card list">
         {links.map((l) => (
           <div key={l} className="file-row">
-            <span className="file-icon file-icon-dir">
+            <span className="file-icon">
               <Link2 size={20} strokeWidth={1.7} aria-hidden />
             </span>
             <span className="file-text">
@@ -88,11 +89,12 @@ function OfflineCard({ links }: { links: string[] }) {
 }
 
 function HitRow({ hit }: { hit: Hit }) {
-  const Icon = iconOf(hit.name, hit.is_dir);
   const to = hit.is_dir ? filesLink(hit.path) : filesLink(hit.dir, hit.name);
   return (
     <Link to={to} className="file-row">
-      <span className={hit.is_dir ? "file-icon file-icon-dir" : "file-icon"}>{hit.thumb ? <img src={hit.thumb} alt="" loading="lazy" decoding="async" /> : <Icon size={20} strokeWidth={1.7} aria-hidden />}</span>
+      <span className="file-art">
+        <Thumb entry={hit} />
+      </span>
       <span className="file-text">
         <strong className="ellipsis">{hit.name}</strong>
         <span className="ellipsis">
@@ -137,11 +139,10 @@ function Results({ q, onWeb }: { q: string; onWeb: () => void }) {
             {media.map((h) => {
               const p = h.play!;
               const item = { id: p.name, dir: p.dir, kind: p.kind } as Item;
-              const Icon = iconOf(h.name, h.is_dir);
               return (
                 <Link key={h.path} to={playPath(item)} className="file-row">
-                  <span className="file-icon file-icon-dir">
-                    <Icon size={20} strokeWidth={1.7} aria-hidden />
+                  <span className="file-art">
+                    <Thumb entry={h} />
                   </span>
                   <span className="file-text">
                     <strong className="ellipsis">{h.name.replace(/\.[^.]+$/, "") || h.name}</strong>

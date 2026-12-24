@@ -43,8 +43,8 @@
   overflow-x: auto;
 }
 
-/* 弹窗里成列的选项和操作（模型、目录、选集、更多）：标题不动，只有这一列滚；一直铺到弹窗的边，选中块离边 8px */
-.sheet :is(.acts, .mpick-sheet, .toc, .eplist) {
+/* 弹窗里成列的选项（模型、目录、选集）：标题不动，只有这一列滚；一直铺到弹窗的边，选中块离边 8px */
+.sheet :is(.mpick-sheet, .toc, .eplist) {
   min-height: 0;
   margin: 0 calc(-1 * var(--sheet-pad)) calc(-1 * var(--sheet-end));
   padding: 0 8px var(--list-end);
@@ -52,7 +52,7 @@
   overscroll-behavior: contain;
 }
 
-.sheet :is(.act, .mpick-opt, .toc-item, .ep) {
+.sheet :is(.mpick-opt, .toc-item, .ep) {
   border-radius: var(--row-r);
 }
 
@@ -62,52 +62,6 @@
 
 .sheet .ep.on {
   background: var(--chip);
-}
-
-.act {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  min-height: 52px;
-  padding: 0 var(--row-pad);
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 16px;
-  font-weight: 500;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.act:active,
-.act:focus-visible {
-  background: var(--chip);
-}
-
-@media (hover: hover) {
-  .act:hover {
-    background: var(--chip);
-  }
-}
-
-.act-danger {
-  color: var(--red);
-}
-
-.act + .act-danger {
-  margin-top: 9px;
-}
-
-.act + .act-danger::before {
-  position: absolute;
-  inset: -5px var(--row-pad) auto;
-  height: 1px;
-  background: var(--line);
-  content: "";
 }
 
 .ask-text {

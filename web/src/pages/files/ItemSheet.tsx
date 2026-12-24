@@ -1,17 +1,13 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Download, PencilLine, Trash2 } from "lucide-react";
 import { send } from "../../api";
-import { Act, Acts } from "../../components/Acts";
 import { Sheet } from "../../components/Sheet";
-import { downloadURL, humanSize, join } from "../../files";
+import { join } from "../../files";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
-import { Thumb } from "./Thumb";
 
-// ItemSheet 是一个文件或文件夹的“更多”：下载、改名、删除。删除要再点一次确认。
-export function ItemSheet({ dir, entry, onDone, onClose }: { dir: string; entry: { name: string; size: number; is_dir: boolean; thumb?: string }; onDone: () => void; onClose: () => void }) {
-  const [step, setStep] = useState<"menu" | "rename" | "remove">("menu");
+// ItemSheet 是给一个文件或文件夹改名，或者确认要不要删。
+export function ItemSheet({ dir, entry, what, onDone, onClose }: { dir: string; entry: { name: string; is_dir: boolean }; what: "rename" | "remove"; onDone: () => void; onClose: () => void }) {
   const [name, setName] = useState(entry.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,21 +41,8 @@ export function ItemSheet({ dir, entry, onDone, onClose }: { dir: string; entry:
   };
 
   return (
-    <Sheet
-      narrow
-      title={step === "rename" ? t("改名") : step === "remove" ? t("删除") : entry.name}
-      sub={step === "menu" ? (entry.is_dir ? t("文件夹") : humanSize(entry.size)) : undefined}
-      icon={step === "menu" ? <Thumb entry={entry} size={22} /> : undefined}
-      onClose={() => !busy && onClose()}
-    >
-      {step === "menu" && (
-        <Acts>
-          {!entry.is_dir && <Act icon={Download} label={t("下载")} download={{ url: downloadURL(full), name: entry.name }} onClick={onClose} />}
-          <Act icon={PencilLine} label={t("改名")} onClick={() => setStep("rename")} />
-          <Act icon={Trash2} label={t("删除")} danger onClick={() => setStep("remove")} />
-        </Acts>
-      )}
-      {step === "rename" && (
+    <Sheet narrow title={what === "rename" ? t("改名") : t("删除")} onClose={() => !busy && onClose()}>
+      {what === "rename" && (
         <form className="form" onSubmit={rename}>
           <label className="field">
             <span>{t("新名字")}</span>
@@ -81,7 +64,7 @@ export function ItemSheet({ dir, entry, onDone, onClose }: { dir: string; entry:
           </div>
         </form>
       )}
-      {step === "remove" && (
+      {what === "remove" && (
         <>
           <p className="item-ask">{entry.is_dir ? t("删除文件夹“{name}”和它里面的全部内容？", { name: entry.name }) : t("删除“{name}”？", { name: entry.name })}</p>
           <p className="form-hint">{t("会从 Lumibox 接的那个网盘里删掉。能不能从回收站找回来，要看是哪家网盘；本地磁盘上的找不回来。")}</p>

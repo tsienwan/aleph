@@ -40,7 +40,7 @@ function AskAgent({ q }: { q: string }) {
           navigate("/agent?c=new");
         }}
       >
-        <span className="file-icon file-icon-dir">
+        <span className="file-icon">
           <Bot size={20} strokeWidth={1.7} aria-hidden />
         </span>
         <span className="file-text">

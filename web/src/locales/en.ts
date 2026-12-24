@@ -212,7 +212,6 @@ const en: Record<string, string> = {
   "已上传": "Uploaded",
   "正在上传 {percent}%": "Uploading {percent}%",
   "上传进度": "Upload progress",
-  "这个文件夹是空的。": "This folder is empty.",
   "还没有连接 Hostower": "Hostower isn't connected",
 
   // 设置
@@ -398,8 +397,6 @@ const en: Record<string, string> = {
   "下一张": "Next",
   "列表显示": "List view",
   "网格显示": "Grid view",
-  "这个文件夹是空的。点右上角的上传按钮放点东西进来。":
-    "This folder is empty. Tap the upload button at the top right to add something.",
   "error.bad_query":
     "The search term can't be empty or longer than 100 characters.",
   "error.bad_link": "Only http(s) links and magnet links are supported.",
@@ -1192,7 +1189,6 @@ const en: Record<string, string> = {
   "会从 Lumibox 接的那个网盘里删掉。能不能从回收站找回来，要看是哪家网盘；本地磁盘上的找不回来。": "This deletes it from the drive connected to Lumibox. Whether you can restore it from the trash depends on the provider; files on a local disk can't be restored.",
   "正在删…": "Deleting…",
   "“{name}”的更多操作": "More actions for “{name}”",
-  "现在的令牌是只读的，所以不能上传、改名和删除。要的话，在 Lumibox 里换一个能写的令牌。": "The current token is read-only, so you can't upload, rename or delete. To do that, switch to a token with write access in Lumibox.",
   "帮我找一找“{q}”能下载的资源，把合适的几个和它们的磁力链列给我。": "Please look for downloads of “{q}” and list a few good ones with their magnet links.",
   "让 Agent 帮忙找": "Ask an agent to look",
   "先写好一句话放进输入框，由你来发": "Puts a message in the box for you to send",
@@ -1328,12 +1324,12 @@ const en: Record<string, string> = {
   "跳到总长的 0% 到 90%": "Jump to 0%–90% of the video",
   "放慢、加快": "Slower or faster",
   "上一集": "Previous episode",
-  "取消静音": "Unmute",
-  "音量": "Volume",
   "全屏": "Full screen",
   "画中画": "Picture-in-picture",
   "打开或关上字幕": "Subtitles on or off",
   "静音": "Mute",
+  "取消静音": "Unmute",
+  "音量": "Volume",
   "看这张表": "Show this list",
   "空格": "Space",
   "这台设备读不出来：系统里没有能用的朗读声音，或者浏览器不让用。可以在系统设置里装一个语音包再试。": "This device can't read aloud: there's no usable voice, or the browser blocked it. Install a voice in the system settings and try again.",
@@ -1688,6 +1684,12 @@ const en: Record<string, string> = {
   "重命名话题": "Rename topic",
   "error.bad_group_name": "Group names can have up to 40 characters.",
   "别的话题有新回复": "New reply in another topic",
+  "{n} 项": "{n} items",
+  "这个文件夹是空的": "This folder is empty",
+  "点右上角的“上传”，放点东西进来。": "Use “Upload” at the top right to add something.",
+  "最外层不能直接放文件。点进一个文件夹，再上传、新建和改名。": "Files can't go at the top level. Open a folder first, then upload, create or rename.",
+  "这个目录在 Lumibox 里只能看，不能上传、改名和删除。": "This folder is view-only in Lumibox, so you can't upload, rename or delete here.",
+  "现在的令牌是只读的，不能上传、改名和删除。要的话，在 Lumibox 里把这个令牌改成能写的。": "The current token is read-only, so you can't upload, rename or delete. To do that, allow writing for this token in Lumibox.",
 };
 
 export default en;

@@ -3,8 +3,8 @@ import { useRef } from "react";
 import { toast } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
 import { t } from "../../i18n";
-import { Drop } from "./Drop";
-import type { DropItem } from "./Drop";
+import { Drop } from "../../components/Drop";
+import type { DropItem } from "../../components/Drop";
 import { exportChat } from "./export";
 import { hoID } from "./hochat";
 import { AGENT_NAMES } from "./names";
@@ -82,7 +82,7 @@ export function TalkHead({ p, where, now, title, url, busy, files, unread, names
           <div className="talk-hero" ref={hero}>
             <PersonFace p={p} size={76} mood={mood} />
             {talks.length > 1 ? (
-              <Drop className="talk-name" label={say(p.name)} title={t("话题")} items={talks}>
+              <Drop className="talk-name" label={say(p.name)} tip={t("换个话题")} title={t("话题")} items={talks}>
                 <b>{p.name}</b>
                 {other && <i className="p-dot" />}
               </Drop>
@@ -105,7 +105,7 @@ export function TalkHead({ p, where, now, title, url, busy, files, unread, names
         {sub && <p className="ellipsis">{sub}</p>}
       </div>
       {talks.length > 1 && (
-        <Drop className="talk-topic" label={say(real ? title : t("新话题"))} title={t("话题")} items={talks}>
+        <Drop className="talk-topic" label={say(real ? title : t("新话题"))} tip={t("换个话题")} title={t("话题")} items={talks}>
           <span className="ellipsis">{real ? title : t("新话题")}</span>
           {other && <i className="p-dot" />}
           <ChevronDown size={15} strokeWidth={2} aria-hidden />

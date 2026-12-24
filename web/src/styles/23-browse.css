@@ -1,0 +1,518 @@
+/* 文件页（pages/Files.tsx），和各处“更多”打开的菜单（components/Drop.tsx） */
+
+/* ---------- 菜单 ---------- */
+.drop-menu {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 2px;
+  min-width: 196px;
+  max-width: min(320px, calc(100vw - 24px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--glass-3);
+  color: var(--text);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: var(--glass-rim), var(--glass-lift);
+  animation: drop-in 0.16s var(--ease) both;
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.drop-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.drop-item > svg {
+  flex: none;
+}
+
+.drop-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.drop-item small {
+  flex: none;
+  color: var(--dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.drop-item.danger,
+.drop-item.danger small {
+  color: var(--red);
+}
+
+.drop-item.on {
+  font-weight: 600;
+}
+
+.drop-item:active,
+.drop-menu .drop-item:focus-visible {
+  background: var(--chip);
+  outline: none;
+}
+
+@media (hover: hover) {
+  .drop-item:hover {
+    background: var(--chip);
+  }
+}
+
+/* 电脑上隔开的地方画一条细线 */
+.drop-menu .line:not(:first-child) {
+  margin-top: 11px;
+}
+
+.drop-menu .line:not(:first-child)::before {
+  position: absolute;
+  inset: -7px 12px auto;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+
+/* 手机上每一块是一张圆角的卡片，会丢东西的单独一张 */
+.drop-sheet {
+  display: grid;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.drop-block {
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--chip);
+}
+
+.drop-sheet .drop-item {
+  gap: 14px;
+  min-height: 54px;
+  padding: 10px 16px;
+  border-radius: 0;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.drop-sheet .drop-item + .drop-item::before {
+  position: absolute;
+  inset: 0 16px auto 51px;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+
+.drop-sheet .drop-item small {
+  font-size: 13px;
+}
+
+/* ---------- 顶上：在哪个目录、几个按钮 ---------- */
+.files-bar {
+  display: flex;
+  align-items: flex-start; /* 目录折成几行时，图标留在第一行 */
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.crumbs {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-top: 6px; /* 第一行和图标在一条中线上 */
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.crumbs > a:first-child {
+  margin-left: -8px; /* 字和标题对齐；折到下一行的箭头不跟着往外凸 */
+}
+
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.crumb > svg {
+  flex: none;
+}
+
+.crumbs a {
+  min-width: 0;
+  padding: 2px 8px;
+  border-radius: 14px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.crumbs a[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.crumbs-n {
+  padding-left: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .crumbs a:hover {
+    background: var(--chip);
+    color: var(--text);
+  }
+}
+
+/* ---------- 文件夹和纸 ---------- */
+.art {
+  display: block;
+  overflow: visible;
+}
+
+.art-back {
+  fill: color-mix(in srgb, var(--acc-fill) 72%, #000);
+}
+
+.art-front {
+  fill: color-mix(in srgb, var(--acc-fill) 86%, #fff);
+}
+
+.art-shine {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.55);
+}
+
+:root[data-theme="light"] .art-back {
+  fill: color-mix(in srgb, var(--acc-fill) 84%, #fff);
+}
+
+:root[data-theme="light"] .art-front {
+  fill: color-mix(in srgb, var(--acc-fill) 58%, #fff);
+}
+
+.art-page {
+  fill: color-mix(in srgb, var(--text) 13%, var(--bg));
+}
+
+.art-fold {
+  fill: color-mix(in srgb, var(--text) 30%, var(--bg));
+}
+
+.art-kind {
+  color: color-mix(in srgb, var(--text) 78%, transparent);
+}
+
+.art text {
+  fill: var(--dim);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+:root[data-theme="light"] .art-page {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme="light"] .art-fold {
+  fill: #e6e6e8;
+}
+
+/* 列表前面的小图标：Agent、磁力链这类不是文件的，放在一个小方块里 */
+.file-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--chip);
+  color: var(--text);
+}
+
+.file-art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+
+.file-art > .art-dir {
+  width: 38px;
+}
+
+.file-art > .art-doc {
+  height: 38px;
+}
+
+.file-art > img {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 0.5px var(--line-2);
+  object-fit: cover;
+}
+
+.head-icon:has(> .art) {
+  overflow: visible;
+  box-shadow: none;
+  background: none;
+}
+
+.head-icon > .art-doc {
+  height: 44px;
+}
+
+.head-icon > .art-dir {
+  width: 44px;
+}
+
+/* ---------- 列表 ---------- */
+.file-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.file-item > .file-row {
+  flex: 1;
+  min-width: 0;
+  padding-right: 4px;
+}
+
+.file-item .file-tail {
+  display: none;
+}
+
+.item-more {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-right: 6px;
+  color: var(--dim);
+}
+
+.file-list {
+  overflow: hidden;
+}
+
+/* 分隔线从名字下面开始 */
+.file-list > * + *::before {
+  position: absolute;
+  inset: 0 0 auto 68px;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+
+.file-list > .file-row {
+  position: relative;
+}
+
+.file-list > .file-row + .file-row {
+  border-top: 0;
+}
+
+.file-item.on {
+  background: var(--chip);
+}
+
+.file-col {
+  display: none;
+}
+
+@media (hover: hover) {
+  .file-list > :hover {
+    background: var(--chip);
+  }
+
+  .file-list .file-row:active {
+    background: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .file-list .file-row {
+    min-height: 56px;
+    padding-block: 8px;
+  }
+
+  .file-list .file-sub {
+    display: none;
+  }
+
+  .file-col {
+    display: block;
+    flex: none;
+    color: var(--dim);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .file-when {
+    width: 150px;
+  }
+
+  .file-size {
+    width: 84px;
+  }
+}
+
+/* ---------- 网格 ---------- */
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+  margin-inline: -8px; /* 指着时的底色往外凸一点，图和标题还是对齐的 */
+}
+
+.tile-item {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 8px 10px;
+  border-radius: 18px;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  /* 图片多的目录里，屏幕外的格子先不排版 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 104px auto 150px;
+}
+
+.tile-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  transition: transform 0.2s var(--ease);
+}
+
+.tile-art > .art-dir {
+  width: 82%;
+}
+
+.tile-art > .art-doc {
+  width: 62%;
+}
+
+.tile-art > img {
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  background: var(--chip);
+  box-shadow: 0 0 0 0.5px var(--line-2);
+  object-fit: cover;
+}
+
+.tile:active .tile-art {
+  transform: scale(0.96);
+}
+
+.tile-name {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  margin-top: 6px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.tile-size {
+  color: var(--dim);
+  font-size: 11.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-item > .item-more {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  border-radius: 50%;
+  background: var(--glass);
+  color: var(--text);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  box-shadow: var(--glass-rim);
+}
+
+.tile-item.on .tile {
+  background: var(--chip);
+}
+
+@media (hover: hover) {
+  .tile:hover,
+  .tile-item:hover .tile {
+    background: var(--chip);
+  }
+
+  /* 有鼠标时指着哪一项才出现它的按钮 */
+  .tile-item:not(:hover, :focus-within, .on) > .item-more {
+    opacity: 0;
+  }
+}
+
+@media (min-width: 900px) {
+  .tile-grid {
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  }
+}
+
+/* ---------- 空的 ---------- */
+.files-empty > .art {
+  width: 84px;
+  margin-bottom: 6px;
+  opacity: 0.55;
+}
