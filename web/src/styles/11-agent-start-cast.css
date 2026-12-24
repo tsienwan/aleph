@@ -295,6 +295,7 @@
 .set-row .row-text strong {
   font-size: 15px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .set-row-btn,
