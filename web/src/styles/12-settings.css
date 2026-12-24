@@ -235,6 +235,11 @@
   grid-column: 1 / -1;
 }
 
+/* 和旁边的输入框一样高 */
+.set-fields .segment {
+  min-height: 38px;
+}
+
 .set-note.field-full {
   margin-top: -8px;
 }
@@ -427,8 +432,8 @@
   cursor: default;
 }
 
-/* 分组里的分段选择：等宽的一条 */
-:is(.set-group, .be) .segments {
+/* 分组里、表单里的分段选择：等宽的一条 */
+:is(.set-group, .set-fields, .be) .segments {
   display: flex;
   gap: 2px;
   padding: 3px;
@@ -436,7 +441,7 @@
   background: var(--field);
 }
 
-:is(.set-group, .be) .segment {
+:is(.set-group, .set-fields, .be) .segment {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -450,7 +455,7 @@
   white-space: nowrap;
 }
 
-:is(.set-group .segment[aria-selected="true"], .be .segment[aria-checked="true"]) {
+:is(.set-group .segment[aria-selected="true"], :is(.set-fields, .be) .segment[aria-checked="true"]) {
   background: var(--card-press);
   color: var(--text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);

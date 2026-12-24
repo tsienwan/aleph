@@ -21,11 +21,11 @@ import openclawURL from "../assets/brands/openclaw.svg?url";
 // IconType 是能当图标用的组件：lucide 的图标和这里的标志都符合。
 export type IconType = ComponentType<{ size?: number; strokeWidth?: number; className?: string; "aria-hidden"?: boolean }>;
 
-type Props = { size?: number; className?: string };
+export type Props = { size?: number; className?: string };
 
 // 标志比同样大小的线条图标看着小，画的时候大两个像素，两种放在一起才一样大。
-const box = (size = 24) => ({ "--logo": `${size + 2}px` }) as CSSProperties;
-const cls = (base: string, more?: string) => (more ? `${base} ${more}` : base);
+export const box = (size = 24) => ({ "--logo": `${size + 2}px` }) as CSSProperties;
+export const cls = (base: string, more?: string) => (more ? `${base} ${more}` : base);
 
 // 两张都放着，跟着主题只显示一张
 export const HermesLogo = ({ size, className }: Props) => (
@@ -34,7 +34,7 @@ export const HermesLogo = ({ size, className }: Props) => (
     <img src={hermesDarkURL} alt="" draggable={false} />
   </span>
 );
-export const CodexLogo = ({ size, className }: Props) => <img className={cls("logo logo-codex", className)} style={box(size)} src={codexURL} alt="" draggable={false} aria-hidden />;
+export const CodexLogo = ({ size, className }: Props) => <img className={cls("logo logo-mono", className)} style={box(size)} src={codexURL} alt="" draggable={false} aria-hidden />;
 
 export const OpenClawLogo = ({ size, className }: Props) => <img className={cls("logo", className)} style={box(size)} src={openclawURL} alt="" draggable={false} aria-hidden />;
 export const LumiboxLogo = ({ size, className }: Props) => <img className={cls("logo logo-wide", className)} style={box(size)} src={lumiboxURL} alt="" draggable={false} aria-hidden />;

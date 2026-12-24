@@ -1974,11 +1974,11 @@ button.steps-line {
   white-space: nowrap;
 }
 
-:root[data-theme="light"] .be .segments {
+:root[data-theme="light"] :is(.set-fields, .be) .segments {
   background: var(--chip); /* 弹窗是白的，白底看不出是一条 */
 }
 
-:root[data-theme="light"] .be .segment[aria-checked="true"] {
+:root[data-theme="light"] :is(.set-fields, .be) .segment[aria-checked="true"] {
   background: var(--field);
 }
 

@@ -387,8 +387,8 @@
   display: none;
 }
 
-/* Codex 的原图是白花，浅色页面上换成黑花 */
-:root[data-theme="light"] .logo-codex {
+/* 只有黑白两种的标志（Codex、OpenAI、智谱）：原图是白的，浅色页面上换成黑的 */
+:root[data-theme="light"] .logo-mono {
   filter: invert(1);
 }
 

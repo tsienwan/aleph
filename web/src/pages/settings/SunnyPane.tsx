@@ -7,9 +7,11 @@ import { Loading } from "../../components/Loading";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
-import { SunnyEye, deepseek, openai } from "./SunnyEye";
+import { SunnyEye } from "./SunnyEye";
 import { SunnySky } from "./SunnySky";
-import { Danger, ErrorLine, Fact, FormActions, Label, Prices, ServiceHead, Status, Switch, Tile } from "./parts";
+import { Danger, ErrorLine, Fact, FormActions, Label, Prices, RadioCards, ServiceHead, Status, Switch, Tile } from "./parts";
+import { bailianURL, otherTip, priced, regions, vendors } from "./vendors";
+import type { Region, Vendor } from "./vendors";
 
 export interface SunnyConf {
   connected: boolean;
@@ -27,62 +29,12 @@ export interface SunnyConf {
   eye: { connected: boolean; url: string; model: string; in_price: number; out_price: number }; // 看漫画画面用的
 }
 
-// 几个现成的选择。价格是 2026-12 在官网查的，填好以后还能改。
-// 百炼的接口地址里带业务空间编号，所以只要填编号，地址由这里拼。
-interface Preset {
+// Form 是正在填的那一张：从哪一家来的（vendor），或者自己填地址，或者改已经接上的。
+interface Form {
   id: string;
-  name: string;
-  note: string;
-  url: (space: string) => string;
-  space?: boolean;
-  model: string;
-  price: [number, number];
+  vendor?: Vendor;
+  tip?: string;
 }
-const presets = (): Preset[] => [
-  {
-    id: "bailian-us",
-    name: t("阿里云百炼 · 美国"),
-    note: t("角色扮演专用的千问模型。服务器在国外时选这个，密钥要在同一个地域创建。"),
-    url: (s) => `https://${s}.us-east-1.maas.aliyuncs.com/compatible-mode/v1`,
-    space: true,
-    model: "qwen-flash-character",
-    price: [0.25, 1.5],
-  },
-  {
-    id: "bailian-cn",
-    name: t("阿里云百炼 · 北京"),
-    note: t("和上面是同一个模型，服务器在国内时选这个，密钥要在同一个地域创建。"),
-    url: (s) => `https://${s}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`,
-    space: true,
-    model: "qwen-flash-character",
-    price: [0.25, 1.5],
-  },
-  {
-    id: "openai",
-    name: t("OpenAI · 官方接口"),
-    note: t("官方的小模型 gpt-6-luna。服务器要在 OpenAI 支持的地区。"),
-    url: () => openai.url,
-    model: openai.model,
-    price: openai.price,
-  },
-  {
-    id: "deepseek",
-    name: t("DeepSeek · 官方接口"),
-    note: t("官方的小模型 deepseek-flash。密钥在 DeepSeek 的开放平台创建。"),
-    url: () => deepseek.url,
-    model: deepseek.model,
-    price: deepseek.price,
-  },
-  {
-    id: "zhipu",
-    name: t("智谱 · 免费模型"),
-    note: t("不花钱，但同时只能回很少的请求，忙的时候会让你等一会儿再说。"),
-    url: () => "https://open.bigmodel.cn/api/paas/v4",
-    model: "glm-4.6v-flash",
-    price: [0, 0],
-  },
-  { id: "other", name: t("别的接口"), note: t("任何兼容 OpenAI 的纯模型接口（/chat/completions）。不要填能动工具的 Agent 接口。"), url: () => "", model: "", price: [0, 0] },
-];
 
 function Row({ p, title, hint, disabled }: { p: Pref; title: string; hint: string; disabled?: boolean }) {
   const on = usePref(p);
@@ -115,26 +67,27 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
   const wait = !conf && !loaded.error; // 还不知道连没连：不先画“接一个模型”，天气也一起等，免得又被推下去
   const stale = !saved && !loaded.read; // 画的还是上次读到的：看得到，改和断开要等这次的
   const show = usePref("show");
-  const [form, setForm] = useState<Preset | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
   const [pick, setPick] = useState(false);
   const [space, setSpace] = useState("");
+  const [region, setRegion] = useState<Region>("us-east-1");
   const [f, setF] = useState(blank);
   const [two, setTwo] = useState(false); // 看片时另用一个模型
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const open = (p: Preset) => {
-    setForm(p);
+  const open = (v?: Vendor) => {
+    setForm({ id: v?.id ?? "other", vendor: v, tip: v?.tip ?? otherTip });
     setPick(false);
     setError(null);
     setSpace("");
     setTwo(false);
-    setF({ ...blank, url: p.space ? "" : p.url(""), key: "", model: p.model, in: p.price[0] ? String(p.price[0]) : "", out: p.price[1] ? String(p.price[1]) : "", daily: String(conf?.daily || 0.3) });
+    setF({ ...blank, ...(v && { url: v.url, model: v.model, ...priced(v) }), daily: String(conf?.daily || 0.3) });
   };
   const edit = () => {
     if (!conf) return;
     setError(null);
-    setForm({ id: "edit", name: "", note: "", url: () => conf.url, model: conf.model, price: [0, 0] });
+    setForm({ id: "edit" });
     setTwo(!!conf.light_model);
     setF({ ...blank, light: conf.light_model ?? "", lin: conf.light_in_price ? String(conf.light_in_price) : "", lout: conf.light_out_price ? String(conf.light_out_price) : "", url: conf.url, key: "", model: conf.model, in: conf.in_price ? String(conf.in_price) : "", out: conf.out_price ? String(conf.out_price) : "", daily: String(conf.daily) });
   };
@@ -167,6 +120,8 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
     setPick(false);
   };
   const same = !!conf?.connected && f.url === conf.url;
+  const bailian = form?.id === "bailian";
+  const picks = [...vendors.map((v) => ({ key: v.id, icon: v.icon, name: t(v.name), note: v.sees ? t("{model}，聊天和看图都行", { model: v.model }) : t("{model}，适合角色扮演", { model: v.model }), go: () => open(v) })), { key: "other", icon: KeyRound, name: t("别的接口"), note: t("任何兼容 OpenAI 的模型接口"), go: () => open() }];
 
   return (
     <>
@@ -221,7 +176,7 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
                 <Tile icon={MessageCircle} />
                 <span className="row-text">
                   <strong>{t("接一个聊天用的模型")}</strong>
-                  <span>{t("接上以后就能陪你聊天、聊剧情。这个模型没有任何工具，动不了你的东西")}</span>
+                  <span>{t("陪你聊天、聊剧情。它没有任何工具，动不了你的东西")}</span>
                 </span>
                 <ChevronRight size={18} aria-hidden className="set-chev" />
               </button>
@@ -230,32 +185,40 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
       )}
       <SunnySky show={!wait} />
       {(pick || form) && (
-        <Sheet key={form?.id ?? "pick"} title={form?.name || (form ? t("聊天用的模型") : t("选一个模型"))} wide={!!form} keep={!!form} onClose={close}>
+        <Sheet key={form?.id ?? "pick"} title={form ? (form.vendor ? t(form.vendor.name) : t("聊天用的模型")) : t("选一个模型")} wide={!!form} keep={!!form} onClose={close}>
           {form ? (
         <form
           className="set-form"
           onSubmit={(e) => {
             e.preventDefault();
-            const url = form.space ? form.url(space.trim()) : f.url;
+            const url = bailian ? bailianURL(space.trim(), region) : f.url;
             run(send<SunnyConf>("PUT", "/settings/sunny", { url, key: f.key, model: f.model, in_price: Number(f.in) || 0, out_price: Number(f.out) || 0, daily: Number(f.daily) || 0, ...(two && { light_model: f.light, light_in_price: Number(f.lin) || 0, light_out_price: Number(f.lout) || 0 }) }));
           }}
         >
-          {form.note && <p className="set-note">{form.note}</p>}
+          {form.tip && <p className="set-note">{t(form.tip)}</p>}
           <div className="set-fields">
-            {form.space ? (
+            {bailian && (
+              <div className="field">
+                <span aria-hidden>{t("地域")}</span>
+                <RadioCards label={t("地域")} className="segments" item="segment" items={regions} value={region} onPick={setRegion}>
+                  {(_, __, name) => name}
+                </RadioCards>
+              </div>
+            )}
+            {bailian ? (
               <label className="field">
                 <span>{t("业务空间编号")}</span>
                 <input required autoFocus autoComplete="off" spellCheck={false} placeholder="llm-xxxxxxxx" pattern="[A-Za-z0-9-]+" value={space} onChange={(e) => setSpace(e.target.value)} />
               </label>
             ) : (
-              field("url", t("接口地址"), { type: "url", required: true, placeholder: "https://api.example.com/v1" })
+              !form.vendor && field("url", t("接口地址"), { type: "url", required: true, placeholder: "https://api.example.com/v1" }, true)
             )}
-            {field("key", t("接口密钥"), { type: "password", required: !same, placeholder: same ? t("不填就沿用已保存的") : "sk-…" })}
-            <p className="set-note field-full">{t("密钥加密保存在 Aleph 的后端，浏览器之后拿不到它。")}</p>
+            {field("key", t("接口密钥"), { type: "password", required: !same, autoFocus: !!form.vendor && !bailian, placeholder: same ? t("不填就沿用已保存的") : "sk-…" }, true)}
+            <p className="set-note field-full">{t("密钥会加密保存，存好以后不再显示。")}</p>
             {field("model", t("模型"), { required: true, placeholder: "qwen-flash-character" }, true)}
             <Prices input={f.in} output={f.out} onInput={(v) => setF({ ...f, in: v })} onOutput={(v) => setF({ ...f, out: v })} />
             {field("daily", t("每天最多花多少（元）"), { inputMode: "decimal", required: true })}
-            <p className="set-note field-side">{t("价格会变，以官网为准；只用来算花了多少、到上限就停。免费或者不知道价格时，按每天 20 万 token 封顶。")}</p>
+            <p className="set-note field-side">{t("价格以官网为准，这里只用来算花费。花到上限，当天就停；没填价格时，每天最多用 20 万 token。")}</p>
           </div>
           <div className="set-group">
             <div className="set-row">
@@ -281,9 +244,9 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
         </form>
           ) : (
             <div className="set-group">
-              {presets().map((p) => (
-                <button key={p.id} type="button" className="set-row set-row-btn" onClick={() => open(p)}>
-                  <Tile icon={KeyRound} />
+              {picks.map((p) => (
+                <button key={p.key} type="button" className="set-row set-row-btn" onClick={p.go}>
+                  <Tile icon={p.icon} />
                   <span className="row-text">
                     <strong>{p.name}</strong>
                     <span>{p.note}</span>
