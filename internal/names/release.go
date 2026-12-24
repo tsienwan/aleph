@@ -1,7 +1,8 @@
-// Package names 从资源名认出是哪部片，并拼出标准的文件夹名和文件名。
+// Package names 从资源名认出是哪部片、哪本书，并拼出标准的文件夹名和文件名。
 //
 // 只看名字本身，不联网，也不问模型：一次搜索的上百条结果都要当场算完。认不准的写进 Doubts，
-// 由调用方去查资料库或者让人看一眼，这里不猜。规则由 testdata 里的两张表定，改规则先改表。
+// 由调用方去查资料库或者让人看一眼，这里不猜。规则由 testdata 里的几张表定，改规则先改表：
+// 影视的是 releases.txt 和 episodes.txt，漫画、小说的是 books.txt 和 volumes.txt。
 package names
 
 import (
@@ -16,13 +17,16 @@ type Kind string
 const (
 	Movie  Kind = "movie"
 	Series Kind = "series"
-	Other  Kind = "other" // 书、软件、音乐、合集：原样存
+	Comic  Kind = "comic"
+	Novel  Kind = "novel"
+	Other  Kind = "other" // 软件、音乐、画集、杂志、合集：原样存
 )
 
 // 说不准的是哪一项（Guess.Doubts）。
 const (
 	DoubtKind    = "kind"
 	DoubtTitle   = "title"
+	DoubtAuthor  = "author"
 	DoubtYear    = "year"
 	DoubtSeason  = "season"
 	DoubtEpisode = "episode"
@@ -30,20 +34,26 @@ const (
 )
 
 // Guess 是从一个资源名认出来的东西。季和集没写时是 nil，和第 0 季分得开。
+//
+// 漫画、小说的“季”是卷，“集”是话（章）；第几季、第几部、完全版留在书名里。年份不填：每一卷的都不同。
 type Guess struct {
 	Kind      Kind     `json:"kind"`
 	Titles    []string `json:"titles"`             // 最多 3 个；第一个用来起文件夹名，别的只拿去查资料。认不出一个字时是空的
 	Year      int      `json:"year,omitempty"`     // 第二季及以后，写的多半是那一季的年份
+	Author    string   `json:"author,omitempty"`   // 漫画、小说的作者，几位只留第一位；Clean 过，可以直接写进文件夹名
 	Numbered  string   `json:"numbered,omitempty"` // 片名连着那个年份：“雾港 1999”也可能整个是片名，前面几个都没查到时再拿它查
 	Season    *int     `json:"season,omitempty"`
 	SeasonTo  *int     `json:"season_to,omitempty"` // 多季包的最后一季
 	Episode   *int     `json:"episode,omitempty"`
 	EpisodeTo *int     `json:"episode_to,omitempty"` // 双集、整包的最后一集
+	Point     int      `json:"point,omitempty"`      // 话数的小数：第 7.5 话是 Episode 7、Point 5
 	Pack      bool     `json:"pack,omitempty"`       // 整包：每个文件是第几集，要看文件自己的名字
 	Loose     bool     `json:"loose,omitempty"`      // 按日期的、第几期、OVA：只归到一个文件夹，文件保持原名
 	Quality   string   `json:"quality,omitempty"`    // 1080p、2160p
-	Ext       string   `json:"ext,omitempty"`        // 资源名自己带着的视频扩展名
+	Ext       string   `json:"ext,omitempty"`        // 资源名自己带着的扩展名：视频的，或者书的
 	Doubts    []string `json:"doubts,omitempty"`
+
+	works []Work // 书的另外几种读法，见 Works
 }
 
 // Doubt 报告某一项是不是说不准。
@@ -57,6 +67,17 @@ func (g *Guess) doubt(what string) {
 
 // Parse 认一个资源名。cats 是索引给的分类编号（Newznab 的编法），没有就传 nil。
 func Parse(name string, cats []int) Guess { return parse(name, cats, thisYear()+1) }
+
+// ParseIn 和 Parse 一样，再告诉它要存到哪种库（漫画库或小说库；同一个目录两种都是时传空的）。
+// 只在名字和分类都说不出是什么的时候用得上：“[星港漫游][01-12]”平常是剧集，存到漫画库就是漫画。
+func ParseIn(name string, cats []int, lib Kind) Guess {
+	return parseWith(name, cats, thisYear()+1, lib, "")
+}
+
+// ParseAs 按定好的类型去认，用在自己选了类型的时候。kind 是空的时和 Parse 一样。
+func ParseAs(name string, cats []int, kind Kind) Guess {
+	return parseWith(name, cats, thisYear()+1, "", kind)
+}
 
 // category 把分类编号归成三类；认不出、互相矛盾或者没给时返回空。
 // 只信明确的几类：不少站点把影视放在 8000 或者自己编的分类里。3020 是音乐视频，演唱会常在这里，也不算数。
@@ -82,6 +103,23 @@ func category(cats []int) Kind {
 	return out
 }
 
+// filed 报告索引是不是把它归在书以外的一类里：影视、音乐、软件。
+func filed(cats []int) bool {
+	return category(slices.DeleteFunc(slices.Clone(cats), func(c int) bool { return c/1000 == 7 })) != ""
+}
+
+// shelved 报告索引是不是把它归在书里。
+func shelved(cats []int) bool {
+	return slices.ContainsFunc(cats, func(c int) bool { return c/1000 == 7 })
+}
+
+// other 报告不看分类时，影视的规则是不是也说它是“其他”，而且不含糊。
+func (r release) other() bool {
+	g := Guess{Titles: []string{}}
+	r.kind(&g, "", "")
+	return g.Kind == Other && !g.Doubt(DoubtKind)
+}
+
 // seg 是名字里的一段：一对方括号里的，或者括号外面、斜杠隔开的一截。
 type seg struct {
 	a, b    int
@@ -96,7 +134,8 @@ type seg struct {
 type release struct {
 	*line
 	segs []seg
-	ext  string
+	ext  string // 视频的扩展名
+	file string // 去掉的扩展名，不管是什么
 	vid  bool
 	book bool
 	facts
@@ -117,13 +156,36 @@ type facts struct {
 	doneOnly           bool // 只写了“完结”
 }
 
-func parse(name string, cats []int, maxYear int) Guess {
+func parse(name string, cats []int, maxYear int) Guess { return parseWith(name, cats, maxYear, "", "") }
+
+// parseWith 认一个名字。lib 是要存到哪种库，force 是定好的类型，都可以空着。
+func parseWith(name string, cats []int, maxYear int, lib, force Kind) Guess {
 	r := release{}
 	name = r.cutExt(strings.TrimSpace(name))
 	r.line = newLine(name, maxYear)
 	r.split(r.ads())
 	r.numberTitle()
 	r.resolve()
+
+	cat := category(cats)
+	if force == "" && !r.filmed() && !filed(cats) || force.Book() {
+		b := newBook(name, maxYear)
+		k, unsure, own := force, false, true
+		if force == "" {
+			if !r.open() || !lib.Book() {
+				lib = ""
+			}
+			k, unsure, own = b.kind(cats, r.file, lib)
+		}
+		switch {
+		case k == Other && !unsure && !shelved(cats) && r.other():
+			force = Other // 影视的规则本来就认得出的，名字照它的取
+		case k != "" && own:
+			return b.guess(name, k, unsure, r.file)
+		case k == Other:
+			force = Other
+		}
+	}
 
 	g := Guess{Titles: []string{}, Pack: r.pack, Loose: r.loose, Ext: r.ext}
 	year, yearAt := r.year()
@@ -144,7 +206,7 @@ func parse(name string, cats []int, maxYear int) Guess {
 		}
 	}
 	r.quality(&g)
-	r.kind(&g, category(cats))
+	r.kind(&g, cat, force)
 
 	if r.season >= 0 {
 		g.Season = &r.season
@@ -185,6 +247,7 @@ func (r *release) cutExt(s string) string {
 		}
 		s = strings.TrimSpace(s[:i])
 		if ext != "torrent" {
+			r.file = ext
 			break
 		}
 	}
@@ -752,8 +815,36 @@ func (r *release) quality(g *Guess) {
 	}
 }
 
-// kind 定类型，从上往下先中的算。
-func (r *release) kind(g *Guess, cat Kind) {
+// filmed 报告名字里有没有影视的硬证据：清晰度、编码、片源、视频扩展名、S01E02。
+// 语言、“高清”、webrip 不算，漫画和小说的资源名里也常写。
+func (r *release) filmed() bool {
+	found := r.vid
+	r.each(func(_ *seg, m *mark) {
+		found = found || m.kind == mSE || m.kind == mTag && m.tag.class == cVideo && !m.tag.weak && !m.tag.soft
+	})
+	return found
+}
+
+// open 报告能不能照“保存到哪种库”来定类型：名字里没有说它是影视、音乐或者软件。
+func (r *release) open() bool {
+	ok := find(r.f, movieWords) < 0 && find(r.f, musicWords) < 0 && find(r.f, classWords) < 0
+	r.each(func(_ *seg, m *mark) {
+		if m.kind != mTag {
+			return
+		}
+		switch m.tag.class {
+		case cMovie, cSeries, cAudio, cSoft:
+			ok = false
+		case cGenre: // “动漫”“国漫”也用在漫画上
+			w := string(r.f[m.at:m.end])
+			ok = ok && (w == "动漫" || w == "動漫" || w == "国漫" || w == "國漫" || w == "日漫" || w == "国产" || w == "國產")
+		}
+	})
+	return ok
+}
+
+// kind 定类型，从上往下先中的算。force 是已经定好的类型。
+func (r *release) kind(g *Guess, cat, force Kind) {
 	var video, audio, soft, coll, collSure, movie, maybe bool
 	book := r.book
 	var hint Kind
@@ -827,6 +918,10 @@ func (r *release) kind(g *Guess, cat Kind) {
 			g.doubt(DoubtKind)
 		}
 	}
+	if force != "" {
+		g.Kind = force
+		g.Doubts = slices.DeleteFunc(g.Doubts, func(s string) bool { return s == DoubtKind })
+	}
 	switch {
 	case g.Kind == Movie:
 		// 上面算作电影的，季和集都不作数
@@ -844,4 +939,48 @@ func (r *release) half() bool {
 	found := false
 	r.each(func(_ *seg, m *mark) { found = found || m.kind == mHalf || m.kind == mIssue || m.kind == mDate })
 	return found
+}
+
+// guess 按书读一个名字。k 是漫画、小说；是“其他”时卷和话不填，unsure 是多半是书、类型留给人选。
+func (b *book) guess(name string, k Kind, unsure bool, ext string) Guess {
+	g := Guess{Kind: k, Titles: []string{}}
+	if bookExt[ext] || otherExt[ext] {
+		g.Ext = ext
+	}
+	b.read(&g, k)
+	if k == Other {
+		g.setUnit(Unit{})
+		g.Pack, g.Doubts = false, slices.DeleteFunc(g.Doubts, func(s string) bool { return s == DoubtSeason || s == DoubtEpisode })
+	}
+	if unsure {
+		g.doubt(DoubtKind)
+	}
+	if len(g.Titles) == 0 {
+		if t := Clean(name); Key(t) != "" {
+			g.Titles = append(g.Titles, t)
+			g.doubt(DoubtTitle)
+		}
+	}
+	return g
+}
+
+// setUnit 把第几卷第几话写进季和集。带小数的卷号（少见）不写，由文件自己的名字定。
+func (g *Guess) setUnit(u Unit) {
+	g.Season, g.SeasonTo, g.Episode, g.EpisodeTo, g.Point = nil, nil, nil, nil, 0
+	put := func(s Span, from, to **int) {
+		*from = new(int(s.From) / 10)
+		if s.To > s.From {
+			*to = new(int(s.To) / 10)
+		}
+	}
+	if u.Vol.OK && u.Vol.From%10 == 0 && u.Vol.To%10 == 0 {
+		put(u.Vol, &g.Season, &g.SeasonTo)
+	}
+	switch {
+	case !u.Ch.OK:
+	case u.Ch.From%10 == 0 && u.Ch.To%10 == 0:
+		put(u.Ch, &g.Episode, &g.EpisodeTo)
+	case u.Ch.From == u.Ch.To:
+		g.Episode, g.Point = new(int(u.Ch.From)/10), int(u.Ch.From)%10
+	}
 }

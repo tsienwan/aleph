@@ -66,7 +66,7 @@ func show(g Guess) string {
 	case g.Loose:
 		ep = "散" + ep
 	}
-	kind := map[Kind]string{Movie: "电影", Series: "剧集", Other: "其他"}[g.Kind]
+	kind := map[Kind]string{Movie: "电影", Series: "剧集", Comic: "漫画", Novel: "小说", Other: "其他"}[g.Kind]
 	return strings.Join([]string{titles, q(year, DoubtYear), q(numbers(g.Season, g.SeasonTo), DoubtSeason), q(ep, DoubtEpisode), q(kind, DoubtKind), q(g.Quality, DoubtQuality)}, " | ")
 }
 

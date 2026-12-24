@@ -266,6 +266,9 @@ func seeds(f *testing.F) {
 	for _, r := range table(f, "episodes.txt") {
 		f.Add(r[0])
 	}
+	for _, r := range table(f, "books.txt") {
+		f.Add(r[0])
+	}
 	for _, s := range []string{"", "\xff", "CON", "^", "雾\u202e港", "第零季", "S99E9999", "第一百一十一集", "[05][06][07]", "《》", "www.www.com", "1x02x03", "[0-10000TV]", "Con." + strings.Repeat("\"", 40), strings.Repeat("[", 500)} {
 		f.Add(s)
 	}
@@ -275,9 +278,32 @@ func seeds(f *testing.F) {
 func FuzzParse(f *testing.F) {
 	seeds(f)
 	f.Fuzz(func(t *testing.T, name string) {
-		g := parse(name, nil, 2027)
-		if len(g.Titles) > maxTitles || g.Kind != Movie && g.Kind != Series && g.Kind != Other {
+		for _, kind := range []Kind{"", Comic, Novel, Movie, Series, Other} {
+			fuzzOne(t, name, kind)
+		}
+		ReadFolder(name)
+		SplitSeason(name)
+		if title, author := SplitAuthor(name); author != "" && Author(author) != author {
+			t.Fatalf("%q：作者整理两次变了：%q %q", name, title, author)
+		}
+		for _, alone := range []byte{0, 'v', 'c'} {
+			u, ok := ReadUnit(name, alone, "群星渡口")
+			if s := UnitName("群", u); ok != (s != "群") || valid(s) != nil || u.Vol.To < u.Vol.From || u.Ch.To < u.Ch.From {
+				t.Fatalf("%q：%v %v %q", name, u, ok, s)
+			}
+		}
+	})
+}
+
+func fuzzOne(t *testing.T, name string, kind Kind) {
+	t.Helper()
+	{
+		g := parseWith(name, nil, 2027, "", kind)
+		if len(g.Titles) > maxTitles || kind != "" && g.Kind != kind && !(kind.Book() && g.Kind == Other) {
 			t.Fatalf("%q：%+v", name, g)
+		}
+		if a := g.Author; a != "" && (valid(a) != nil || len(a) > maxAuthor || Author(a) != a) {
+			t.Fatalf("%q：作者 %q", name, a)
 		}
 		for _, s := range g.Titles {
 			if Key(s) == "" {
@@ -287,7 +313,7 @@ func FuzzParse(f *testing.F) {
 		if g.Year != 0 && (g.Year < 1900 || g.Year > 2027) {
 			t.Fatalf("%q：年份 %d", name, g.Year)
 		}
-		if g.Season != nil && *g.Season > maxSeason || g.SeasonTo != nil && *g.SeasonTo > maxSeason {
+		if !g.Kind.Book() && (g.Season != nil && *g.Season > maxSeason || g.SeasonTo != nil && *g.SeasonTo > maxSeason) {
 			t.Fatalf("%q：季太大：%s", name, show(g))
 		}
 		for _, n := range []*int{g.Season, g.SeasonTo, g.Episode, g.EpisodeTo} {
@@ -307,12 +333,10 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("%q：%q 有 %d 字节", name, l.Text, len(l.Text))
 			}
 		}
-		if again := parse(name, nil, 2027); show(again) != show(g) {
+		if again := parseWith(name, nil, 2027, "", kind); show(again) != show(g) || showBook(again) != showBook(g) {
 			t.Fatalf("%q：两次认的不一样", name)
 		}
-		ReadFolder(name)
-		SplitSeason(name)
-	})
+	}
 }
 
 func FuzzClean(f *testing.F) {

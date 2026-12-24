@@ -21,6 +21,7 @@ const (
 type tag struct {
 	class class
 	weak  bool // 片名里也常见的词：旁边挨着别的标记才算
+	soft  bool // cVideo：漫画、小说的资源名里也常写，不能拿来证明是影视
 	res   int  // 清晰度的高度
 }
 
@@ -37,7 +38,8 @@ func init() {
 	add(tag{class: cVideo, res: 4320}, "8k")
 	add(tag{class: cVideo, res: 1440}, "2k", "qhd")
 	add(tag{class: cVideo, res: 1080}, "fhd")
-	add(tag{class: cVideo}, "webrip", "webdl", "bluray", "bdrip", "brrip", "bdremux", "bdmv", "bdiso", "remux", "dvdrip", "dvdscr", "dvdiso",
+	add(tag{class: cVideo, soft: true}, "webrip")
+	add(tag{class: cVideo}, "webdl", "bluray", "bdrip", "brrip", "bdremux", "bdmv", "bdiso", "remux", "dvdrip", "dvdscr", "dvdiso",
 		"dvd", "dvd5", "dvd9", "hddvd", "hdtv", "hdtvrip", "tvrip", "pdtv", "hdrip", "hdcam", "camrip", "hdts", "hdtc", "x264", "x265", "h264", "h265",
 		"hevc", "avc", "av1", "vp9", "xvid", "divx", "hdr", "hdr10", "hdr10plus", "hdr10p", "dovi", "hlg", "10bit", "8bit", "12bit", "hi10p", "hi10",
 		"ma10p", "vfr", "webhd", "hdma", "ddp", "eac3", "truehd", "atmos")
@@ -133,10 +135,13 @@ func init() {
 			cjkTags[r[0]] = list
 		}
 	}
-	add(mTag, tag{class: cVideo}, "蓝光", "藍光", "蓝光版", "原盘", "原盤", "高清", "高清版", "超清", "全高清", "标清", "杜比视界", "杜比全景声", "杜比", "高码", "高码率", "高码版", "帧", "臻彩",
-		"中字", "双字", "雙字", "字幕", "双语字幕", "中文字幕", "中英字幕", "中英双字", "中英双字幕", "中英雙字", "官方中字", "官方", "内嵌", "內嵌", "内封", "內封", "外挂", "外掛", "特效", "无水印", "無水印", "无字幕", "無字幕", "无字")
-	add(mTag, tag{class: cVideo}, "国语", "國語", "粤语", "粵語", "国粤", "国英", "英国", "国日", "中英", "日英", "双语", "雙語", "双音", "双音轨", "多音轨", "音轨", "英语", "日语", "韩语", "法语", "德语", "泰语", "台配", "中配", "国配", "普通话",
-		"简体", "簡體", "繁体", "繁體", "简中", "繁中", "简繁", "簡繁", "简日", "簡日", "繁日", "简英", "繁英", "中日", "日文", "中文", "英文", "国语版", "粤语版", "國語版", "粵語版", "国语配音", "配音")
+	add(mTag, tag{class: cVideo}, "蓝光", "藍光", "蓝光版", "原盘", "原盤", "全高清", "标清", "杜比视界", "杜比全景声", "杜比", "高码", "高码率", "高码版", "帧", "臻彩",
+		"双语字幕", "中文字幕", "中英字幕", "中英双字", "中英双字幕", "中英雙字", "官方中字", "内嵌", "內嵌", "内封", "內封", "外挂", "外掛")
+	add(mTag, tag{class: cVideo, soft: true}, "高清", "高清版", "超清", "中字", "双字", "雙字", "字幕", "官方", "特效", "无水印", "無水印", "无字幕", "無字幕", "无字")
+	add(mTag, tag{class: cVideo}, "国语", "國語", "粤语", "粵語", "国粤", "国英", "国日", "双音", "双音轨", "多音轨", "音轨", "台配", "中配", "国配", "普通话",
+		"国语版", "粤语版", "國語版", "粵語版", "国语配音", "配音")
+	add(mTag, tag{class: cVideo, soft: true}, "英国", "中英", "日英", "双语", "雙語", "英语", "日语", "韩语", "法语", "德语", "泰语",
+		"简体", "簡體", "繁体", "繁體", "简中", "繁中", "简繁", "簡繁", "简日", "簡日", "繁日", "简英", "繁英", "中日", "日文", "中文", "英文")
 	add(mTag, tag{class: cEdition}, "导演剪辑版", "導演剪輯版", "导演版", "加长版", "加長版", "未删减", "未删减版", "未刪減版", "未刪減", "无删减", "无删减版", "無刪減", "無刪減版", "完整版", "修复版", "修復版", "终极版", "終極版", "重映版", "院线版", "上下集",
 		"正式版", "抢先版", "未分级版", "未分级", "纪念版", "珍藏版", "收藏版", "典藏版", "胶片版", "删减版", "修复")
 	add(mTag, tag{class: cMovie}, "电影", "電影", "影片", "国产电影", "动画电影", "美国电影", "韩国电影", "日本电影", "香港电影", "剧情片", "动作片", "喜剧片", "爱情片", "科幻片", "悬疑片", "恐怖片", "惊悚片", "战争片", "犯罪片", "奇幻片")
@@ -144,7 +149,7 @@ func init() {
 		"ドラマ", "金曜ドラマ", "土曜ドラマ", "水曜ドラマ", "日曜劇場", "連続ドラマ")
 	add(mTag, tag{class: cGenre}, "纪录片", "紀錄片", "大型纪录片", "动漫", "動漫", "动画", "動畫", "动画片", "番剧", "番劇", "国漫", "國漫", "日漫", "新番", "央视", "央視", "国家地理", "国家地理频道")
 	add(mTag, tag{class: cGenre}, "国产", "國產", "纪录电影")
-	add(mTag, tag{class: cNoise}, "版", "完", "终", "終", "先导片", "加更", "加更版", "纯享版", "会员版", "招募", "招募翻译", "检索用", "搜索用", "连载", "連載", "连载中", "更新中")
+	add(mTag, tag{class: cNoise}, "版", "完", "终", "終", "先导片", "加更", "加更版", "纯享版", "会员版", "招募", "招募翻译", "检索用", "搜索用", "漫画改", "漫画改编", "漫改", "小说改编", "连载", "連載", "连载中", "更新中")
 	add(mDone, tag{}, "完结", "完結", "已完结", "已完結", "大结局", "大結局", "全剧终", "全剧", "全劇")
 	add(mCollection, tag{}, "合集", "合辑", "合輯", "全系列", "系列", "系列合集")
 	add(mCollection, tag{weak: true}, "上下部") // 也可能是一部片的上下两截
@@ -188,7 +193,7 @@ var tailWords = map[string]bool{"zero": true, "one": true, "two": true, "returns
 // 视频文件的扩展名；别的认得的扩展名也从名字里去掉，但不说明是影视。
 var (
 	videoExt = map[string]bool{"mkv": true, "mp4": true, "avi": true, "ts": true, "m2ts": true, "mov": true, "wmv": true, "rmvb": true, "rm": true, "flv": true, "webm": true, "m4v": true, "mpg": true, "mpeg": true, "vob": true}
-	bookExt  = map[string]bool{"pdf": true, "epub": true, "mobi": true, "azw3": true, "txt": true, "cbz": true, "cbr": true, "docx": true, "mp3": true, "m4a": true, "m4b": true, "ape": true, "wav": true}
+	bookExt  = map[string]bool{"pdf": true, "epub": true, "mobi": true, "azw3": true, "azw": true, "fb2": true, "txt": true, "cbz": true, "cbr": true, "cb7": true, "docx": true, "mp3": true, "m4a": true, "m4b": true, "ape": true, "wav": true}
 	otherExt = map[string]bool{"iso": true, "zip": true, "rar": true, "7z": true, "exe": true, "dmg": true, "apk": true, "flac": true, "torrent": true, "srt": true, "ass": true, "ssa": true, "sup": true, "vtt": true, "nfo": true, "sub": true, "idx": true, "mka": true, "cue": true, "jpg": true, "png": true, "webp": true}
 )
 

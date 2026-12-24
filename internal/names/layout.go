@@ -11,15 +11,19 @@ import (
 func thisYear() int { return time.Now().Year() }
 
 // Target 是定下来的存法：识别的结果，或者在弹窗里改过的。季和集是 nil 说明按文件自己的名字来。
+// 漫画、小说的季是卷，集是话；只写了第几卷到第几卷的，是一整套。
 type Target struct {
 	Kind      Kind
 	Title     string
+	Author    string // 漫画、小说的作者
 	Year      int
 	Season    *int
 	SeasonTo  *int // 多季包
 	Episode   *int // 单集
 	EpisodeTo *int // 双集
+	Point     int  // 话数的小数：第 7.5 话是 Episode 7、Point 5
 	Loose     bool // 只归到一个文件夹，文件保持原名
+	Unsure    bool // 漫画、小说：写着数字，但不知道是卷是话，或者是第几卷还是一共几卷
 	Ext       string
 }
 
@@ -34,6 +38,12 @@ func (g Guess) Target() Target {
 	}
 	if t.Kind != Other && Clean(t.Title) == "" {
 		t.Kind = Other
+	}
+	if t.Kind.Book() {
+		t.Author, t.Year = g.Author, 0
+		t.Season, t.SeasonTo, t.Episode, t.EpisodeTo, t.Point = g.Season, g.SeasonTo, g.Episode, g.EpisodeTo, g.Point
+		t.Unsure = g.Doubt(DoubtSeason) || g.Doubt(DoubtEpisode)
+		return t
 	}
 	if t.Kind != Series {
 		return t
@@ -78,15 +88,57 @@ func EpisodeName(title string, season, from, to int) string {
 
 // Folder 是要建的文件夹。“其他”不建文件夹，返回空字符串。
 func (t Target) Folder() string {
-	if t.Kind == Other {
+	switch {
+	case t.Kind == Other:
 		return ""
+	case t.Kind.Book():
+		return WorkFolder(t.Title, t.Author)
 	}
 	return Folder(t.Title, t.Year)
 }
 
-// File 是按下“下载”前就能定下来的文件名，不带扩展名：电影，或者知道季的单集。别的返回空字符串。
+// unit 是一本漫画、小说写着的卷和话。
+func (t Target) unit() (u Unit) {
+	span := func(from, to *int) (s Span) {
+		if from == nil {
+			return s
+		}
+		s = One(*from)
+		if to != nil && *to > *from {
+			s.To = Num(*to * 10)
+		}
+		return s
+	}
+	u.Vol, u.Ch = span(t.Season, t.SeasonTo), span(t.Episode, t.EpisodeTo)
+	if u.Ch.OK && u.Ch.From == u.Ch.To && t.Point > 0 && t.Point < 10 {
+		u.Ch.From += Num(t.Point)
+		u.Ch.To = u.Ch.From
+	}
+	return u
+}
+
+// bookFile 是漫画、小说里能定下来的那一个文件名。
+func (t Target) bookFile() string {
+	u := t.unit()
+	several := u.Vol.To > u.Vol.From || t.Kind == Comic && u.Ch.To > u.Ch.From
+	switch {
+	case Clean(t.Title) == "" || t.Loose:
+		return ""
+	case several && t.Ext == "":
+		return "" // 一整套：一卷一个文件
+	case u.Vol.OK || u.Ch.OK:
+		return UnitName(t.Title, u)
+	case t.Kind == Novel && !t.Unsure:
+		return t.Folder() // 整本
+	}
+	return ""
+}
+
+// File 是按下“下载”前就能定下来的文件名，不带扩展名：电影，知道季的单集，单独的一卷、一话，整本的小说。别的返回空字符串。
 func (t Target) File() string {
 	switch {
+	case t.Kind.Book():
+		return t.bookFile()
 	case t.Kind == Movie:
 		return Folder(t.Title, t.Year)
 	case t.Kind == Series && !t.Loose && t.Season != nil && t.SeasonTo == nil && t.Episode != nil && Clean(t.Title) != "":
@@ -104,7 +156,7 @@ const (
 	RestNone   = ""       // 名字都定了
 	RestRaw    = "raw"    // 原样存进去，不另建文件夹
 	RestKeep   = "keep"   // 文件都保持原来的名字
-	RestUnread = "unread" // 认不出第几集的，保持原来的名字
+	RestUnread = "unread" // 认不出第几集（第几卷第几话）的，保持原来的名字
 )
 
 // Rest 说明那几行没有写到的文件会怎样。
@@ -145,6 +197,8 @@ func (t Target) Lines(folder string) []Line {
 		return s
 	}
 	switch {
+	case t.Kind.Book():
+		return append(out, t.bookLines(name)...)
 	case t.Kind == Movie:
 		return append(out, Line{1, name(t.File()), false})
 	case t.Loose || t.Season == nil:
@@ -161,6 +215,44 @@ func (t Target) Lines(folder string) []Line {
 			out = append(out, Line{1, "…", false})
 		}
 		season(*t.SeasonTo)
+	}
+	return out
+}
+
+// bookLines 是漫画、小说文件夹里面的那几行：都放在最外层。
+func (t Target) bookLines(name func(string) string) (out []Line) {
+	if f := t.File(); f != "" {
+		return []Line{{1, name(f), false}}
+	}
+	u := t.unit()
+	if t.Loose || !u.Vol.OK && !u.Ch.OK {
+		return nil
+	}
+	some := func(vol, ch Span) {
+		first, second := Unit{vol, ch}, Unit{vol, ch}
+		step := func(s *Span, by Num) {
+			if s.OK {
+				s.From += by
+				s.To = s.From
+			}
+		}
+		step(&first.Vol, 0)
+		step(&first.Ch, 0)
+		if second = first; ch.OK {
+			step(&second.Ch, 10)
+		} else {
+			step(&second.Vol, 10)
+		}
+		out = append(out, Line{1, UnitName(t.Title, first) + "、" + UnitName(t.Title, second) + " …", false})
+	}
+	switch {
+	case u.Vol.To == u.Vol.From: // 单独一卷里的几话，或者只有话
+		some(u.Vol, u.Ch)
+	default:
+		some(u.Vol, Span{})
+		if u.Ch.OK {
+			some(Span{}, u.Ch) // Vol.1-5 + Ch.21-25：后面几话还没成卷
+		}
 	}
 	return out
 }

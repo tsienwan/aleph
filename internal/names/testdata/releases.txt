@@ -264,7 +264,8 @@ The.Long.Sea.Road.Series.2.2of6.1080p | → The Long Sea Road | | 2 | 2 | 剧集
 Fog.Office.2021.v5.2.x64 | → Fog Office | 2021 | | | 其他 |
 雾港原声带 FLAC 2021 | → 雾港原声带 | 2021 | | | 其他 |
 雾港原声带 FLAC 2021 | 3000,3040 → 雾港原声带 | 2021 | | | 其他 |
-纸鸢物语 漫画 第01-10话 | → 纸鸢物语 | | | 整包 1-10 | 其他 |
+# 漫画和小说现在有自己的类型（books.txt）：这一条，和下面写着 epub、txt 的两条，从“其他”改成了漫画、小说
+纸鸢物语 漫画 第01-10话 | → 纸鸢物语 | | | 整包 1-10 | 漫画 |
 雾港夜读 有声书 全100集 mp3 | → 雾港夜读 | | | 整包 1-100 | 其他 |
 雾港摄影入门教程 全40集 | → 雾港摄影入门教程 | | | 整包 1-40 | 其他 |
 Fog Harbor Remastered | 4050 → Fog Harbor Remastered | | | | 其他 |
@@ -372,7 +373,7 @@ Fog.Harbor.Deluxe.Edition.v1.0.3-REPACK | → Fog Harbor Deluxe Edition v1.0.3-R
 Fog Harbor (2021) [FLAC 24bit] | → Fog Harbor | 2021 | | | 电影 |
 雾港夜读 第05章 mp3 | → 雾港夜读 第05章 | | | | 其他 |
 雾港全集 txt | → 雾港 | | | 整包 | 其他 |
-雾港来信（全三册）epub | → 雾港来信 | | | | 其他 |
+雾港来信（全三册）epub | → 雾港来信 | | 1-3 | 整包 | 小说 |
 ferry.of.stars.105.hdtv | → ferry of stars 105; ferry of stars ? | | | ? | 电影? |
 [05] 群星渡口 | → 群星渡口 | | | 5 | 剧集 |
 01. 群星渡口 | → 群星渡口; 01 群星渡口 ? | | | | 其他? |
@@ -701,7 +702,7 @@ Port d'Étoiles S01E05 VF | → Port d'Étoiles | | 1 | 5 | 剧集 |
 雾港来信.7z | → 雾港来信 | | | | 其他? |
 雾港精选歌曲100首 mp3 | → 雾港精选歌曲100首 | | | | 其他 |
 雾港来信 有声小说 第05集 | → 雾港来信 | | | 5 | 其他 |
-雾港来信（全本）txt | → 雾港来信 | | | | 其他 |
+雾港来信（全本）txt | → 雾港来信 | | | | 小说 |
 Fog Harbor v2.1.0 macOS | → Fog Harbor v2.1.0 macOS | | | | 其他? |
 Fog Harbor Build 12345 | → Fog Harbor Build 12345 | | | | 其他? |
 FogHarbor-1.2.3-setup.exe | → FogHarbor-1.2.3-setup | | | | 其他? |
