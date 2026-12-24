@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { AgentKind, HoAgent, HoChat, HoModels, ModelPick, Peer } from "../../api";
+import type { AgentKind, HoAgent, HoChat, HoModels, HoSwitch, ModelPick, Peer } from "../../api";
 
 // 会话页里只算不画的部分；构建时用 scripts/hochat-check.ts 检查。
 
@@ -36,6 +36,27 @@ export const isBusy = (c: HoChat | null) => !!c?.turns.some((x) => x.replies.som
 export function outcome(c: HoChat): "done" | "failed" | "stopped" {
   const all = c.turns.at(-1)?.replies.map((r) => stateKind(r.state)) ?? [];
   return all.includes("bad") ? "failed" : all.length > 0 && all.every((x) => x === "ok") ? "done" : "stopped";
+}
+
+const k = (s: string) => s; // 标出要翻译的键，显示的地方再翻
+// swapKey 是换过备用模型时写在回答下面的一行：这条不是选定的模型答的，和那个模型为什么没用上。
+// 没答成的（备用的也不行，或者半路停了）不能说是它答的；为什么没成，上面的原因里有。
+export function swapKey({ why }: HoSwitch, answered: boolean): string {
+  if (!answered) return k("{from} 没用上，换成备用模型 {model} 也没答成。");
+  switch (why) {
+    case "limit":
+      return k("{from} 限流或额度用完了，这条由备用模型 {model} 回答。");
+    case "busy":
+      return k("{from} 那边出错或太忙，这条由备用模型 {model} 回答。");
+    case "login":
+      return k("{from} 的登录或 API Key 用不了，这条由备用模型 {model} 回答。");
+    case "missing":
+      return k("服务商说没有 {from} 这个模型，这条由备用模型 {model} 回答。");
+    case "net":
+      return k("连不上 {from}，这条由备用模型 {model} 回答。");
+    default:
+      return k("{from} 没用上，这条由备用模型 {model} 回答。");
+  }
 }
 
 // timed 给还在答的写上是从什么时候开始的，按这台设备的钟：从收到这一刻往回推。

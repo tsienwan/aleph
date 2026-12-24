@@ -1,5 +1,5 @@
 // 会话页里那些纯函数的检查：构建时用 Node 直接跑。
-import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind, timed } from "../src/pages/agent/hochat.ts";
+import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind, swapKey, timed } from "../src/pages/agent/hochat.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -25,6 +25,8 @@ const far = (elapsed: number, since?: number) => ({ id: "c", turns: [{ replies: 
 const sinceOf = (c: ReturnType<typeof timed>) => c.turns[0].replies[0].since;
 eq("从收到时往回推，只往早改", [sinceOf(timed(far(3000), null, 10_000)), sinceOf(timed(far(3000), far(0, 6000), 10_000)), sinceOf(timed(far(3000), far(0, 8000), 10_000))], [7000, 6000, 7000]);
 eq("还没开始、已经答完的不算", [timed(far(0), null, 1).turns[0].replies[0].since ?? null, timed(chat({ s: ["ok"] }), null, 1).turns[0].replies[0].since ?? null], [null, null]);
+const swap = (why: string | undefined, answered: boolean) => swapKey({ from: "a", model: "b", why }, answered);
+eq("换了备用模型：答成了才说是它答的", [swap("limit", true), swap("新的", true), swap("limit", false), swap(undefined, false)], ["{from} 限流或额度用完了，这条由备用模型 {model} 回答。", "{from} 没用上，这条由备用模型 {model} 回答。", "{from} 没用上，换成备用模型 {model} 也没答成。", "{from} 没用上，换成备用模型 {model} 也没答成。"]);
 eq("后面还有会自己接着发的", [{ queue: [1] }, { queue: [1], held: "failed" }, { queue: [] }, {}].map((x) => moving(x as never)), [true, false, false, false]);
 eq("一分钟以后放慢", [0, 59_999, 60_000].map(pollDelay), [2500, 2500, 5000]);
 

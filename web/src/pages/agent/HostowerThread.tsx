@@ -2,9 +2,9 @@ import { CalendarClock, ExternalLink, PencilLine, ShieldAlert, Shuffle } from "l
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { get } from "../../api";
-import type { HoAgent, HoChat, HoReply, HoSwitch, HoTurn, Made, Peer } from "../../api";
+import type { HoAgent, HoChat, HoReply, HoTurn, Made, Peer } from "../../api";
 import { t } from "../../i18n";
-import { hostName, isBusy, isOpen, moving, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
+import { hostName, isBusy, isOpen, moving, peerKey, peerQuery, samePeer, stateKind, swapKey } from "./hochat";
 import { MadeFiles } from "./Made";
 import { Bubbles, Fail, Live, Under, UserMsg } from "./Messages";
 import { Ticker } from "./Ticker";
@@ -38,25 +38,6 @@ function stateText(state: string): string {
       return t("找不到这次的记录了");
     default:
       return t("没有做成（{state}）", { state });
-  }
-}
-
-// swapText 说清这条不是选定的模型答的，和那个模型为什么没用上。
-function swapText({ from, model, why }: HoSwitch): string {
-  const v = { from, model };
-  switch (why) {
-    case "limit":
-      return t("{from} 限流或额度用完了，这条由备用模型 {model} 回答。", v);
-    case "busy":
-      return t("{from} 那边出错或太忙，这条由备用模型 {model} 回答。", v);
-    case "login":
-      return t("{from} 的登录或 API Key 用不了，这条由备用模型 {model} 回答。", v);
-    case "missing":
-      return t("服务商说没有 {from} 这个模型，这条由备用模型 {model} 回答。", v);
-    case "net":
-      return t("连不上 {from}，这条由备用模型 {model} 回答。", v);
-    default:
-      return t("{from} 没用上，这条由备用模型 {model} 回答。", v);
   }
 }
 
@@ -134,7 +115,7 @@ function Reply({ chat, peers, turn, r, agents, group, onRetry }: { chat: HoChat;
       {r.switch && !isOpen(r.state) && (
         <p className="reply-swap" data-nofind>
           <Shuffle size={13} aria-hidden />
-          <span>{swapText(r.switch)}</span>
+          <span>{t(swapKey(r.switch, kind === "ok"), { from: r.switch.from, model: r.switch.model })}</span>
         </p>
       )}
       {kind === "ok" && r.text && !isOpen(r.state) && <Under text={r.text} took={r.elapsed} />}
