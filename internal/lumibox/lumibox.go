@@ -85,6 +85,8 @@ type TokenInfo struct {
 	} `json:"user"`
 	Paths    []string `json:"paths"`
 	ReadOnly bool     `json:"read_only"`
+	// RenameInside 不是 0 时，批量改名能连文件夹里面的一起改（见 Rename.Inside），旧版的 Lumibox 没有这一项。
+	RenameInside int `json:"rename_inside"`
 }
 
 // Entry 是目录里的一项。Mtime 是修改时间的 Unix 秒数，不知道时是 0。
@@ -287,6 +289,23 @@ func (c *Client) Rename(ctx context.Context, file, name string) error {
 	return c.postJSON(ctx, "/api/v1/fs/rename", map[string]string{"path": file, "name": name}, nil)
 }
 
+// Rename 是批量改名里的一对。From 是文件夹时，Inside 是它里面跟着一起改的：From 是相对这个文件夹的路径，To 是新名字，还在原来那一层。
+// 一对要么全改好，要么和没动过一样；对象存储上改名等于复制，合在一起只复制一遍。
+type Rename struct {
+	From   string   `json:"from"`
+	To     string   `json:"to"`
+	Inside []Rename `json:"inside,omitempty"`
+}
+
+// BatchRename 让 Lumibox 在后台把 dir 里的这些改名，返回任务编号。某一对没改成时接着改后面的，结果看任务的 Failures 和目录里实际的名字。
+func (c *Client) BatchRename(ctx context.Context, dir string, pairs []Rename) (int64, error) {
+	var out struct {
+		Task int64 `json:"task"`
+	}
+	err := c.postJSON(ctx, "/api/v1/fs/batch-rename", map[string]any{"dir": dir, "pairs": pairs}, &out)
+	return out.Task, err
+}
+
 // Remove 删除一个文件或整个文件夹。进不进回收站由那个网盘决定。
 func (c *Client) Remove(ctx context.Context, file string) error {
 	var out struct {
@@ -380,6 +399,21 @@ type Task struct {
 	Error      string `json:"error"`
 	CreatedAt  int64  `json:"created_at"`
 	FinishedAt int64  `json:"finished_at"`
+	// Failures 是没做成的那几项，只有单独查一个任务时才有
+	Failures []Failure `json:"failures,omitempty"`
+}
+
+// Failure 是一个任务里没做成的一项。
+type Failure struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
+}
+
+// Task 查一个任务。
+func (c *Client) Task(ctx context.Context, id int64) (Task, error) {
+	var t Task
+	err := c.getJSON(ctx, "/api/v1/tasks/"+strconv.FormatInt(id, 10), nil, &t)
+	return t, err
 }
 
 // Tasks 列出这个令牌的用户自己的任务，新的在前。

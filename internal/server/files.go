@@ -354,6 +354,9 @@ func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 	if name != path.Base(p) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
+		if !a.canRename(ctx, w, c, p) {
+			return
+		}
 		if err := c.Rename(ctx, p, name); err != nil {
 			fail(w, err)
 			return

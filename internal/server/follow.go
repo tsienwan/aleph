@@ -84,8 +84,8 @@ func (a *lb) follow(ctx context.Context) {
 	for _, r := range list {
 		keep[r] = true
 		t, err := a.lookup(ctx, r.Kind, r.Dir, r.Name)
-		if err != nil || !t.e.IsDir {
-			continue // 单个文件不会多出一集
+		if err != nil || !t.e.IsDir || a.renaming(t.full) {
+			continue // 单个文件不会多出一集；正在改名的可能新旧两份都在，改完再看
 		}
 		parts, err := a.parts(ctx, t)
 		if err != nil {

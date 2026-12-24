@@ -146,6 +146,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/inbox", ib.handle)
 	api.HandleFunc("POST /api/v1/inbox/read", ib.read)
 	o.loop(a.followLoop)
+	o.loop(a.renameLoop)
 
 	// 推送通知，见 push.go。
 	pu := newPusher(o, ib)
@@ -167,6 +168,9 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/media", a.media)
 	api.HandleFunc("GET /api/v1/cover", a.cover)
 	api.HandleFunc("GET /api/v1/item", a.item)
+	// 给一部作品改名，连里面的文件和旁边的一起，见 titlerename.go。
+	api.HandleFunc("POST /api/v1/title/rename", a.titleRename)
+	api.HandleFunc("GET /api/v1/title/rename/{id}", a.titleRenameState)
 	api.HandleFunc("GET /api/v1/pages", a.pages)
 	api.HandleFunc("GET /api/v1/page", a.page)
 	api.HandleFunc("GET /api/v1/stream", a.stream)
