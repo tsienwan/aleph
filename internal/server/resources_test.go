@@ -173,3 +173,22 @@ func TestResourcesTorznab(t *testing.T) {
 		t.Fatalf("下载：%s，Lumibox 收到 %s", s, got())
 	}
 }
+
+// Lumibox 清空任务以后编号从头来：后来粘贴的链接用了同一个编号，不能顶着以前那个的名字，也不算 Agent 加的。
+func TestTaskIDReused(t *testing.T) {
+	e := newAgentEnv(t, "")
+	e.seed(1)
+	e.tool("save_resource", map[string]any{"id": e.find("片子")[0]})
+	e.mu.Lock()
+	e.tasks = nil
+	e.mu.Unlock()
+	if s := e.do("POST", "/api/v1/offline", `{"urls":["magnet:?xt=urn:btih:bb&dn=mine"],"dst":"/私人"}`).Body.String(); !strings.Contains(s, "[100]") {
+		t.Fatalf("应该是同一个编号：%s", s)
+	}
+	if s, _ := e.tool("list_downloads", nil); !strings.Contains(s, "还没有你交出去的下载") {
+		t.Errorf("Agent 看到了你自己加的：%s", s)
+	}
+	if s := e.do("GET", "/api/v1/offline", "").Body.String(); strings.Contains(s, `"agent"`) || strings.Contains(s, "片子") {
+		t.Errorf("下载任务页认错了：%s", s)
+	}
+}

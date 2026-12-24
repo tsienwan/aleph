@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -146,6 +147,11 @@ func (a *lb) offline(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, err)
 		return
+	}
+	if a.news != nil {
+		if err := a.news.NameTasks(ids, "", false); err != nil {
+			log.Printf("记下载任务的名字：%v", err)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": ids})
 }

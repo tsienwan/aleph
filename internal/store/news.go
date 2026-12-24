@@ -269,13 +269,16 @@ func (n *News) DownloadsSeen() int64 {
 	return n.s.DownloadsSeen
 }
 
-// NameTasks 记下这几个刚交出去的下载任务叫什么，是不是 Agent 交的。
+// NameTasks 记下这几个刚交出去的下载任务叫什么（空着是没有名字），是不是 Agent 交的。
+// 没有名字的也要来说一声：Lumibox 清空任务以后编号从头来，以前那个的名字和记号不能留给它。
 func (n *News) NameTasks(ids []int64, name string, agent bool) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, id := range ids {
 		k := strconv.FormatInt(id, 10)
-		n.s.Names[k] = name
+		if n.s.Names[k] = name; name == "" {
+			delete(n.s.Names, k)
+		}
 		if delete(n.s.Agent, k); agent {
 			n.s.Agent[k] = time.Now().Unix()
 		}
