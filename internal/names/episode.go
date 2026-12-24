@@ -14,8 +14,21 @@ func Episode(file string, titles ...string) (season *int, from, to int, ok bool)
 	return episode(file, titles, thisYear()+1)
 }
 
-func episode(file string, titles []string, maxYear int) (season *int, from, to int, ok bool) {
+// EpisodeTail 和 Episode 一样，再给出集数后面还写着什么（不带扩展名）：“S01E07 - 2160p.mkv”是“ - 2160p”。
+func EpisodeTail(file string, titles ...string) (season *int, from, to int, tail string, ok bool) {
 	r := release{}
+	season, from, to, ok = r.episodeIn(file, titles, thisYear()+1)
+	if ok {
+		tail = strings.ReplaceAll(string(r.o[r.after:]), "\x00", "")
+	}
+	return season, from, to, tail, ok
+}
+
+func episode(file string, titles []string, maxYear int) (season *int, from, to int, ok bool) {
+	return new(release{}).episodeIn(file, titles, maxYear)
+}
+
+func (r *release) episodeIn(file string, titles []string, maxYear int) (season *int, from, to int, ok bool) {
 	r.line = newLine(r.cutExt(strings.TrimSpace(file)), maxYear)
 	for _, t := range titles {
 		if r.mask(t) {
@@ -31,6 +44,11 @@ func episode(file string, titles []string, maxYear int) (season *int, from, to i
 		season = &r.season
 	}
 	if r.episode >= 0 && !r.pack {
+		r.each(func(_ *seg, m *mark) {
+			if r.after == 0 && (m.kind == mSE || m.kind == mEp) && m.b == r.episodeTo {
+				r.after = m.end
+			}
+		})
 		return season, r.episode, r.episodeTo, true
 	}
 	if r.episode >= 0 || r.episodeQ && !r.counted() {
@@ -123,7 +141,7 @@ func (r *release) counted() bool {
 // lone 找去掉标记以后剩下的唯一一处一到三位的数字。
 func (r *release) lone() (n int, ok bool) {
 	count := 0
-	take := func(v int) { n = v; count++ }
+	take := func(v, end int) { n, r.after = v, end; count++ }
 	for i := range r.segs {
 		s := &r.segs[i]
 		k := 0
@@ -133,7 +151,7 @@ func (r *release) lone() (n int, ok bool) {
 			}
 			if k < len(s.marks) && p >= s.marks[k].at {
 				if m := s.marks[k]; m.kind == mCount || m.kind == mEpMaybe {
-					take(m.a)
+					take(m.a, m.end)
 				}
 				p = s.marks[k].end
 				continue
@@ -160,7 +178,7 @@ func (r *release) lone() (n int, ok bool) {
 			case e-p > 3 || point:
 				return 0, false
 			default:
-				take(v)
+				take(v, end)
 			}
 			p = max(end, e)
 		}

@@ -671,7 +671,7 @@ func partTitle(name, id string) string {
 		return seriesTitle(name, sib, !videoExt[ext] && !novelExt[ext] && !comicExt[ext])
 	}
 	if dir, _ := splitPart(id); dir != "" {
-		return episodeTitle(id)
+		return episodeTitle(name, id)
 	}
 	stem, _ := splitExt(id)
 	return stem

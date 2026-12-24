@@ -154,6 +154,7 @@ type facts struct {
 	series             bool // 有剧集的写法
 	seasonQ, episodeQ  bool // 说不准
 	doneOnly           bool // 只写了“完结”
+	after              int  // 认文件名时：集数到哪里结束
 }
 
 func parse(name string, cats []int, maxYear int) Guess { return parseWith(name, cats, maxYear, "", "") }

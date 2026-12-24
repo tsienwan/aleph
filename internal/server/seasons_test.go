@@ -15,13 +15,14 @@ import (
 	"testing"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/names"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
 func TestSeasonDir(t *testing.T) {
 	for name, want := range map[string]int{"Season 1": 1, "Season 01": 1, "season 12": 12, "S01": 1, "s2": 2, "第一季": 1, "第1季": 1, "第 十二 季": 12, "Specials": 0, "Season 00": 0,
 		"Other": -1, "Subs": -1, "Season": -1, "第二季 花絮": -1, "S": -1, "Season 1 Extras": -1, "群星渡口 第二季": -1, "..": -1, "": -1} {
-		n, ok := seasonDir(name)
+		n, ok := names.ReadSeasonFolder(name)
 		if ok != (want >= 0) || ok && n != want {
 			t.Errorf("%q：%d %v，应该是 %d", name, n, ok, want)
 		}
@@ -44,9 +45,11 @@ func TestEpisodeOf(t *testing.T) {
 		"S01E01-E02": {1, 1, 2}, "S01E01E02": {1, 1, 2}, "S01E01-02": {1, 1, 2}, "S01E01-1080p": {1, 1, 1}, "群星渡口 S00E01": {0, 1, 1}, "群星渡口 S01E07 - 2160p": {1, 7, 7},
 		"第十二集": {-1, 12, 12}, "群星渡口 第二季 第05集": {2, 5, 5}, "第１２话": {-1, 12, 12}, "EP05": {-1, 5, 5}, "群星渡口 E05": {-1, 5, 5},
 		"[某组][纸鸢物语][05v2][1080P]": {-1, 5, 5}, "[某组][纸鸢物语][12 END]": {-1, 12, 12}, "[某组] 纸鸢物语 - 05 [1080p]": {-1, 5, 5}, "[某组] 纸鸢物语 - 1085": {-1, 1085, 1085}, "05": {-1, 5, 5},
-		"07.5": no, "第07.5集": no, "纸鸢物语 - 07.5": no, "[1080p]": no, "1920x1080": no, "[2021]": no, "群星渡口 花絮": no, "S01E01 S01E02": no, "群星渡口2": no,
+		"07.5": no, "第07.5集": no, "纸鸢物语 - 07.5": no, "[1080p]": no, "1920x1080": no, "[2021]": no, "群星渡口 花絮": no,
+		// 和下载时起名字的规则一样：连着的两集是双集；文件夹是“群星渡口”时，“群星渡口2”是第 2 集
+		"S01E01 S01E02": {1, 1, 2}, "群星渡口2": {-1, 2, 2}, "群星渡口 01-12": no, "群星渡口 番外 01": no, "群星渡口 2023": no,
 	} {
-		e, _, ok := episodeOf(stem)
+		e, _, ok := episodeOf("群星渡口 (2023)", stem+".mkv")
 		if ok != (want != no) || ok && e != want {
 			t.Errorf("%q：%+v %v，应该是 %+v", stem, e, ok, want)
 		}

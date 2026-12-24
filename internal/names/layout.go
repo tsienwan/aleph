@@ -271,6 +271,25 @@ func SplitSeason(title string) (base string, season *int) {
 	return title, nil
 }
 
+// ReadSeasonFolder 认出季文件夹：Season 1、Season 01、S01、第一季、Specials（第 0 季）。整个名字都得是，“第二季 花絮”不算。
+func ReadSeasonFolder(name string) (n int, ok bool) {
+	if strings.EqualFold(name, "Specials") {
+		return 0, true
+	}
+	l := newLine(name, 0)
+	s := scanner{line: l, b: len(l.f)}
+	if s.at(0) == 's' { // 片名里写 S01 要有旁证，整个文件夹名就是它时不用
+		if v, e, c := s.number(1); c > 0 && e == len(l.f) {
+			return v, v <= maxSeason
+		}
+	}
+	ms := l.scan(0, len(l.f), false)
+	if len(ms) != 1 || ms[0].kind != mSeason || ms[0].a != ms[0].b || ms[0].at != 0 || ms[0].end != len(l.f) {
+		return 0, false
+	}
+	return ms[0].a, true
+}
+
 // ReadFolder 读一个已有的文件夹名：“群星渡口 (2023)”“群星渡口 第二季”“群星渡口 全集”。
 // 标准名的片名原样取出，不再当资源名去认。
 func ReadFolder(name string) (title string, year int, season *int) {

@@ -136,7 +136,8 @@ func renamePlan(t target, title, year, was string, siblings []lumibox.Entry, ins
 	// 旧文件夹名里没写年份时，里面的集也不加：标准的集名是“片名 S01E02.mkv”，电影才是“片名 (年份).mkv”
 	episode := func(dir, file string) bool {
 		stem, _ := splitExt(file)
-		_, _, ok := episodeOf(stem)
+		_, _, ok := episodeOf(t.e.Name, file)
+		ok = ok && stem != t.e.Name // 片名自己带数字的，“群星渡口2”不是第 2 集
 		return t.kind == "video" && (ok || dir != "") && !yearTailRe.MatchString(t.e.Name)
 	}
 	dirs := []string{}
@@ -373,7 +374,7 @@ func (a *lb) insideOf(ctx context.Context, t target) (map[string][]lumibox.Entry
 	}
 	out := map[string][]lumibox.Entry{"": top}
 	for _, e := range top {
-		if _, ok := seasonDir(e.Name); ok && e.IsDir && t.kind == "video" {
+		if _, ok := names.ReadSeasonFolder(e.Name); ok && e.IsDir && t.kind == "video" {
 			if out[e.Name], err = a.list(ctx, t.c, path.Join(t.full, e.Name)); err != nil {
 				return nil, err
 			}
