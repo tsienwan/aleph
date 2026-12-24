@@ -237,6 +237,11 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
     };
   }, [flush]);
 
+  // 没批准、没做成的说明在表单最上面，存的时候多半已经往下滑了
+  useEffect(() => {
+    if (stuck) box.current?.closest(".sheet-body")?.scrollTo({ top: 0 });
+  }, [bot, stuck]);
+
   const set = (x: Partial<BotNow>) => form && setForm({ ...form, ...x });
   const reset = () => {
     setForm(was);
