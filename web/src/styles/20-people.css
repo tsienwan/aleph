@@ -2285,9 +2285,23 @@ button.steps-line {
     align-content: stretch;
   }
 
+  /* 它在右边一栏的最下面，下面没有东西会跳，不用留三行 */
+  .be-back {
+    min-height: 0;
+  }
+
   .be-who > .field:last-child {
     display: flex;
     flex-direction: column;
+  }
+
+  /* 这里的名字和介绍只有半栏宽：名字放不下时露省略号，介绍很长时露五行多，不把设定挤到下面去 */
+  .be .field input {
+    text-overflow: ellipsis;
+  }
+
+  .be .field .nb-line {
+    max-height: 144px;
   }
 
   /* 设定占满左边剩下的高度，写得再长也在框里滚 */
