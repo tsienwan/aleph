@@ -17,13 +17,18 @@ import (
 // Known 是每部作品上次看到有哪几集，和现在的一比就知道多了什么。
 
 // newsMigrations 和设置的 migrations 一样：只在末尾追加。
-var newsMigrations = []func(raw map[string]any){}
+var newsMigrations = []func(raw map[string]any){
+	// 1 → 2：加上哪些下载任务是 Agent 交出去的。
+	func(raw map[string]any) { raw["agent"] = map[string]any{} },
+}
 
 var newsVersion = len(newsMigrations) + 1
 
 const (
 	newsKeep  = 14 * 24 * time.Hour // 一条更新最多留多久
-	newsNames = 200                 // 最多记多少个下载任务的名字
+	newsNames = 200                 // 最多记多少个下载任务的名字，Agent 交出去的也最多记这么多个
+	// newsDrift 是认 Agent 交出去的任务时，两边的时间最多差多少：Lumibox 清掉旧任务以后编号可能重用，不能只看编号
+	newsDrift = 10 * time.Minute
 )
 
 // Update 是一部作品有了更新。N 是多了几集，Part 是最后那一集的编号，PartTitle 是它的标题。
@@ -46,6 +51,8 @@ type newsState struct {
 	DownloadsSeen int64 `json:"downloads_seen"`
 	// Names 是从资源搜索里加的下载任务叫什么（Lumibox 那边只有一串磁力链）
 	Names map[string]string `json:"names"`
+	// Agent 是 Agent 交出去的下载任务，和各是什么时候交的
+	Agent map[string]int64 `json:"agent"`
 	// Gone 是点过“知道了”的铃铛条目和什么时候点的
 	Gone map[string]int64 `json:"gone,omitempty"`
 }
@@ -79,6 +86,9 @@ func (s *newsState) fill() {
 	}
 	if s.Names == nil {
 		s.Names = map[string]string{}
+	}
+	if s.Agent == nil {
+		s.Agent = map[string]int64{}
 	}
 }
 
@@ -258,25 +268,51 @@ func (n *News) DownloadsSeen() int64 {
 	return n.s.DownloadsSeen
 }
 
-// NameTasks 记下这几个下载任务叫什么。
-func (n *News) NameTasks(ids []int64, name string) error {
+// NameTasks 记下这几个刚交出去的下载任务叫什么，是不是 Agent 交的。
+func (n *News) NameTasks(ids []int64, name string, agent bool) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, id := range ids {
-		n.s.Names[strconv.FormatInt(id, 10)] = name
-	}
-	if len(n.s.Names) > newsNames {
-		keys := []int64{}
-		for k := range n.s.Names {
-			id, _ := strconv.ParseInt(k, 10, 64)
-			keys = append(keys, id)
-		}
-		slices.Sort(keys)
-		for _, id := range keys[:len(keys)-newsNames] {
-			delete(n.s.Names, strconv.FormatInt(id, 10))
+		k := strconv.FormatInt(id, 10)
+		n.s.Names[k] = name
+		if delete(n.s.Agent, k); agent {
+			n.s.Agent[k] = time.Now().Unix()
 		}
 	}
+	keepNewest(n.s.Names)
+	keepNewest(n.s.Agent)
 	return n.save()
+}
+
+// keepNewest 按任务编号只留最新的 newsNames 个。
+func keepNewest[T any](m map[string]T) {
+	if len(m) <= newsNames {
+		return
+	}
+	keys := []int64{}
+	for k := range m {
+		id, _ := strconv.ParseInt(k, 10, 64)
+		keys = append(keys, id)
+	}
+	slices.Sort(keys)
+	for _, id := range keys[:len(keys)-newsNames] {
+		delete(m, strconv.FormatInt(id, 10))
+	}
+}
+
+// FromAgent 报告这个下载任务是不是 Agent 交出去的；created 是 Lumibox 说它什么时候建的。
+func (n *News) FromAgent(id, created int64) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	at, ok := n.s.Agent[strconv.FormatInt(id, 10)]
+	return ok && max(at-created, created-at) <= int64(newsDrift/time.Second)
+}
+
+// AgentTasks 是 Agent 交出去的下载任务，和各是什么时候交的。
+func (n *News) AgentTasks() map[string]int64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return maps.Clone(n.s.Agent)
 }
 
 // TaskName 返回一个下载任务记下的名字，没有时是空的。

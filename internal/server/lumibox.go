@@ -159,8 +159,14 @@ func (a *lb) list(ctx context.Context, c *lumibox.Client, dir string) ([]lumibox
 
 // fail 把访问 Lumibox 的失败写成响应。
 func fail(w http.ResponseWriter, err error) {
+	code, msg := lumiErr(err)
+	writeErr(w, http.StatusBadGateway, code, msg)
+}
+
+// lumiErr 是访问 Lumibox 的失败对应的错误代码和说明。
+func lumiErr(err error) (code, msg string) {
 	var le *lumibox.Error
-	msg, code := err.Error(), "lumibox_unreachable"
+	code, msg = "lumibox_unreachable", err.Error()
 	if errors.As(err, &le) {
 		code = "lumibox_error"
 		switch {
@@ -180,7 +186,7 @@ func fail(w http.ResponseWriter, err error) {
 			msg = "Lumibox：" + le.Message
 		}
 	}
-	writeErr(w, http.StatusBadGateway, code, msg)
+	return code, msg
 }
 
 func writeErr(w http.ResponseWriter, status int, code, msg string) {

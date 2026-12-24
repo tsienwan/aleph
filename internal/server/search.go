@@ -164,11 +164,15 @@ func (a *lb) downloads(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	out := []lumibox.Task{}
+	type row struct {
+		lumibox.Task
+		Agent bool `json:"agent,omitempty"` // 是 Agent 加的
+	}
+	out := []row{}
 	for _, t := range ts {
 		if t.Kind == "offline" {
 			t.Title = a.taskTitle(t)
-			out = append(out, t)
+			out = append(out, row{t, a.byAgent(t)})
 		}
 	}
 	// Lumibox 按编号递增给出；新的放前面，最多给 100 条。

@@ -68,7 +68,7 @@ func TestBundlePush(t *testing.T) {
 	}
 }
 
-// TestResetLogin：重置登录以后，以前登录过的设备进不来，也不再收到通知；别的设置不动。
+// TestResetLogin：重置登录以后，以前登录过的设备进不来，也不再收到通知，让 Agent 找资源的密钥作废；别的设置不动。
 func TestResetLogin(t *testing.T) {
 	st, err := Open(t.TempDir(), "test-only-passphrase")
 	if err != nil {
@@ -76,13 +76,14 @@ func TestResetLogin(t *testing.T) {
 	}
 	st.Update(func(s *State) {
 		s.Lumibox.URL = "https://files.example.com"
+		s.AgentRes = AgentRes{Hash: "bb", Dirs: []string{"/a"}}
 		s.Auth = Auth{Password: "x", Sessions: []Session{{ID: "s", Hash: "aa", Expires: 1 << 40}}}
 		s.Push = Push{Events: []string{"agent"}, Subs: []PushSub{{ID: "a", Session: "s"}}}
 	})
 	if err := st.ResetLogin(); err != nil {
 		t.Fatal(err)
 	}
-	if s := st.Get(); s.Auth.Password != "" || len(s.Auth.Sessions) != 0 || len(s.Push.Subs) != 0 || len(s.Push.Events) != 1 || s.Lumibox.URL == "" {
+	if s := st.Get(); s.Auth.Password != "" || len(s.Auth.Sessions) != 0 || len(s.Push.Subs) != 0 || len(s.Push.Events) != 1 || s.Lumibox.URL == "" || s.AgentRes.Hash != "" || len(s.AgentRes.Dirs) != 1 {
 		t.Fatalf("重置得不对：%+v", s)
 	}
 }

@@ -202,6 +202,11 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("DELETE /api/v1/settings/indexer", au.fresh(rs.disconnect))
 	api.HandleFunc("GET /api/v1/resources", rs.search)
 	api.HandleFunc("POST /api/v1/resources/{id}/download", rs.download)
+	ar := newAgentRes(rs)
+	api.HandleFunc("POST /api/v1/settings/indexer/agent", au.fresh(ar.open))
+	api.HandleFunc("PUT /api/v1/settings/indexer/agent", au.fresh(ar.setDirs))
+	api.HandleFunc("DELETE /api/v1/settings/indexer/agent", au.fresh(ar.close))
+	mux.Handle("/agent-resources", ar.serve()) // 给 Agent 找资源、存进网盘：只认单独的密钥（见 mcp.go、agentres.go）
 	api.HandleFunc("GET /api/v1/files", a.files)
 	api.HandleFunc("GET /api/v1/files/thumb", a.fileThumb)
 	api.HandleFunc("GET /api/v1/files/download", a.download)

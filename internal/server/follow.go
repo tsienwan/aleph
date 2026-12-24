@@ -148,3 +148,8 @@ func (a *lb) taskTitle(t lumibox.Task) string {
 	}
 	return s
 }
+
+// byAgent 报告一个下载任务是不是 Agent 交出去的。
+func (a *lb) byAgent(t lumibox.Task) bool {
+	return a.news != nil && a.news.FromAgent(t.ID, t.CreatedAt)
+}

@@ -137,6 +137,8 @@ var migrations = []func(raw map[string]any){
 			delete(h, "mcp_token")
 		}
 	},
+	// 23 → 24：加上让 Agent 找资源的密钥和它可以存到的目录；默认关着。
+	func(raw map[string]any) { raw["agent_res"] = map[string]any{} },
 }
 
 var formatVersion = len(migrations) + 1
@@ -420,8 +422,9 @@ type State struct {
 	Meta      MetaConf        `json:"meta"`
 	Bookmarks []Bookmark      `json:"bookmarks"` // 新加的在前
 	Push      Push            `json:"push"`
-	Indexer   Indexer         `json:"indexer"` // 找外部资源用的索引
-	Weather   Weather         `json:"weather"` // 小葵看哪里的天气
+	Indexer   Indexer         `json:"indexer"`   // 找外部资源用的索引
+	AgentRes  AgentRes        `json:"agent_res"` // 让 Agent 找资源、存进网盘
+	Weather   Weather         `json:"weather"`   // 小葵看哪里的天气
 	Update    Upgrade         `json:"update"`
 	Tweaks    []Tweak         `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
 	Alerts    Alerts          `json:"alerts"` // 主机告警
@@ -570,6 +573,7 @@ func clone(s State) State {
 	s.Push.Events = slices.Clone(s.Push.Events)
 	s.Push.Subs = slices.Clone(s.Push.Subs)
 	s.Providers = maps.Clone(s.Providers)
+	s.AgentRes.Dirs = slices.Clone(s.AgentRes.Dirs)
 	s.Lumibox.Scopes = slices.Clone(s.Lumibox.Scopes)
 	s.Lumibox.Libraries = Libraries{slices.Clone(s.Lumibox.Libraries.Video), slices.Clone(s.Lumibox.Libraries.Comic), slices.Clone(s.Lumibox.Libraries.Novel)}
 	return s
@@ -657,10 +661,10 @@ func renamer(dir, old, name string) func(at, item, part *string) {
 	}
 }
 
-// ResetLogin 清掉登录用的一切，回到首次设置（启动参数 -reset-login）。通知也不再发给以前的设备：
+// ResetLogin 清掉登录用的一切，回到首次设置（启动参数 -reset-login）。通知也不再发给以前的设备，让 Agent 找资源的密钥也作废：
 // 会这样从头来过的，多半是怀疑有别人进来过。
 func (s *Store) ResetLogin() error {
-	return s.Update(func(st *State) { st.Auth, st.Push.Subs = Auth{}, nil })
+	return s.Update(func(st *State) { st.Auth, st.Push.Subs, st.AgentRes.Hash = Auth{}, nil, "" })
 }
 
 // CheckSession 报告有没有哈希为 hash、在 now（Unix 秒）时还没过期的会话，有的话一并给出它最近一次使用的时间。
@@ -695,9 +699,14 @@ func (s *Store) Lumibox() Lumibox {
 	return s.s.Lumibox
 }
 
-// SetLumibox 保存到 Lumibox 的连接设置。
+// SetLumibox 保存到 Lumibox 的连接设置。换了一个 Lumibox（或断开）时，让 Agent 存到哪些目录是照原来那个选的，一起关掉。
 func (s *Store) SetLumibox(lb Lumibox) error {
-	return s.Update(func(st *State) { st.Lumibox = lb })
+	return s.Update(func(st *State) {
+		if st.Lumibox.URL != lb.URL {
+			st.AgentRes = AgentRes{}
+		}
+		st.Lumibox = lb
+	})
 }
 
 // Hostower 返回到 Hostower 的连接设置。
@@ -835,6 +844,21 @@ func (s *Store) Recall() Recall {
 
 func (s *Store) SetRecall(v Recall) error {
 	return s.Update(func(st *State) { st.Recall = v })
+}
+
+// AgentRes 是让 Agent 找资源、存进网盘的设置：密钥只存它的 SHA-256，空着就是关着；Dirs 是它可以存到的目录，nil 是还没选过。
+type AgentRes struct {
+	Hash    string   `json:"hash"`
+	Created int64    `json:"created"`
+	Dirs    []string `json:"dirs"`
+}
+
+func (s *Store) AgentRes() AgentRes {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v := s.s.AgentRes
+	v.Dirs = slices.Clone(v.Dirs)
+	return v
 }
 
 // save 把设置写到盘上（见 writeAtomic），断电也不会留下半个文件。

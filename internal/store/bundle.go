@@ -113,7 +113,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	js("manifest.json", manifest{Format: bundleFormat, App: app, At: now.Unix()})
 	st := d.Store.Get()
 	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
-	st.Auth, st.Recall = Auth{}, Recall{}
+	st.Auth, st.Recall, st.AgentRes = Auth{}, Recall{}, AgentRes{}
 	st.Push = Push{Events: st.Push.Events}
 	st.Backup = CloudBackup{Dir: st.Backup.Dir, Password: st.Backup.Password}
 	js("config.json", st)
@@ -272,14 +272,17 @@ func (d Data) Check(p *Packed) error {
 	return nil
 }
 
-// Restore 把现在的数据换成备份里的。登录方式、会话、登录记录、收通知的设备和让 Agent 查记忆的密钥保持现在的：
+// Restore 把现在的数据换成备份里的。登录方式、会话、登录记录、收通知的设备和给 Agent 用的两把密钥（查记忆、找资源）保持现在的：
 // 备份之后关掉的密钥、退出的设备，不能因为恢复又生效。
 func (d Data) Restore(p *Packed) error {
 	locked := d.Store.HostsDisabled()
 	if err := d.Store.Update(func(st *State) {
 		was := *st
 		*st = clone(p.config)
-		st.Auth, st.Recall = was.Auth, was.Recall
+		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
+		if st.Indexer.URL == "" || st.Lumibox.URL != was.Lumibox.URL { // 没有资源搜索了，或者目录是照另一个 Lumibox 选的
+			st.AgentRes = AgentRes{}
+		}
 		st.Push.Key, st.Push.Subs = was.Push.Key, was.Push.Subs
 		if locked { // 部署时禁用了主机：备份里的 Hostower 令牌不带进来
 			st.Hosts, st.Hostower = was.Hosts, was.Hostower

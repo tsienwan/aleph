@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestRoundTrip 存一次再重新打开：令牌加密落盘、读回来是原文，写盘不留下临时文件。
@@ -161,5 +162,41 @@ func TestMigrateHosts(t *testing.T) {
 		if s.Get().Hosts != want {
 			t.Errorf("%s：应该是 %v", conf, want)
 		}
+	}
+}
+
+// 让 Agent 找资源：升级以后默认关着、还没选过目录；以前的更新记录照样在，没有哪个下载算是 Agent 交的，之后交的重新打开还认得。
+func TestMigrateAgentResources(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"version":23,"indexer":{"url":"https://prowlarr.example.com","key":"","kind":"prowlarr"}}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "news.json"), []byte(`{"version":1,"known":{},"updates":[],"downloads_seen":5,"names":{"7":"片子"}}`), 0o600)
+	s, err := Open(dir, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := s.AgentRes(); v.Hash != "" || v.Dirs != nil || s.Get().Indexer.URL == "" {
+		t.Fatalf("升级后不对：%+v", v)
+	}
+	n, err := OpenNews(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	if n.TaskName(7) != "片子" || n.DownloadsSeen() != 5 || n.FromAgent(7, now) {
+		t.Fatal("以前的记录不对")
+	}
+	ids := []int64{}
+	for id := range int64(newsNames + 5) {
+		ids = append(ids, id)
+	}
+	if err := n.NameTasks(ids, "它交的", true); err != nil {
+		t.Fatal(err)
+	}
+	n.NameTasks([]int64{50}, "你交的", false) // 编号重用了
+	if n, err = OpenNews(dir); err != nil {
+		t.Fatal(err)
+	}
+	if n.FromAgent(4, now) || !n.FromAgent(newsNames+4, now) || n.FromAgent(50, now) || n.FromAgent(60, now-3600) || len(n.AgentTasks()) != newsNames-1 {
+		t.Fatalf("只留最新的，编号重用了不算：%d", len(n.AgentTasks()))
 	}
 }
