@@ -5,6 +5,7 @@ import { decodeText, humanSize, pageURL } from "../files";
 import { t } from "../i18n";
 import { AudioClip } from "./AudioClip";
 import { openDialog } from "./dialog";
+import { useInkMiddle } from "./ink";
 import { Clip } from "./VideoControls";
 
 // Viewer 占满屏幕显示一个文件：Files 页里 Lumibox 的文件和聊天里 Agent 交来的文件都用它。
@@ -55,6 +56,8 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
   const [bad, setBad] = useState(""); // 放不了的音频、视频
   const [net, setNet] = useState(false); // 网页：让不让它加载别的网站上的东西
   const box = useRef<HTMLDialogElement>(null);
+  const name = useRef<HTMLSpanElement>(null);
+  useInkMiddle(name, file.name);
   const tab = kind === "pdf" || kind === "html"; // 能在新标签页里打开
   const save = [t("下载"), file.size > 0 && humanSize(file.size)].filter(Boolean).join(" · ");
 
@@ -101,7 +104,7 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
           </button>
         </div>
         <strong className="preview-part preview-name">
-          <span>{file.name}</span>
+          <span ref={name}>{file.name}</span>
         </strong>
         <div className="preview-part">
           {tab && (
