@@ -34,7 +34,7 @@ func (c *recall) lookup(in mcpCall) (string, bool) {
 		Query string `json:"query"`
 	}
 	if json.Unmarshal(in.args, &q) != nil {
-		return "参数不对：query 要是一段文字。", false
+		return "参数不对：query 要是一段文字。", true
 	}
 	text := c.book.Lookup(clean(q.Query, 200))
 	if text == "" {

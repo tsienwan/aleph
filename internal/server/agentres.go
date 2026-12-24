@@ -99,19 +99,19 @@ func (s *agentRes) find(c mcpCall) (string, bool) {
 		Query string `json:"query"`
 	}
 	if json.Unmarshal(c.args, &in) != nil {
-		return "参数不对：query 要是一段文字。", false
+		return "参数不对：query 要是一段文字。", true
 	}
 	q := strings.TrimSpace(in.Query)
 	switch {
 	case q == "" || utf8.RuneCountInString(q) > 100:
-		return "要给一个名字，不超过 100 个字。", false
+		return "要给一个名字，不超过 100 个字。", true
 	case linkish.MatchString(q):
-		return "只能按名字找，不收网址和磁力链。", false
+		return "只能按名字找，不收网址和磁力链。", true
 	}
 	items, err := s.rs.look(c.ctx, q, true)
 	switch {
 	case err == errNoIndexer:
-		return "还没有接资源搜索。请用户在 Aleph 的“" + agentResPath + "”里接上。", false
+		return "还没有接资源搜索。请用户在 Aleph 的“" + agentResPath + "”里接上。", true
 	case err != nil:
 		return "没有搜成：" + why(err), false
 	case len(items) == 0:
@@ -142,19 +142,19 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	d := json.NewDecoder(bytes.NewReader(c.args))
 	d.DisallowUnknownFields() // 塞了网址之类的要说清楚不收，不能当没看见
 	if d.Decode(&in) != nil {
-		return "参数不对：只收 find_resources 给的编号（id）和目录（folder），不收网址和磁力链。", false
+		return "参数不对：只收 find_resources 给的编号（id）和目录（folder），不收网址和磁力链。", true
 	}
 	dst, msg := pickDir(s.st.AgentRes().Dirs, in.Folder)
 	if msg != "" {
-		return msg, false
+		return msg, true
 	}
 	conf := s.st.Lumibox()
 	if conf.URL == "" {
-		return "还没有连接 Lumibox。请用户在 Aleph 的“" + agentLumiPath + "”里连上。", false
+		return "还没有连接 Lumibox。请用户在 Aleph 的“" + agentLumiPath + "”里连上。", true
 	}
 	f, msg := s.take(in.ID, time.Now())
 	if msg != "" {
-		return msg, false
+		return msg, true
 	}
 	done := false
 	defer func() {
@@ -172,17 +172,17 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	if _, err := cl.Dir(ctx, dst); err != nil {
 		var e *lumibox.Error
 		if errors.As(err, &e) && e.Status == http.StatusNotFound {
-			return "找不到 " + dst + "，可能改了名或者移走了。请用户在 Aleph 的“" + agentResPath + "”里重新选。", false
+			return "找不到 " + dst + "，可能改了名或者移走了。请用户在 Aleph 的“" + agentResPath + "”里重新选。", true
 		}
 		return "没有存成：" + why(err), false
 	}
 	magnet, torrent, err := f.fetch(ctx)
-	if err != nil {
-		return "没有存成：" + why(err), false
+	if err != nil { // 坏掉的种子很常见，换一条就是
+		return "没有存成：" + why(err), true
 	}
 	// 取种子可能要好一会儿，这期间可能关掉了、换了密钥、断开了资源搜索或者拿掉了这个目录
 	if !c.still() || !s.rs.valid(f, time.Now()) || !slices.Contains(s.st.AgentRes().Dirs, dst) {
-		return "设置刚刚改过，没有存。", false
+		return "设置刚刚改过，没有存。", true
 	}
 	var told atomic.Bool // 整个请求都发给 Lumibox 了
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(i httptrace.WroteRequestInfo) { told.Store(i.Err == nil) }})
@@ -259,7 +259,7 @@ var taskStates = map[string]string{"waiting": "排队中", "running": "下载中
 func (s *agentRes) list(c mcpCall) (string, bool) {
 	conf := s.st.Lumibox()
 	if conf.URL == "" {
-		return "还没有连接 Lumibox。请用户在 Aleph 的“" + agentLumiPath + "”里连上。", false
+		return "还没有连接 Lumibox。请用户在 Aleph 的“" + agentLumiPath + "”里连上。", true
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()

@@ -25,7 +25,9 @@ type mcp struct {
 type mcpTool struct {
 	name string
 	spec map[string]any
-	call func(mcpCall) (text string, ok bool) // 返回给 Agent 看的文字；ok 为 false 是没做成
+	// call 返回给 Agent 看的文字。ok 为 false 只用在真的坏了（连不上、没读到）：Hermes 连着碰到 3 次会把这个接口的工具全停一分钟。
+	// 不收、过期、到上限、要换个参数这些是正常的回答，文字里说清楚就行，ok 照样是 true。
+	call func(mcpCall) (text string, ok bool)
 }
 
 type mcpCall struct {

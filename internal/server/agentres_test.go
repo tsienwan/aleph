@@ -156,7 +156,7 @@ func (e *agentEnv) post(path, key, origin, body string) (int, string) {
 	return w.Code, w.Body.String()
 }
 
-// tool 用一个工具，返回给 Agent 看的文字和有没有做成。
+// tool 用一个工具，返回给 Agent 看的文字；ok 为 false 是按出错报的（见 mcpTool）。
 func (e *agentEnv) tool(name string, args map[string]any) (string, bool) {
 	e.t.Helper()
 	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
@@ -329,8 +329,8 @@ func TestAgentFind(t *testing.T) {
 		t.Fatalf("大小、做种数、来源、时间、名字：%s", lines[3])
 	}
 	for _, q := range []any{"", "magnet:?xt=urn:btih:aa", "看看 https://example.com/a.torrent", strings.Repeat("长", 101), 3} {
-		if s, ok := e.tool("find_resources", map[string]any{"query": q}); ok {
-			t.Errorf("%v 不该能搜：%s", q, s)
+		if s, ok := e.tool("find_resources", map[string]any{"query": q}); !ok || strings.Contains(s, "编号") {
+			t.Errorf("%v 不该能搜，也不算出错：%s", q, s)
 		}
 	}
 	e.seed(0)
@@ -348,20 +348,20 @@ func TestAgentSave(t *testing.T) {
 		return e.tool("save_resource", map[string]any{"id": id, "folder": folder})
 	}
 	for _, f := range []string{"", "电影", "/视频", "/", "/视频/电影/", "/视频/电影/../剧", "/视频/./剧", "/视频/剧/..", "../剧", "剧/", " 剧", "/视频/电影/新的", "\\视频\\剧", "/视频/剧\x00"} {
-		if s, ok := save(id[0], f); ok || !strings.Contains(s, "可以存到：/视频/电影、/另一个盘/电影、/视频/剧") {
+		if s, ok := save(id[0], f); !ok || !strings.Contains(s, "可以存到：/视频/电影、/另一个盘/电影、/视频/剧") {
 			t.Errorf("%q 不该能存，要列出可选的：%s", f, s)
 		}
 	}
 	for _, x := range []string{"", "magnet:?xt=urn:btih:aa", "https://example.com/a.torrent", "0123456789abcdef"} {
-		if s, ok := save(x, "剧"); ok || !strings.Contains(s, "没有这个编号") {
+		if s, ok := save(x, "剧"); !ok || !strings.Contains(s, "没有这个编号") {
 			t.Errorf("%q 不该能存：%s", x, s)
 		}
 	}
-	if s, ok := e.tool("save_resource", map[string]any{"id": id[0], "folder": "剧", "url": "magnet:?xt=urn:btih:aa"}); ok || !strings.Contains(s, "不收网址") {
+	if s, ok := e.tool("save_resource", map[string]any{"id": id[0], "folder": "剧", "url": "magnet:?xt=urn:btih:aa"}); !ok || !strings.Contains(s, "不收网址") {
 		t.Errorf("塞了链接的要说清楚不收：%s", s)
 	}
 	web := ids(t, e.do("GET", "/api/v1/resources?q=片子", "").Body.String())
-	if s, ok := save(web["片子 00"], "剧"); ok {
+	if s, _ := save(web["片子 00"], "剧"); !strings.Contains(s, "没有这个编号") {
 		t.Errorf("网页上搜到的编号不给 Agent 用：%s", s)
 	}
 	if s := e.do("POST", "/api/v1/resources/"+id[0]+"/download", `{"dst":"/别处"}`).Body.String(); !strings.Contains(s, "resource_gone") {
@@ -376,7 +376,7 @@ func TestAgentSave(t *testing.T) {
 	if s, ok := save(id[1], "/另一个盘/电影"); !ok || e.got[1] != "/另一个盘/电影 片子 01.torrent" {
 		t.Fatalf("按完整路径：%s，Lumibox 收到 %v", s, e.got)
 	}
-	if s, ok := save(id[0], "剧"); ok || !strings.Contains(s, "已经交过了") || e.sent() != 2 {
+	if s, ok := save(id[0], "剧"); !ok || !strings.Contains(s, "已经交过了") || e.sent() != 2 {
 		t.Fatalf("同一个编号不重复下：%s", s)
 	}
 	// 取种子的时候换了密钥：不能再交
@@ -406,6 +406,12 @@ func TestAgentSave(t *testing.T) {
 	if s, ok := e.tool("save_resource", map[string]any{"id": e.find("片子")[0]}); !ok || e.got[0] != "/视频/电影 片子 00.torrent" {
 		t.Fatalf("只有一个目录时可以不说：%s，Lumibox 收到 %v", s, e.got)
 	}
+	// 坏掉的种子很常见：说清楚换一条，不算出错，也不算次数
+	e.seed(1)
+	e.items[0]["downloadUrl"] = "BASE/none"
+	if s, ok := e.tool("save_resource", map[string]any{"id": e.find("片子")[0]}); !ok || !strings.Contains(s, "没有存成：来源没有给出种子文件，换一条试试") || e.sent() != 1 {
+		t.Fatalf("取不到种子：%s", s)
+	}
 	// 交到一半自己断开连接：照样交完、算一次，不能靠这个绕过上限
 	e.seed(1)
 	next := e.find("片子")[0]
@@ -414,7 +420,7 @@ func TestAgentSave(t *testing.T) {
 	r := httptest.NewRequest("POST", "/agent-resources", strings.NewReader(`{"id":1,"method":"tools/call","params":{"name":"save_resource","arguments":{"id":"`+next+`"}}}`)).WithContext(ctx)
 	r.Header.Set("Authorization", "Bearer "+e.key)
 	e.h.ServeHTTP(httptest.NewRecorder(), r)
-	if s, ok := e.tool("save_resource", map[string]any{"id": next}); ok || !strings.Contains(s, "已经交过了") || e.sent() != 2 {
+	if s, ok := e.tool("save_resource", map[string]any{"id": next}); !ok || !strings.Contains(s, "已经交过了") || e.sent() != 2 {
 		t.Fatalf("断开连接不影响算次数：%s，Lumibox 收到 %v", s, e.got)
 	}
 }
@@ -441,9 +447,9 @@ func TestAgentHourly(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 60 { // 每个编号同时点三次
 		wg.Go(func() {
-			s, done := save(id[i%20])
+			s, _ := save(id[i%20])
 			switch {
-			case done:
+			case strings.HasPrefix(s, "已经交给 Lumibox"):
 				ok.Add(1)
 			case strings.Contains(s, "一小时最多存 10 次"):
 				limited.Add(1)
@@ -458,7 +464,7 @@ func TestAgentHourly(t *testing.T) {
 	}
 	e.seed(1)
 	more := e.find("片子")[0]
-	if s, ok := save(more); ok || !regexp.MustCompile(`约 (59|60) 分钟后能再用`).MatchString(s) {
+	if s, ok := save(more); !ok || !regexp.MustCompile(`约 (59|60) 分钟后能再用`).MatchString(s) {
 		t.Fatalf("要说什么时候能再用：%s", s)
 	}
 	again := e.again()
@@ -613,7 +619,7 @@ func TestAgentDirMoved(t *testing.T) {
 		t.Fatalf("改了名照样能存：%s，Lumibox 收到 %v", s, e.got)
 	}
 	e.gone.Store("/剧", true)
-	if s, ok := e.tool("save_resource", map[string]any{"id": id[1], "folder": "剧"}); ok || !strings.Contains(s, "/剧") || !strings.Contains(s, "找不到") || e.sent() != 1 {
+	if s, ok := e.tool("save_resource", map[string]any{"id": id[1], "folder": "剧"}); !ok || !strings.Contains(s, "/剧") || !strings.Contains(s, "找不到") || e.sent() != 1 {
 		t.Fatalf("目录不在了要说清楚、不能存：%s", s)
 	}
 	e.gone.Delete("/剧")
@@ -629,7 +635,7 @@ func TestAgentSaveUnsure(t *testing.T) {
 	id := e.find("片子")
 	e.mute.Store(true)
 	for range 3 {
-		if s, ok := e.tool("save_resource", map[string]any{"id": id[0]}); ok || strings.Contains(s, "http") {
+		if s, _ := e.tool("save_resource", map[string]any{"id": id[0]}); strings.HasPrefix(s, "已经交给") || strings.Contains(s, "http") {
 			t.Fatalf("没有回话时不能说成了：%s", s)
 		}
 	}
@@ -667,7 +673,7 @@ func TestAgentHourlyStays(t *testing.T) {
 	}
 	over := func(when string) {
 		t.Helper()
-		if s, ok := e.tool("save_resource", map[string]any{"id": e.find("片子")[0]}); ok || !strings.Contains(s, "一小时最多存 10 次") || e.sent() != agentPerHour {
+		if s, ok := e.tool("save_resource", map[string]any{"id": e.find("片子")[0]}); !ok || !strings.Contains(s, "一小时最多存 10 次") || e.sent() != agentPerHour {
 			t.Fatalf("%s以后还是用完了的：%s", when, s)
 		}
 	}
