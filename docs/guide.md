@@ -147,6 +147,8 @@
 
 - 同名不同格式（`西遊記.epub` 和 `西遊記.txt`、`电影.mp4` 和 `电影.mkv`）：留浏览器能直接打开、信息更全的那个（视频 mp4 > m4v > webm > mov > mkv > 其他；小说 epub > md > txt；漫画 cbz > zip > 其他），详情页上写着有哪几种格式，点一下换过去。
 - 系列分开放：库里有 `Pepper&Carrot` 文件夹，旁边又有 `Pepper&Carrot 第07话 The Wish`、`Pepper&Carrot 第08话.cbz` 这样以它的名字开头、后面紧跟着集数（第几话、集、卷、回、章，EP、Vol、Ch、#、S01E02）的文件夹或文件，后者并进前者的目录里，按集数排在一起。只跟着数字的（`冰雪奇缘 2`）多半是续集，不合并；视频和小说只并文件，`深海 第二季` 这样的文件夹另算一部。
+- 分季的剧：视频文件夹里叫 `Season 1`、`Season 01`、`S01`、`第一季`、`Specials` 的子文件夹，里面的视频也算这部剧的集，标题写成 `S01E07`，按第几季第几集排，特别篇排在后面，认不出第几集的排在最后。别的子文件夹（`Other`、`Subs` 这些）不看，季文件夹里再往下的也不看。有一季读不到时整部剧都报错，不给少了几集的列表。
+- 同一集、同一部电影的几个版本：季文件夹里第几集一样的，还有名字只差一个清晰度的（`雾港来信 (2021).mkv` 和 `雾港来信 (2021) - 2160p.mp4`），列表里都有，看完一个就算看完这一集，接着放下一集时跳过别的版本，追更也不把它当成新的一集。
 
 并进去的那几项照样能直接打开，以前的进度、书签和链接都还在；“继续看”里算到合并后的那一项上，同一部只留最近看的一条。
 
@@ -165,7 +167,7 @@
 
 - `cmd/aleph`：程序入口。
 - `cmd/aleph-node`：装在有 Codex 的机器上的节点，逻辑在 `internal/node`。
-- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、排队和现在就说 `queue.go`、计时 `clock.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go` 和排队 `hostqueue.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，给 Agent 用的两个接口：查记忆 `recall.go`、找资源 `agentres.go`，它们共用的收发和认密钥 `mcp.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
+- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`、剧的季文件夹 `seasons.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、排队和现在就说 `queue.go`、计时 `clock.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go` 和排队 `hostqueue.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，给 Agent 用的两个接口：查记忆 `recall.go`、找资源 `agentres.go`，它们共用的收发和认密钥 `mcp.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
 - `internal/update`：检查新版本、下载、校验签名、换成新版本，启动不了就退回；`tools/relsign` 是发布时用的签名工具。
 - `internal/auth`：登录用的密码学（密码哈希、动态码、Passkey 的校验），只用标准库。
 - `internal/lumibox`、`internal/hostower`、`internal/hermes`、`internal/openclaw`、`internal/codex`：访问这几个服务（Codex 是访问节点）的客户端，令牌只放在请求头里，不跟随跳转。后四个共用 `internal/httpx` 的连接池：连接、握手、等响应头都有上限。

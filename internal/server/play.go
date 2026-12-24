@@ -21,7 +21,7 @@ import (
 )
 
 // 播放和阅读。所有接口都只认“库目录下的一个名字”（name）和它里面的“一部分”（part，一集或一话），
-// 两者都不能带路径分隔符；漫画的某一页必须出现在刚列出来的页面清单里。所以这些接口读不到库以外的东西。
+// 两者都不能带路径分隔符（只有季文件夹里的一集是“Season 01/文件名”，见 seasons.go）；漫画的某一页必须出现在刚列出来的页面清单里。所以这些接口读不到库以外的东西。
 
 const (
 	pagesTTL    = 10 * time.Minute
@@ -134,9 +134,11 @@ func (a *lb) find(ctx context.Context, c *lumibox.Client, dir, name string) (lum
 }
 
 // part 是一项里的一部分：一集、一话或者一卷。ID 为空表示这一项本身就是一个文件（或一个装着图片的文件夹）。
+// Same 是和前一项同一集、或者同一部电影的另一个版本：接着放下一集时要跳过。
 type part struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	Same  bool   `json:"same,omitempty"`
 }
 
 // parts 列出一项里能打开的部分。
@@ -170,6 +172,15 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 			loose = true
 		}
 	}
+	seasons := false
+	if t.kind == "video" {
+		list, err := a.seasonParts(ctx, t, inside)
+		if err != nil {
+			return nil, err
+		}
+		seasons = len(list) > 0
+		out = append(out, list...)
+	}
 	// 和这个文件夹并排放着、名字以它开头的“第几话”也算它的部分
 	if siblings, err := a.list(ctx, t.c, t.dir); err == nil {
 		out = append(out, seriesParts(t, siblings)...)
@@ -184,6 +195,12 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 		}
 		return naturalLess(out[i].ID, out[j].ID)
 	})
+	if seasons {
+		sortEpisodes(t.e.Name, out)
+	}
+	if t.kind == "video" {
+		markVersions(out)
+	}
 	if loose {
 		// 文件夹里直接放着图片：它本身就是一话。
 		out = append([]part{{ID: "", Title: t.e.Name}}, out...)
@@ -191,8 +208,12 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 	return out, nil
 }
 
-// resolve 找出一部分在 Lumibox 里的路径，以及它是不是文件夹。part 必须是 parts 列出来的其中一个。
+// resolve 找出一部分在 Lumibox 里的路径，以及它是不是文件夹。part 必须是 parts 列得出来的其中一个。
 func (a *lb) resolve(ctx context.Context, t target, id string) (full string, isDir bool, err error) {
+	if t.kind == "video" && t.e.IsDir && !strings.HasPrefix(id, seriesMark) {
+		full, err = a.resolveVideo(ctx, t, id)
+		return full, false, err
+	}
 	list, err := a.parts(ctx, t)
 	if err != nil {
 		return "", false, err
@@ -564,7 +585,7 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 	}
 	bad := func(f float64) bool { return math.IsNaN(f) || math.IsInf(f, 0) || f < 0 }
 	dir := libDir(a.o.Store.Lumibox().Libraries, in.Kind, in.Dir)
-	if dir == "" || !validName(in.Name) || (in.Part != "" && !validName(in.Part)) ||
+	if dir == "" || !validName(in.Name) || !validPart(in.Kind, in.Part) ||
 		len(in.Name) > 512 || len(in.Part) > 512 || bad(in.Pos) || bad(in.Total) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "进度的内容不对。")
 		return
@@ -621,11 +642,14 @@ func fraction(p store.Progress) float64 {
 }
 
 // partTitle 把一集的文件名去掉扩展名，当作“看到哪里”显示；整部就是一个文件时为空。
-// 并进系列的一集（name 是系列文件夹）去掉系列名，只留“第07话 The Wish”。
+// 并进系列的一集（name 是系列文件夹）去掉系列名，只留“第07话 The Wish”；季文件夹里的一集只留“S01E07”。
 func partTitle(name, id string) string {
 	if sib, ok := strings.CutPrefix(id, seriesMark); ok {
 		_, ext := splitExt(sib)
 		return seriesTitle(name, sib, !videoExt[ext] && !novelExt[ext] && !comicExt[ext])
+	}
+	if dir, _ := splitPart(id); dir != "" {
+		return episodeTitle(id)
 	}
 	stem, _ := splitExt(id)
 	return stem

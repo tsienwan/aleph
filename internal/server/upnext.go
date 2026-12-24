@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path"
+	"slices"
 	"sync"
 	"time"
 
@@ -21,15 +22,29 @@ const (
 // finished 判断这一集（一话、一章）看完了没有。
 func finished(p store.Progress) bool { return p.Total > 0 && p.Pos/p.Total >= 0.97 }
 
-// after 给出看完 p 之后接着看的那一部分；没有下一部分时 ok 是 false。
+// after 给出看完 p 之后接着看的那一部分；没有下一部分时 ok 是 false。同一集、同一部片的另一个版本不算下一部分。
 func after(list []part, p store.Progress) (next store.Progress, ok bool) {
-	for i := range list {
-		if list[i].ID == p.Part && i+1 < len(list) {
-			p.Part, p.Pos, p.Total = list[i+1].ID, 0, 0
+	at := slices.IndexFunc(list, func(x part) bool { return x.ID == p.Part })
+	if at < 0 {
+		return p, false
+	}
+	for _, x := range list[at+1:] {
+		if !x.Same {
+			p.Part, p.Pos, p.Total = x.ID, 0, 0
 			return p, true
 		}
 	}
 	return p, false
+}
+
+// lastPart 是最后一集；同一集有几个版本时是第一个。
+func lastPart(list []part) string {
+	for _, x := range slices.Backward(list) {
+		if !x.Same {
+			return x.ID
+		}
+	}
+	return ""
 }
 
 // upNext 从最近看完一集的几部里查出下一集，按进度在列表里的下标返回。查不到（没有下一集、一时连不上）的不在里面。
@@ -99,9 +114,7 @@ func (a *lb) markProgress(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
-		if len(list) > 0 {
-			last = list[len(list)-1].ID
-		}
+		last = lastPart(list)
 	}
 	err := a.o.Store.Update(func(s *store.State) {
 		next := make([]store.Progress, 0, len(s.Progress)+1)

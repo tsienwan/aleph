@@ -7,9 +7,9 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
@@ -80,7 +80,7 @@ func (r *remuxer) grab(c *lumibox.Client, file, out string) {
 	os.Rename(out+".part", out)
 }
 
-// frameCover 给库里一项视频截一帧封面：文件就截它自己，文件夹截里面按名字排第一的视频。
+// frameCover 给库里一项视频截一帧封面：文件就截它自己，文件夹截里面按名字排第一的视频，最外层没有就看第一个季文件夹。
 func (a *lb) frameCover(ctx context.Context, c *lumibox.Client, dir string, target lumibox.Entry) (string, error) {
 	file, e := path.Join(dir, target.Name), target
 	if target.IsDir {
@@ -88,9 +88,16 @@ func (a *lb) frameCover(ctx context.Context, c *lumibox.Client, dir string, targ
 		if err != nil {
 			return "", err
 		}
+		if !slices.ContainsFunc(inside, playable) {
+			season, list, err := a.firstEpisodes(ctx, c, file, inside)
+			if err != nil {
+				return "", err
+			}
+			file, inside = path.Join(file, season), list
+		}
 		var videos []lumibox.Entry
 		for _, x := range inside {
-			if _, ext := splitExt(x.Name); !x.IsDir && videoExt[ext] && !strings.HasPrefix(x.Name, ".") {
+			if playable(x) {
 				videos = append(videos, x)
 			}
 		}

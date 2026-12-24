@@ -21,6 +21,8 @@ import (
 var newsMigrations = []func(raw map[string]any){
 	// 1 → 2：加上哪些下载任务是 Agent 交出去的。
 	func(raw map[string]any) { raw["agent"] = map[string]any{} },
+	// 2 → 3：开始认季文件夹，里面的集第一次被看见。以前记下的有哪几集不作数，重新记一遍，免得一下子说每部剧都更新了几十集。
+	func(raw map[string]any) { raw["known"] = map[string]any{} },
 }
 
 var newsVersion = len(newsMigrations) + 1

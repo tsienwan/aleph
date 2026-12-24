@@ -33,6 +33,9 @@ func (a *lb) followed(t target, list []part) store.Followed {
 	}
 	f := store.Followed{Kind: t.kind, Dir: t.dir, Name: t.e.Name, Title: title}
 	for _, p := range list {
+		if p.Same {
+			continue // 同一集又下了一个版本，不算多了一集
+		}
 		f.Parts = append(f.Parts, store.FollowedPart{ID: p.ID, Title: p.Title})
 	}
 	return f
