@@ -38,6 +38,9 @@
 - 搜索：用 Lumibox 的搜索索引，只在令牌限定的目录里找；媒体库里的结果可以直接打开播放或阅读。
 - 快速打开：电脑上按 Ctrl+K（Mac 上是 ⌘K）或点页头的搜索框，手机上点放大镜。边打字边列出对得上的作品、会话、主机、页面和设置项，方向键选、回车打开；设置里的东西也找得到，比如打“动态码”会列出“登录与设备”。主机名只在读过一次指标以后才有；设了别名的，按别名和原来的名字都找得到。什么都没打时列的是几个常用入口。
 - 资源搜索：在设置的“资源搜索”里接上自己的 Prowlarr、Jackett 或别的 Torznab 接口（填地址和 API 密钥，是哪一种自己认），搜索页的“网上的资源”就能按名字找，列出大小、做种数、来源和时间，点一下由 Lumibox 离线下载到选好的目录。Aleph 自己不带任何资源站。下载链接里可能带着索引的密钥，所以只留在后端，页面拿到的是一小时内有效的编号。没找到合适的，可以“让 Agent 帮忙找”。
+  - 让 Agent 帮你找和存：默认关着，接好资源搜索以后在同一页打开。先选它可以存到哪些目录（最多 10 个，默认是视频库的第一个目录），打开后得到一把密钥（只显示一次）和一段 Hermes 的 `config.yaml` 配置：加进去（里面已经有 `mcp_servers` 的，只加它下面那几行），再对 Hermes 说 `/reload mcp`。之后对它说“找某某，存到电影”，它列出结果，你挑好了就由 Lumibox 下载。
+  - 它能做三件事：按名字找，每次最多 20 条；把找到的某一条存进选好的目录，每小时最多 10 次；看自己交出去的下载到哪了。它拿到的是一小时内有效的编号，看不到下载链接和索引的密钥；不收网址和磁力链，看不到你自己加的下载，也不能改设置、删文件。存之前先问你，靠的是 Agent 自己遵守，Aleph 拦不住。
+  - 它加的下载在“下载任务”里写着“Agent 加的”，下完和失败照常通知。换一把密钥、关掉，或者断开资源搜索，旧密钥马上失效；备份里不带这把密钥。接口是 `/agent-resources`（MCP，Streamable HTTP），只认请求头里的这把密钥，和查记忆的那把不通用。
 - 装到桌面：长按（电脑上右键）图标有快捷入口，可以直接开新对话、搜索、接着看视频，显示主机时还有主机。iPhone 上的网页应用没有这个菜单。
 - 分享给 Aleph：安卓手机把 Aleph 装到主屏幕后，在别的应用里点“分享”选 Aleph，链接就填进离线下载，普通文字就当作要搜的名字。iPhone 的网页应用不能出现在分享菜单里，要复制链接再粘贴到搜索框。
 - 离线下载：在搜索框里粘贴网址或磁力链（一次最多 20 个），选好保存目录，由 Lumibox 去下载；“下载任务”页显示进度，可以取消。Agent 回答里的下载链接和磁力链旁边有“存到 Lumibox”，点一下就带着这个链接进到同一个流程。
@@ -162,7 +165,7 @@
 
 - `cmd/aleph`：程序入口。
 - `cmd/aleph-node`：装在有 Codex 的机器上的节点，逻辑在 `internal/node`。
-- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、排队和现在就说 `queue.go`、计时 `clock.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go` 和排队 `hostqueue.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
+- `internal/server`：HTTP 服务（接口、安全响应头、嵌入的网页），按功能分文件：登录 `auth.go` 和登录过的设备 `sessions.go`，媒体库和封面 `lumibox.go`，同名格式和分开放的系列的合并 `series.go`，播放和阅读 `play.go`，书签 `bookmarks.go`，外挂字幕 `subtitles.go` 和内嵌字幕 `embedsubs.go`，视频转换 `remux.go`，截封面 `frames.go`，文件页 `files.go`，搜索和离线下载 `search.go`，联网查资料 `meta.go`，聊天 `chat.go`、排队和现在就说 `queue.go`、计时 `clock.go`、附件 `attach.go`、Agent 做的文件 `made.go`、Codex `codexchat.go`、会话标题 `title.go` 和发布草稿 `drafts.go`，推送通知 `push.go`，主机 `hosts.go`，Hostower 的会话 `hostchats.go` 和排队 `hostqueue.go`，铃铛 `inbox.go` 和追更 `follow.go`，接下一集和标成看完 `upnext.go`，片头片尾和字幕偏移 `tweaks.go`，存在本机的封面 `coverstore.go`，资源搜索 `resources.go`，给 Agent 用的两个接口：查记忆 `recall.go`、找资源 `agentres.go`，它们共用的收发和认密钥 `mcp.go`，小葵的聊天 `sunny.go`、看漫画 `eye.go` 和天气 `weather.go`，连接诊断 `diag.go`（磁盘剩余按平台分在 `diskfree_*.go`），更新 `update.go`，备用地址 `origins.go`，备份和恢复 `backup.go`，改密码、恢复码和登录记录 `account.go`，主机告警 `alerts.go`，足迹 `history.go`，快速打开、会话搜索和随便挑一部 `jump.go`。
 - `internal/update`：检查新版本、下载、校验签名、换成新版本，启动不了就退回；`tools/relsign` 是发布时用的签名工具。
 - `internal/auth`：登录用的密码学（密码哈希、动态码、Passkey 的校验），只用标准库。
 - `internal/lumibox`、`internal/hostower`、`internal/hermes`、`internal/openclaw`、`internal/codex`：访问这几个服务（Codex 是访问节点）的客户端，令牌只放在请求头里，不跟随跳转。后四个共用 `internal/httpx` 的连接池：连接、握手、等响应头都有上限。
