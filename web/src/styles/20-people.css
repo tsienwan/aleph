@@ -1094,8 +1094,8 @@ button.steps-line {
   gap: 2px;
   min-width: 230px;
   overflow: auto;
-  padding: 6px;
-  border-radius: 16px;
+  padding: var(--menu-pad);
+  border-radius: var(--menu-r);
   background: var(--glass-3);
   -webkit-backdrop-filter: blur(10px) saturate(1.6);
   backdrop-filter: blur(10px) saturate(1.6);
@@ -1107,9 +1107,9 @@ button.steps-line {
   align-items: center;
   gap: 10px;
   min-height: 42px;
-  padding: 6px 12px 6px 8px;
+  padding: 6px var(--menu-row-pad) 6px 8px;
   border: 0;
-  border-radius: 11px;
+  border-radius: var(--menu-row-r);
   background: none;
   color: var(--text);
   font: inherit;

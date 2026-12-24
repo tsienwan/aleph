@@ -869,10 +869,11 @@
   max-height: min(480px, 60vh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px;
-  border-radius: 20px;
-  background: var(--pop);
+  padding: var(--menu-pad);
+  border-radius: var(--menu-r);
+  background: var(--pop); /* 它在输入框的玻璃里面，糊不到后面的页面：用实色 */
   box-shadow: var(--glass-rim), var(--glass-lift);
+  animation: menu-in 0.14s var(--ease);
 }
 
 /* 分组只靠一行小标题和留白，不画线；标题和选项的名字从同一条线开始 */
@@ -901,9 +902,9 @@
   gap: 12px;
   width: 100%;
   min-height: 44px;
-  padding: 9px 12px;
+  padding: 9px var(--menu-row-pad);
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--menu-row-r);
   background: none;
   color: var(--text);
   font: inherit;

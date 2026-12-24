@@ -11,9 +11,43 @@
   }
 }
 
+/* 内容长了只有中间一段滚：标题和关闭留在上面，按钮留在下面，内容从它们后面淡出去 */
 .pop-sheet .sheet-body {
+  --sheet-top: 16px;
   gap: 16px;
+  padding-top: var(--sheet-top);
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.pop-sheet .sheet-body > .dispatch-head,
+.pop-sheet :is(.sheet-actions, .set-actions) {
+  position: sticky;
+  z-index: 3;
+}
+
+/* 0 就是贴着内边距：sticky 量的是滚动框去掉内边距以后的地方 */
+.pop-sheet .sheet-body > .dispatch-head {
+  top: 0;
+}
+
+.pop-sheet :is(.sheet-actions, .set-actions) {
+  bottom: 0;
+}
+
+.pop-sheet .sheet-body > .dispatch-head::before,
+.pop-sheet :is(.sheet-actions, .set-actions)::before {
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--sheet-top)) calc(-1 * var(--sheet-pad)) -14px;
+  background: linear-gradient(var(--pop) calc(100% - 14px), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.pop-sheet :is(.sheet-actions, .set-actions)::before {
+  inset: -14px calc(-1 * var(--sheet-pad)) calc(-1 * var(--sheet-end));
+  background: linear-gradient(transparent, var(--pop) 14px);
 }
 
 .pop-sheet .set-form {

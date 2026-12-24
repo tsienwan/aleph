@@ -123,6 +123,12 @@
   --safe-t: env(safe-area-inset-top, 0px);
   /* 底栏的上沿离屏幕底边多高：浮在底部的东西都从这里往上排 */
   --dock: calc(var(--tabbar) + var(--safe-b));
+  /* 弹出的菜单都是这一套：外圆角、边到选项、选项的高、圆角、左右内边距。外圆角减去边距等于选项的圆角，两条弧线才平行 */
+  --menu-r: 18px;
+  --menu-pad: 6px;
+  --menu-row: 40px;
+  --menu-row-r: 12px;
+  --menu-row-pad: 12px;
   /* 看得见的一整屏有多高 */
   --vh: 100dvh;
 }

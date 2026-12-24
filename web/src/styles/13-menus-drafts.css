@@ -93,12 +93,10 @@
   background: var(--chip);
 }
 
-.lang-pop .menu-item svg {
-  color: var(--text);
-}
-
 .lang-name {
   display: grid;
+  gap: 2px;
+  line-height: 1.35;
 }
 
 .lang-name small {
@@ -109,18 +107,23 @@
 
 @media (min-width: 900px) {
   .lang-pop {
-    --sheet-r: 14px;
-    --list-end: 8px;
-    --row-r: 8px;
-    --row-pad: 12px;
+    --sheet-r: var(--menu-r);
+    --list-end: var(--menu-pad);
+    --row-r: var(--menu-row-r);
+    --row-pad: var(--menu-row-pad);
     top: var(--pop-top);
     right: var(--pop-right);
     bottom: var(--pop-bottom);
     left: auto;
-    width: 280px;
+    width: max-content;
+    min-width: 200px;
+    max-width: 320px;
     max-height: var(--pop-max);
     margin: 0;
     border-radius: var(--sheet-r);
+    background: var(--glass-3);
+    -webkit-backdrop-filter: blur(10px) saturate(1.6);
+    backdrop-filter: blur(10px) saturate(1.6);
     box-shadow: var(--glass-rim), var(--glass-lift);
   }
 
@@ -137,13 +140,18 @@
   }
 
   .lang-list {
-    gap: 0;
-    padding: 6px;
+    gap: 2px;
+    padding: var(--menu-pad);
   }
 
   .lang-pop .menu-item {
-    min-height: 40px;
+    min-height: var(--menu-row);
+    padding-block: 8px; /* 带一行说明的自己长高 */
     font-size: 14px;
+  }
+
+  .lang-pop .menu-item[aria-checked="true"]:not(:hover, :focus-visible) {
+    background: none;
   }
 }
 
