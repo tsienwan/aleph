@@ -22,6 +22,7 @@ import (
 
 // 详情页的改名：一部作品的文件夹改名时，里面以旧名字开头的文件（视频、字幕、封面）和旁边同系列的“第几话”一起改；
 // 作品是单个文件时，同名的字幕、封面、别的格式一起改。只碰这部作品自己的东西，别的一概不动。
+// 漫画、小说的文件夹叫“书名 (作者)”，里面的卷和话只写书名：“星港漫游 (林某)/星港漫游 Vol.01.cbz”。
 //
 // 改名交给 Lumibox 在后台做：对象存储上改名等于复制，一部片可能要很久。进行到哪里记在 news.json 里，Aleph 重启以后接着等。
 // 做完不听它说的，自己重新列一遍目录：新名字在、旧名字不在的才算改成，进度、收藏这些只跟着真的改成了的走。
@@ -92,11 +93,15 @@ func retitled(name string, swaps [][2]string) (string, bool) {
 var sidecarExt = set("srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "mka", "nfo")
 
 // renamePlan 算出要改哪些名字。siblings 是作品所在的目录，inside 是作品里面的各个目录（键是相对作品的路径，最外层是空的），
-// was 是资料里的片名。新名字已经被占着的那几个不改，记在 Kept 里。
-func renamePlan(t target, title, year, was string, siblings []lumibox.Entry, inside map[string][]lumibox.Entry) store.Rename {
+// was 是资料里的片名。author 只有漫画、小说有，写了作者就不写年份。新名字已经被占着的那几个不改，记在 Kept 里。
+func renamePlan(t target, title, year, author, was string, siblings []lumibox.Entry, inside map[string][]lumibox.Entry) store.Rename {
 	r := store.Rename{Kind: t.kind, Dir: t.dir, Old: t.e.Name}
+	book := t.kind != "video"
 	name := title
-	if year != "" {
+	switch {
+	case book && author != "":
+		name = names.WorkFolder(title, author)
+	case year != "":
 		name += " (" + year + ")"
 	}
 	// put 记下一处；from 是相对路径，taken 是它那一层现在有的名字
@@ -132,6 +137,9 @@ func renamePlan(t target, title, year, was string, siblings []lumibox.Entry, ins
 	}
 	r.New = name
 	swaps := [][2]string{{t.e.Name, name}, {yearTailRe.ReplaceAllString(t.e.Name, ""), title}, {was, title}}
+	if book {
+		swaps = append(swaps, [2]string{workTitle(t.e.Name), title})
+	}
 	slices.SortStableFunc(swaps, func(a, b [2]string) int { return len(b[0]) - len(a[0]) })
 	// 旧文件夹名里没写年份时，里面的集也不加：标准的集名是“片名 S01E02.mkv”，电影才是“片名 (年份).mkv”
 	episode := func(dir, file string) bool {
@@ -140,6 +148,25 @@ func renamePlan(t target, title, year, was string, siblings []lumibox.Entry, ins
 		ok = ok && stem != t.e.Name // 片名自己带数字的，“群星渡口2”不是第 2 集
 		return t.kind == "video" && (ok || dir != "") && !yearTailRe.MatchString(t.e.Name)
 	}
+	// 书名后面什么都没有的是整本，和文件夹同名；后面还写着卷、话、番外的只用书名
+	bookFile := func(e lumibox.Entry) (string, bool) {
+		stem, ext := e.Name, ""
+		if !e.IsDir {
+			stem, _ = splitExt(e.Name)
+			ext = e.Name[len(stem):]
+		}
+		for _, s := range swaps {
+			if !startsWith(stem, s[0]) {
+				continue
+			}
+			rest := stem[len(s[0]):]
+			if copyRe.ReplaceAllString(rest, "") == "" {
+				return name + rest + ext, true
+			}
+			return title + rest + ext, true
+		}
+		return "", false
+	}
 	dirs := []string{}
 	for d := range inside {
 		dirs = append(dirs, d)
@@ -147,10 +174,13 @@ func renamePlan(t target, title, year, was string, siblings []lumibox.Entry, ins
 	slices.Sort(dirs)
 	for _, d := range dirs {
 		for _, e := range inside[d] {
-			if e.IsDir || strings.HasPrefix(e.Name, ".") {
+			if e.IsDir && t.kind != "comic" || strings.HasPrefix(e.Name, ".") {
 				continue
 			}
 			to, ok := retitled(e.Name, swaps)
+			if book {
+				to, ok = bookFile(e)
+			}
 			if ok && startsWith(e.Name, t.e.Name) && episode(d, e.Name) {
 				to = title + e.Name[len(t.e.Name):]
 			}
@@ -233,6 +263,8 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Title string `json:"title"`
 		Year  string `json:"year"`
+
+		Author string `json:"author"` // 漫画、小说的作者；空着就只写书名
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -279,7 +311,7 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 		info, _ := a.o.Infos.Get(t.kind, t.dir, t.e.Name)
 		was = names.Clean(info.Title)
 	}
-	job := renamePlan(t, title, year, was, siblings, inside)
+	job := renamePlan(t, title, year, names.Author(in.Author), was, siblings, inside)
 	if len(job.New) > 255 {
 		writeErr(w, http.StatusBadRequest, "bad_work_title", "写个名字，最多三十个字左右。")
 		return

@@ -463,7 +463,7 @@ func TestRenamePlanInside(t *testing.T) {
 		{"雾港", "", "", "雾港2.mkv", ""},
 	} {
 		in := map[string][]lumibox.Entry{c[2]: {{Name: c[3]}}}
-		r := renamePlan(target{kind: "video", dir: "/影视", e: lumibox.Entry{Name: c[0], IsDir: true}}, "归航", "2021", c[1], nil, in)
+		r := renamePlan(target{kind: "video", dir: "/影视", e: lumibox.Entry{Name: c[0], IsDir: true}}, "归航", "2021", "", c[1], nil, in)
 		got := ""
 		if len(r.Inside) > 0 {
 			got = r.Inside[0].To
@@ -471,5 +471,67 @@ func TestRenamePlanInside(t *testing.T) {
 		if got != c[4] || r.New != "归航 (2021)" {
 			t.Errorf("%v → %q", c, got)
 		}
+	}
+}
+
+// 漫画、小说：文件夹是“书名 (作者)”，里面的卷和话只写书名，整本的和文件夹同名。
+func TestRenamePlanBook(t *testing.T) {
+	for _, c := range [][6]string{ // 类型、旧文件夹、资料里的书名、新作者、旧文件、新文件
+		{"novel", "长夜行", "", "某某", "长夜行.epub", "归航 (某某).epub"},
+		{"novel", "长夜行", "", "某某", "长夜行 Vol.01.epub", "归航 Vol.01.epub"},
+		{"novel", "长夜行", "", "某某", "长夜行 番外.txt", "归航 番外.txt"},
+		{"novel", "长夜行 (甲某)", "", "某某", "长夜行 (甲某).txt", "归航 (某某).txt"},
+		{"novel", "长夜行 (甲某)", "", "某某", "长夜行 (甲某) (2).txt", "归航 (某某) (2).txt"},
+		{"novel", "长夜行 (甲某)", "", "某某", "长夜行 第3卷 渡口.txt", "归航 第3卷 渡口.txt"},
+		{"novel", "长夜行 (甲某)", "", "", "长夜行.txt", "归航.txt"},
+		{"novel", "长夜行 (甲某)", "", "某某", "长夜行外传.txt", ""},
+		{"novel", "长夜行 (甲某)", "", "某某", "简介.txt", ""},
+		{"comic", "星港漫游 (甲某)", "", "某某", "星港漫游 Ch.007.5/", "归航 Ch.007.5"},
+		{"comic", "星港漫游 (甲某)", "", "某某", "第07话/", ""},
+		{"comic", "[某组] 星港漫游", "星港漫游", "某某", "星港漫游 Vol.01.cbz", "归航 Vol.01.cbz"},
+		{"comic", "[某组] 星港漫游", "星港漫游", "某某", "[某组] 星港漫游 Vol.01.cbz", "归航 Vol.01.cbz"},
+	} {
+		name, isDir := strings.CutSuffix(c[4], "/")
+		r := renamePlan(target{kind: c[0], dir: "/书", e: lumibox.Entry{Name: c[1], IsDir: true}}, "归航", "", c[3], c[2], nil, map[string][]lumibox.Entry{"": {{Name: name, IsDir: isDir}}})
+		got := ""
+		if len(r.Inside) > 0 {
+			got = r.Inside[0].To
+		}
+		want := "归航"
+		if c[3] != "" {
+			want += " (" + c[3] + ")"
+		}
+		if got != c[5] || r.New != want {
+			t.Errorf("%v → %q，文件夹 %q", c, got, r.New)
+		}
+	}
+	r := renamePlan(target{kind: "novel", dir: "/书", e: lumibox.Entry{Name: "长夜行.epub"}}, "归航", "", "某某", "", []lumibox.Entry{{Name: "长夜行.epub"}, {Name: "长夜行.txt"}, {Name: "长夜行外传.txt"}}, nil)
+	if r.New != "归航 (某某).epub" || len(r.Beside) != 1 || r.Beside[0].To != "归航 (某某).txt" {
+		t.Errorf("单独的一个文件：%+v", r)
+	}
+}
+
+// 一部漫画改名：话的文件夹、进度、收藏一起跟着走；作者重新清理过。
+func TestTitleRenameComic(t *testing.T) {
+	f, h, a := newRenames(t, map[string][]string{
+		"/漫画":      {"星港漫游/", "星港漫游 第08话.cbz", "星港漫游外传/"},
+		"/漫画/星港漫游": {"星港漫游 Ch.007.5/", "星港漫游 Vol.01.cbz", "poster.jpg"},
+		"/漫画/星港漫游/星港漫游 Ch.007.5": {"001.jpg"},
+	})
+	h.st.Update(func(s *store.State) {
+		s.Progress = []store.Progress{{Kind: "comic", Dir: "/漫画", Name: "星港漫游", Part: "星港漫游 Ch.007.5", Pos: 1, Total: 9}}
+		s.Favorites = []store.Favorite{{Kind: "comic", Dir: "/漫画", Name: "星港漫游"}}
+	})
+	rec := httptest.NewRecorder()
+	a.titleRename(rec, httptest.NewRequest("POST", "/api/v1/title/rename", strings.NewReader(`{"kind":"comic","dir":"","name":"星港漫游","title":"归航","author":"林某×陈某"}`)))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	eq(t, "漫画库", f.names("/漫画"), "归航 (林某)/", "归航 (林某) 第08话.cbz", "星港漫游外传/")
+	eq(t, "里面", f.names("/漫画/归航 (林某)"), "归航 Ch.007.5/", "归航 Vol.01.cbz", "poster.jpg")
+	eq(t, "一话", f.names("/漫画/归航 (林某)/归航 Ch.007.5"), "001.jpg")
+	st := h.st.Get()
+	if p := st.Progress[0]; p.Name != "归航 (林某)" || p.Part != "归航 Ch.007.5" || st.Favorites[0].Name != "归航 (林某)" {
+		t.Errorf("记录没跟着走：%+v %+v", p, st.Favorites)
 	}
 }
