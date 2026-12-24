@@ -8,6 +8,8 @@ import { giveBack, popAt, walk } from "../../components/menu";
 import { Sheet } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
 
+const TALL = 560; // 菜单最高多少：再长就在里面滚
+
 // Menu 是输入框里的一个选项按钮：手机上点开是从底部升起的弹窗（和别处一样），电脑上是贴着按钮的小菜单，点外面就关。
 // row 是表单里的写法：占一整行，左边写这一项叫什么，右边写现在选的；菜单和这一行一样宽，放在最上层，表单在弹窗里滚也不会被裁掉。
 // tail 接在 value 后面（现在是哪个模型），一行写不下就整个折下去，不从名字中间断开。
@@ -26,12 +28,12 @@ export function Menu({ label, icon, value, tail, row, disabled, className = "", 
     const r = b.getBoundingClientRect();
     if (!row) {
       const head = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
-      el.style.maxHeight = `${Math.min(480, Math.max(160, r.top - head - 22))}px`;
+      el.style.maxHeight = `${Math.min(TALL, Math.max(160, r.top - head - 22))}px`;
       return;
     }
     el.showPopover();
     el.style.width = `${r.width}px`;
-    const at = popAt(r, r.width, el.offsetHeight, "left", 480);
+    const at = popAt(r, r.width, el.offsetHeight, "left", TALL);
     el.style.left = `${at.left}px`;
     el.style.top = `${at.top}px`;
     el.style.maxHeight = `${at.room}px`;

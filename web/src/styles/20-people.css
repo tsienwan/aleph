@@ -1813,6 +1813,7 @@ button.steps-line {
   position: fixed;
   inset: auto;
   max-width: none;
+  max-height: 560px; /* 摆位置时先量它有多高，和 Menu.tsx 里的一样 */
   margin: 0;
   border: 0;
   color: var(--text);

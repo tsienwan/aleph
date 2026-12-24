@@ -880,7 +880,7 @@
   width: max-content;
   min-width: 220px;
   max-width: min(400px, 80vw);
-  max-height: min(480px, 60vh); /* 打开时由脚本按上面剩多少地方给 */
+  max-height: min(560px, 60vh); /* 打开时由脚本按上面剩多少地方给 */
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--menu-pad);
