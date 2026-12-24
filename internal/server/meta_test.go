@@ -56,26 +56,25 @@ func TestFavorites(t *testing.T) {
 	}
 }
 
-// fakeMeta 是假的 TMDB、Bangumi、Open Library 和图片服务器，都在一个地址上。
-func fakeMeta(t *testing.T) *httptest.Server {
+// fakeMeta 是假的 TMDB、Bangumi 和图片服务器，见 newSite。
+func fakeMeta(t *testing.T) *site {
 	t.Helper()
-	var srv *httptest.Server
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /3/configuration", func(w http.ResponseWriter, r *http.Request) {
+	srv := newSite(t)
+	srv.HandleFunc("GET /3/configuration", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("api_key") != "good-key" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		w.Write([]byte(`{}`))
 	})
-	mux.HandleFunc("GET /3/search/multi", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET /3/search/multi", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("api_key") != "good-key" || r.URL.Query().Get("language") != "zh-CN" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		w.Write([]byte(`{"results":[{"id":7,"media_type":"movie","title":"电影七","original_title":"Seven","release_date":"2001-02-03","overview":"简介七","poster_path":"/p7.png"},{"id":9,"media_type":"person","name":"某人"}]}`))
 	})
-	mux.HandleFunc("GET /3/movie/7", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET /3/movie/7", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("append_to_response") != "credits" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -85,7 +84,7 @@ func fakeMeta(t *testing.T) *httptest.Server {
 			"credits":{"cast":[{"name":"演员甲","id":11,"character":"船长","profile_path":"/a.png"},{"name":"演员乙","id":12,"character":"领航员","profile_path":"/../x.png"}],
 			"crew":[{"name":"导演丙","id":13,"job":"Director","profile_path":""},{"name":"灯光丁","job":"Gaffer"}]}}`))
 	})
-	mux.HandleFunc("POST /v0/search/subjects", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("POST /v0/search/subjects", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		if !strings.Contains(string(b), `"type":[1]`) || r.Header.Get("User-Agent") == "" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -93,24 +92,23 @@ func fakeMeta(t *testing.T) *httptest.Server {
 		}
 		w.Write([]byte(`{"data":[{"id":42,"name":"Star Port","name_cn":"星港","summary":"漫画简介","date":"2010-01-01","images":{"large":"` + srv.URL + `/img/b.png"}}]}`))
 	})
-	mux.HandleFunc("GET /v0/subjects/42", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET /v0/subjects/42", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"id":42,"name":"Star Port","name_cn":"星港","summary":"漫画的完整简介","date":"2010-01-01","images":{"large":"` + srv.URL + `/img/b.png"}}`))
 	})
 	png := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Write([]byte("\x89PNG\r\n\x1a\nmeta"))
 	}
-	mux.HandleFunc("GET /t/p/w500/p7.png", png)
-	mux.HandleFunc("GET /t/p/w185/a.png", png)
-	mux.HandleFunc("GET /v0/subjects/42/persons", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET /t/p/w500/p7.png", png)
+	srv.HandleFunc("GET /t/p/w185/a.png", png)
+	srv.HandleFunc("GET /v0/subjects/42/persons", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`[{"id":21,"name":"画师","relation":"作者","images":{"medium":"` + srv.URL + `/img/b.png"}},{"name":"编辑","relation":"责任编辑"}]`))
 	})
-	mux.HandleFunc("GET /img/b.png", png)
-	mux.HandleFunc("GET /img/evil.html", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET /img/b.png", png)
+	srv.HandleFunc("GET /img/evil.html", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte("<script>"))
 	})
-	srv = httptest.NewServer(mux)
 	return srv
 }
 
@@ -118,13 +116,6 @@ func TestMeta(t *testing.T) {
 	lb := fakeLumibox(t)
 	defer lb.Close()
 	m := fakeMeta(t)
-	defer m.Close()
-	saved := []string{tmdbAPI, tmdbImage, bgmAPI}
-	savedHosts := imageHosts
-	tmdbAPI, tmdbImage, bgmAPI, imageHosts, testMeta = m.URL+"/3", m.URL+"/t/p/", m.URL, []string{"127.0.0.1"}, true
-	defer func() {
-		tmdbAPI, tmdbImage, bgmAPI, imageHosts, testMeta = saved[0], saved[1], saved[2], savedHosts, false
-	}()
 	h := newHarness(t)
 	h.connect(lb.URL)
 
@@ -238,14 +229,7 @@ func TestMeta(t *testing.T) {
 
 // TestCoverBeside 检查选定资料后封面写回 Lumibox：放在作品旁边、用播放器都认的名字、只新建不覆盖。
 func TestCoverBeside(t *testing.T) {
-	m := fakeMeta(t)
-	defer m.Close()
-	saved := []string{tmdbAPI, tmdbImage, bgmAPI}
-	savedHosts := imageHosts
-	tmdbAPI, tmdbImage, bgmAPI, imageHosts, testMeta = m.URL+"/3", m.URL+"/t/p/", m.URL, []string{"127.0.0.1"}, true
-	defer func() {
-		tmdbAPI, tmdbImage, bgmAPI, imageHosts, testMeta = saved[0], saved[1], saved[2], savedHosts, false
-	}()
+	fakeMeta(t)
 
 	// 一个能写的假 Lumibox：上传的文件会出现在目录里，同名的拒绝。
 	var mu sync.Mutex

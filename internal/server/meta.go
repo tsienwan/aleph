@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
@@ -41,8 +40,6 @@ var (
 )
 
 const (
-	maxMetaImage   = 8 << 20
-	maxPhoto       = 2 << 20
 	maxMetaJSON    = 2 << 20
 	maxMetaResults = 12
 	metaUA         = "Aleph-media-library/1.0"
@@ -676,104 +673,11 @@ func metaFail(w http.ResponseWriter, err error) {
 	}
 }
 
-// fetchImage 下载一张封面：只从允许的主机下载，只认图片，有大小上限。
-func fetchImage(ctx context.Context, raw string) ([]byte, string, error) {
-	u, err := url.Parse(raw)
-	if err != nil || !imageHostOK(u) {
-		return nil, "", errors.New("不认识的图片地址")
-	}
-	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
-	if err != nil {
-		return nil, "", err
-	}
-	req.Header.Set("User-Agent", metaUA)
-	res, err := metaClient.Do(req)
-	if err != nil {
-		return nil, "", err
-	}
-	defer res.Body.Close()
-	ctype := strings.ToLower(strings.TrimSpace(strings.Split(res.Header.Get("Content-Type"), ";")[0]))
-	if res.StatusCode != http.StatusOK || !imageTypes[ctype] || res.ContentLength > maxMetaImage {
-		return nil, "", errors.New("不是可用的图片")
-	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxMetaImage+1))
-	if err != nil || len(b) > maxMetaImage {
-		return nil, "", errors.New("图片太大了")
-	}
-	return b, ctype, nil
-}
-
-// fetchPhotos 同时下载演职人员的照片（最多四张一起），盘上已经有的不下，下载不到的那位就没有照片。
-func (a *lb) fetchPhotos(ctx context.Context, people []metaPerson) {
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
-	for _, p := range people {
-		file := store.ImageFile(p.photo)
-		if p.photo == "" || a.o.Infos.HasImage(file) {
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			if b, _, err := fetchImage(ctx, p.photo); err == nil && len(b) <= maxPhoto {
-				a.o.Infos.PutImage(file, b)
-			}
-		}()
-	}
-	wg.Wait()
-}
-
-// imageURL 是资料里一张图片的地址；没有图片时是空的。
-func imageURL(file string) string {
-	if file == "" {
-		return ""
-	}
-	return "/api/v1/meta/image?" + url.Values{"f": {file}}.Encode()
-}
-
-// metaImage 发资料里的一张照片：只发有作品用着的。
-func (a *lb) metaImage(w http.ResponseWriter, r *http.Request) {
-	file := r.URL.Query().Get("f")
-	if a.o.Infos != nil {
-		if _, ok := a.o.Infos.Image(file); ok && a.sendImage(w, file) {
-			return
-		}
-	}
-	http.NotFound(w, r)
-}
-
-// sendImage 发一张存着的图片；没有时返回 false。文件名由来源网址算出来，内容不会变，可以一直缓存。
-func (a *lb) sendImage(w http.ResponseWriter, file string) bool {
-	b, err := a.o.Infos.ReadImage(file)
-	if err != nil {
-		return false
-	}
-	ctype := savedType(b)
-	if ctype == "" {
-		return false
-	}
-	writeCover(w, b, ctype)
-	return true
-}
-
-// savedType 认存着的图片是什么格式：现在只收 imageType 认识的那几种，以前还存过 AVIF 和 BMP。
-func savedType(b []byte) string {
-	switch {
-	case bytes.HasPrefix(b, []byte("BM")):
-		return "image/bmp"
-	case len(b) > 12 && string(b[4:12]) == "ftypavif":
-		return "image/avif"
-	}
-	return imageType(b)
-}
-
 // metaPoster 转发搜索结果里的封面图片，给选的时候看。
 func (a *lb) metaPoster(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	b, ctype, err := fetchImage(ctx, r.URL.Query().Get("u"))
+	b, ctype, err := fetchImage(ctx, r.URL.Query().Get("u"), maxMetaImage)
 	if err != nil {
 		http.Error(w, "取不到这张图", http.StatusBadGateway)
 		return
@@ -834,7 +738,6 @@ func (a *lb) metaApply(w http.ResponseWriter, r *http.Request) {
 		info.Rating = math.Round(d.rating*10) / 10
 	}
 	defer a.o.Infos.Fetching()()
-	a.fetchPhotos(ctx, d.people)
 	people := []store.Person{}
 	for _, p := range d.people {
 		c := store.Credit{Ref: p.ref, Role: p.role, Job: p.job}
@@ -848,14 +751,16 @@ func (a *lb) metaApply(w http.ResponseWriter, r *http.Request) {
 	var img []byte
 	ctype := ""
 	if d.poster != "" {
-		if img, ctype, err = fetchImage(ctx, d.poster); err != nil || a.o.Infos.PutImage(store.ImageFile(d.poster), img) != nil {
-			img, info.Cover = nil, "" // 没取到封面：改用 Lumibox 里的
+		waitFor(ctx, a.pics.want(d.poster, maxMetaImage, true), imageTry)
+		if img, _ = a.o.Infos.ReadImage(store.ImageFile(d.poster)); img != nil {
+			ctype = imageType(img)
 		}
 	}
 	if err := a.o.Infos.Put(info, people...); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
+	a.pics.prefetch(info) // 照片在后台取，不让人等
 	out := map[string]any{"ok": true, "title": info.Title, "has_cover": info.Cover != ""}
 	if len(img) > 0 {
 		saved, skipped := a.saveCoverBeside(ctx, c, in.Kind, dir, target, img, ctype)
@@ -994,14 +899,4 @@ func (a *lb) setMetaKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tmdb": key != ""})
-}
-
-// serveInfoCover 发联网查来的封面；没有时返回 false。
-func (a *lb) serveInfoCover(w http.ResponseWriter, kind, dir, name string) bool {
-	if a.o.Infos == nil {
-		return false
-	}
-	info, _ := a.o.Infos.Get(kind, dir, name)
-	file := info.CoverFile()
-	return file != "" && a.sendImage(w, file)
 }

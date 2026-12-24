@@ -109,13 +109,14 @@ type lb struct {
 	news  *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
 	foot  *footprints // 足迹；打不开时里面是空的，不影响别的
 	jobs  renames     // 正在跟的改名（见 titlerename.go）
+	pics  *pictures   // 资料里的图片（见 metaimage.go）
 
 	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换
 }
 
 func newLB(o Options) *lb {
-	a := &lb{o: o, slots: make(chan struct{}, upstreamN), rx: newRemuxer(o.Remux), art: &coverStore{}}
+	a := &lb{o: o, slots: make(chan struct{}, upstreamN), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
 	if o.Store != nil {
 		a.art = newCoverStore(filepath.Join(o.Store.Dir(), "covers"))
 		var err error
@@ -670,8 +671,10 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if a.serveInfoCover(w, kind, dir, name) {
+	if served, none := a.serveInfoCover(w, r, kind, dir, name); served {
 		return
+	} else if !none {
+		w = &noStore{ResponseWriter: w}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
