@@ -199,6 +199,9 @@ func (c *chat) advance(id string, end func(*store.Chat) string) func() {
 		turn, _, bad := c.turnOf(next.Text, ids)
 		if bad != nil { // 排队的时候还在，现在没了
 			ru.fail(bad.text)
+			if ru.cancel != nil {
+				ru.cancel()
+			}
 			c.wrapUp(ru)
 			return
 		}

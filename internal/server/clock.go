@@ -6,6 +6,7 @@ import "time"
 // “想”是从开始、或者上一个工具做完算起，到开始出字或开始用下一个工具为止，各段加起来。
 type clock struct {
 	from   time.Time // 这一轮从什么时候开始；零值表示不计时
+	end    time.Time // 什么时候结束的，还在答是零值
 	since  time.Time // 从什么时候开始等你，没在等是零值
 	waited time.Duration
 
@@ -34,6 +35,9 @@ func startClock(now time.Time) clock { return clock{from: now, think: now} }
 func (k *clock) tick(was, is pace, now time.Time) {
 	if k.from.IsZero() || was.over {
 		return
+	}
+	if is.over {
+		k.end = now
 	}
 	stop := func() bool {
 		on := !k.think.IsZero()
@@ -64,10 +68,13 @@ func (k *clock) tick(was, is pace, now time.Time) {
 	}
 }
 
-// elapsed 是到 now 为止用了多久。
+// elapsed 是到 now 为止用了多久；已经结束的算到结束那一刻，收尾和重新打开用掉的不算。
 func (k *clock) elapsed(now time.Time) time.Duration {
 	if k.from.IsZero() {
 		return 0
+	}
+	if !k.end.IsZero() {
+		now = k.end
 	}
 	d := now.Sub(k.from) - k.waited
 	if !k.since.IsZero() {

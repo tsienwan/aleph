@@ -643,8 +643,9 @@ func TestClock(t *testing.T) {
 		t.Errorf("还在答时用了 %v，应该是 33 秒", got)
 	}
 	step(1, func() { v.State = "completed" })
-	if k.thought != 10*time.Second || k.elapsed(at) != 33*time.Second {
-		t.Errorf("想了 %v、一共 %v，应该是 10 秒、33 秒", k.thought, k.elapsed(at))
+	late := at.Add(time.Minute) // 收尾、重新打开都在结束以后，不能再往上涨
+	if k.thought != 10*time.Second || k.elapsed(late) != 33*time.Second {
+		t.Errorf("想了 %v、一共 %v，应该是 10 秒、33 秒", k.thought, k.elapsed(late))
 	}
 }
 
