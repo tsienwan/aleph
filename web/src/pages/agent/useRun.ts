@@ -30,20 +30,20 @@ export function useRun(runID: string | null, onEnd: () => void): [RunView | null
       downTimer = 0;
       setDown(false);
     };
-    // 后端隔 15 秒至少来一条，这么久没有就是连接断了、浏览器却没发现：重新接上
-    const listen = () => {
+    // 后端隔 15 秒至少来一条，太久没有就是连接断了、浏览器却没发现：重新接上
+    const listen = (ms: number) => {
       window.clearTimeout(quiet);
-      quiet = window.setTimeout(wake, 40_000);
+      quiet = window.setTimeout(wake, ms);
     };
     const open = () => {
       if (done || es) return;
-      listen();
+      listen(15_000); // 刚接上马上就有一整份；没有的话，多半是浏览器又用了一条已经断了的旧连接
       let last: RunView | null = null; // 这条连接拼到哪了；每条新连接的第一条都是整份，断开时漏掉的字不会少
       let since = 0;
       es = new EventSource(`/api/v1/chats/runs/${encodeURIComponent(runID)}/stream?delta=1`, { withCredentials: true });
       es.onmessage = (ev) => {
         up();
-        listen();
+        listen(40_000);
         const d = JSON.parse(ev.data) as RunView | Added;
         const v: RunView = "add" in d ? { ...d.run, text: (last?.text ?? "") + d.add.text, think: (last?.think ?? "") + d.add.think, tools: d.run.tools ?? last?.tools ?? [] } : d;
         // 后端说已经过了多久，从收到这一刻往回推。路上慢了会推得偏晚，跟着改数字就往回跳，所以只往早改；等过你同意的那一段不算，才往后挪
