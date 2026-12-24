@@ -486,8 +486,11 @@ export default function Agent() {
   };
   const retryFar = useCallback((x: HoTurn, r: HoReply) => again.current.far(x, r), []);
 
+  const halted = useRef(0); // 上一次点“停下”是什么时候
   const stop = async () => {
     if (!runID || (run && run.state !== "running")) return;
+    if (Date.now() - halted.current < 1000) return; // 手快点了两下：排着的下一条可能已经接上了，别把它也停掉
+    halted.current = Date.now();
     haptic("tap");
     try {
       await send("POST", `/chats/runs/${encodeURIComponent(runID)}/stop`);
