@@ -208,7 +208,7 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
             {bailian ? (
               <label className="field">
                 <span>{t("业务空间编号")}</span>
-                <input required autoFocus autoComplete="off" spellCheck={false} placeholder="llm-xxxxxxxx" pattern="[A-Za-z0-9-]+" value={space} onChange={(e) => setSpace(e.target.value)} />
+                <input required autoFocus autoComplete="off" spellCheck={false} placeholder="llm-xxxxxxxx" pattern="[A-Za-z0-9\-]+" value={space} onChange={(e) => setSpace(e.target.value)} />
               </label>
             ) : (
               !form.vendor && field("url", t("接口地址"), { type: "url", required: true, placeholder: "https://api.example.com/v1" }, true)
