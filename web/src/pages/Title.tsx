@@ -1,12 +1,14 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CircleCheck, ImageUp, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
-import { send, useGet } from "../api";
+import { CircleCheck, ImageUp, PencilLine, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
+import { get, send, useGet } from "../api";
 import type { Item, ItemData, MediaKind, Person } from "../api";
 import { PageBack } from "../components/Back";
 import { Cover, detailPath, playPath } from "../components/Cover";
 import { sourceName } from "../components/MetaPick";
 import { MetaSheet, guessQuery } from "../components/MetaSheet";
+import { RenameSheet, tell } from "../components/RenameSheet";
+import type { Renamed } from "../components/RenameSheet";
 import { SaveButton } from "../components/SaveButton";
 import { Section } from "../components/ui";
 import { useCoverColor, useTint } from "../color";
@@ -63,8 +65,32 @@ export default function Title() {
   const { data, error } = useGet<ItemData>(`/item?kind=${encodeURIComponent(kind)}&dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`, rev);
   const [fav, setFav] = useState<{ key: string; on: boolean } | null>(null);
   const [meta, setMeta] = useState(false);
+  const [rename, setRename] = useState(false);
+  const [moving, setMoving] = useState<string | null>(null); // 改得慢、还没改完的那一次
   const hero = useRef<HTMLElement>(null);
   useTint(hero, useCoverColor(data?.cover));
+
+  // 改完了换到新名字的地址；名字没变（只换了标题）就再读一次
+  const renamed = (r: Renamed) => {
+    if (r.state === "running") return setMoving(r.id);
+    setMoving(null);
+    tell(r);
+    if (r.state !== "failed" && r.name !== name) navigate(detailPath({ kind: kind as MediaKind, id: r.name, dir }), { replace: true });
+    else setRev((n) => n + 1);
+  };
+  const settle = useRef(renamed);
+  settle.current = renamed;
+  useEffect(() => {
+    if (!moving) return;
+    const timer = window.setInterval(async () => {
+      const r = await get<Renamed>(`/title/rename/${encodeURIComponent(moving)}`).catch(() => null); // 这次没问到，过会儿再问
+      if (r && r.state !== "running") {
+        window.clearInterval(timer);
+        settle.current(r);
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [moving]);
 
   if (error)
     return (
@@ -186,6 +212,10 @@ export default function Title() {
                 <span>{done ? t("已看完") : t("标成看完")}</span>
               </button>
             )}
+            <button type="button" className="pill-btn pill-soft" disabled={moving !== null} onClick={() => setRename(true)} aria-haspopup="dialog">
+              <PencilLine size={16} strokeWidth={1.9} aria-hidden />
+              <span>{moving ? t("正在改…") : t("改名")}</span>
+            </button>
             <button type="button" className="pill-btn pill-soft" onClick={() => setMeta(true)}>
               <ImageUp size={16} strokeWidth={1.9} aria-hidden />
               <span>{t("换封面和简介")}</span>
@@ -216,6 +246,17 @@ export default function Title() {
         <Section title={t(listTitle[k2])} aside={t(partCount[k2], { n: parts.length })}>
           <EpisodeList parts={parts} current={mine ? player.now!.part : null} savedIndex={savedIndex} onPick={(id) => navigate(at(id))} />
         </Section>
+      )}
+      {rename && (
+        <RenameSheet
+          data={data}
+          onClose={() => setRename(false)}
+          onDone={(r) => {
+            setRename(false);
+            if (r.state === "running") toast.ok(t("还在改，大文件要久一点，改好了会自己更新。"));
+            renamed(r);
+          }}
+        />
       )}
       {meta && (
         <MetaSheet

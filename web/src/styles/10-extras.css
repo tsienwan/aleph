@@ -610,6 +610,84 @@
   }
 }
 
+/* ---------- 详情页改名的弹窗 ----------
+   “会改成”先占好两行，算出来以后按钮不挪 */
+.rename {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rename-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.rename-to,
+.rename-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rename-to {
+  display: grid;
+  gap: 2px;
+  min-height: 62px;
+  align-content: start;
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.rename-to > span,
+.rename-note {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.rename-to > strong {
+  justify-self: start;
+  font-weight: 600;
+}
+
+.rename-to > .rename-old {
+  color: var(--dim);
+}
+
+div.rename-note {
+  display: grid;
+}
+
+div.rename-note > p {
+  grid-area: 1 / 1;
+  margin: 0;
+}
+
+.rename-note > [aria-hidden="true"] {
+  visibility: hidden;
+}
+
+.rename-bad {
+  color: var(--warn);
+}
+
+.rename .btn-block {
+  min-height: 48px;
+  border-radius: 24px;
+}
+
+/* 详情页那一排按钮看着矮一点，能点的有 44px */
+.detail-tools .pill-btn {
+  position: relative;
+}
+
+.detail-tools .pill-btn::before {
+  position: absolute;
+  inset: -4px;
+  content: "";
+}
+
 /* 侧栏“媒体”下的三项：比上一级缩进一点，图标小一号 */
 @media (min-width: 900px) {
 }

@@ -1816,6 +1816,18 @@ const dict: Record<string, string> = {
   "下好的还留在 Lumibox 那边，修好以后点“重试”就接着存，不用重新下。": "Das Heruntergeladene liegt noch auf Lumibox. Behebe das Problem und tippe auf „Erneut versuchen“, dann wird weiter gespeichert, ohne neu herunterzuladen.",
   "会删掉还没存进去的那些，已经存好的不动。": "Noch nicht gespeicherte Dateien werden gelöscht. Gespeicherte bleiben.",
   "从列表里去掉这一条，已经存好的不动。": "Der Eintrag wird aus der Liste entfernt. Gespeicherte Dateien bleiben.",
+  "文件夹改好了，有 {n} 个文件没改成，还是原来的名字，照样能看。": "Der Ordner ist umbenannt. {n} Datei(en) behalten den alten Namen und lassen sich weiter öffnen.",
+  "改好了。": "Umbenannt.",
+  "还有下载正往这里存。等它下完，或者先取消那个下载。": "Hier wird noch ein Download gespeichert. Warte, bis er fertig ist, oder brich ihn zuerst ab.",
+  "Lumibox 的令牌不能改名。": "Das Lumibox-Token darf nichts umbenennen.",
+  "这里已经有“{name}”了，换个名字。": "„{name}“ gibt es hier schon. Wähle einen anderen Namen.",
+  "现在就叫这个名字。": "So heißt es bereits.",
+  "同名的别的文件一起改，看到哪里、收藏和封面都跟着走。": "Andere Dateien mit demselben Namen werden mit umbenannt. Fortschritt, Favoriten und Cover bleiben erhalten.",
+  "里面用这个名字的文件一起改，看到哪里、收藏和封面都跟着走。": "Dateien darin mit diesem Namen werden mit umbenannt. Fortschritt, Favoriten und Cover bleiben erhalten.",
+  "里面用这个名字的视频和字幕一起改，看到哪里、收藏和封面都跟着走。": "Videos und Untertitel darin mit diesem Namen werden mit umbenannt. Fortschritt, Favoriten und Cover bleiben erhalten.",
+  "存在这台设备上的那份还是旧名字，照样能看；想跟着换，删掉再存一次。": "Die auf diesem Gerät gespeicherte Kopie behält den alten Namen und funktioniert weiter. Zum Ändern löschen und erneut speichern.",
+  "会改成": "Neuer Name",
+  "还在改，大文件要久一点，改好了会自己更新。": "Läuft noch. Große Dateien dauern länger; die Seite aktualisiert sich danach von selbst.",
 };
 
 export default dict;

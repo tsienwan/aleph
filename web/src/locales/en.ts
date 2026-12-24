@@ -1872,6 +1872,18 @@ const en: Record<string, string> = {
   "下好的还留在 Lumibox 那边，修好以后点“重试”就接着存，不用重新下。": "What was downloaded is still on Lumibox. Fix the problem, then press Retry to finish saving. Nothing is downloaded again.",
   "会删掉还没存进去的那些，已经存好的不动。": "This deletes the files that haven’t been saved yet. Saved ones stay.",
   "从列表里去掉这一条，已经存好的不动。": "This removes it from the list. Saved files stay.",
+  "文件夹改好了，有 {n} 个文件没改成，还是原来的名字，照样能看。": "The folder was renamed. {n} file(s) kept the old name and still work.",
+  "改好了。": "Renamed.",
+  "还有下载正往这里存。等它下完，或者先取消那个下载。": "A download is still saving here. Wait for it to finish, or cancel it first.",
+  "Lumibox 的令牌不能改名。": "The Lumibox token isn’t allowed to rename.",
+  "这里已经有“{name}”了，换个名字。": "“{name}” already exists here. Choose another name.",
+  "现在就叫这个名字。": "That’s already its name.",
+  "同名的别的文件一起改，看到哪里、收藏和封面都跟着走。": "Other files with the same name are renamed too. Progress, favorites and the cover carry over.",
+  "里面用这个名字的文件一起改，看到哪里、收藏和封面都跟着走。": "Files inside that use this name are renamed too. Progress, favorites and the cover carry over.",
+  "里面用这个名字的视频和字幕一起改，看到哪里、收藏和封面都跟着走。": "Videos and subtitles inside that use this name are renamed too. Progress, favorites and the cover carry over.",
+  "存在这台设备上的那份还是旧名字，照样能看；想跟着换，删掉再存一次。": "The copy saved on this device keeps the old name and still works. To update it, delete it and save it again.",
+  "会改成": "New name",
+  "还在改，大文件要久一点，改好了会自己更新。": "Still renaming. Large files take a while; this page updates by itself when it’s done.",
 };
 
 export default en;

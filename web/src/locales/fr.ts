@@ -1816,6 +1816,18 @@ const dict: Record<string, string> = {
   "下好的还留在 Lumibox 那边，修好以后点“重试”就接着存，不用重新下。": "Les fichiers téléchargés sont encore sur Lumibox. Réglez le problème, puis « Réessayer » : l’enregistrement reprend sans tout retélécharger.",
   "会删掉还没存进去的那些，已经存好的不动。": "Les fichiers non enregistrés seront supprimés. Ceux déjà enregistrés restent.",
   "从列表里去掉这一条，已经存好的不动。": "Cet élément sera retiré de la liste. Les fichiers enregistrés restent.",
+  "文件夹改好了，有 {n} 个文件没改成，还是原来的名字，照样能看。": "Le dossier est renommé. Fichiers restés sous l’ancien nom : {n}. Ils restent lisibles.",
+  "改好了。": "C’est renommé.",
+  "还有下载正往这里存。等它下完，或者先取消那个下载。": "Un téléchargement s’enregistre encore ici. Attendez la fin ou annulez-le d’abord.",
+  "Lumibox 的令牌不能改名。": "Le jeton Lumibox n’autorise pas à renommer.",
+  "这里已经有“{name}”了，换个名字。": "« {name} » existe déjà ici. Choisissez un autre nom.",
+  "现在就叫这个名字。": "C’est déjà son nom.",
+  "同名的别的文件一起改，看到哪里、收藏和封面都跟着走。": "Les autres fichiers du même nom sont renommés aussi. La progression, les favoris et la couverture suivent.",
+  "里面用这个名字的文件一起改，看到哪里、收藏和封面都跟着走。": "Les fichiers du dossier qui portent ce nom sont renommés aussi. La progression, les favoris et la couverture suivent.",
+  "里面用这个名字的视频和字幕一起改，看到哪里、收藏和封面都跟着走。": "Les vidéos et sous-titres du dossier qui portent ce nom sont renommés aussi. La progression, les favoris et la couverture suivent.",
+  "存在这台设备上的那份还是旧名字，照样能看；想跟着换，删掉再存一次。": "La copie enregistrée sur cet appareil garde l’ancien nom et reste lisible. Pour la mettre à jour, supprimez-la puis enregistrez-la à nouveau.",
+  "会改成": "Nouveau nom",
+  "还在改，大文件要久一点，改好了会自己更新。": "Encore en cours. Les gros fichiers prennent du temps ; la page se mettra à jour toute seule.",
 };
 
 export default dict;

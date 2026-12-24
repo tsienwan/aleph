@@ -92,6 +92,7 @@ export interface ItemData {
   info: {
     source: MetaSource;
     title: string;
+    author: string; // 漫画、小说的作者
     year: string;
     genres: string[];
     rating: number; // 满分 10，0 表示没有
@@ -653,9 +654,9 @@ export interface RunView {
 }
 
 // send 发一个写请求；失败时抛出的错误带着后端给的说明。
-export function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+export function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   // 改了设置可能就换了一个 Hostower、Hermes，退出登录也一样：上次读到的不能再先画出来
-  return /^\/(settings|auth)\//.test(path) ? request<T>(method, path, body).finally(forget) : request<T>(method, path, body);
+  return /^\/(settings|auth)\//.test(path) ? request<T>(method, path, body, signal).finally(forget) : request<T>(method, path, body, signal);
 }
 
 // useGet 读取一个接口；路径变化时取消上一次请求，避免旧结果盖掉新结果。
