@@ -47,7 +47,7 @@ export function useEditsAway(on: boolean, now: string, onDone: (key: string) => 
     let round = 0;
     const asking = new Set<string>();
     const misses = new Map<string, number>();
-    const timer = window.setInterval(() => {
+    const look = () => {
       if (document.visibilityState !== "visible") return;
       round++;
       for (const k of openEdits()) {
@@ -75,10 +75,13 @@ export function useEditsAway(on: boolean, now: string, onDone: (key: string) => 
           )
           .finally(() => asking.delete(k));
       }
-    }, 4000);
+    };
+    const timer = window.setInterval(look, 4000);
+    document.addEventListener("visibilitychange", look); // 到 Hostower 里批准完切回来，马上问
     return () => {
       stop = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
     };
   }, [on, now]);
 }
@@ -153,9 +156,11 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
     const ctl = new AbortController();
     let timer = 0;
     let wait = 1000;
+    let asking = false;
     const look = async () => {
-      if (document.visibilityState === "visible")
+      if (!bot || document.visibilityState === "visible")
         try {
+          asking = true;
           const b = await read(key, ctl.signal);
           if (ctl.signal.aborted) return;
           meet(b);
@@ -163,16 +168,27 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
           if (ctl.signal.aborted) return;
           // 做到哪一步问不到就过一会儿再问，不换画面；智能体没了才换
           if (!bot || (e as { code?: string }).code === "hostower_gone") return setAway((e as Error).message);
+        } finally {
+          asking = false;
         }
       if (!bot) return;
       timer = window.setTimeout(look, wait);
       wait = 2500;
     };
+    // 到 Hostower 里批准完切回来，马上问
+    const back = () => {
+      if (!bot || asking || document.visibilityState !== "visible") return;
+      window.clearTimeout(timer);
+      wait = 1000;
+      void look();
+    };
+    document.addEventListener("visibilitychange", back);
     if (bot) timer = window.setTimeout(look, wait);
     else void look();
     return () => {
       ctl.abort();
       window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", back);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, !bot, state, nth, meet]);
