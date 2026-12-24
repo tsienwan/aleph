@@ -369,6 +369,60 @@ func (k *Book) Forget(id string) error {
 	})
 }
 
+// Moved 是一部作品改了名、编号从 Work 变成 ToWork；Part 不空的是它里面的一集（或者装着几集的文件夹）改了名，作品没变。
+type Moved struct{ Work, ToWork, Part, ToPart string }
+
+// Renamed 在作品或者里面的集改名以后，把一起看过的和聊过的话换到新编号上，不然她就不认得这部了。
+func (k *Book) Renamed(moves []Moved) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	hit := false
+	fix := func(work, part *string) {
+		for _, m := range moves {
+			switch {
+			case *work == "" || *work != m.Work:
+			case m.Part == "":
+				*work, hit = m.ToWork, true
+			case *part == m.Part || strings.HasPrefix(*part, m.Part+"/"):
+				*part, hit = m.ToPart+(*part)[len(m.Part):], true
+			}
+		}
+	}
+	old, seen := clone(k.s), map[string]*seen{}
+	for key, s := range k.seen {
+		fix(&key, &s.part)
+		seen[key] = s
+	}
+	k.seen, hit = seen, false // 正在看的只在内存里，不用为它写盘
+	for i := range k.s.Items {
+		fix(&k.s.Items[i].Work, &k.s.Items[i].Part)
+	}
+	at := map[string]int{} // 换到了新编号上的
+	for i := range k.s.Works {
+		if w := &k.s.Works[i]; w.Key != "" {
+			was := w.Key
+			if fix(&w.Key, &w.Part); w.Key != was {
+				at[w.Key] = i
+			}
+		}
+	}
+	works := k.s.Works[:0]
+	for i, w := range k.s.Works {
+		if n, ok := at[w.Key]; !ok || n == i { // 新名字上早就删掉的那部让开，不然一个编号有两条
+			works = append(works, w)
+		}
+	}
+	k.s.Works = works
+	if !hit {
+		return nil
+	}
+	if err := k.flush(); err != nil {
+		k.s = old
+		return err
+	}
+	return nil
+}
+
 // Clear 全部忘掉，从头认识。暂停的设置留着。
 func (k *Book) Clear() error {
 	k.mu.Lock()

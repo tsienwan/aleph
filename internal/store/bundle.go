@@ -305,6 +305,7 @@ func (d Data) Restore(p *Packed) error {
 	if d.News != nil && p.news != nil {
 		d.News.mu.Lock()
 		d.News.s = *p.news
+		d.News.s.Renames = []Rename{} // 备份那时候正在改的名字早就有结果了，任务编号也对不上了
 		err = d.News.save()
 		d.News.mu.Unlock()
 		if err != nil {

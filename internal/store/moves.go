@@ -1,0 +1,230 @@
+package store
+
+import (
+	"cmp"
+	"maps"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// 改名以后跟着换的那几样，和两样还没做完的事：正在改的名字、交给 Lumibox 的下载要存成什么。后两样也放在 news.json 里。
+
+// Move 是目录 Dir 里的 Old 改名成了 New。
+type Move struct{ Dir, Old, New string }
+
+// under 报告 p 是不是 dir/name 本身或者在它里面，是的话返回换成新名字以后的路径。
+func (m Move) under(p string) (string, bool) {
+	from := path.Join(m.Dir, m.Old)
+	if rest, ok := strings.CutPrefix(p+"/", from+"/"); ok {
+		return path.Join(m.Dir, m.New, rest), true
+	}
+	return p, false
+}
+
+// Pair 是一对改名。From 可以带着里面的文件夹（“Season 01/旧名.mkv”），To 只是新名字，还在原来那一层。
+type Pair struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// Kept 是没改成的一个。Code 是 exists（新名字已经有了）或 failed，Detail 是 Lumibox 给的原因。
+type Kept struct {
+	Name   string `json:"name"`
+	Code   string `json:"code"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Rename 是从详情页发起的一次改名。改名由 Lumibox 在后台做，对象存储上要很久，所以记下来，重启以后接着等它的结果。
+type Rename struct {
+	ID     string `json:"id"`
+	URL    string `json:"url"` // 是哪个 Lumibox 的
+	Kind   string `json:"kind"`
+	Dir    string `json:"dir"`
+	Old    string `json:"old"`
+	New    string `json:"new"`
+	Inside []Pair `json:"inside,omitempty"` // 文件夹里面跟着改的
+	Beside []Pair `json:"beside,omitempty"` // 旁边跟着改的：同系列的“第几话”、字幕、封面
+	Task   int64  `json:"task"`             // Lumibox 的任务编号；0 是交出去时没有回话
+	// Created 是 Lumibox 说这个任务什么时候建的：清空任务以后编号会重用，只看编号会认错
+	Created int64  `json:"created"`
+	Started int64  `json:"started"`
+	Ended   int64  `json:"ended,omitempty"`
+	State   string `json:"state"` // running | done | partial | failed
+	Kept    []Kept `json:"kept,omitempty"`
+	Error   string `json:"error,omitempty"` // 失败的代码
+	Detail  string `json:"detail,omitempty"`
+}
+
+// Plan 是一个交给 Lumibox 的下载要存成什么。Dst 是选的目录，Folder 是在它里面建的那一层，不建的时候是空的。
+type Plan struct {
+	Created int64  `json:"created"` // Lumibox 说这个任务什么时候建的：编号会重用，要两样都对得上
+	Dst     string `json:"dst"`
+	Folder  string `json:"folder"`
+	Kind    string `json:"kind"`
+	Title   string `json:"title"`
+	Year    int    `json:"year,omitempty"`
+	Season  *int   `json:"season,omitempty"` // 没有季是 nil，和第 0 季分得开
+	Episode *int   `json:"episode,omitempty"`
+	Source  string `json:"source,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Lang    string `json:"lang,omitempty"`
+	Agent   bool   `json:"agent,omitempty"`
+	Tries   int    `json:"tries,omitempty"`
+	Done    bool   `json:"done,omitempty"` // 下完以后要做的都做了，或者不用做了
+}
+
+// Path 是这个下载存到哪个文件夹。
+func (p Plan) Path() string { return path.Join(p.Dst, p.Folder) }
+
+const renamesKeep = 24 * time.Hour // 做完的改名留多久，给页面查结果
+
+// PutRename 记下一次改名，或者更新它的进度。做完太久的顺手清掉。
+func (n *News) PutRename(r Rename) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	old := time.Now().Add(-renamesKeep).Unix()
+	next := slices.DeleteFunc(slices.Clone(n.s.Renames), func(x Rename) bool { return x.ID == r.ID || x.Ended > 0 && x.Ended < old })
+	n.s.Renames = append(next, r)
+	return n.save()
+}
+
+// DropRename 去掉一次改名：Lumibox 没收下，等于没有过。
+func (n *News) DropRename(id string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.s.Renames = slices.DeleteFunc(slices.Clone(n.s.Renames), func(x Rename) bool { return x.ID == id })
+	return n.save()
+}
+
+// Renames 返回记着的改名，先发起的在前。
+func (n *News) Renames() []Rename {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.s.Renames)
+}
+
+// SetPlan 记下（或更新）一个下载任务的计划，只留最新的那些。
+func (n *News) SetPlan(task int64, p Plan) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.s.Plans[strconv.FormatInt(task, 10)] = p
+	keepNewest(n.s.Plans, func(a, b Plan) int { return cmp.Compare(a.Created, b.Created) })
+	return n.save()
+}
+
+// Plans 返回记着的下载计划，键是 Lumibox 的任务编号。
+func (n *News) Plans() map[string]Plan {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return maps.Clone(n.s.Plans)
+}
+
+// Renamed 在改名以后把追更记录、没看的更新、下载计划换到新名字上，一次写盘。
+// 改的是里面的某一集时追更不用管：总数没变，不会提醒。
+func (n *News) Renamed(moves ...Move) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	hit := false
+	for _, m := range moves {
+		for _, kind := range []string{"video", "comic", "novel"} {
+			if ids, ok := n.s.Known[followKey(kind, m.Dir, m.Old)]; ok {
+				delete(n.s.Known, followKey(kind, m.Dir, m.Old))
+				n.s.Known[followKey(kind, m.Dir, m.New)] = ids
+				hit = true
+			}
+		}
+		for i := range n.s.Updates {
+			if u := &n.s.Updates[i]; u.Dir == m.Dir && u.Name == m.Old {
+				u.Name, hit = m.New, true
+			}
+		}
+		for k, p := range n.s.Plans {
+			was := p
+			if p.Folder == m.Old && p.Dst == m.Dir {
+				p.Folder = m.New
+			} else {
+				p.Dst, _ = m.under(p.Dst)
+			}
+			if p != was {
+				n.s.Plans[k], hit = p, true
+			}
+		}
+	}
+	if !hit {
+		return nil
+	}
+	return n.save()
+}
+
+// Renamed 在改名以后把作品（和它里面的东西）的进度、收藏、书签、播放微调换到新名字上，一次写盘：几百集一起改也只写一次。
+// 让 Agent 存到的目录也跟着换：不然它存到旧名字那里，以后别的文件夹叫了那个名字，它就能存进去了。
+func (s *Store) Renamed(moves ...Move) error {
+	return s.Update(func(st *State) {
+		for _, m := range moves {
+			fix := renamer(m)
+			st.Progress = moved(st.Progress, func(p *Progress) bool { return fix(&p.Dir, &p.Name, &p.Part) },
+				func(p Progress) [4]string { return [4]string{p.Kind, p.Dir, p.Name, p.Part} })
+			st.Favorites = moved(st.Favorites, func(f *Favorite) bool { return fix(&f.Dir, &f.Name, nil) },
+				func(f Favorite) [4]string { return [4]string{f.Kind, f.Dir, f.Name} })
+			st.Tweaks = moved(st.Tweaks, func(t *Tweak) bool { return fix(&t.Dir, &t.Name, nil) },
+				func(t Tweak) [4]string { return [4]string{t.Dir, t.Name} })
+			for i := range st.Bookmarks {
+				b := &st.Bookmarks[i]
+				fix(&b.Dir, &b.Name, &b.Part)
+			}
+			for i, d := range st.AgentRes.Dirs {
+				st.AgentRes.Dirs[i], _ = m.under(d)
+			}
+		}
+	})
+}
+
+// moved 用 fix 把 list 里的每一条换到新名字上。换过去的位置上要是还留着早就删掉的那部的记录，去掉它，留现在这部的。
+func moved[T any](list []T, fix func(*T) bool, key func(T) [4]string) []T {
+	hit := map[[4]string]int{}
+	for i := range list {
+		if fix(&list[i]) {
+			hit[key(list[i])] = i
+		}
+	}
+	if len(hit) == 0 {
+		return list
+	}
+	out := make([]T, 0, len(list))
+	for i, v := range list {
+		if at, ok := hit[key(v)]; !ok || at == i {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// SeriesMark 开头的编号指的是和作品并排放着的一项，不是它里面的（见 server/series.go）。
+const SeriesMark = "^"
+
+// renamer 返回一个函数：目录 at、名字 item（和里面的 part）指的是改了名的那个文件或文件夹时，就地换成新的，报告换了没有。
+func renamer(m Move) func(at, item, part *string) bool {
+	from := strings.TrimSuffix(m.Dir, "/") + "/" + m.Old
+	return func(at, item, part *string) bool {
+		switch {
+		case *at == m.Dir && *item == m.Old:
+			*item = m.New
+		case part != nil && *part == SeriesMark+m.Old && *at == m.Dir:
+			*part = SeriesMark + m.New // 并排放着、并进这部作品的那一话
+		case part != nil && *part != "":
+			// 改的是这一项里面的某一集，或者装着几集的文件夹
+			base := strings.TrimSuffix(*at, "/") + "/" + *item + "/"
+			full := base + *part
+			if !strings.HasPrefix(from, base) || full != from && !strings.HasPrefix(full, from+"/") {
+				return false
+			}
+			*part = strings.TrimSuffix(from[len(base):], m.Old) + m.New + full[len(from):]
+		default:
+			return false
+		}
+		return true
+	}
+}

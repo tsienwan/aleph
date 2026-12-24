@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -180,15 +181,15 @@ func (s *Infos) Delete(kind, dir, name string) error {
 func (s *Infos) Renamed(dir, old, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := make(map[string]Info, len(s.m))
+	next := maps.Clone(s.m)
 	moved := map[string]string{}
 	for key, v := range s.m {
 		if v.Dir == dir && v.Name == old {
 			v.Name = name
 			moved[key] = infoKey(v.Kind, v.Dir, v.Name)
-			key = moved[key]
+			delete(next, key)
+			next[moved[key]] = v // 新名字上可能还留着早就删掉的那部的资料，换成现在这部的
 		}
-		next[key] = v
 	}
 	if len(moved) == 0 {
 		return nil

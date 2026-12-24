@@ -23,6 +23,8 @@ var newsMigrations = []func(raw map[string]any){
 	func(raw map[string]any) { raw["agent"] = map[string]any{} },
 	// 2 → 3：开始认季文件夹，里面的集第一次被看见。以前记下的有哪几集不作数，重新记一遍，免得一下子说每部剧都更新了几十集。
 	func(raw map[string]any) { raw["known"] = map[string]any{} },
+	// 3 → 4：加上下载要存成什么、正在改的名字（见 moves.go）。
+	func(raw map[string]any) { raw["plans"], raw["renames"] = map[string]any{}, []any{} },
 }
 
 var newsVersion = len(newsMigrations) + 1
@@ -58,6 +60,9 @@ type newsState struct {
 	Agent map[string]int64 `json:"agent"`
 	// Gone 是点过“知道了”的铃铛条目和什么时候点的
 	Gone map[string]int64 `json:"gone,omitempty"`
+	// Plans 是交出去的下载各要存成什么，键是任务编号；Renames 是正在改的和刚改完的名字（见 moves.go）
+	Plans   map[string]Plan `json:"plans"`
+	Renames []Rename        `json:"renames"`
 }
 
 // News 是打开的 news.json。可以并发使用。
@@ -92,6 +97,12 @@ func (s *newsState) fill() {
 	}
 	if s.Agent == nil {
 		s.Agent = map[string]int64{}
+	}
+	if s.Plans == nil {
+		s.Plans = map[string]Plan{}
+	}
+	if s.Renames == nil {
+		s.Renames = []Rename{}
 	}
 }
 
@@ -322,27 +333,4 @@ func (n *News) TaskName(id int64) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.s.Names[strconv.FormatInt(id, 10)]
-}
-
-// Renamed 在 dir 里的 old 改名成 name 以后，把它的记录换到新名字上；改的是里面的某一集时不用管：总数没变，不会提醒。
-func (n *News) Renamed(dir, old, name string) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	hit := false
-	for _, kind := range []string{"video", "comic", "novel"} {
-		if ids, ok := n.s.Known[followKey(kind, dir, old)]; ok {
-			delete(n.s.Known, followKey(kind, dir, old))
-			n.s.Known[followKey(kind, dir, name)] = ids
-			hit = true
-		}
-	}
-	for i := range n.s.Updates {
-		if u := &n.s.Updates[i]; u.Dir == dir && u.Name == old {
-			u.Name, hit = name, true
-		}
-	}
-	if !hit {
-		return nil
-	}
-	return n.save()
 }

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/memory"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -108,7 +109,8 @@ type lb struct {
 	news  *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
 	foot  *footprints // 足迹；打不开时里面是空的，不影响别的
 
-	onWatch func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
+	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
+	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换
 }
 
 func newLB(o Options) *lb {

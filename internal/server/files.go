@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -330,7 +329,7 @@ func (a *lb) editable(w http.ResponseWriter, raw string) string {
 	return p
 }
 
-// rename 给一个文件或文件夹改名。它要是媒体库里的一项，进度、收藏、书签和选好的封面跟着换到新名字上。
+// rename 给一个文件或文件夹改名，只改这一项。它要是媒体库里的一项，进度、收藏、书签和选好的封面跟着换到新名字上。
 func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path string `json:"path"`
@@ -359,23 +358,7 @@ func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
-		a.cache.reset()
-		if err := a.o.Store.Renamed(path.Dir(p), path.Base(p), name); err != nil {
-			log.Printf("改名后更新进度和收藏：%v", err)
-		}
-		if a.o.Infos != nil {
-			if err := a.o.Infos.Renamed(path.Dir(p), path.Base(p), name); err != nil {
-				log.Printf("改名后更新封面和简介：%v", err)
-			}
-		}
-		if a.news != nil {
-			if a.foot != nil && a.foot.h != nil {
-				a.foot.h.Renamed(path.Dir(p), path.Base(p), name)
-			}
-			if err := a.news.Renamed(path.Dir(p), path.Base(p), name); err != nil {
-				log.Printf("改名后更新追更记录：%v", err)
-			}
-		}
+		a.renamed([]store.Move{{Dir: path.Dir(p), Old: path.Base(p), New: name}})
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }

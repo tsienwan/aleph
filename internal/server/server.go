@@ -275,7 +275,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/weather/places", sky.places)
 	api.HandleFunc("PUT /api/v1/settings/weather", sky.set)
 	if su.book != nil {
-		a.onWatch = su.book.Watch
+		a.onWatch, a.onRename = su.book.Watch, su.book.Renamed
 	}
 	if su.book != nil {
 		rc := &recall{o.Store, su.book}

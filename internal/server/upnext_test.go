@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/tsienwan/aleph/internal/store"
 )
 
 // showLumibox 模拟一个有一部剧（三集）、一本大封面漫画的 Lumibox。
@@ -153,7 +155,7 @@ func TestUpNext(t *testing.T) {
 	put("/api/v1/tweaks", `{"name":"深海","intro":-1,"outro":0,"sub":0}`, 400)
 	put("/api/v1/tweaks", `{"name":"深海","intro":0,"outro":901,"sub":0}`, 400)
 	put("/api/v1/tweaks", `{"name":"a/b","intro":1,"outro":0,"sub":0}`, 400)
-	if err := h.st.Renamed("/视频", "深海", "深海纪录"); err != nil {
+	if err := h.st.Renamed(store.Move{Dir: "/视频", Old: "深海", New: "深海纪录"}); err != nil {
 		t.Fatal(err)
 	}
 	if st := h.st.Get(); len(st.Tweaks) != 1 || st.Tweaks[0].Name != "深海纪录" || st.Tweaks[0].Dir != "/视频" {

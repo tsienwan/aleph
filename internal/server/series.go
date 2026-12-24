@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/store"
 )
 
 // 同一部作品被拆开放的两种情况，在媒体库里合成一项：
@@ -20,7 +21,7 @@ import (
 // 并进去的名字照样能直接打开（旧的进度、书签、链接都还在），只是不在媒体库里单独列出来。
 
 // seriesMark 开头的部分编号指的是和系列文件夹并排放着的一项，而不是文件夹里面的。
-const seriesMark = "^"
+const seriesMark = store.SeriesMark
 
 // episodeMark 认出名字后半截是“第几集”：第07话、第 3 卷、EP02、Vol.4、#5、S01E02 这样。
 // 只有数字（“冰雪奇缘 2”）不算，那多半是续集，是另一部作品。

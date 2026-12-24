@@ -14,10 +14,8 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 )
 
@@ -621,51 +619,6 @@ func (s *Store) Update(fn func(*State)) error {
 	}
 	s.s = next
 	return nil
-}
-
-// Renamed 在 dir 里的 old 改名成 name 以后，把它（和它里面的东西）的进度、收藏、书签、播放微调换到新名字上；
-// 让 Agent 存到的目录也跟着换：不然它存到旧名字那里，以后别的文件夹叫了那个名字，它就能存进去了。
-func (s *Store) Renamed(dir, old, name string) error {
-	return s.Update(func(st *State) {
-		fix := renamer(dir, old, name)
-		for i := range st.Progress {
-			p := &st.Progress[i]
-			fix(&p.Dir, &p.Name, &p.Part)
-		}
-		for i := range st.Favorites {
-			f := &st.Favorites[i]
-			fix(&f.Dir, &f.Name, nil)
-		}
-		for i := range st.Bookmarks {
-			b := &st.Bookmarks[i]
-			fix(&b.Dir, &b.Name, &b.Part)
-		}
-		for i := range st.Tweaks {
-			fix(&st.Tweaks[i].Dir, &st.Tweaks[i].Name, nil)
-		}
-		for i, d := range st.AgentRes.Dirs {
-			if rest, ok := strings.CutPrefix(d+"/", path.Join(dir, old)+"/"); ok {
-				st.AgentRes.Dirs[i] = path.Join(dir, name, rest)
-			}
-		}
-	})
-}
-
-// renamer 返回一个函数：目录 at、名字 item（和里面的 part）指的是改了名的那个文件或文件夹时，就地换成新的。
-func renamer(dir, old, name string) func(at, item, part *string) {
-	from := strings.TrimSuffix(dir, "/") + "/" + old
-	return func(at, item, part *string) {
-		switch {
-		case *at == dir && *item == old:
-			*item = name
-		case part != nil && *part != "":
-			// 改的是这一项里面的某一集，或者装着几集的文件夹
-			base := strings.TrimSuffix(*at, "/") + "/" + *item + "/"
-			if full := base + *part; strings.HasPrefix(from, base) && (full == from || strings.HasPrefix(full, from+"/")) {
-				*part = strings.TrimSuffix(from[len(base):], old) + name + full[len(from):]
-			}
-		}
-	}
 }
 
 // ResetLogin 清掉登录用的一切，回到首次设置（启动参数 -reset-login）。通知也不再发给以前的设备，让 Agent 找资源的密钥也作废：

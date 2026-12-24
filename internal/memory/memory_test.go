@@ -172,3 +172,24 @@ func TestSecretPauseForget(t *testing.T) {
 		t.Fatal("全部忘掉以后应该是空的")
 	}
 }
+
+// 作品改名以后还认得：一起看过的、聊过的话都换到新编号上，只写一次盘；新编号上早就删掉的那部让开。
+func TestRenamed(t *testing.T) {
+	k, _, _, n := open(t)
+	k.s.Works = []Work{{Key: "新", Title: "早就删掉的"}, {Key: "旧", Title: "雾港", Part: "Season 01/a.mkv"}, {Key: "别的", Part: "Season 01/a.mkv"}}
+	k.s.Items = []Item{{ID: "1", Work: "旧", Part: "Season 01/a.mkv"}, {ID: "2", Work: "别的", Part: "Season 01/a.mkv"}, {ID: "3"}}
+	k.seen["旧"] = &seen{part: "Season 01/a.mkv"}
+	*n = 0
+	if err := k.Renamed([]Moved{{Work: "旧", Part: "Season 01/a.mkv", ToPart: "Season 01/b.mkv"}, {Work: "旧", Part: "Season 01", ToPart: "S1"}, {Work: "旧", ToWork: "新"}}); err != nil {
+		t.Fatal(err)
+	}
+	if *n != 1 || len(k.s.Works) != 2 || k.s.Works[0].Title != "雾港" || k.s.Works[0].Key != "新" || k.s.Works[0].Part != "S1/b.mkv" || k.s.Works[1].Part != "Season 01/a.mkv" {
+		t.Fatalf("写了 %d 次：%+v", *n, k.s.Works)
+	}
+	if k.s.Items[0].Work != "新" || k.s.Items[0].Part != "S1/b.mkv" || k.s.Items[1].Work != "别的" || k.seen["新"] == nil || k.seen["新"].part != "S1/b.mkv" {
+		t.Fatalf("聊过的话没跟上：%+v", k.s.Items)
+	}
+	if err := k.Renamed([]Moved{{Work: "没有的", ToWork: "x"}}); err != nil || *n != 1 {
+		t.Fatalf("不相干的不写盘：%v %d", err, *n)
+	}
+}
