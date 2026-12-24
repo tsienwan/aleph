@@ -3,7 +3,7 @@ import { STILL, mainMoves, modelFile, still } from "./files";
 import type { Context } from "./chatter";
 import { onPrefs, pref } from "./prefs";
 import type { Cat, Mode, Side, Spot } from "./spot";
-import { defaultSpot, saveSpot, savedSpot, spotOf } from "./spot";
+import { aside, defaultSpot, saveSpot, savedSpot, spotOf } from "./spot";
 import type { Cue, Form, Mood, Sunny } from "./sunny";
 import type { Sky } from "./weather";
 
@@ -397,16 +397,27 @@ class Ctl {
     if (this.chat && this.capTop) return { x: beside, y: this.capTop - 6, form: "stand" };
     const sp = this.spot;
     if (sp.mode !== "stand") {
-      const form = sp.side === "left" ? "edge-left" : "edge-right";
-      // 收起来时整个人在屏幕外面，点一下小把手就从那里探进来
-      const into = this.wall(sp.side) + (sp.mode === "tucked" ? -0.25 : s ? s.peek(form) : PEEK_IN) * CH;
-      const mid = Math.max(64 + (CH * PEEK_H) / 2, Math.min(this.low() - 8 - (CH * PEEK_H) / 2, sp.y * H));
-      const y = mid + PEEK_UP * CH;
-      if (!this.chat) return { x: sp.side === "left" ? into : W - into, y, form };
-      return { ...this.ground(beside, y, CH), form: "stand" }; // 聊天时从边上走出来一步，还在这个高度
+      const at = this.peek(CH, sp.side, sp.y, sp.mode === "tucked");
+      if (!this.chat) return at;
+      return { ...this.ground(beside, at.y, CH), form: "stand" }; // 聊天时从边上走出来一步，还在这个高度
     }
-    const at = this.ground(sp.x * W, sp.y * H, CH);
+    let at = this.ground(sp.x * W, sp.y * H, CH);
+    // 新建智能体的页面不够高时滚不动，她站在右下角就一直压着“模型”那几行
+    const look = W >= 900 && shown(".nb-look");
+    const form = look && shown(".nb-form");
+    if (look && form) {
+      const x = aside(at.x, at.y, half, CH, form, look);
+      if (x === null && !this.chat) return this.peek(CH, "right", 0.6);
+      if (x !== null && x !== at.x) at = this.ground(x, sp.y * H, CH);
+    }
     return this.chat ? { ...at, form: "stand" } : at; // 聊天时就在原地
+  }
+  // peek 从屏幕边探出半个头：at 是露出来那部分中间的高度。收起来时整个人在屏幕外面，点一下小把手就从那里探进来
+  private peek(CH: number, side: Side, at: number, away = false): { x: number; y: number; form: Form } {
+    const form = side === "left" ? "edge-left" : "edge-right";
+    const into = this.wall(side) + (away ? -0.25 : this.sunny ? this.sunny.peek(form) : PEEK_IN) * CH;
+    const mid = Math.max(64 + (CH * PEEK_H) / 2, Math.min(this.low() - 8 - (CH * PEEK_H) / 2, at * window.innerHeight));
+    return { x: side === "left" ? into : window.innerWidth - into, y: mid + PEEK_UP * CH, form };
   }
   // ground 站在 x 这里、脚想放在 want 这么高时，实际站在哪、用什么姿势
   private ground(sx: number, want: number, CH: number): { x: number; y: number; form: Form } {

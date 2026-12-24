@@ -40,6 +40,18 @@ export function defaultSpot(cat: Cat): Spot {
   return cat === "page" ? { mode: "edge", side: "right", x: 1, y: 0.62 } : { mode: "tucked", side: "right", x: 1, y: 0.45 };
 }
 
+interface Box {
+  left: number;
+  right: number;
+  bottom: number;
+}
+/** aside：站在 x、y（脚底）会压住 form 这一栏时让到哪里：站到左边 look 那一栏下面的空地；那里也放不下就从屏幕边探头（null）。压不着就还在 x。 */
+export function aside(x: number, y: number, half: number, tall: number, form: Box, look: Box): number | null {
+  const head = y - tall;
+  if (x + half <= form.left || x - half >= form.right || head >= form.bottom) return x;
+  return look.bottom + 8 <= head ? (look.left + look.right) / 2 : null;
+}
+
 export const savedSpot = (cat: Where): Spot | null => load().at[slot(cat)] ?? null;
 export const spotOf = (cat: Cat): Spot => savedSpot(cat) ?? defaultSpot(cat);
 
