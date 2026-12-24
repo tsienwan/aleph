@@ -105,20 +105,18 @@
   font-weight: 400;
 }
 
-@media (min-width: 900px) {
+/* 贴着按钮弹的条件和 components/menu.ts 的 POPS 是同一条：电脑，和横着拿的手机 */
+@media (min-width: 900px), (min-width: 600px) and (max-height: 480px) {
   .lang-pop {
     --sheet-r: var(--menu-r);
     --list-end: var(--menu-pad);
     --row-r: var(--menu-row-r);
     --row-pad: var(--menu-row-pad);
-    top: var(--pop-top);
-    right: var(--pop-right);
-    bottom: var(--pop-bottom);
-    left: auto;
+    inset: var(--pop-top) auto auto var(--pop-left);
     width: max-content;
     min-width: 200px;
     max-width: 320px;
-    max-height: var(--pop-max);
+    max-height: var(--pop-max, none);
     margin: 0;
     border-radius: var(--sheet-r);
     background: var(--glass-3);

@@ -1,8 +1,9 @@
 import { Check } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { haptic } from "../haptics";
 import { SheetHead } from "./Reader";
+import { giveBack, popAt, POPS, walk } from "./menu";
 
 // PickMenu 是一个按钮，点开从几项里选一项。
 // 列表是一个模态 dialog（焦点、Esc、点外面关闭都由浏览器管）：手机上从底部升起，电脑上贴着按钮弹出来。
@@ -10,37 +11,49 @@ export function PickMenu<K extends string>({ title, className, label, disabled, 
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const keys = useRef(false); // 是不是用键盘在操作
 
   const show = () => {
     const d = pop.current;
-    const r = btn.current?.getBoundingClientRect();
-    if (!d || !r) return;
-    // 电脑上：右边对齐按钮；下面放得下就往下弹，放不下就往上（手机上的样式不用这几个值）
-    const below = window.innerHeight - r.bottom - 14;
-    const up = below < 300 && r.top > below;
-    d.style.setProperty("--pop-right", `${document.documentElement.clientWidth - r.right}px`);
-    d.style.setProperty("--pop-top", up ? "auto" : `${r.bottom + 6}px`);
-    d.style.setProperty("--pop-bottom", up ? `${window.innerHeight - r.top + 6}px` : "auto");
-    d.style.setProperty("--pop-max", `${Math.min(420, (up ? r.top : window.innerHeight - r.bottom) - 14)}px`);
+    const b = btn.current;
+    if (!d || !b) return;
+    keys.current = b.matches(":focus-visible");
+    d.style.removeProperty("--pop-max");
     d.showModal();
+    // 电脑上：右边对齐按钮；下面放得下就往下弹，放不下就往上。打开以后才量得到有多高，画出来之前就摆好（手机上的样式不用这几个值）
+    const at = popAt(b.getBoundingClientRect(), d.offsetWidth, d.offsetHeight, "right", 420);
+    d.style.setProperty("--pop-left", `${at.left}px`);
+    d.style.setProperty("--pop-top", `${at.top}px`);
+    d.style.setProperty("--pop-max", `${at.room}px`);
     setOpen(true);
     d.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
   };
-  // 上下键在选项之间走
-  const onKey = (e: KeyboardEvent) => {
-    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const all = [...(pop.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]") ?? [])];
-    all[(all.indexOf(document.activeElement as HTMLElement) + step + all.length) % all.length]?.focus();
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Tab" && window.matchMedia(POPS).matches) {
+      e.preventDefault();
+      pop.current?.close();
+    } else if (walk(e, e.currentTarget)) keys.current = true;
   };
+  // 电脑上贴着按钮：页面滚走了、窗口变了就收起来，不留它一个悬在那里
+  useEffect(() => {
+    if (!open || !window.matchMedia(POPS).matches) return;
+    const from = btn.current!.getBoundingClientRect().top;
+    const shut = () => pop.current?.close();
+    const moved = () => Math.abs((btn.current?.getBoundingClientRect().top ?? 0) - from) > 4 && shut();
+    document.addEventListener("scroll", moved, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      document.removeEventListener("scroll", moved, true);
+      window.removeEventListener("resize", shut);
+    };
+  }, [open]);
 
   return (
     <>
       <button ref={btn} type="button" className={className} disabled={disabled} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={show}>
         {children}
       </button>
-      <dialog ref={pop} className="lang-pop" aria-label={title} onClose={() => setOpen(false)} onClick={(e) => e.target === pop.current && pop.current?.close()}>
+      <dialog ref={pop} className="lang-pop" aria-label={title} onClose={() => (setOpen(false), btn.current && giveBack(btn.current, keys.current))} onClick={(e) => e.target === pop.current && pop.current?.close()}>
         <SheetHead title={title} onClose={() => pop.current?.close()} />
         <div className="lang-list" role="menu" aria-label={title} onKeyDown={onKey}>
           {options.map((o) => (

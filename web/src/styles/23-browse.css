@@ -64,9 +64,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 红字往正文的颜色靠一点：玻璃底透出后面的亮色时也看得清 */
 .drop-item.danger,
 .drop-item.danger small {
-  color: var(--red);
+  color: color-mix(in srgb, var(--red) 76%, var(--text));
 }
 
 .drop-item.on {

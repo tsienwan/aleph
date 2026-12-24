@@ -1,12 +1,14 @@
 import { Check } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Sheet } from "./Sheet";
+import { giveBack, popAt, POPS, walk } from "./menu";
 import { useMedia } from "./ui";
 
 // 一个按钮和它打开的一列事（“更多”、换话题、新建）：电脑上是贴着按钮的小菜单，下面放不下就往上开；手机上是从底部升起的弹窗，分成几块。
+// 横着拿的手机太矮，也用贴着按钮的小菜单。
 
 export interface DropItem {
   key?: string;
@@ -23,21 +25,21 @@ export interface DropItem {
 }
 
 interface MenuProps {
-  anchor: HTMLElement; // 贴着哪个按钮
+  anchor: HTMLElement; // 是哪个按钮打开的
+  near?: HTMLElement; // 贴着谁摆，默认就是那个按钮；按钮嵌在一个框里时给那个框，菜单才不压着框
   label: string; // 念给读屏听的
   title: string; // 手机上弹窗的标题
   sub?: string;
   icon?: ReactNode; // 标题前面的图标
   items: DropItem[];
+  top?: ReactNode; // 这一列上面自己画的一块（小葵站在哪里）
+  className?: string;
   side?: "left" | "right"; // 和按钮的哪一边对齐
   onClose: () => void;
 }
 
-const EDGE = 12; // 离屏幕边上至少留这么多
-const GAP = 6; // 离按钮这么远
-
-export function DropMenu({ anchor, label, title, sub, icon, items, side = "right", onClose }: MenuProps) {
-  const wide = useMedia("(min-width: 900px)");
+export function DropMenu({ anchor, near = anchor, label, title, sub, icon, items, top, className = "", side = "right", onClose }: MenuProps) {
+  const wide = useMedia(POPS);
   const pop = useRef<HTMLDivElement>(null);
   const shut = useRef(onClose);
   shut.current = onClose;
@@ -45,24 +47,20 @@ export function DropMenu({ anchor, label, title, sub, icon, items, side = "right
   useLayoutEffect(() => {
     const el = pop.current;
     if (!wide || !el) return;
-    const b = anchor.getBoundingClientRect();
-    const { clientWidth: W, clientHeight: H } = document.documentElement;
-    const below = H - b.bottom - GAP - EDGE;
-    const above = b.top - GAP - EDGE;
-    const up = el.offsetHeight > below && above > below;
-    el.style.maxHeight = `${Math.min(460, up ? above : below)}px`;
-    const w = el.offsetWidth;
-    el.style.left = `${Math.max(EDGE, Math.min(side === "right" ? b.right - w : b.left, W - w - EDGE))}px`;
-    el.style.top = `${up ? b.top - GAP - el.offsetHeight : b.bottom + GAP}px`;
-    el.style.transformOrigin = `${side} ${up ? "bottom" : "top"}`;
-  }, [wide, anchor, side]);
+    const at = popAt(near.getBoundingClientRect(), el.offsetWidth, el.offsetHeight, side);
+    el.style.maxHeight = `${at.room}px`;
+    el.style.left = `${at.left}px`;
+    el.style.top = `${at.top}px`;
+    el.style.transformOrigin = `${side} ${at.up ? "bottom" : "top"}`;
+  }, [wide, near, side]);
 
-  useEffect(() => {
+  // 菜单从页面上拿掉之前就要还焦点，等拿掉以后就看不出焦点原来在里面了，所以不用 useEffect
+  useLayoutEffect(() => {
     const el = pop.current;
     if (!wide || !el) return;
-    const all = () => [...el.querySelectorAll<HTMLElement>("[role=menuitem]")];
-    // 用键盘打开的，焦点直接到第一项，关掉时还给按钮；用鼠标点开的不动焦点，免得关掉后按钮上留一圈框
-    if (anchor.matches(":focus-visible")) all()[0]?.focus();
+    // 用键盘打开的，焦点直接到第一项（有现在选的就到那一项）；用鼠标点开的先不动焦点
+    let keys = anchor.matches(":focus-visible");
+    if (keys) (el.querySelector<HTMLElement>("[aria-checked=true]") ?? el.querySelector<HTMLElement>("[role^=menuitem]"))?.focus({ preventScroll: true });
     const from = anchor.getBoundingClientRect();
     const close = () => shut.current();
     const off = (e: PointerEvent) => !el.contains(e.target as Node) && !anchor.contains(e.target as Node) && close();
@@ -73,25 +71,21 @@ export function DropMenu({ anchor, label, title, sub, icon, items, side = "right
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" || e.key === "Tab") {
         e.preventDefault();
-        return close();
-      }
-      const list = all();
-      const i = list.indexOf(document.activeElement as HTMLElement);
-      const to = { ArrowDown: i + 1, ArrowUp: i < 0 ? list.length - 1 : i - 1, Home: 0, End: list.length - 1 }[e.key];
-      if (to === undefined || !list.length) return;
-      e.preventDefault();
-      list[(to + list.length) % list.length].focus();
+        close();
+      } else if (walk(e, el)) keys = true;
+      else return;
+      e.stopPropagation(); // 菜单用掉的键，页面别再当快捷键（播放器的方向键、关弹窗的 Esc）
     };
     document.addEventListener("pointerdown", off);
-    document.addEventListener("keydown", key);
+    document.addEventListener("keydown", key, true);
     document.addEventListener("scroll", moved, true);
     window.addEventListener("resize", close);
     return () => {
       document.removeEventListener("pointerdown", off);
-      document.removeEventListener("keydown", key);
+      document.removeEventListener("keydown", key, true);
       document.removeEventListener("scroll", moved, true);
       window.removeEventListener("resize", close);
-      if (el.contains(document.activeElement)) anchor.focus({ preventScroll: true });
+      if (el.contains(document.activeElement) || document.activeElement === anchor) giveBack(anchor, keys);
     };
   }, [wide, anchor]);
 
@@ -124,7 +118,8 @@ export function DropMenu({ anchor, label, title, sub, icon, items, side = "right
 
   if (wide)
     return createPortal(
-      <div ref={pop} className="drop-menu" role="menu" aria-label={label}>
+      <div ref={pop} className={`drop-menu ${className}`} role="menu" aria-label={label}>
+        {top}
         {items.map(row)}
       </div>,
       anchor.closest("dialog") ?? document.body,
@@ -137,7 +132,8 @@ export function DropMenu({ anchor, label, title, sub, icon, items, side = "right
   }
   return (
     <Sheet title={title} sub={sub} icon={icon} narrow onClose={onClose}>
-      <div className="drop-sheet" role="menu" aria-label={label}>
+      <div className={`drop-sheet ${className}`} role="menu" aria-label={label} onKeyDown={(e) => walk(e, e.currentTarget)}>
+        {top}
         {blocks.map((b, i) => (
           <div key={i} className="drop-block" role="none">
             {b.map(row)}

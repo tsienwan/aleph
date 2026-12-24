@@ -212,6 +212,11 @@ svg {
   outline-offset: 2px;
 }
 
+/* 用鼠标点开的菜单关掉后，焦点回到按钮上但不画框（components/menu.ts） */
+[data-quiet]:focus-visible {
+  outline: none;
+}
+
 /* 弹窗打开时焦点在弹窗本身上，不画框 */
 dialog:focus-visible {
   outline: none;

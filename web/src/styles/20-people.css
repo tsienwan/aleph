@@ -1100,6 +1100,7 @@ button.steps-line {
   -webkit-backdrop-filter: blur(10px) saturate(1.6);
   backdrop-filter: blur(10px) saturate(1.6);
   box-shadow: var(--glass-rim), var(--glass-lift);
+  animation: menu-in 0.14s var(--ease);
 }
 
 .at-pop button {
@@ -1863,6 +1864,9 @@ button.steps-line {
   .p-busy,
   .p-dots i,
   .nb-bar i,
+  .at-pop,
+  .mpick-menu,
+  .lang-pop[open],
   .drop-menu {
     animation: none;
   }

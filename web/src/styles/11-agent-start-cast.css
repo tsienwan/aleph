@@ -273,6 +273,7 @@
 }
 
 .set-row + .set-row::before,
+.set-row + .lang-pop + .set-row::before,
 .set-block + .set-block::before {
   content: "";
   position: absolute;

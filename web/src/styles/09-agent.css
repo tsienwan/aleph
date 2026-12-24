@@ -866,7 +866,7 @@
   width: max-content;
   min-width: 220px;
   max-width: min(400px, 80vw);
-  max-height: min(480px, 60vh);
+  max-height: min(480px, 60vh); /* 打开时由脚本按上面剩多少地方给 */
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--menu-pad);
@@ -874,6 +874,11 @@
   background: var(--pop); /* 它在输入框的玻璃里面，糊不到后面的页面：用实色 */
   box-shadow: var(--glass-rim), var(--glass-lift);
   animation: menu-in 0.14s var(--ease);
+}
+
+.mpick-menu[data-down] {
+  top: calc(100% + 10px);
+  bottom: auto;
 }
 
 /* 分组只靠一行小标题和留白，不画线；标题和选项的名字从同一条线开始 */
@@ -917,8 +922,10 @@
   margin-top: 2px;
 }
 
-.mpick-opt:hover {
+.mpick-opt:hover,
+.mpick-opt:focus-visible {
   background: var(--chip);
+  outline: none;
 }
 
 /* 菜单最后一行：去设置里打开没列出来的服务商，和上面的分组隔开一点 */
@@ -1037,7 +1044,7 @@
 }
 
 .mpick-sheet .mpick-label {
-  margin: 4px calc(var(--row-pad) + 30px) 2px var(--row-pad);
+  margin: 4px calc(var(--row-pad) + 32px) 2px var(--row-pad); /* 右边和选项里打勾前面的小字对齐 */
   font-size: 13px;
 }
 

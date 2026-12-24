@@ -1,9 +1,10 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Tile } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { useFit } from "../../components/fit";
+import { giveBack, walk } from "../../components/menu";
 import { Sheet } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
 
@@ -13,30 +14,64 @@ export function Menu({ label, icon, value, row, className = "", children }: { la
   const [open, setOpen] = useState(false);
   const wide = useMedia("(min-width: 900px)");
   const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   useFit(pop, open && wide);
+  // 平时往上弹（输入框在最下面）；表单里的那几行上下都可能有地方，哪边放得下就往哪边
+  useLayoutEffect(() => {
+    const el = pop.current;
+    const b = btn.current;
+    if (!open || !wide || !el || !b) return;
+    const r = b.getBoundingClientRect();
+    const head = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+    const above = r.top - head - 22;
+    const below = document.documentElement.clientHeight - r.bottom - 22;
+    const down = !!row && el.offsetHeight > above && below > above;
+    el.toggleAttribute("data-down", down);
+    el.style.maxHeight = `${Math.min(480, Math.max(160, down ? below : above))}px`;
+  }, [open, wide, row]);
   // 选项多的时候，一打开就能看见现在选的是哪个（弹窗在自己的 effect 里显示，比这里早，量得到位置）
   useEffect(() => {
     const el = pop.current;
     const on = open && el?.querySelector<HTMLElement>(".mpick-on");
     if (el && on) el.scrollTop = on.offsetTop - (el.clientHeight - on.offsetHeight) / 2;
   }, [open]);
+  const keys = useRef(false); // 是不是用键盘在操作
+  // 焦点要在菜单拿掉之前还给按钮，拿掉以后就看不出焦点原来在里面了。弹窗关掉时浏览器自己会还
+  const close = () => {
+    const b = btn.current;
+    if (b && wide && (b === document.activeElement || pop.current?.contains(document.activeElement))) giveBack(b, keys.current);
+    setOpen(false);
+  };
+  const shut = useRef(close);
+  shut.current = close;
   useEffect(() => {
-    if (!open || !wide) return;
+    const el = pop.current;
+    const b = btn.current;
+    if (!open || !wide || !el || !b) return;
+    keys.current = b.matches(":focus-visible");
+    if (keys.current) (el.querySelector<HTMLElement>("[aria-checked=true]") ?? el.querySelector<HTMLElement>("[role^=menuitem]"))?.focus({ preventScroll: true });
     const off = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
+      if (!box.current?.contains(e.target as Node)) shut.current();
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Tab") {
+        e.preventDefault();
+        shut.current();
+      } else if (walk(e, el)) keys.current = true;
+      else return;
+      e.stopPropagation(); // 菜单用掉的键，页面别再当快捷键
+    };
     document.addEventListener("pointerdown", off);
-    document.addEventListener("keydown", esc);
+    document.addEventListener("keydown", key, true);
     return () => {
       document.removeEventListener("pointerdown", off);
-      document.removeEventListener("keydown", esc);
+      document.removeEventListener("keydown", key, true);
     };
   }, [open, wide]);
   return (
     <div className={`mpick ${row ? "mpick-row" : ""} ${className}`} ref={box}>
-      <button type="button" className="mpick-btn" aria-haspopup={wide ? "menu" : "dialog"} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
+      <button ref={btn} type="button" className="mpick-btn" aria-haspopup={wide ? "menu" : "dialog"} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
         {icon}
         {row && <span className="mpick-what">{row}</span>}
         <span className="ellipsis">{value}</span>
@@ -44,13 +79,13 @@ export function Menu({ label, icon, value, row, className = "", children }: { la
       </button>
       {open && wide && (
         <div className="mpick-menu" ref={pop} role="menu" aria-label={label}>
-          {children(() => setOpen(false))}
+          {children(close)}
         </div>
       )}
       {open && !wide && (
-        <Sheet title={label} onClose={() => setOpen(false)}>
-          <div className="mpick-sheet" ref={pop} role="menu" aria-label={label}>
-            {children(() => setOpen(false))}
+        <Sheet title={label} onClose={close}>
+          <div className="mpick-sheet" ref={pop} role="menu" aria-label={label} onKeyDown={(e) => walk(e, e.currentTarget)}>
+            {children(close)}
           </div>
         </Sheet>
       )}
