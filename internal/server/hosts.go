@@ -38,6 +38,7 @@ type ho struct {
 	queue *store.HostQueue
 	lines map[string]*hostLine
 	heard []heardID
+	back  lately[store.HostQueued] // 刚撤回的几条
 }
 
 func newHO(o Options) *ho {

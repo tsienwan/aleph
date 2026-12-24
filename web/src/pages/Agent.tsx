@@ -497,7 +497,7 @@ export default function Agent() {
   const lined = async (method: "POST" | "DELETE", path: string) => {
     const id = chat?.id ?? "";
     try {
-      const d = await send<ChatView & { item?: Queued }>(method, `/chats/${encodeURIComponent(id)}/queue/${path}`);
+      const d = await hand(() => send<ChatView & { item?: Queued }>(method, `/chats/${encodeURIComponent(id)}/queue/${path}`));
       setError(null);
       take(d);
       return d.item;

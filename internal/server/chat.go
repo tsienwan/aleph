@@ -244,7 +244,8 @@ type chat struct {
 	busy map[string]string // 正在回答的会话和它的回答编号
 	held map[string]string // 队伍停着的会话和原因，见 queue.go
 
-	telling map[string]bool // 正在问 Hermes 收不收的那几条
+	telling map[string]bool      // 正在问 Hermes 收不收的那几条
+	back    lately[store.Queued] // 刚撤回的几条，按“会话/编号”
 
 	fetching map[madeKey]bool // 正在从 Hermes 取的文件
 	grab     sync.Mutex       // 取文件一批一批来，免得几批大文件一起占内存

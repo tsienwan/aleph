@@ -311,6 +311,20 @@ func (h *ho) linkWithdraw(w http.ResponseWriter, r *http.Request) {
 	}
 	ln.talk.Lock()
 	defer ln.talk.Unlock()
+	reply := func(q store.HostQueued) {
+		writeJSON(w, http.StatusOK, struct {
+			queueView
+			Item store.HostQueued `json:"item"`
+		}{h.queueOf(ln), q})
+	}
+	key := ln.base + " " + ln.id + "/" + r.PathValue("q")
+	h.mu.Lock()
+	was, again := h.back.get(key)
+	h.mu.Unlock()
+	if again { // 上一次的回应没送到，见 lately
+		reply(was)
+		return
+	}
 	list := h.waiting(ln)
 	i := slices.IndexFunc(list, func(q store.HostQueued) bool { return q.ID == r.PathValue("q") })
 	if i < 0 {
@@ -321,10 +335,10 @@ func (h *ho) linkWithdraw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
-		queueView
-		Item store.HostQueued `json:"item"`
-	}{h.queueOf(ln), list[i]})
+	h.mu.Lock()
+	h.back.add(key, list[i])
+	h.mu.Unlock()
+	reply(list[i])
 }
 
 func (h *ho) lineAt(w http.ResponseWriter, r *http.Request) (*hostLine, bool) {

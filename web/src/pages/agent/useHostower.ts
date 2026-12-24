@@ -323,7 +323,7 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
   const line = async (method: "POST" | "DELETE", path: string) => {
     if (!id) return;
     try {
-      const d = await post<QueueView & { item?: Queued }>(method, `/hostower/chats/${encodeURIComponent(id)}/queue/${path}`);
+      const d = await hand(() => post<QueueView & { item?: Queued }>(method, `/hostower/chats/${encodeURIComponent(id)}/queue/${path}`));
       putQueue(id, d);
       return d.item;
     } catch (e) {

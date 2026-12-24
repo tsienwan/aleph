@@ -21,7 +21,7 @@ export type Posted = { key: string; shown: boolean } | null;
 
 const wait = (ms: number) => new Promise((done) => window.setTimeout(done, ms));
 
-// hand 交一次；网络断了一下就隔一会儿再交，同一个编号不会发成两条。
+// hand 交一次；网络断了一下就隔一会儿再交：同一个编号不会发成两条，撤回两次也还是那一条。
 export async function hand<T>(post: () => Promise<T>): Promise<T> {
   for (const ms of [800, 2500]) {
     try {

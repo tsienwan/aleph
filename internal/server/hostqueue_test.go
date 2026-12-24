@@ -254,7 +254,10 @@ func TestFarQueueHeld(t *testing.T) {
 	if x := h.far("DELETE", "/ch-1/queue/m_cccccccc", ""); x.Item == nil || x.Item.Text != "三" || !slices.Equal(farTexts(x.Queue), []string{"二"}) || x.Held != holdFailed {
 		t.Fatalf("撤回：%+v", x)
 	}
-	if rec := h.do("DELETE", "/api/v1/hostower/chats/ch-1/queue/m_cccccccc", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "queue_gone") {
+	if x := h.far("DELETE", "/ch-1/queue/m_cccccccc", ""); x.Item == nil || x.Item.Text != "三" { // 没收到回应又来一次
+		t.Fatalf("又撤回一次：%+v", x)
+	}
+	if rec := h.do("DELETE", "/api/v1/hostower/chats/ch-1/queue/m_aaaaaaaa", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "queue_gone") {
 		t.Fatalf("撤回已经没有的：%d %s", rec.Code, rec.Body)
 	}
 

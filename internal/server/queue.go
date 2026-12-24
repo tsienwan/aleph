@@ -315,10 +315,46 @@ func (c *chat) queued(w http.ResponseWriter, r *http.Request) (store.Chat, store
 	return ch, ch.Queue[i], true
 }
 
+// lately 记着最近撤回的几条。撤回的字只在这一次回应里还给页面，回应没送到、页面又来撤回一次时要照样还给它，不然写的就没了。
+type lately[T any] struct {
+	keys  []string
+	items []T
+}
+
+const maxLately = 50
+
+func (l *lately[T]) add(key string, x T) {
+	l.keys, l.items = append(l.keys, key), append(l.items, x)
+	if n := len(l.keys) - maxLately; n > 0 {
+		l.keys, l.items = slices.Delete(l.keys, 0, n), slices.Delete(l.items, 0, n)
+	}
+}
+
+func (l *lately[T]) get(key string) (T, bool) {
+	if i := slices.Index(l.keys, key); i >= 0 {
+		return l.items[i], true
+	}
+	var none T
+	return none, false
+}
+
 // withdraw 撤回一条还没发的，把它原样还给页面，好放回输入框。
 func (c *chat) withdraw(w http.ResponseWriter, r *http.Request) {
+	reply := func(v chatView, q store.Queued) {
+		writeBig(w, r, struct {
+			chatView
+			Item store.Queued `json:"item"`
+		}{v, q})
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	key := r.PathValue("id") + "/" + r.PathValue("q")
+	if q, ok := c.back.get(key); ok {
+		if v, ok := c.look(r.PathValue("id")); ok {
+			reply(v, q)
+			return
+		}
+	}
 	ch, q, ok := c.queued(w, r)
 	if !ok {
 		return
@@ -334,11 +370,9 @@ func (c *chat) withdraw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
+	c.back.add(key, q)
 	v, _ := c.look(ch.ID)
-	writeBig(w, r, struct {
-		chatView
-		Item store.Queued `json:"item"`
-	}{v, q})
+	reply(v, q)
 }
 
 // resume 让停住的队伍接着发。

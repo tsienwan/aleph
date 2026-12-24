@@ -264,8 +264,12 @@ func TestQueue(t *testing.T) {
 	if rec.Code != 200 || back.Item.Text != "二" || back.line() != "一 | 三" || back.Rev < v.Rev {
 		t.Fatalf("撤回：%d %s", rec.Code, rec.Body)
 	}
-	if rec := h.do("DELETE", "/api/v1/chats/"+a.Chat+"/queue/m_bbbbbbbb", ""); rec.Code != 404 || !strings.Contains(rec.Body.String(), "queue_gone") {
-		t.Fatalf("撤回过的：%d %s", rec.Code, rec.Body)
+	// 页面没收到回应，又来撤回一次：照样还给它；没有的那条说清楚
+	if rec := h.do("DELETE", "/api/v1/chats/"+a.Chat+"/queue/m_bbbbbbbb", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"item":{"id":"m_bbbbbbbb","text":"二"`) {
+		t.Fatalf("又撤回一次：%d %s", rec.Code, rec.Body)
+	}
+	if rec := h.do("DELETE", "/api/v1/chats/"+a.Chat+"/queue/m_aaaaaaaa", ""); rec.Code != 404 || !strings.Contains(rec.Body.String(), "queue_gone") {
+		t.Fatalf("已经发出去的：%d %s", rec.Code, rec.Body)
 	}
 	h.say(a.Chat, "", "四")
 
