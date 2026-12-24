@@ -263,8 +263,17 @@ func (c *Client) Dir(ctx context.Context, dir string) (Listing, error) {
 
 // Upload 把 body 流式上传成 dir 里的 name；同名文件已经存在时 Lumibox 会拒绝。size 是内容的字节数。
 func (c *Client) Upload(ctx context.Context, dir, name string, body io.Reader, size int64) error {
+	return c.upload(ctx, url.Values{"dir": {dir}, "name": {name}}, body, size)
+}
+
+// Replace 和 Upload 一样，但换掉已经有的同名文件。令牌的主人要有删除的权限，没有时 Lumibox 回 403。
+func (c *Client) Replace(ctx context.Context, dir, name string, body io.Reader, size int64) error {
+	return c.upload(ctx, url.Values{"dir": {dir}, "name": {name}, "overwrite": {"1"}}, body, size)
+}
+
+func (c *Client) upload(ctx context.Context, q url.Values, body io.Reader, size int64) error {
 	h := http.Header{"Content-Type": {"application/octet-stream"}}
-	res, err := c.do(ctx, streamClient, http.MethodPut, "/api/v1/fs/upload", url.Values{"dir": {dir}, "name": {name}}, h, body, size)
+	res, err := c.do(ctx, streamClient, http.MethodPut, "/api/v1/fs/upload", q, h, body, size)
 	if err != nil {
 		return err
 	}

@@ -208,7 +208,7 @@ func (a *lb) metaApply(w http.ResponseWriter, r *http.Request) {
 		a.notFoundOrFail(w, err)
 		return
 	}
-	got, err := a.takeInfo(ctx, t, p)
+	got, files, err := a.applyInfo(ctx, t, p)
 	var se *saveError
 	if errors.As(err, &se) {
 		writeErr(w, http.StatusInternalServerError, "save_failed", se.Error())
@@ -219,9 +219,19 @@ func (a *lb) metaApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"ok": true, "title": got.info.Title, "has_cover": got.info.CoverFile() != ""}
-	if len(got.img) > 0 {
-		saved, skipped := a.saveCoverBeside(ctx, t.c, p.kind, p.dir, t.e, got.img, got.ctype)
-		out["saved"], out["skipped"] = saved, skipped
+	out["files"] = append([]fileState{}, files...)
+	for _, f := range files {
+		switch { // 页面上说封面的那一句还看这两样
+		case f.Kind != "cover":
+		case f.State == fileSaved:
+			out["saved"] = f.Name
+		case f.State == fileEdited:
+			out["skipped"] = fileExists
+		case f.State == fileDenied:
+			out["skipped"] = fileReadOnly
+		default:
+			out["skipped"] = f.State
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -520,7 +530,7 @@ func filledList(s []string) []string {
 	return s
 }
 
-// metaClear 不用联网查来的资料了，回到 Lumibox 里的封面和简介。
+// metaClear 不用联网查来的资料了，回到 Lumibox 里的封面和简介。Aleph 以前放进网盘的文件不删，left 说还有没有。
 func (a *lb) metaClear(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kind, name := q.Get("kind"), q.Get("name")
@@ -529,9 +539,10 @@ func (a *lb) metaClear(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "没有这一项。")
 		return
 	}
+	it, _ := a.o.Infos.Get(kind, dir, name)
 	if err := a.o.Infos.Delete(kind, dir, name); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "left": len(it.Wrote) > 0})
 }

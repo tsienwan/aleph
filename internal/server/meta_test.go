@@ -306,10 +306,6 @@ func TestCoverBeside(t *testing.T) {
 	if got := apply(`{"kind":"video","dir":"/视频","name":"电影.mkv","source":"tmdb","id":"movie:7"}`); got.Saved != "电影-poster.png" || uploads["/视频/电影-poster.png"] != poster {
 		t.Fatalf("电影的封面没写到旁边：%+v %v", got, uploads)
 	}
-	// 再选一次：已经有了，不覆盖。
-	if got := apply(`{"kind":"video","dir":"/视频","name":"电影.mkv","source":"tmdb","id":"movie:7"}`); got.Saved != "" || got.Skipped != "exists" {
-		t.Fatalf("已经写过的不该再写：%+v", got)
-	}
 	// 旁边本来就有同名封面图（已有.jpg）：不另写一张。
 	if got := apply(`{"kind":"video","dir":"/视频","name":"已有.mkv","source":"tmdb","id":"movie:7"}`); got.Skipped != "exists" || uploads["/视频/已有-poster.png"] != "" {
 		t.Fatalf("已有封面的不该再写：%+v", got)
@@ -318,11 +314,17 @@ func TestCoverBeside(t *testing.T) {
 	if got := apply(`{"kind":"video","dir":"/视频","name":"剧集","source":"tmdb","id":"movie:7"}`); got.Saved != "剧集/poster.png" || uploads["/视频/剧集/poster.png"] != poster {
 		t.Fatalf("剧集的封面没写进文件夹：%+v %v", got, uploads)
 	}
-	// 漫画文件夹：写在旁边，免得变成漫画的一页。
-	if got := apply(`{"kind":"comic","dir":"/漫画","name":"星港漫游","source":"bangumi","id":"42"}`); got.Saved != "星港漫游-poster.png" || uploads["/漫画/星港漫游-poster.png"] == "" {
-		t.Fatalf("漫画的封面没写到文件夹旁边：%+v %v", got, uploads)
+	// 漫画文件夹：也写在里面。
+	if got := apply(`{"kind":"comic","dir":"/漫画","name":"星港漫游","source":"bangumi","id":"42"}`); got.Saved != "星港漫游/poster.png" || uploads["/漫画/星港漫游/poster.png"] == "" {
+		t.Fatalf("漫画的封面没写进文件夹：%+v %v", got, uploads)
 	}
-	if len(uploads) != 3 {
+	posters := 0
+	for name := range uploads {
+		if strings.HasSuffix(name, ".png") {
+			posters++
+		}
+	}
+	if posters != 3 {
 		t.Fatalf("应该只写了 3 张封面：%v", uploads)
 	}
 
@@ -346,16 +348,16 @@ func TestBesideCover(t *testing.T) {
 		}
 	}
 	file := lumibox.Entry{Name: "电影.2001.mkv"}
-	if into, name := coverBeside("video", "/视频", file, "image/jpeg"); into != "/视频" || name != "电影.2001-poster.jpg" {
+	if into, name := coverBeside("/视频", file, "image/jpeg"); into != "/视频" || name != "电影.2001-poster.jpg" {
 		t.Errorf("视频文件的封面位置不对：%s %s", into, name)
 	}
-	if into, name := coverBeside("video", "/视频", lumibox.Entry{Name: "剧.S01", IsDir: true}, "image/webp"); into != "/视频/剧.S01" || name != "poster.webp" {
+	if into, name := coverBeside("/视频", lumibox.Entry{Name: "剧.S01", IsDir: true}, "image/webp"); into != "/视频/剧.S01" || name != "poster.webp" {
 		t.Errorf("视频文件夹的封面位置不对：%s %s", into, name)
 	}
-	if into, name := coverBeside("novel", "/书", lumibox.Entry{Name: "书.v2", IsDir: true}, "image/png"); into != "/书" || name != "书.v2-poster.png" {
+	if into, name := coverBeside("/书", lumibox.Entry{Name: "书.v2", IsDir: true}, "image/png"); into != "/书/书.v2" || name != "poster.png" {
 		t.Errorf("小说文件夹的封面位置不对：%s %s", into, name)
 	}
-	if _, name := coverBeside("video", "/视频", file, "image/svg+xml"); name != "" {
+	if _, name := coverBeside("/视频", file, "image/svg+xml"); name != "" {
 		t.Errorf("不认识的图片格式不该写：%s", name)
 	}
 }

@@ -14,8 +14,9 @@ import (
 	"github.com/tsienwan/aleph/internal/lumibox"
 )
 
-// 详情页的简介从 Lumibox 里的旁注文件读：文件夹里的 description.txt、summary.txt、简介.txt 这类文本，
-// 或者刮削软件写的 .nfo（取 <plot>）；单个文件则找同名的 .nfo 或 .txt。都没有就不显示简介。
+// 没选过资料时，详情页的简介从 Lumibox 里的旁注文件读：文件夹里的 description.txt、summary.txt、简介.txt 这类文本，
+// 或者标准的资料文件：.nfo（取 <plot>）、小说的 metadata.opf、漫画的 ComicInfo.xml，Aleph 自己写的也是这几种（见 metafiles.go）；
+// 单个文件则找同名的 .nfo 或 .txt。都没有就不显示简介。
 
 const (
 	maxDesc      = 64 << 10 // 简介文件最大多少字节，再大就不是简介了
@@ -25,7 +26,19 @@ const (
 // descNames 是放简介的文本文件名（小写），按优先顺序。
 var descNames = []string{"description.txt", "summary.txt", "intro.txt", "plot.txt", "简介.txt"}
 
-var plotRe = regexp.MustCompile(`(?s)<plot>(.*?)</plot>`)
+// descTags 是各种资料文件里写简介的地方，按扩展名。
+var descTags = map[string]*regexp.Regexp{
+	"nfo": regexp.MustCompile(`(?s)<plot>(.*?)</plot>`),
+	"opf": regexp.MustCompile(`(?s)<dc:description(?:\s[^>]*)?>(.*?)</dc:description>`),
+	"xml": regexp.MustCompile(`(?s)<Summary>(.*?)</Summary>`),
+}
+
+// Calibre 写的简介常是一段 HTML：换行的标签换成换行，别的去掉，当纯文本显示。
+var (
+	htmlBreakRe = regexp.MustCompile(`(?i)<br\s*/?>|</(?:p|div|li|h[1-6]|blockquote)>`)
+	htmlTagRe   = regexp.MustCompile(`(?i)</?(?:p|div|span|br|b|i|u|em|strong|a|ul|ol|li|h[1-6]|blockquote|font|small|sup|sub|hr)(?:\s[^>]*)?/?>`)
+	manyLinesRe = regexp.MustCompile(`\n{3,}`)
+)
 
 // description 找出一项的简介；找不到或读不出来时返回空字符串，不报错。
 func (a *lb) description(ctx context.Context, t target) string {
@@ -56,6 +69,11 @@ func (a *lb) description(ctx context.Context, t target) string {
 		}
 		sort.Strings(nfos)
 		names = append(names, nfos...)
+		for _, n := range []string{"metadata.opf", "comicinfo.xml"} {
+			if real, ok := have[n]; ok {
+				names = append(names, real)
+			}
+		}
 	} else {
 		siblings, err := a.list(ctx, t.c, t.dir)
 		if err != nil {
@@ -79,7 +97,7 @@ func (a *lb) description(ctx context.Context, t target) string {
 	return ""
 }
 
-// readDesc 读一个简介文件。只认 UTF-8；.nfo 只取 <plot> 里的文字。
+// readDesc 读一个简介文件。只认 UTF-8；资料文件只取写简介的那一段。
 func readDesc(ctx context.Context, c *lumibox.Client, file string) string {
 	res, err := c.Download(ctx, file, "", "")
 	if err != nil {
@@ -92,13 +110,17 @@ func readDesc(ctx context.Context, c *lumibox.Client, file string) string {
 	}
 	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	s := string(b)
-	if strings.HasSuffix(strings.ToLower(file), ".nfo") {
-		m := plotRe.FindStringSubmatch(s)
+	if _, ext := splitExt(file); descTags[ext] != nil {
+		m := descTags[ext].FindStringSubmatch(s)
 		if m == nil {
 			return ""
 		}
 		s = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(m[1]), "<![CDATA["), "]]>")
 		s = html.UnescapeString(s)
+		if htmlTagRe.MatchString(s) {
+			s = htmlTagRe.ReplaceAllString(htmlBreakRe.ReplaceAllString(s, "\n"), "")
+			s = manyLinesRe.ReplaceAllString(html.UnescapeString(s), "\n\n")
+		}
 	}
 	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
 	if r := []rune(s); len(r) > maxDescRunes {
