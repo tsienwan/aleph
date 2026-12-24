@@ -285,8 +285,9 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
     }
   };
 
+  // 一键开好以后：还在连接时放在表单里一起看，连上了单独一个弹窗，记下了才关
   const freshBox = fresh && (
-    <div className="set-form">
+    <div className="set-snippet">
       <p className="set-note">
         {t(
           "这是 {name} 的新令牌。它的控制界面和别的客户端要用它重新登录。它只显示这一次，离开这个页面就看不到了。",
@@ -302,12 +303,6 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
           <code>{fresh}</code>
         </pre>
       </figure>
-      <div className="set-actions">
-        <span className="set-actions-extra" />
-        <button type="button" className="btn btn-soft btn-sm" onClick={() => setFresh(null)}>
-          {t("我记下了")}
-        </button>
-      </div>
     </div>
   );
 
@@ -375,6 +370,7 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
               </figure>
             </div>
           )}
+          {freshBox}
           <ErrorLine error={error} />
           <FormActions
             busy={busy}
@@ -383,7 +379,8 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
             onCancel={cancel}
             extra={
               !same &&
-              !snippet && (
+              !snippet &&
+              !fresh && (
                 <button type="button" className="set-text-btn" onClick={generate}>
                   {t("还没配置过？帮我生成配置")}
                 </button>
@@ -391,12 +388,16 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
             }
           />
         </form>
-        {freshBox}
       </Sheet>
     ) : (
       fresh && (
         <Sheet title={t("{name} 的新令牌", { name: spec.name })} keep onClose={() => setFresh(null)}>
           {freshBox}
+          <div className="sheet-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setFresh(null)}>
+              {t("我记下了")}
+            </button>
+          </div>
         </Sheet>
       )
     );

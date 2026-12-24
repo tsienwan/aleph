@@ -92,9 +92,12 @@
   min-width: 84px;
 }
 
-.pop-sheet pre {
-  max-width: 100%;
-  overflow-x: auto;
+/* 要抄走的命令和配置：长行折下来，一眼看得全，不用横着拖 */
+.pop-sheet pre,
+.pop-sheet pre code {
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* 弹窗里成列的选项（模型、目录、选集）：标题不动，只有这一列滚；一直铺到弹窗的边，选中块离边 8px */

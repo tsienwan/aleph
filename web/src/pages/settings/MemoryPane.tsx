@@ -276,7 +276,7 @@ export function MemoryPane() {
             </pre>
           </figure>
           <div className="sheet-actions">
-            <button type="button" className="btn btn-soft" onClick={() => setKey("")}>
+            <button type="button" className="btn btn-primary" onClick={() => setKey("")}>
               {t("我记下了")}
             </button>
           </div>
