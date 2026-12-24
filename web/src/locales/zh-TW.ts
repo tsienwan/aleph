@@ -1690,7 +1690,7 @@ const dict: Record<string, string> = {
   "error.rename_both": "沒改完：新舊兩個名字現在都在，裡面都可能有東西。到檔案頁看看，留一個。",
   "error.rename_gone": "找不到了：新舊兩個名字都不在，可能在別處改過或刪掉了。",
   "error.rename_unread": "Lumibox 一直讀不到，不知道改成了沒有。",
-  "error.bad_work_title": "寫個名字，最多六十個字左右。",
+  "error.bad_work_title": "寫個名字，最多三十個字左右。",
   "error.bad_year": "年份寫四位數，不知道就空著。",
   "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} 限流或額度用完了，這條由備用模型 {model} 回答。",
   "{from} 那边出错或太忙，这条由备用模型 {model} 回答。": "{from} 那邊出錯或太忙，這條由備用模型 {model} 回答。",

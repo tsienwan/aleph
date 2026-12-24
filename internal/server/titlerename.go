@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/names"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -26,7 +27,7 @@ import (
 // 做完不听它说的，自己重新列一遍目录：新名字在、旧名字不在的才算改成，进度、收藏这些只跟着真的改成了的走。
 
 const (
-	renameTitleMax = 180              // 片名最多多少字节：后面还要加年份、集数、扩展名，一共不能超过 255
+	renameTitleMax = 90               // 片名最多多少字节，和 names.Clean 截断的长度一样：太长的直接说，不悄悄截掉
 	renameEvery    = 30 * time.Second // 隔多久看一次有没有没跟完的
 	renameLost     = 24 * time.Hour   // 任务已经结束、目录一直读不到时，最多等多久
 )
@@ -69,26 +70,6 @@ var (
 	yearRe     = regexp.MustCompile(`^(?:19|20)\d\d$`)
 	yearTailRe = regexp.MustCompile(` \((?:19|20)\d\d\)$`)
 )
-
-// plainName 把一个片名整理成能当文件名的样子：不能用的符号换成全角的，去掉看不见的字符、首尾的空格和点，
-// 开头的 ^ 留作系列的标记（见 series.go）。整理完可能是空的。
-func plainName(s string) string {
-	s = strings.ReplaceAll(s, ": ", " - ")
-	s = strings.Map(func(r rune) rune {
-		switch r {
-		case '/', '\\', '\t', '\n', '\r':
-			return ' '
-		}
-		if i := strings.IndexRune(`*?"<>|:`, r); i >= 0 {
-			return []rune(`＊？＂＜＞｜：`)[i]
-		}
-		if r == utf8.RuneError || unicode.In(r, unicode.Cc, unicode.Cf) {
-			return -1
-		}
-		return r
-	}, s)
-	return strings.TrimRight(strings.TrimLeft(strings.Join(strings.Fields(s), " "), " .^"), " .")
-}
 
 // startsWith 报告 name 是不是以 prefix 开头、而且后面不是字母、汉字或数字：“群星渡口外传”不算以“群星渡口”开头。
 func startsWith(name, prefix string) bool {
@@ -259,9 +240,9 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	title, year := plainName(in.Title), strings.TrimSpace(in.Year)
-	if title == "" || len(title) > renameTitleMax {
-		writeErr(w, http.StatusBadRequest, "bad_work_title", "写个名字，最多六十个字左右。")
+	title, year := names.Clean(in.Title), strings.TrimSpace(in.Year)
+	if title == "" || len(strings.TrimSpace(in.Title)) > renameTitleMax {
+		writeErr(w, http.StatusBadRequest, "bad_work_title", "写个名字，最多三十个字左右。")
 		return
 	}
 	if year != "" && !yearRe.MatchString(year) {
@@ -295,11 +276,11 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 	was := ""
 	if a.o.Infos != nil {
 		info, _ := a.o.Infos.Get(t.kind, t.dir, t.e.Name)
-		was = plainName(info.Title)
+		was = names.Clean(info.Title)
 	}
 	job := renamePlan(t, title, year, was, siblings, inside)
 	if len(job.New) > 255 {
-		writeErr(w, http.StatusBadRequest, "bad_work_title", "写个名字，最多六十个字左右。")
+		writeErr(w, http.StatusBadRequest, "bad_work_title", "写个名字，最多三十个字左右。")
 		return
 	}
 	if taken(t, job, siblings) {

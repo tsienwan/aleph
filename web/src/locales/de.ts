@@ -1690,7 +1690,7 @@ const dict: Record<string, string> = {
   "error.rename_both": "Das Umbenennen wurde nicht fertig: Alter und neuer Name sind jetzt beide da, und in beiden können Dateien liegen. Sieh auf der Dateiseite nach und behalte einen.",
   "error.rename_gone": "Nicht mehr da: weder unter dem alten noch unter dem neuen Namen. Vielleicht wurde es woanders umbenannt oder gelöscht.",
   "error.rename_unread": "Lumibox lässt sich nicht lesen, daher ist unklar, ob das Umbenennen geklappt hat.",
-  "error.bad_work_title": "Gib einen Namen ein, höchstens etwa 180 Buchstaben.",
+  "error.bad_work_title": "Gib einen Namen ein, höchstens etwa 90 Buchstaben.",
   "error.bad_year": "Gib das Jahr vierstellig ein oder lass es leer.",
   "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} ist gedrosselt oder das Kontingent ist aufgebraucht. Geantwortet hat das Ersatzmodell {model}.",
   "{from} 那边出错或太忙，这条由备用模型 {model} 回答。": "{from} hatte einen Fehler oder war überlastet. Geantwortet hat das Ersatzmodell {model}.",

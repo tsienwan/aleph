@@ -292,7 +292,7 @@ func TestTitleRenameFile(t *testing.T) {
 			t.Fatalf("改成 %s 应该说重名：%d", title, code)
 		}
 	}
-	for _, c := range [][2]string{{"", ""}, {" ^. ", ""}, {strings.Repeat("长", 61), ""}, {"雾", "21"}, {"雾", "20211"}} {
+	for _, c := range [][2]string{{"", ""}, {" ^. ", ""}, {strings.Repeat("长", 31), ""}, {"雾", "21"}, {"雾", "20211"}} {
 		if code, _ := retitle(t, a, "video", "", "雾港来信.mkv", c[0], c[1]); code != http.StatusBadRequest {
 			t.Errorf("%v 应该不收：%d", c, code)
 		}
@@ -470,17 +470,6 @@ func TestRenamePlanInside(t *testing.T) {
 		}
 		if got != c[4] || r.New != "归航 (2021)" {
 			t.Errorf("%v → %q", c, got)
-		}
-	}
-}
-
-func TestPlainName(t *testing.T) {
-	for in, want := range map[string]string{
-		"雾港来信": "雾港来信", "  雾港:  归航 ": "雾港 - 归航", "A/B\\C": "A B C", `*?"<>|:`: "＊？＂＜＞｜：", "^.雾港. ": "雾港", "雾\u202e港\u200b\x07": "雾港", " . ": "", "..": "", "归航：上": "归航：上",
-	} {
-		got := plainName(in)
-		if got != want || plainName(got) != got || got != "" && !validName(got) {
-			t.Errorf("%q → %q，应该是 %q", in, got, want)
 		}
 	}
 }

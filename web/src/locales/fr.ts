@@ -1690,7 +1690,7 @@ const dict: Record<string, string> = {
   "error.rename_both": "Le renommage ne s'est pas terminé : l'ancien et le nouveau nom existent tous les deux, et chacun peut contenir des fichiers. Vérifiez dans la page Fichiers et gardez-en un.",
   "error.rename_gone": "Introuvable : ni l'ancien ni le nouveau nom n'existe. Il a peut-être été renommé ou supprimé ailleurs.",
   "error.rename_unread": "Impossible de lire Lumibox : on ne sait pas si le renommage a réussi.",
-  "error.bad_work_title": "Saisissez un nom, 180 lettres environ au maximum.",
+  "error.bad_work_title": "Saisissez un nom, 90 lettres environ au maximum.",
   "error.bad_year": "Saisissez une année à quatre chiffres, ou laissez vide.",
   "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} a atteint une limite ou n’a plus de quota. Le modèle de secours {model} a répondu.",
   "{from} 那边出错或太忙，这条由备用模型 {model} 回答。": "{from} a renvoyé une erreur ou était surchargé. Le modèle de secours {model} a répondu.",

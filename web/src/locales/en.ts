@@ -1746,7 +1746,7 @@ const en: Record<string, string> = {
   "error.rename_both": "The rename didn't finish: both the old and the new name exist now, and either may have files in it. Check the Files page and keep one.",
   "error.rename_gone": "It's gone: neither the old nor the new name is there. It may have been renamed or deleted somewhere else.",
   "error.rename_unread": "Lumibox can't be read, so it's unclear whether the rename worked.",
-  "error.bad_work_title": "Enter a name, up to about 180 letters.",
+  "error.bad_work_title": "Enter a name, up to about 90 letters.",
   "error.bad_year": "Enter a four-digit year, or leave it empty.",
   "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} hit a rate limit or ran out of quota. The backup model {model} answered this.",
   "{from} 那边出错或太忙，这条由备用模型 {model} 回答。": "{from} returned an error or was too busy. The backup model {model} answered this.",
