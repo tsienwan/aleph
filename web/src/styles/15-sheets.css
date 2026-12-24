@@ -147,25 +147,41 @@
   overflow-wrap: anywhere;
 }
 
-.toast {
+/* 底部说一声结果：停在底栏上面，有输入框就停在输入框上面（--toast-up 由脚本量）。接连几条时先来的不动，后来的摞在上面 */
+.toasts {
+  --toast-b: calc(var(--dock) + 14px);
+
   position: fixed;
-  inset: auto 12px calc(var(--dock) + 14px);
+  inset: auto max(12px, env(safe-area-inset-right, 0px)) max(var(--toast-b), var(--toast-up, 0px)) max(12px, env(safe-area-inset-left, 0px));
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 8px;
   width: fit-content;
   max-width: min(480px, calc(100vw - 24px));
   margin: 0 auto;
-  padding: 12px 8px 12px 14px;
+  padding: 0;
+  overflow: visible;
   border: 0;
+  background: none;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 100%;
+  padding: 12px 8px 12px 14px;
   border-radius: 14px;
   background: var(--glass-3);
   -webkit-backdrop-filter: blur(10px) saturate(1.6);
   backdrop-filter: blur(10px) saturate(1.6);
-  color: var(--text);
   box-shadow: var(--glass-rim), var(--glass-lift);
   font-size: 14px;
   line-height: 20px;
+  pointer-events: auto;
   animation: sheet-up 0.24s var(--ease);
 }
 
@@ -203,8 +219,8 @@
   cursor: pointer;
 }
 
-body:has(.has-mini) .toast {
-  bottom: calc(var(--dock) + 84px);
+body:has(.has-mini) .toasts {
+  --toast-b: calc(var(--dock) + 84px);
 }
 
 @keyframes sheet-up {
@@ -237,9 +253,9 @@ body:has(.has-mini) .toast {
 }
 
 @media (min-width: 900px) {
-  .toast,
-  body:has(.has-mini) .toast {
-    bottom: 24px;
+  .toasts,
+  body:has(.has-mini) .toasts {
+    --toast-b: 24px;
   }
 }
 
