@@ -199,6 +199,7 @@ func (h *ho) leadNote(me *store.Bot) string {
 
 // teamNote 告诉直接连着的 Hermes（me 为空），或者它里面的智能体 me：同一个 Hermes 里有哪些队友、怎么找。没有队友时是空的。
 // 找队友用的是 Hermes 自己的命令行，话只在它的容器里走；队友收到的话里没有这份名单，所以不会互相问个没完。
+// 主 Agent 不在名单里：别人能回头找它，就等于也有了派任务的工具，还会绕圈。
 // 每个会话里每一对队友各用一条会话：前面问过什么记得住，不同会话不混。写法和 Hostower 里的一样，改的时候两边一起改。
 func (h *ho) teamNote(me *store.Bot, chat string) string {
 	conf := h.o.Store.Watched()
@@ -213,7 +214,7 @@ func (h *ho) teamNote(me *store.Bot, chat string) string {
 	}
 	list, n := "", 0
 	for _, a := range h.team.list {
-		if a.Host != host || a.Profile == me.ID() || !store.OkProfile(a.Profile) || n == maxTeam {
+		if a.Host != host || a.Profile == me.ID() || a.Lead || !store.OkProfile(a.Profile) || n == maxTeam {
 			continue
 		}
 		n++

@@ -83,7 +83,7 @@ export function Welcome({ p, lone, onPick }: { p: Person; lone: boolean; onPick:
           ))}
         </div>
       )}
-      {lone && p.cards[0]?.lead_url && (
+      {lone && !group && p.cards[0]?.lead_url && (
         <div className="starters">
           <a className="starter" href={p.cards[0].lead_url} target="_blank" rel="noopener noreferrer" title={t("有事先找它：它自己做，或者分给合适的助手再汇总。")}>
             <Crown size={16} strokeWidth={1.8} aria-hidden />

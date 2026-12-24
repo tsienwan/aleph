@@ -29,6 +29,7 @@ eq("合并了的和它里面的智能体，两边算同一个人", [keyOf([at("a
 eq("别的主机上的、没直接连着的还是经 Hostower", [keyOf([at("b", "hermes")], names, ["hermes"]), keyOf([at("a", "hermes")], names, []), keyOf([at("a", "hermes")], null, ["hermes"])], ["b/hermes", "a/hermes", "a/hermes"]);
 const lead = (...x: Parameters<typeof at>) => (names as { host: string; kind: string; profile?: string }[]).map((a) => ({ ...a, lead: a.host === x[0] && a.kind === x[1] && a.profile === x[2] })) as never;
 eq("主 Agent 是 Hostower 指定的那个", [leadKey(lead("a", "hermes", "x"), ["hermes"]), leadKey(lead("a", "hermes", "x"), []), leadKey(lead("a", "hermes"), ["hermes"]), leadKey(lead("b", "codex"), ["hermes"])], ["hermes#x", "a/hermes#x", "hermes", "b/codex"]);
+eq("指定的那个不在名单里", [leadKey(names, ["hermes"], true), leadKey(names, ["hermes"], false)], ["", "hermes"]);
 eq("没指定、名单没读到时是直接连着的 Hermes", [leadKey(names, ["hermes"]), leadKey(null, ["hermes"]), leadKey(names, ["codex"]), leadKey(null, [])], ["hermes", "hermes", "", ""]);
 eq("建过智能体的 Hermes 自己", [at("a", "hermes"), at("a", "hermes", "x"), at("b", "hermes"), at("b", "codex")].map((x) => houses(x, names)), [true, false, false, false]);
 eq("群和先后无关", groupKey([at("b", "codex"), at("a", "hermes", "x")]), keyOf([at("a", "hermes", "x"), at("b", "codex")], names, ["hermes"]));

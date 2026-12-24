@@ -41,6 +41,8 @@ export function useHoList(on: boolean) {
   const [names, setNames] = useKept("ho.names", false); // 那边的版本让不让这里改会话和群的名字
   const [maker, setMaker] = useKept<{ here: boolean; url: string } | null>("ho.maker", null); // 能不能新建智能体：here 是直接在这里建，不然只能去 url；没有能放它的 Hermes 就是 null
 
+  const [leadSet, setLeadSet] = useKept<boolean | undefined>("ho.lead", undefined); // 那边指定过主 Agent 没有；旧一点的版本不说
+
   const listAsked = useRef(0);
   const load = useCallback(() => {
     const me = ++listAsked.current;
@@ -56,9 +58,10 @@ export function useHoList(on: boolean) {
   }, [setList, setGroups]);
   const loadAgents = useCallback(
     () =>
-      get<{ agents: HoAgent[]; names: boolean; new_bot?: string; new_bots?: boolean }>("/hostower/agents").then(
+      get<{ agents: HoAgent[]; names: boolean; new_bot?: string; new_bots?: boolean; lead_set?: boolean }>("/hostower/agents").then(
         (d) => {
           setNames(d.names);
+          setLeadSet(d.lead_set);
           setMaker(d.new_bot ? { here: !!d.new_bots, url: d.new_bot } : null);
           setAgents([...d.agents].sort((a, b) => Number(b.online) - Number(a.online) || Number(b.lead) - Number(a.lead)));
           setAgentsTrouble(null);
@@ -69,7 +72,7 @@ export function useHoList(on: boolean) {
           return null;
         },
       ),
-    [setNames, setMaker, setAgents],
+    [setNames, setLeadSet, setMaker, setAgents],
   );
   // 助手会上线、下线，也可能刚在 Hostower 里改了名字：回到前台时都再读一次。定时工作到点自己会发，会话列表也一样
   useEffect(() => {
@@ -115,7 +118,7 @@ export function useHoList(on: boolean) {
     },
     [load],
   );
-  return { on, list, listed, met, groups, names, trouble: trouble ?? agentsTrouble, agents, maker, load, loadAgents, merge, nameGroup };
+  return { on, list, listed, met, groups, names, trouble: trouble ?? agentsTrouble, agents, leadSet, maker, load, loadAgents, merge, nameGroup };
 }
 
 // useModels 读这几个助手能选哪些模型：先用上次读到的画，每次进来仍然都重新读一遍。

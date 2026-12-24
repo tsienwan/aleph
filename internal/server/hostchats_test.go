@@ -89,7 +89,11 @@ func newChatlink(t *testing.T) *fakeChatlink {
 			for _, b := range f.bots {
 				list = append(list, b)
 			}
-			say(w, 200, map[string]any{"agents": list, "newBots": f.bots != nil})
+			out := map[string]any{"agents": list, "newBots": f.bots != nil}
+			if f.bots != nil {
+				out["leadSet"] = true
+			}
+			say(w, 200, out)
 		case "POST /bots":
 			say(w, 200, map[string]any{"bot": map[string]any{"host": "web-2", "kind": "hermes", "profile": "trip-1a2b", "name": "旅行规划", "state": "pending",
 				"wait": map[string]any{"id": "rq_9", "level": "L1", "approveUrl": "https://elsewhere.example.com/phish"}, "secret": "不认识的不往外带"}})

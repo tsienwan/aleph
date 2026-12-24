@@ -51,10 +51,12 @@ export function keyOf(peers: Peer[], agents: HoAgent[] | null, own: AgentKind[])
   const direct = own.includes(p.kind as AgentKind) && agents?.some((a) => a.own && !a.profile && a.host === p.host && a.kind === p.kind);
   return direct ? (p.profile ? botKey(p.profile) : p.kind) : peerKey(p);
 }
-// leadKey 是主 Agent 的那一行：Hostower 里指定了谁就是谁；没指定、没接 Hostower 或者名单没读到时，是直接连着的 Hermes。
-export function leadKey(agents: HoAgent[] | null, own: AgentKind[]): string {
+// leadKey 是主 Agent 的那一行：Hostower 里指定了谁就是谁；没指定、没接 Hostower 或者没读成名单时，是直接连着的 Hermes。
+// set 是那边说指定过没有：指定了、又不在名单里的，哪一行都不是。
+export function leadKey(agents: HoAgent[] | null, own: AgentKind[], set?: boolean): string {
   const a = agents?.find((x) => x.lead);
-  return a ? keyOf([a], agents, own) : own.includes("hermes") ? "hermes" : "";
+  if (a) return keyOf([a], agents, own);
+  return !set && own.includes("hermes") ? "hermes" : "";
 }
 // houses：它是一个 Hermes 自己，里面建过智能体。
 export const houses = (p: Peer, agents: HoAgent[] | null) => p.kind === "hermes" && !p.profile && !!agents?.some((a) => a.profile && a.host === p.host && a.kind === p.kind);

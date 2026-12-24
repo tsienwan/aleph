@@ -37,6 +37,15 @@ export function usePatient(key: unknown = null): boolean {
   return !tired || tired.key !== key;
 }
 
+// useLastKnown 给“是哪一个”这种要读到才知道的事先用着上次读到的：记在这台设备上，刚打开页面时也用得上。
+// known 是读到的结果，还没读到时是 undefined；sure 为假的（没读成，先凑合着用的）不记。
+export function useLastKnown(key: string, known: string | undefined, sure: boolean): string {
+  useEffect(() => {
+    if (known !== undefined && sure) localStorage.setItem(key, known);
+  }, [key, known, sure]);
+  return known ?? localStorage.getItem(key) ?? "";
+}
+
 // useHunch 给“有没有这个按钮”这种要读到才知道的事一个先用着的答案：以前读到过就照上次的，没有就照 usual。
 // known 是读到的结果，还没读到时是 undefined。记在这台设备上，刚打开页面时也用得上。
 export function useHunch(key: string, known: boolean | undefined, usual: boolean): boolean {

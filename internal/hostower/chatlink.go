@@ -177,9 +177,11 @@ type LinkMessage struct {
 var ErrNoLink = &Error{http.StatusNotFound, "这个 Hostower 还没有会话接入，先把它升级到新版本"}
 
 // LinkCan 是那边的版本让这里做什么：直接新建智能体、改会话和群的名字。
+// LeadSet 是那边指定过主 Agent 没有（指定的那个可能不在名单里）；旧一点的版本不说，也不能让智能体当主 Agent。
 type LinkCan struct {
-	NewBots bool `json:"newBots"`
-	Names   bool `json:"names"`
+	NewBots bool  `json:"newBots"`
+	Names   bool  `json:"names"`
+	LeadSet *bool `json:"leadSet"`
 }
 
 // ChatAgents 列出能选来聊天的助手。

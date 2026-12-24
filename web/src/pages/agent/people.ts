@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentKind, Bot, ChatSummary, HoAgent, HoBrief, Peer } from "../../api";
 import { t } from "../../i18n";
-import { anyOnline, botKey, botState, firstSeen, groupKey, hoKey, houses, isGroup, keyOf, leadKey, linkKey, peerKey, plainLine, samePeer, seeTopics } from "./hochat";
+import { anyOnline, botKey, botState, firstSeen, groupKey, hoKey, houses, isGroup, keyOf, linkKey, peerKey, plainLine, samePeer, seeTopics } from "./hochat";
 import type { Seen } from "./hochat";
 import { AGENT_NAMES, kindName, nthOf, ownBots, ownName, peerName, toBot, twinOf } from "./names";
 
@@ -38,7 +38,8 @@ export interface Person {
 const topicOf = (c: ChatSummary): Topic => ({ id: c.id, title: c.title || t("新对话"), at: c.updated, last: c.last ?? "", busy: c.running, wait: false, bad: !!c.bad });
 const farTopic = (c: HoBrief): Topic => ({ id: hoKey(c.id), title: c.title || t("新对话"), at: Date.parse(c.at) / 1000 || 0, last: plainLine(c.last ?? ""), busy: c.open.length > 0, wait: c.waiting, bad: c.bad });
 
-export function peopleOf(own: AgentKind[], agents: HoAgent[] | null, list: ChatSummary[], far: HoBrief[], groups: Record<string, string>): Person[] {
+// peopleOf：leader 是主 Agent 的那一行（见 leadKey），还不知道是谁时是空的。
+export function peopleOf(own: AgentKind[], agents: HoAgent[] | null, list: ChatSummary[], far: HoBrief[], groups: Record<string, string>, leader: string): Person[] {
   const m = new Map<string, Person>();
   const put = (p: Omit<Person, "topics" | "lead" | "gone" | "online"> & Partial<Person>) => {
     const full: Person = { lead: false, gone: false, online: true, topics: [], ...p };
@@ -81,7 +82,7 @@ export function peopleOf(own: AgentKind[], agents: HoAgent[] | null, list: ChatS
     }
     p.topics.push(farTopic(c));
   }
-  const lead = m.get(leadKey(agents, own));
+  const lead = m.get(leader);
   if (lead) lead.lead = true;
   for (const p of m.values()) p.topics.sort((a, b) => b.at - a.at);
   for (const p of m.values()) p.bare = isBare(p, mine.length > 0, agents);

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,14 +19,14 @@ func TestHostowerBots(t *testing.T) {
 	f := newChatlink(t)
 	h := newHarness(t)
 	h.link(f)
-	if b := h.do("GET", "/api/v1/hostower/agents", "").Body.String(); strings.Contains(b, "new_bot") {
-		t.Fatalf("没有容器版的 Hermes 时不该说能新建：%s", b)
+	if b := h.do("GET", "/api/v1/hostower/agents", "").Body.String(); strings.Contains(b, "new_bot") || strings.Contains(b, "lead_set") {
+		t.Fatalf("没有容器版的 Hermes 时不该说能新建，旧版没说的也不替它说：%s", b)
 	}
 	f.mu.Lock()
 	f.bots = []any{testBot("xhs-1a2b", "小红书编辑", "写小红书笔记")}
 	f.mu.Unlock()
 	b := h.do("GET", "/api/v1/hostower/agents", "").Body.String()
-	if !strings.Contains(b, `"new_bots":true`) || !strings.Contains(b, `"url":"`+f.URL+`/agents?view=bot\u0026id=web-2%2Fxhs-1a2b"`) || !strings.Contains(b, `"lead_url":"`+f.URL+`/agents?view=team\u0026lead=web-2%2Fhermes%2Fxhs-1a2b"`) {
+	if !strings.Contains(b, `"new_bots":true`) || !strings.Contains(b, `"lead_set":true`) || !strings.Contains(b, `"url":"`+f.URL+`/agents?view=bot\u0026id=web-2%2Fxhs-1a2b"`) || !strings.Contains(b, `"lead_url":"`+f.URL+`/agents?view=team\u0026lead=web-2%2Fhermes%2Fxhs-1a2b"`) {
 		t.Fatalf("能新建时：%s", b)
 	}
 
@@ -129,6 +130,16 @@ func TestTeamNote(t *testing.T) {
 	s = o.teamNote(&store.Bot{Profile: "xhs-1a2b", Name: "小红书编辑"}, "c_1")
 	if strings.Contains(s, "编号 xhs-1a2b") || !strings.Contains(s, "旅行规划") || !strings.Contains(s, "-c aleph-c_1-xhs-1a2b ") || !strings.Contains(s, "来自队友「小红书编辑」：") {
 		t.Fatalf("智能体的名单不对：%s", s)
+	}
+	list[slices.IndexFunc(list, func(a hostower.ChatAgent) bool { return a.Profile == "xhs-1a2b" })].Lead = true
+	o.team.set(f.URL, list)
+	for _, me := range []*store.Bot{nil, {Profile: "life-1a2b"}} {
+		if s := o.teamNote(me, "c_1"); strings.Contains(s, "xhs-1a2b") || !strings.Contains(s, "trip-1a2b") {
+			t.Fatalf("主 Agent 不该在别人的名单里：%s", s)
+		}
+	}
+	if s := o.teamNote(&store.Bot{Profile: "xhs-1a2b"}, "c_1"); !strings.Contains(s, "trip-1a2b") {
+		t.Fatalf("主 Agent 自己也有队友：%s", s)
 	}
 	o.reset()
 	if s := o.teamNote(nil, "c_1"); s != "" {

@@ -17,14 +17,14 @@ import type { Platform } from "../draft";
 import { haptic } from "../haptics";
 import { netBack } from "../net";
 import { t } from "../i18n";
-import { useKept, usePatient } from "../keep";
+import { useKept, useLastKnown, usePatient } from "../keep";
 import { backForm, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
 import { Composer, Welcome } from "./agent/Composer";
 import { GroupSheet, LibrarySheet, ProfileSheet, useLibrary } from "./agent/Extras";
 import { FindBar } from "./agent/FindBar";
 import type { FindIn } from "./agent/FindBar";
-import { botKey, hoID, keyOf, mentioned, peerKey, samePeer } from "./agent/hochat";
+import { botKey, hoID, keyOf, leadKey, mentioned, peerKey, samePeer } from "./agent/hochat";
 import { HostowerThread } from "./agent/HostowerThread";
 import { HostowerTools } from "./agent/HostowerTools";
 import { MadeSlot, useMade } from "./agent/Made";
@@ -76,7 +76,10 @@ export default function Agent() {
   const wide = useMedia("(min-width: 900px)");
 
   // ---------- 和谁聊 ----------
-  const people = useMemo(() => peopleOf(own, hl.agents, list ?? [], hl.list ?? [], hl.groups), [own, hl.agents, list, hl.list, hl.groups]);
+  // 主 Agent 是谁要等 Hostower 的名单：没读到之前先照上次的，免得皇冠先戴错人再摘掉
+  const told = !!boot && (!hl.on || !!hl.agents);
+  const leader = useLastKnown("aleph.lead", told || hl.trouble ? leadKey(hl.agents, own, hl.leadSet) : undefined, told);
+  const people = useMemo(() => peopleOf(own, hl.agents, list ?? [], hl.list ?? [], hl.groups, leader), [own, hl.agents, list, hl.list, hl.groups, leader]);
   // 名单这次读全了。切走再回来时先画的是上次的，挑人、打开话题要等这次的
   const ready = (listed || !!error) && (!hl.on || (hl.listed && hl.met) || !!hl.trouble);
   // 第一次打开时等两边的名单都到了再列，免得先到的几行又被后到的挤开；Hostower 慢的话最多等一会儿，先列直接连着的
@@ -84,10 +87,10 @@ export default function Agent() {
   const listable = ready || (!!list && (!patient || !hl.on || (!!hl.list && !!hl.agents)));
   const who = params.get("w");
   const make = params.get("make");
-  // 正要开的新话题是和谁：没写的是第一个人。名单读全了才定，免得写到一半换了人；直接连着 Hermes 时，知道主 Agent 是谁、或者等了一会儿 Hostower 还没回，就先定
-  const sure = ready || (own.includes("hermes") && (!hl.on || !!hl.agents || !patient));
+  // 正要开的新话题是和谁：没写的是第一个能聊的人（主 Agent 在的那台主机可能正离线）。名单读全了才定，免得写到一半换了人；直接连着 Hermes 时，知道主 Agent 是谁、或者等了一会儿 Hostower 还没回，就先定
+  const sure = ready || (own.includes("hermes") && (!hl.on || hl.met || !patient));
   const starting = useMemo(
-    () => (current !== "new" ? undefined : who ? (people.find((p) => p.key === who) ?? groupOf(who, people, hl.groups)) : sure ? people.find((p) => !p.gone) : undefined),
+    () => (current !== "new" ? undefined : who ? (people.find((p) => p.key === who) ?? groupOf(who, people, hl.groups)) : sure ? (people.find((p) => !p.gone && (p.agent || p.online)) ?? people.find((p) => !p.gone)) : undefined),
     [current, who, people, hl.groups, sure],
   );
   const far = starting && !starting.agent ? starting.peers : NOBODY;
@@ -579,7 +582,7 @@ export default function Agent() {
       />
       <div className={group ? "thread thread-group" : "thread"} ref={thread}>
         {(opening || (nobody && !ready)) && !problem && <Loading />}
-        {fresh && person && !mute && <Welcome p={person} lone={!!hl.agents && !hl.agents.some((a) => a.lead)} onPick={(text) => setSeed({ text, n: Date.now() })} />}
+        {fresh && person && !mute && <Welcome p={person} lone={hl.leadSet === false} onPick={(text) => setSeed({ text, n: Date.now() })} />}
         {nobody && ready && noOne}
         <MadeSlot.Provider value={madeSlot}>
           <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar} />
