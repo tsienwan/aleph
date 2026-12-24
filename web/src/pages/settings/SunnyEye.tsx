@@ -8,6 +8,17 @@ import type { SunnyConf } from "./SunnyPane";
 
 const blank = { url: "", key: "", model: "", in: "", out: "" };
 
+// 两家自己的接口，各取最便宜的那个模型，聊天和看图都行。价格是 2026-12 在官网查的：OpenAI 按 1 美元合 7 元算，
+// DeepSeek 平时是这里的一半，按高峰价填，免得每天的上限算少了。
+interface Vendor {
+  url: string;
+  model: string;
+  price: [number, number];
+}
+export const openai: Vendor = { url: "https://api.openai.com/v1", model: "gpt-6-luna", price: [0.7, 3.5] };
+export const deepseek: Vendor = { url: "https://api.deepseek.com", model: "deepseek-flash", price: [2, 8] };
+const filled = (v: Vendor) => ({ url: v.url, model: v.model, in: String(v.price[0]), out: String(v.price[1]) });
+
 // SunnyEye 是小葵的“眼睛”：看漫画时把这一页交给一个能看图的模型写成几句话，再给她聊。可以和聊天共用一个接口。
 // stale 是 conf 还是上次读到的，这次的还没到：先不能改。
 export function SunnyEye({ conf, stale, onChange, children }: { conf: SunnyConf; stale: boolean; onChange: (c: SunnyConf) => void; children: React.ReactNode }) {
@@ -56,6 +67,7 @@ export function SunnyEye({ conf, stale, onChange, children }: { conf: SunnyConf;
     setPick(false);
   };
   const kept = eye.connected && f.url === eye.url;
+  const mine = [openai, deepseek].find((v) => v.url === conf.url); // 聊天用的就是这一家：它的模型也能看图，直接填好
   return (
     <>
       <Label>{t("看漫画")}</Label>
@@ -116,7 +128,9 @@ export function SunnyEye({ conf, stale, onChange, children }: { conf: SunnyConf;
         </form>
           ) : (
             <div className="set-group">
-              {row(t("和聊天用同一个接口"), t("地址和密钥都不用再填，只要填一个能看图的模型名"), () => open("same"))}
+              {row(t("和聊天用同一个接口"), t("地址和密钥都不用再填，只要填一个能看图的模型名"), () => open("same", mine && filled(mine)))}
+              {mine !== openai && row(t("OpenAI · 官方接口"), t("gpt-6-luna 能看图，也便宜。服务器要在 OpenAI 支持的地区"), () => open("other", filled(openai)))}
+              {mine !== deepseek && row(t("DeepSeek · 官方接口"), t("deepseek-flash 能看图。工作日白天的高峰时段价格翻倍"), () => open("other", filled(deepseek)))}
               {row(t("智谱 · 免费模型"), t("glm-4.6v-flash 不花钱，忙的时候会慢一点。要在智谱的开放平台申请密钥"), () => open("other", { url: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4.6v-flash" }))}
               {row(t("别的接口"), t("任何兼容 OpenAI、能收图片的接口"), () => open("other"))}
             </div>

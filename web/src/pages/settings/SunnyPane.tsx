@@ -7,7 +7,7 @@ import { Loading } from "../../components/Loading";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
-import { SunnyEye } from "./SunnyEye";
+import { SunnyEye, deepseek, openai } from "./SunnyEye";
 import { SunnySky } from "./SunnySky";
 import { Danger, ErrorLine, Fact, FormActions, Label, Prices, ServiceHead, Status, Switch, Tile } from "./parts";
 
@@ -56,6 +56,22 @@ const presets = (): Preset[] => [
     space: true,
     model: "qwen-flash-character",
     price: [0.25, 1.5],
+  },
+  {
+    id: "openai",
+    name: t("OpenAI · 官方接口"),
+    note: t("便宜的 gpt-6-luna，每百万 token 输入 0.1 美元、输出 0.5 美元，按 1 美元合 7 元填好。服务器要在 OpenAI 支持的地区。"),
+    url: () => openai.url,
+    model: openai.model,
+    price: openai.price,
+  },
+  {
+    id: "deepseek",
+    name: t("DeepSeek · 官方接口"),
+    note: t("deepseek-flash，每百万 token 输入 1 元、输出 4 元；工作日白天的高峰时段翻倍，按高峰价填好。"),
+    url: () => deepseek.url,
+    model: deepseek.model,
+    price: deepseek.price,
   },
   {
     id: "zhipu",
