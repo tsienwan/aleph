@@ -176,10 +176,14 @@ func (h *ho) stopLine(ln *hostLine, why *refusal) {
 // drain 守着一个会话：上一条答完就发下一条，发完了、停住了就走。now 是不用先等。
 func (h *ho) drain(ln *hostLine, now bool) {
 	misses, again := 0, now // again 到真的读到一次会话为止：点了“接着发”，头一下没读到也还算数
+	full := false           // 那边说这一分钟问得太多了
 	for n := 0; ; n++ {
 		if !now {
 			pause := linkPoll
-			if n > 15 {
+			switch {
+			case full:
+				pause *= 15 // 次数是按分钟算的，歇够一分钟再问；还照 4 秒一次地问，三次就白白停住了
+			case n > 15:
 				pause *= 3 // 等了一分多钟，多半要很久（或者在等你批准）
 			}
 			select {
@@ -189,6 +193,7 @@ func (h *ho) drain(ln *hostLine, now bool) {
 		}
 		now = false
 		sent, miss, over := h.step(ln, again)
+		full = miss != nil && miss.code == "hostower_too_many"
 		switch {
 		case over:
 			return

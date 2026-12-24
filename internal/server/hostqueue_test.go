@@ -378,6 +378,28 @@ func TestFarQueueAgain(t *testing.T) {
 	}
 }
 
+// 那边说问得太频繁了：歇够一分钟再问，不连着问三次就停住，让你回来点“接着发”。
+func TestFarQueueTooMany(t *testing.T) {
+	h := newHarness(t)
+	f := newCueHostower(t)
+	h.linkFar(f)
+	h.farSay("m_aaaaaaaa", "一")
+	h.farSay("m_bbbbbbbb", "二")
+	f.set(func() {
+		f.end("ok")
+		f.fail["GET /chats/ch-1"] = 429
+	})
+	n := f.asked()
+	soon(t, "没有去问", func() bool { return f.asked() > n })
+	time.Sleep(8 * linkPoll)
+	if got := f.asked(); got > n+1 {
+		t.Fatalf("还在接着问：%d 次", got-n)
+	}
+	f.set(func() { delete(f.fail, "GET /chats/ch-1") })
+	soon(t, "歇完没有接着发", func() bool { return slices.Equal(f.texts(), []string{"一", "二"}) })
+	h.farLeft(0)
+}
+
 // 重启以后队伍还在，停着等你；排满了说清楚；换了一个 Hostower，以前排着的不算数。
 func TestFarQueueKept(t *testing.T) {
 	h := newHarness(t)
