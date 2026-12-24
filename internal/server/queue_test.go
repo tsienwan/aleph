@@ -408,6 +408,20 @@ func TestHermesRestart(t *testing.T) {
 	did("放开 run-1", "放开 run-3", "撤回 run-5")
 }
 
+// 发的时候 Hermes 没开着：写进会话的原因要看得懂，不能是带着地址的英文原文。
+func TestHermesOff(t *testing.T) {
+	h := newHarness(t)
+	f := newCue(t, h)
+	a := h.say("", "", "一")
+	f.cue(t, 1, "run.completed", "output", "好")
+	h.want(a.Chat, "一 [好:completed] |", "")
+	f.Close()
+	h.do("POST", "/api/v1/chats/send", `{"chat":"`+a.Chat+`","text":"二"}`)
+	if m := h.want(a.Chat, "一 [好:completed] 二 [:failed] |", "").Chat.Messages; m[3].Error != "连不上 Hermes，它可能没开着，或者正在重启。" {
+		t.Fatalf("原因写的是：%s", m[3].Error)
+	}
+}
+
 // 排着的每一条都按发的时候选的来，附件也一样；满了要说清楚。
 func TestQueuePicks(t *testing.T) {
 	h := newHarness(t)

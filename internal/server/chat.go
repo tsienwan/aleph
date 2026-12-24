@@ -10,6 +10,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -769,7 +770,12 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
 	}
 	remote, err := cl.Start(ctx, turn, ru.view.ID)
 	if err != nil {
-		ru.fail(err.Error())
+		why := err.Error()
+		if errors.As(err, new(*url.Error)) { // 原文是英文的，还带着地址，记进日志就行
+			log.Printf("会话 %s 交不给 Hermes：%v", ch.ID, err)
+			why = "连不上 Hermes，它可能没开着，或者正在重启。"
+		}
+		ru.fail(why)
 		c.wrapUp(ru)
 		return err
 	}
