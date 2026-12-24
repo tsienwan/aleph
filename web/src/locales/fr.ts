@@ -244,7 +244,7 @@ const dict: Record<string, string> = {
   "下一步": "Suivant",
   "绑定动态码": "Configurer l'authentificateur",
   "把下面的密钥录进验证器应用，再填上它显示的 6 位数字。": "Ajoutez la clé ci-dessous à votre application d'authentification, puis saisissez le code à 6 chiffres qu'elle affiche.",
-  "在这台设备的验证器应用里打开": "Ouvrir dans l'application d'authentification de cet appareil",
+  "在这台设备的验证器应用里打开": "Ouvrir dans l'application de cet appareil",
   "完成": "Terminer",
   "读不到设置。": "Impossible de charger les réglages.",
   "地址": "Adresse",

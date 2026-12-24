@@ -299,6 +299,14 @@
 
 .set-empty-acts {
   display: grid;
+.set-actions-btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+}
+
   gap: 10px;
   width: 100%;
   max-width: 420px;

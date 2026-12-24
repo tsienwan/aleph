@@ -703,8 +703,9 @@
   margin: 0;
 }
 
-.sheet-actions{
+.sheet-actions {
   display: flex;
+  flex-wrap: wrap; /* 德文、法文的按钮长，放不下就换行，不伸到屏幕外 */
   justify-content: flex-end;
   gap: 8px;
 }
@@ -730,9 +731,16 @@
   gap: 8px;
 }
 
+/* 德文、法文放不下时折行，不把弹窗撑宽 */
 .btn-block {
   width: 100%;
   min-height: 44px;
+  text-align: center;
+  white-space: normal;
+}
+
+.btn.btn-block {
+  padding-block: 8px;
 }
 
 .sr-only {

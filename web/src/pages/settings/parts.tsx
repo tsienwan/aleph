@@ -178,15 +178,18 @@ export function FormActions({
 }) {
   return (
     <div className="set-actions">
-      <span className="set-actions-extra">{extra}</span>
-      {onCancel && (
-        <button type="button" className="btn btn-soft btn-sm" onClick={onCancel}>
-          {t("取消")}
+      {extra && <span className="set-actions-extra">{extra}</span>}
+      {/* 两个按钮总在一起：左边的字太长时整组换到下一行，不会拆开 */}
+      <span className="set-actions-btns">
+        {onCancel && (
+          <button type="button" className="btn btn-soft btn-sm" onClick={onCancel}>
+            {t("取消")}
+          </button>
+        )}
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+          {busy ? busyLabel : label}
         </button>
-      )}
-      <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-        {busy ? busyLabel : label}
-      </button>
+      </span>
     </div>
   );
 }
