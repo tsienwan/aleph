@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { t } from "../i18n";
 import { SheetHead } from "./Reader";
-import { openDialog } from "./dialog";
+import { aboveKeys, openDialog } from "./dialog";
 
 // 点一下才出现的东西放哪里：要填、要选、要看清楚的用弹窗（Sheet），要确认的用 ask，说一声结果的用 toast。
 // 它们都浮在页面上面，不往页面里插内容，原来看着的地方不会被顶走。
@@ -17,20 +17,25 @@ interface SheetProps {
   keep?: boolean;
   wide?: boolean;
   narrow?: boolean; // 只有几个操作时，电脑上窄一点
+  cover?: boolean; // 会从别的弹窗里打开：开着时把下面那个收起来，不在四周露出一圈
   children: ReactNode;
 }
 
-export function Sheet({ title, sub, icon, onClose, keep, wide, narrow, children }: SheetProps) {
+export function Sheet({ title, sub, icon, onClose, keep, wide, narrow, cover, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
     openDialog(el, true);
-    return () => el?.close();
+    const off = aboveKeys(el);
+    return () => {
+      off();
+      el?.close();
+    };
   }, []);
   return (
     <dialog
       ref={ref}
-      className={`sheet pop-sheet ${wide ? "pop-wide" : narrow ? "pop-narrow" : ""}`}
+      className={`sheet pop-sheet ${wide ? "pop-wide" : narrow ? "pop-narrow" : ""} ${cover ? "pop-cover" : ""}`}
       aria-label={title}
       onCancel={(e) => {
         if (e.target !== ref.current) return; // 里面的文件选择框取消时也会冒泡上来
@@ -110,7 +115,11 @@ export function Dialogs() {
     const el = dialog.current;
     el?.showModal();
     el?.querySelector<HTMLElement>(q.input ? "input" : "[data-no]")?.focus();
-    return () => el?.close();
+    const off = aboveKeys(el);
+    return () => {
+      off();
+      el?.close();
+    };
   }, [q]);
 
   useEffect(() => {

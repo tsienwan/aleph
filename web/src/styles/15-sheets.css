@@ -11,12 +11,27 @@
   }
 }
 
+/* 从弹窗里再打开的（选目录、问动态码）开着时，下面那个连同它的暗底先收起来，不在四周露出一圈；
+   换上来时不再从下面升起，看着就是同一个窗口换了一页 */
+:root:has(.pop-cover[open]) .sheet[open]:not(.pop-cover) {
+  visibility: hidden;
+}
+
+.pop-cover[open] {
+  visibility: visible;
+}
+
+:root:has(.sheet[open]:not(.pop-cover)) .pop-cover[open] {
+  animation: none;
+}
+
 /* 内容长了只有中间一段滚：标题和关闭留在上面，按钮留在下面，内容从它们后面淡出去 */
 .pop-sheet .sheet-body {
   --sheet-top: 16px;
   gap: 16px;
   padding-top: var(--sheet-top);
   overflow-y: auto;
+  scroll-padding: 60px 0 76px; /* 用 Tab 走到的那一格，别停在标题或按钮后面 */
   overscroll-behavior: contain;
 }
 

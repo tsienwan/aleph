@@ -274,8 +274,9 @@
 
 .sheet {
   width: 100%;
+  bottom: var(--kb, 0px); /* 手机键盘盖住了多高，由 components/dialog.ts 的 aboveKeys 填；--room 是剩下多高 */
   max-width: 100%;
-  max-height: 80dvh;
+  max-height: min(80dvh, var(--room, 100dvh));
   margin: auto 0 0;
   padding: 0;
   border: 0;
@@ -291,7 +292,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 80dvh;
+  max-height: min(80dvh, var(--room, 100dvh));
   padding: 16px var(--sheet-pad) var(--sheet-end);
 }
 
