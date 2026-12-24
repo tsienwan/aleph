@@ -192,7 +192,8 @@ export async function clearAll() {
   localStorage.removeItem("aleph.hunch.new"); // 能不能新建、能不能上传，上次读到的（keep.ts）
   localStorage.removeItem("aleph.hunch.write");
   localStorage.removeItem("aleph.hunch.tune");
-  localStorage.removeItem("aleph.bot.form"); // 新建智能体时填的（pages/agent/botform.ts）
+  localStorage.removeItem("aleph.bot.form"); // 新建、修改智能体时填的（pages/agent/botform.ts、botedit.ts）
+  localStorage.removeItem("aleph.bot.edit");
   navigator.serviceWorker?.controller?.postMessage("clear");
   if ("caches" in window) await caches.delete(CACHE);
 }

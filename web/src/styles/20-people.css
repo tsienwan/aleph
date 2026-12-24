@@ -1663,6 +1663,12 @@ button.steps-line {
   padding: 8px 0 12px;
 }
 
+.nb-dress .nb-colors button.on::before {
+  box-shadow:
+    0 0 0 2.5px var(--pop),
+    0 0 0 4.5px var(--text);
+}
+
 .nb-dice {
   min-height: 36px;
   padding: 0 14px;
@@ -1676,7 +1682,7 @@ button.steps-line {
   gap: 18px;
 }
 
-.nb .field > span small,
+:is(.nb, .be) .field > span small,
 .nb-label small {
   margin-left: 4px;
   color: var(--dim);
@@ -1702,7 +1708,7 @@ button.steps-line {
   font-weight: 500;
 }
 
-.nb .field textarea {
+:is(.nb, .be) .field textarea {
   width: 100%;
   min-height: 148px;
   max-height: 60vh;
@@ -1718,14 +1724,22 @@ button.steps-line {
   field-sizing: content; /* 写长了自己长高；不认这个的浏览器照旧在框里滚 */
 }
 
-.nb .field textarea:focus {
+:is(.nb, .be) .field textarea:focus {
   outline: 0;
   border-color: var(--acc-fill);
   box-shadow: 0 0 0 3px var(--acc-soft);
 }
 
-.nb .field textarea::placeholder {
+:is(.nb, .be) .field textarea::placeholder {
   color: var(--dim);
+}
+
+/* 介绍：平时一行，长了折行 */
+:is(.nb, .be) .field .nb-line {
+  min-height: 48px;
+  padding-block: 11px;
+  line-height: 24px;
+  resize: none;
 }
 
 .nb-go {
@@ -1914,6 +1928,226 @@ button.steps-line {
   }
 }
 
+/* ---------- 修改智能体 ----------
+   高度固定：读取中、表单、等批准一样高，换来换去窗口不跳；中间滚，标题和按钮不动 */
+.pop-sheet .sheet-body:has(> .be) {
+  height: min(80dvh, 780px, var(--room, 100dvh));
+}
+
+/* 设定写长了在框里滚。圆角裁着的滚动框里再套一个能滚的，Chromium 会把圆角外面画成黑的，
+   所以这个弹窗不裁：圆角由弹窗自己的底色和上下两条的底色画出来，中间的内容本来就钻在它们后面 */
+.pop-sheet:has(.be) {
+  overflow: visible;
+}
+
+.pop-sheet .sheet-body:has(> .be) {
+  border-radius: 0;
+  background: none;
+}
+
+.sheet-body:has(> .be) > .dispatch-head::before {
+  border-radius: var(--sheet-r) var(--sheet-r) 0 0;
+}
+
+.be {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.be-form,
+.be-who,
+.be-model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+}
+
+.be-look .nb-dice {
+  white-space: nowrap;
+}
+
+:root[data-theme="light"] .be .segments {
+  background: var(--chip); /* 弹窗是白的，白底看不出是一条 */
+}
+
+:root[data-theme="light"] .be .segment[aria-checked="true"] {
+  background: var(--field);
+}
+
+.be-look {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.be .field textarea {
+  max-height: 260px; /* 设定写得很长时在框里滚，下面的模型不会被推得太远 */
+  background: var(--chip);
+}
+
+.be .sheet-actions {
+  margin-top: auto;
+}
+
+/* 没存成的原因：写在按钮上面，往上长，不推动表单 */
+.be-error {
+  display: flex;
+  flex: 1 0 100%;
+  gap: 9px;
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.be-error > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--warn);
+}
+
+.be-error > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.be-error .nb-tier {
+  padding: 0;
+}
+
+.nb-tier svg {
+  margin-left: 4px;
+  vertical-align: -2px;
+}
+
+.be-off,
+.be .nb-making {
+  flex: 1;
+}
+
+.be-off {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 12px 64px;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.be-off h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.be-off p {
+  max-width: 380px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.be-off .btn {
+  margin-top: 6px;
+}
+
+.be-wait {
+  animation: fade-in 0.2s 0.2s both; /* 很快就读到的不闪一下 */
+}
+
+/* 备用模型：下面一直留够三行，换一种方式时窗口里的内容不跳 */
+.be-back {
+  align-content: start;
+  min-height: 316px;
+}
+
+.be-back > .segments {
+  margin-bottom: 4px;
+}
+
+.be-back ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.be-back li + li {
+  border-top: 1px solid var(--line);
+}
+
+.fb-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 6px 8px 14px;
+}
+
+.still > .fb-row {
+  min-height: 52px;
+  padding-right: 14px;
+}
+
+.fb-n {
+  flex: none;
+  width: 18px;
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.fb-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fb-name b {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 21px;
+}
+
+.fb-name small {
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.fb-name .fb-bad {
+  color: var(--warn);
+}
+
+.fb-acts {
+  display: flex;
+  flex: none;
+}
+
+.fb-acts button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.fb-acts button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
 /* ---------- 电脑 ---------- */
 @media (min-width: 900px) {
   .folks-find input,
@@ -1967,8 +2201,32 @@ button.steps-line {
     padding: 12px 0;
   }
 
-  .nb .field textarea {
+  .nb .field textarea:not(.nb-line) {
     min-height: 226px;
+  }
+
+  .be .sheet-actions::before {
+    border-radius: 0 0 var(--sheet-r) var(--sheet-r);
+  }
+
+  /* 左边是样子，右边名字和介绍 */
+  .be-who {
+    grid-template-columns: minmax(116px, max-content) minmax(0, 1fr);
+    column-gap: 24px;
+  }
+
+  .be-who > * {
+    grid-column: 1 / -1;
+  }
+
+  .be-who > .be-look {
+    grid-row: span 2;
+    grid-column: 1;
+    align-self: center;
+  }
+
+  .be-look ~ .field:nth-child(-n + 3) {
+    grid-column: 2;
   }
 
   .nb-look {
@@ -1986,6 +2244,54 @@ button.steps-line {
     grid-template-columns: repeat(5, 1fr);
     padding: 0 10px;
   }
+
+  /* 弹窗里的够宽，和手机上一样排 */
+  .nb-dress {
+    position: static;
+    align-self: stretch;
+    padding-top: 8px;
+  }
+
+  .nb-dress .nb-shapes {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .nb-dress .nb-colors {
+    grid-template-columns: repeat(10, 1fr);
+    padding: 0;
+  }
+}
+
+/* 再宽一些分两栏：左边是它是谁，右边用什么模型，不用滚就都看得到 */
+@media (min-width: 1000px) {
+  .pop-sheet.pop-wide:has(.be) {
+    width: 900px;
+  }
+
+  .be-form {
+    flex: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: stretch;
+    gap: 0 36px;
+  }
+
+  .be-who {
+    grid-template-rows: auto auto 1fr;
+    align-content: stretch;
+  }
+
+  .be-who > .field:last-child {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 设定占满左边剩下的高度，写得再长也在框里滚 */
+  .be .be-who > .field:last-child textarea {
+    flex: 1 1 180px;
+    max-height: none;
+    field-sizing: fixed;
+    resize: none;
+  }
 }
 
 @media (hover: hover) {
@@ -1997,7 +2303,7 @@ button.steps-line {
     background: var(--chip-2);
   }
 
-  :is(.drop-item, .folks-more, .group-row, .nb-shapes button:not(.on), .find-bar button:not(:disabled), button.steps-line, .wait-act:not(:disabled)):hover {
+  :is(.drop-item, .folks-more, .group-row, .fb-acts button:not(:disabled), .nb-shapes button:not(.on), .find-bar button:not(:disabled), button.steps-line, .wait-act:not(:disabled)):hover {
     background: var(--chip);
   }
 

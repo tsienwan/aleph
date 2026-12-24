@@ -18,9 +18,10 @@ import { haptic } from "../haptics";
 import { netBack } from "../net";
 import { t } from "../i18n";
 import { useKept, useLastKnown, usePatient } from "../keep";
-import { backForm, openForms, pullForm } from "./agent/botform";
+import { backForm, jobKey, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
 import { Composer, Welcome, putBack } from "./agent/Composer";
+import { EditBot, useEditsAway } from "./agent/EditBot";
 import { GroupSheet, LibrarySheet, ProfileSheet, useLibrary } from "./agent/Extras";
 import { FindBar } from "./agent/FindBar";
 import type { FindIn } from "./agent/FindBar";
@@ -41,7 +42,7 @@ import { PeerFace, faceOf } from "./agent/PersonFace";
 import { Queue } from "./agent/Queue";
 import type { Waiting } from "./agent/Queue";
 import { TalkHead, merged } from "./agent/TalkHead";
-import { lostNote, useHoChat, useHoList } from "./agent/useHostower";
+import { lostNote, rereadModels, useHoChat, useHoList } from "./agent/useHostower";
 import { useRun } from "./agent/useRun";
 
 // 和 Agent 聊天，按“和谁聊”排：直接连在 Aleph 上的 Hermes、OpenClaw、Codex，Hermes 里的智能体，还有经 Hostower 聊的各台主机上的助手。
@@ -162,7 +163,7 @@ export default function Agent() {
   const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
   const [draft, setDraft] = useState<Platform | "">("");
   const [find, setFind] = useState<(FindIn & { at: string }) | null>(null); // 在聊天中查找；at 是在哪个话题里
-  const [sheet, setSheet] = useState<"library" | "profile" | "group" | "rename" | "remove" | null>(null);
+  const [sheet, setSheet] = useState<"library" | "profile" | "edit" | "group" | "rename" | "remove" | null>(null);
   const pick = picks[slot] ?? savedPick(slot);
 
   const setPick = (p: ModelPick) => {
@@ -407,6 +408,18 @@ export default function Agent() {
       window.clearInterval(timer);
     };
   }, [hl.on, make, loadAgents]);
+  // ---------- 修改智能体 ----------
+  // 改好以后名单、头像和能选的模型都跟着换；直接连着的那个，默认模型变了也重新读
+  const edited = (key: string) => {
+    void loadAgents();
+    rereadModels();
+    const profile = key.slice(key.lastIndexOf("/") + 1);
+    const at = slotOf("hermes", { profile, name: "" });
+    if (optionsOf[at]) get<ModelOptions>(`/chats/models?agent=hermes&bot=${encodeURIComponent(profile)}&refresh=1`).then((o) => setOptionsOf((x) => ({ ...x, [at]: o })), () => null);
+  };
+  const editing = sheet === "edit" ? person?.cards[0] : undefined;
+  useEditsAway(hl.on, editing ? jobKey(editing) : "", edited);
+
   // 正看着一个建到哪里时再点“新建”，是另外建一个：换一张表单。跟着网址一起换，免得新表单先拿着旧的编号去问
   const [shown, setShown] = useState({ make, nth: 0 });
   if (shown.make !== make) setShown({ make, nth: shown.nth + (make === "bot" && shown.make ? 1 : 0) });
@@ -784,7 +797,8 @@ export default function Agent() {
           }}
         />
       )}
-      {sheet === "profile" && person && <ProfileSheet key={person.key} p={person} onName={hl.names ? hl.nameGroup : undefined} onClose={() => setSheet(null)} />}
+      {sheet === "profile" && person && <ProfileSheet key={person.key} p={person} onName={hl.names ? hl.nameGroup : undefined} onEdit={hl.canEdit && !person.gone ? () => setSheet("edit") : undefined} onClose={() => setSheet(null)} />}
+      {editing && <EditBot key={jobKey(editing)} card={editing} onDone={edited} onClose={() => setSheet(null)} />}
       {sheet === "library" && person && (
         <LibrarySheet
           p={person}

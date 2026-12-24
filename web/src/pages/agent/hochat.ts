@@ -205,7 +205,7 @@ export interface Choices {
   known: boolean; // Hostower 读过它有哪些模型
   now: string; // 不指定时用的是哪个模型，不知道就是空的
   providers: { id: string; name: string; auth: string; models: { id: string; name: string; efforts: string[] }[] }[];
-  expired: string[]; // 登录过期、模型没列出来的供应商
+  expired: { id: string; name: string }[]; // 登录过期、模型没列出来的供应商
   follow: string[]; // 不指定模型时能选的思考强度
 }
 
@@ -218,7 +218,7 @@ function one(m: HoModels): Choices {
     known: true,
     now: m.caps.model,
     providers: ok.map((p) => ({ id: p.id, name: p.name || p.id, auth: p.auth, models: p.models.map((x) => ({ id: x.id, name: x.name || x.id, efforts: x.efforts ?? m.efforts })) })),
-    expired: m.caps.providers.filter((p) => p.expired).map((p) => p.name || p.id),
+    expired: m.caps.providers.filter((p) => p.expired).map((p) => ({ id: p.id, name: p.name || p.id })),
     follow: m.caps.follow,
   };
 }
@@ -238,7 +238,7 @@ export function choicesOf(list: HoModels[]): Choices {
         return { ...p, models };
       })
       .filter((p) => p.models.length > 0),
-    expired: [...new Set([...a.expired, ...b.expired])],
+    expired: [...a.expired, ...b.expired.filter((p) => !a.expired.some((x) => x.id === p.id))],
     follow: both(a.follow, b.follow),
   }));
 }

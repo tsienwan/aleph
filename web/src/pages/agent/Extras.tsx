@@ -1,4 +1,4 @@
-import { Check, ChevronRight, ExternalLink, Settings2 } from "lucide-react";
+import { Check, ChevronRight, ExternalLink, Pencil, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -136,7 +136,8 @@ export function LibrarySheet({ p, list, onOpen, onClose }: { p: Person; list: Sh
 
 // ---------- 查看资料 ----------
 
-export function ProfileSheet({ p, onName, onClose }: { p: Person; onName?: NameGroup; onClose: () => void }) {
+// onEdit 是在这里改智能体；没给的（旧一点的 Hostower）到那边的网页上改。
+export function ProfileSheet({ p, onName, onEdit, onClose }: { p: Person; onName?: NameGroup; onEdit?: () => void; onClose: () => void }) {
   if (p.peers.length > 1) return <MembersSheet p={p} onName={p.gone ? undefined : onName} onClose={onClose} />;
   const card = p.cards[0];
   const bot = !!p.bot || !!p.peers[0]?.profile;
@@ -164,7 +165,12 @@ export function ProfileSheet({ p, onName, onClose }: { p: Person; onName?: NameG
               </div>
             ))}
         </dl>
-        {bot && card?.url ? (
+        {bot && card?.profile && onEdit ? (
+          <button type="button" className="btn btn-soft" onClick={onEdit}>
+            <Pencil size={15} aria-hidden />
+            {t("修改")}
+          </button>
+        ) : bot && card?.url ? (
           <a className="btn btn-soft" href={card.url} target="_blank" rel="noopener noreferrer" onClick={onClose}>
             {t("在 Hostower 里修改")}
             <ExternalLink size={15} strokeWidth={2} aria-hidden />

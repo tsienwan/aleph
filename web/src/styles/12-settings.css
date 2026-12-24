@@ -428,7 +428,7 @@
 }
 
 /* 分组里的分段选择：等宽的一条 */
-.set-group .segments {
+:is(.set-group, .be) .segments {
   display: flex;
   gap: 2px;
   padding: 3px;
@@ -436,7 +436,7 @@
   background: var(--field);
 }
 
-.set-group .segment {
+:is(.set-group, .be) .segment {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -450,7 +450,7 @@
   white-space: nowrap;
 }
 
-.set-group .segment[aria-selected="true"] {
+:is(.set-group .segment[aria-selected="true"], .be .segment[aria-checked="true"]) {
   background: var(--card-press);
   color: var(--text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);

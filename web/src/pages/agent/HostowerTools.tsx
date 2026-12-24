@@ -1,5 +1,5 @@
 import { Brain, Eye, PencilLine, Sparkles } from "lucide-react";
-import type { ModelPick } from "../../api";
+import type { ModelPick, ModelRef } from "../../api";
 import { t } from "../../i18n";
 import type { Choices } from "./hochat";
 import { Group, Menu, Option } from "./Menu";
@@ -14,7 +14,7 @@ const mode = (write: boolean) => {
   return s[0].toUpperCase() + s.slice(1);
 };
 
-const effortName = (e: string) => t(EFFORTS[e] ?? e);
+export const effortName = (e: string) => t(EFFORTS[e] ?? e);
 
 function authName(auth: string): string | undefined {
   if (auth === "key") return "API Key";
@@ -24,10 +24,30 @@ function authName(auth: string): string | undefined {
 }
 
 // range 是一个模型能调的思考强度：只有一档就写那一档，几档写头尾。
-function range(efforts: string[]): string {
+export function range(efforts: string[]): string {
   if (efforts.length === 0) return t("强度不能调");
   if (efforts.length === 1) return effortName(efforts[0]);
   return `${effortName(efforts[0])}–${effortName(efforts[efforts.length - 1])}`;
+}
+
+// ModelGroups 是菜单里按供应商分组的那些模型，和读不全时的说明。taken 说这一个为什么不能选（选备用模型时用，那里不用写思考强度）。
+export function ModelGroups({ choices: c, on, taken, onPick }: { choices: Choices | null; on?: (m: ModelRef) => boolean; taken?: (m: ModelRef) => string | undefined; onPick: (m: ModelRef, efforts: string[]) => void }) {
+  return (
+    <>
+      {c?.providers.map((p) => (
+        <Group key={p.id} label={p.name} side={authName(p.auth)}>
+          {p.models.map((m) => {
+            const me = { provider: p.id, model: m.id };
+            const no = taken?.(me);
+            return <Option key={m.id} on={!!on?.(me)} title={m.name} side={taken ? no : range(m.efforts)} disabled={!!no} onPick={() => onPick(me, m.efforts)} />;
+          })}
+        </Group>
+      ))}
+      {!c && <p className="mpick-hint">{t("正在读取…")}</p>}
+      {c && !c.known && <p className="mpick-hint">{t("Hostower 还没读过它有哪些模型。在 Hostower 的会话里读一次，这里就能选。")}</p>}
+      {!!c?.expired.length && <p className="mpick-hint">{t("{names} 的登录过期了，它的模型没有列出来。", { names: c.expired.map((p) => p.name).join(t("、")) })}</p>}
+    </>
+  );
 }
 
 export function HostowerTools({ choices, pick, onPick, canWrite, write, onWrite, rows, tune = pick.efforts.length > 0 }: { choices: Choices | null | "mixed"; pick: Required<ModelPick> & { name: string; efforts: string[] }; onPick: (p: ModelPick) => void; canWrite: boolean; write: boolean; onWrite: (v: boolean) => void; rows?: boolean; tune?: boolean }) {
@@ -49,25 +69,14 @@ export function HostowerTools({ choices, pick, onPick, canWrite, write, onWrite,
                   close();
                 }}
               />
-              {c?.providers.map((p) => (
-                <Group key={p.id} label={p.name} side={authName(p.auth)}>
-                  {p.models.map((m) => (
-                    <Option
-                      key={m.id}
-                      on={pick.provider === p.id && pick.model === m.id}
-                      title={m.name}
-                      side={range(m.efforts)}
-                      onPick={() => {
-                        onPick({ provider: p.id, model: m.id, effort: pick.effort });
-                        close();
-                      }}
-                    />
-                  ))}
-                </Group>
-              ))}
-              {!c && <p className="mpick-hint">{t("正在读取…")}</p>}
-              {c && !c.known && <p className="mpick-hint">{t("Hostower 还没读过它有哪些模型。在 Hostower 的会话里读一次，这里就能选。")}</p>}
-              {!!c?.expired.length && <p className="mpick-hint">{t("{names} 的登录过期了，它的模型没有列出来。", { names: c.expired.join(t("、")) })}</p>}
+              <ModelGroups
+                choices={c}
+                on={(m) => pick.provider === m.provider && pick.model === m.model}
+                onPick={(m) => {
+                  onPick({ ...m, effort: pick.effort });
+                  close();
+                }}
+              />
             </>
           )}
         </Menu>

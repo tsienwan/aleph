@@ -78,7 +78,7 @@
 
 /* 弹窗的底比卡片亮，里面的列表和输入框用半透明的灰 */
 .pop-sheet .set-group,
-.pop-sheet .field input {
+.pop-sheet .field :is(input, textarea) {
   background: var(--chip);
 }
 

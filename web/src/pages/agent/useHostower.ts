@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { get, send as post } from "../../api";
 import type { HoAgent, HoBrief, HoChat, HoModels, ModelPick, Peer, Queued } from "../../api";
 import type { Cue } from "../../companion/sunny";
@@ -46,6 +46,7 @@ export function useHoList(on: boolean) {
   const [names, setNames] = useKept("ho.names", false); // 那边的版本让不让这里改会话和群的名字
   const [maker, setMaker] = useKept<{ here: boolean; url: string } | null>("ho.maker", null); // 能不能新建智能体：here 是直接在这里建，不然只能去 url；没有能放它的 Hermes 就是 null
 
+  const [canEdit, setCanEdit] = useKept("ho.edit", false); // 那边的版本让不让这里改智能体
   const [leadSet, setLeadSet] = useKept<boolean | undefined>("ho.lead", undefined); // 那边指定过主 Agent 没有；旧一点的版本不说
 
   const listAsked = useRef(0);
@@ -63,9 +64,10 @@ export function useHoList(on: boolean) {
   }, [setList, setGroups]);
   const loadAgents = useCallback(
     () =>
-      get<{ agents: HoAgent[]; names: boolean; new_bot?: string; new_bots?: boolean; lead_set?: boolean }>("/hostower/agents").then(
+      get<{ agents: HoAgent[]; names: boolean; new_bot?: string; new_bots?: boolean; edit_bots?: boolean; lead_set?: boolean }>("/hostower/agents").then(
         (d) => {
           setNames(d.names);
+          setCanEdit(!!d.edit_bots);
           setLeadSet(d.lead_set);
           setMaker(d.new_bot ? { here: !!d.new_bots, url: d.new_bot } : null);
           setAgents([...d.agents].sort((a, b) => Number(b.online) - Number(a.online) || Number(b.lead) - Number(a.lead)));
@@ -77,7 +79,7 @@ export function useHoList(on: boolean) {
           return null;
         },
       ),
-    [setNames, setLeadSet, setMaker, setAgents],
+    [setNames, setCanEdit, setLeadSet, setMaker, setAgents],
   );
   // 助手会上线、下线，也可能刚在 Hostower 里改了名字：回到前台时都再读一次。定时工作到点自己会发，会话列表也一样
   useEffect(() => {
@@ -123,31 +125,45 @@ export function useHoList(on: boolean) {
     },
     [load],
   );
-  return { on, list, listed, met, groups, names, trouble: trouble ?? agentsTrouble, agents, leadSet, maker, load, loadAgents, merge, nameGroup };
+  return { on, list, listed, met, groups, names, canEdit, trouble: trouble ?? agentsTrouble, agents, leadSet, maker, load, loadAgents, merge, nameGroup };
 }
+
+// 改过智能体的默认模型以后，开着的几处都重新读一遍（rereadModels）；读到之前先留着旧的。
+let edition = 0;
+const readers = new Set<() => void>();
+export function rereadModels() {
+  edition++;
+  readers.forEach((f) => f());
+}
+const watchModels = (f: () => void) => {
+  readers.add(f);
+  return () => void readers.delete(f);
+};
 
 // useModels 读这几个助手能选哪些模型：先用上次读到的画，每次进来仍然都重新读一遍。
 // sure 是这一次都重新读到了，没有之前不拿手上的清单去改选好的模型（见 pickNow）。读不到的不留下来。
 export function useModels(peers: Peer[], on = true): { choices: Choices | null | "mixed"; sure: boolean } {
   const [got, setGot] = useState<Record<string, HoModels | null>>({}); // 这次问过的；null 是没读到
-  const asked = useRef(new Set<string>());
+  const asked = useRef(new Map<string, number>()); // 问的是第几遍
   const names = peers.map(peerKey).join("\n");
+  const nth = useSyncExternalStore(watchModels, () => edition);
   useEffect(() => {
     if (!on) return;
     for (const p of peers) {
       const k = peerKey(p);
-      if (asked.current.has(k)) continue;
-      asked.current.add(k);
+      if (asked.current.get(k) === nth) continue;
+      asked.current.set(k, nth);
       get<HoModels>(`/hostower/models?${new URLSearchParams(peerQuery(p))}`).then(
         (m) => {
+          if (asked.current.get(k) !== nth) return; // 又问了一遍，这是改之前的
           keep(`ho.models.${k}`, m);
           setGot((x) => ({ ...x, [k]: m }));
         },
-        () => setGot((x) => ({ ...x, [k]: null })),
+        () => setGot((x) => ({ ...x, [k]: x[k] ?? null })),
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, names]);
+  }, [on, names, nth]);
   const choices = useMemo<Choices | null | "mixed">(() => {
     if (new Set(peers.map((p) => p.kind)).size > 1) return "mixed";
     const all = peers.flatMap((p) => {

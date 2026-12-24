@@ -1,15 +1,16 @@
-import { ChevronLeft, Dices, ExternalLink, History, ListPlus, LoaderCircle, Palette, Server, TriangleAlert } from "lucide-react";
+import { ChevronLeft, History, LoaderCircle, Palette, Server, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, FormEvent, ReactNode } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { get, send } from "../../api";
 import type { BotJob, HoAgent, ModelPick, Peer } from "../../api";
-import { BotFace, faceColor, faceColors, faceShapes, parseFace, randomFace } from "../../components/BotFace";
-import { Sheet, toast } from "../../components/Sheet";
+import { BotFace, randomFace } from "../../components/BotFace";
+import { toast } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { useHunch } from "../../keep";
 import { backForm, holdForm, jobKey, keepForm, pullForm, takeForm, tieForm } from "./botform";
+import { Dice, DressSheet, DutyField, FacePick, Making, NameField, PersonaField } from "./BotParts";
 import { hostName, pickNow } from "./hochat";
 import { HostowerTools } from "./HostowerTools";
 import { Menu, Option } from "./Menu";
@@ -173,45 +174,21 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
     return (
       <div className="nb nb-wait">
         {head()}
-        <div className="nb-making">
-          <BotFace face={job?.face} size={112} live mood={!job || wait ? "idle" : job.state === "ready" ? "happy" : "busy"} />
-          <h3>{!job ? t("正在读取…") : wait ? t("等你批准") : job.state === "ready" ? t("{name} 建好了", { name: job.name }) : t("正在建 {name}", { name: job.name })}</h3>
-          {job && (
-            <p>
-              {wait
-                ? t("Aleph 在 Hostower 里的档位还没有设成“自动”，所以这一次要到那边批准。批准以后这里自动接着建。")
-                : t("一般十几秒。建好以后直接带你去和它聊。")}
-            </p>
-          )}
-          {wait && job.wait?.approve_url && (
-            <a className="btn btn-primary" href={job.wait.approve_url} target="_blank" rel="noopener noreferrer">
-              {t("去批准")}
-              <ExternalLink size={15} strokeWidth={2} aria-hidden />
-            </a>
-          )}
-          {wait && job.tier_url && (
-            <a className="nb-tier" href={job.tier_url} target="_blank" rel="noopener noreferrer">
-              {t("设成“自动”，以后不用批准")}
-            </a>
-          )}
-          {state === "running" && (
-            <span className="nb-bar" aria-hidden>
-              <i />
-            </span>
-          )}
+        <Making
+          face={job?.face}
+          mood={!job || wait ? "idle" : job.state === "ready" ? "happy" : "busy"}
+          title={!job ? t("正在读取…") : wait ? t("等你批准") : job.state === "ready" ? t("{name} 建好了", { name: job.name }) : t("正在建 {name}", { name: job.name })}
+          text={!job ? undefined : wait ? t("Aleph 在 Hostower 里的档位还没有设成“自动”，所以这一次要到那边批准。批准以后这里自动接着建。") : t("一般十几秒。建好以后直接带你去和它聊。")}
+          at={wait ? job : undefined}
+          running={state === "running"}
+        >
           {bad}
-        </div>
+        </Making>
       </div>
     );
   }
 
-  const optional = <small>{t("可以不填")}</small>;
-  const dice = (
-    <button type="button" className="nb-dice" onClick={() => setFace(randomFace(face))}>
-      <Dices size={16} aria-hidden />
-      {t("随机换一个")}
-    </button>
-  );
+  const dice = <Dice face={face} onPick={setFace} />;
   return (
     <form className="nb" onSubmit={save}>
       {head(
@@ -241,15 +218,7 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
             </div>
           </>
         )}
-        {dress && !wide && (
-          <Sheet title={t("换个样子")} onClose={() => setDress(false)}>
-            <div className="nb-look nb-dress">
-              <BotFace face={face} size={96} live />
-              <FacePick face={face} onPick={setFace} />
-              {dice}
-            </div>
-          </Sheet>
-        )}
+        {dress && !wide && <DressSheet face={face} onPick={setFace} onClose={() => setDress(false)} />}
       </div>
       <div className="nb-form">
         {agents && !homes.length && (
@@ -271,30 +240,9 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
             </button>
           </p>
         )}
-        <label className="field">
-          <span>{t("名字")}</span>
-          <input value={name} maxLength={40} autoComplete="off" autoFocus={window.matchMedia("(hover: hover)").matches} placeholder={t("你怎么叫它")} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>
-            {t("一句话介绍")} {optional}
-          </span>
-          <input value={duty} maxLength={300} autoComplete="off" placeholder={t("它负责什么")} onChange={(e) => setDuty(e.target.value)} />
-        </label>
-        <div className="field">
-          <span className="nb-label">
-            <label htmlFor="nb-persona">
-              {t("设定")} {optional}
-            </label>
-            {!persona.trim() && (
-              <button type="button" className="nb-outline" onClick={() => setPersona(t("性格和语气：\n\n负责什么：\n\n不做什么：\n\n资料从哪里来：\n\n哪些事先问我："))}>
-                <ListPlus size={15} aria-hidden />
-                {t("用提纲写")}
-              </button>
-            )}
-          </span>
-          <textarea id="nb-persona" rows={wide ? 8 : 5} maxLength={8000} value={persona} placeholder={t("它是什么性格、管哪些事、资料从哪里来、哪些事要先问你，都由你定。先空着也行：建好以后直接告诉它，它会记住。")} onChange={(e) => setPersona(e.target.value)} />
-        </div>
+        <NameField value={name} focus={window.matchMedia("(hover: hover)").matches} onChange={setName} />
+        <DutyField value={duty} onChange={setDuty} />
+        <PersonaField value={persona} rows={wide ? 8 : 5} onChange={setPersona} />
         <div className="field">
           <div className="nb-set">
             {homes.length > 1 && host && (
@@ -320,26 +268,5 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
         </div>
       </div>
     </form>
-  );
-}
-
-// FacePick 是挑形状和颜色：电脑上一直摆在旁边，手机上在弹窗里。
-function FacePick({ face, onPick }: { face: string; onPick: (f: string) => void }) {
-  const [shape, color] = parseFace(face);
-  return (
-    <>
-      <div className="nb-shapes" role="radiogroup" aria-label={t("形状")}>
-        {faceShapes.map((s, i) => (
-          <button key={s} type="button" role="radio" aria-checked={s === shape} aria-label={`${t("形状")} ${i + 1}`} className={s === shape ? "bf-hover on" : "bf-hover"} onClick={() => onPick(`${s}.${color}`)}>
-            <BotFace face={`${s}.${color}`} size={36} />
-          </button>
-        ))}
-      </div>
-      <div className="nb-colors" role="radiogroup" aria-label={t("颜色")}>
-        {faceColors.map((c, i) => (
-          <button key={c} type="button" role="radio" aria-checked={c === color} aria-label={`${t("颜色")} ${i + 1}`} className={c === color ? "on" : ""} style={{ "--c": faceColor(`.${c}`) } as CSSProperties} onClick={() => onPick(`${shape}.${c}`)} />
-        ))}
-      </div>
-    </>
   );
 }

@@ -358,7 +358,7 @@ export interface HoAgent extends Peer {
   lead: boolean; // 主 Agent
   canWrite: boolean; // 能不能放开改文件
   own: boolean; // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里
-  url?: string; // 智能体在 Hostower 里的设定页：改和删都在那里
+  url?: string; // 智能体在 Hostower 里的设定页：删在那里，旧一点的 Hostower 改也在那里
   lead_url?: string; // 到 Hostower 里把这个智能体设为主 Agent；已经是的没有
 }
 
@@ -407,8 +407,14 @@ export interface HoFile extends Peer {
   path: string;
 }
 
-// BotJob 是新建智能体的进度：pending 等批准，running 正在建，ready 建好了，denied 没有批准，failed 没建成。
-export interface BotJob {
+// ApproveWait 是在等批准的那个请求；tier_url 是 Hostower 里设档位的地方。
+export interface ApproveWait {
+  wait?: { id: string; level: string; expiresAt?: string; approve_url?: string };
+  tier_url?: string;
+}
+
+// BotJob 是智能体建得怎么样了：pending 等批准，running 正在建，ready 建好了，denied 没有批准，failed 没建成。建好了、Hostower 又让改的带着 edit。
+export interface BotJob extends ApproveWait {
   host: string;
   kind: string;
   profile: string;
@@ -416,8 +422,44 @@ export interface BotJob {
   face: string;
   state: "pending" | "running" | "ready" | "denied" | "failed";
   error?: string;
-  wait?: { id: string; level: string; expiresAt?: string; approve_url?: string };
-  tier_url?: string; // Hostower 里设档位的地方
+  edit?: BotEdit;
+}
+
+export interface ModelRef {
+  provider: string;
+  model: string;
+}
+
+// BotTune 是单独给智能体选的默认模型和思考强度，空的是跟着 Hermes。
+export interface BotTune extends ModelRef {
+  effort: string;
+}
+
+// BotFallback 是默认模型用不了时换哪几个：follow 跟着 Hermes，own 按 list 的顺序，off 不用备用。
+export interface BotFallback {
+  mode: "follow" | "own" | "off";
+  list: ModelRef[];
+}
+
+// BotEdit 是智能体现在的内容，拿来修改；hermes 是它所在的那个 Hermes 自己用的，没读到是 null。
+// job 是最近一次没做完、没批准或者没做成的修改，做成了就没有；不是从 Aleph 改的只有 state。
+export interface BotEdit extends BotTune {
+  duty: string;
+  persona: string;
+  fallback: BotFallback;
+  hermes: (ModelRef & { fallback: ModelRef[] }) | null;
+  maxFallback: number;
+  job?: ApproveWait & { state: "pending" | "running" | "denied" | "failed"; error?: string };
+}
+
+// BotChange 是要改的几项，没带的不动。
+export interface BotChange {
+  name?: string;
+  duty?: string;
+  persona?: string;
+  face?: string;
+  tune?: BotTune;
+  fallback?: BotFallback;
 }
 
 export interface HoReply extends Peer {

@@ -81,7 +81,7 @@ const models = (caps: unknown, efforts = ["low", "high"]) => ({ caps, efforts })
 const prov = (id: string, ms: [string, string[] | null][], more = {}) => ({ id, name: id.toUpperCase(), expired: false, auth: "key", models: ms.map(([id, efforts]) => ({ id, name: "", efforts })), ...more });
 const a = models({ model: "m1", follow: ["low", "medium"], providers: [prov("p", [["m1", null], ["m2", []], ["m3", ["medium", "max"]]]), prov("q", [["x", ["low"]]], { expired: true }), prov("空", [])] });
 const ca = choicesOf([a]);
-eq("过期的和没有模型的不列", [ca.providers.map((p) => p.id), ca.expired], [["p"], ["Q"]]);
+eq("过期的和没有模型的不列", [ca.providers.map((p) => p.id), ca.expired], [["p"], [{ id: "q", name: "Q" }]]);
 eq("不知道能调哪几档就用外层的，空的是调不了", ca.providers[0].models.map((m) => m.efforts), [["low", "high"], [], ["medium", "max"]]);
 eq("还没读过", choicesOf([models(null)]), { known: false, now: "", providers: [], expired: [], follow: ["low", "high"] });
 const b = models({ model: "m3", follow: ["medium"], providers: [prov("p", [["m3", ["medium"]], ["m9", null]])] });
