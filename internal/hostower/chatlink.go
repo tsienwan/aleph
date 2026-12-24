@@ -128,6 +128,17 @@ type LinkReply struct {
 	Elapsed int64      `json:"elapsed,omitempty"` // 从 Start 起用了多少毫秒，还在答的算到读的这一刻；Hostower 不给，读到时算
 	Files   []string   `json:"files"`
 	Asked   []string   `json:"asked,omitempty"`
+	// Switch 只有换了备用模型才有。
+	Switch *LinkSwitch `json:"switch,omitempty"`
+}
+
+// LinkSwitch 说明一条回复不是用选定的模型答的：From 是选定的，Model 是最后答的那个备用模型。
+// Why 是选定的那个为什么没用上：limit 限流或额度用完、busy 出错或过载、login 登录或 Key 用不了、missing 没有这个模型、net 连不上；空的是不知道。
+type LinkSwitch struct {
+	From     string `json:"from"`
+	Model    string `json:"model"`
+	Provider string `json:"provider,omitempty"`
+	Why      string `json:"why,omitempty"`
 }
 
 // LinkTurn 是发出去的一条消息和各个助手的回复。Summary 表示这一条是让一个助手汇总上一条的几份回复；

@@ -1716,6 +1716,12 @@ const en: Record<string, string> = {
   "error.bot_edit_busy": "The last change isn’t finished yet. Try again once it is.",
   "error.bot_edit_too_many": "Too many changes this hour. Try again later. What you entered is kept.",
   "error.bad_fallback": "Check the backup models: pick at least one, and don’t pick the same one twice.",
+  "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} hit a rate limit or ran out of quota. The backup model {model} answered this.",
+  "{from} 那边出错或太忙，这条由备用模型 {model} 回答。": "{from} returned an error or was too busy. The backup model {model} answered this.",
+  "{from} 的登录或 API Key 用不了，这条由备用模型 {model} 回答。": "The sign-in or API key for {from} didn’t work. The backup model {model} answered this.",
+  "服务商说没有 {from} 这个模型，这条由备用模型 {model} 回答。": "The provider says {from} doesn’t exist. The backup model {model} answered this.",
+  "连不上 {from}，这条由备用模型 {model} 回答。": "{from} couldn’t be reached. The backup model {model} answered this.",
+  "{from} 没用上，这条由备用模型 {model} 回答。": "{from} couldn’t be used. The backup model {model} answered this.",
 };
 
 export default en;

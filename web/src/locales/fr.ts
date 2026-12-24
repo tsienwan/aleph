@@ -1660,6 +1660,12 @@ const dict: Record<string, string> = {
   "error.bot_edit_busy": "La modification précédente n’est pas terminée. Attendez qu’elle le soit.",
   "error.bot_edit_too_many": "Trop de modifications cette heure-ci. Réessayez plus tard. Votre saisie est conservée.",
   "error.bad_fallback": "Vérifiez les modèles de secours : au moins un, et jamais deux fois le même.",
+  "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} a atteint une limite ou n’a plus de quota. Le modèle de secours {model} a répondu.",
+  "{from} 那边出错或太忙，这条由备用模型 {model} 回答。": "{from} a renvoyé une erreur ou était surchargé. Le modèle de secours {model} a répondu.",
+  "{from} 的登录或 API Key 用不了，这条由备用模型 {model} 回答。": "La connexion ou la clé API de {from} ne marche pas. Le modèle de secours {model} a répondu.",
+  "服务商说没有 {from} 这个模型，这条由备用模型 {model} 回答。": "Le fournisseur dit que {from} n’existe pas. Le modèle de secours {model} a répondu.",
+  "连不上 {from}，这条由备用模型 {model} 回答。": "{from} est injoignable. Le modèle de secours {model} a répondu.",
+  "{from} 没用上，这条由备用模型 {model} 回答。": "{from} n’a pas pu être utilisé. Le modèle de secours {model} a répondu.",
 };
 
 export default dict;

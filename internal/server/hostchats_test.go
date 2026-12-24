@@ -50,7 +50,8 @@ func newChatlink(t *testing.T) *fakeChatlink {
 	chat := map[string]any{
 		"id": "ch-1", "title": "看看磁盘", "lead": true, "peers": []any{map[string]any{"host": "web-1", "kind": "claude"}}, "at": "2026-01-02T00:00:00Z",
 		"turns": []any{map[string]any{"at": "2026-01-02T00:00:00Z", "text": "看看磁盘", "replies": []any{
-			map[string]any{"host": "web-1", "kind": "claude", "request": "rq_1", "state": "pending"}}}},
+			map[string]any{"host": "web-1", "kind": "claude", "request": "rq_1", "state": "pending",
+				"switch": map[string]any{"from": "gpt-x", "model": "deepseek-x", "provider": "b", "why": "limit", "raw": "不认识的不往外带"}}}}},
 		"waiting": []any{map[string]any{"id": "rq_1", "level": "L1", "approveUrl": "https://elsewhere.example.com/phish"}}, "mine": true, "secret": "不认识的不往外带",
 	}
 	say := func(w http.ResponseWriter, status int, v any) {
@@ -211,6 +212,9 @@ func TestHostowerChats(t *testing.T) {
 	// 去批准的地址用保存的地址拼，不用回应里带的；不认识的字段不往外带。
 	if !strings.Contains(body, `"approve_url":"`+f.URL+`/requests/rq_1"`) || strings.Contains(body, "elsewhere") || strings.Contains(body, "secret") || !strings.Contains(body, `"files":[]`) || !strings.Contains(body, `"mine":true`) {
 		t.Fatalf("会话：%s", body)
+	}
+	if !strings.Contains(body, `"switch":{"from":"gpt-x","model":"deepseek-x","provider":"b","why":"limit"}`) {
+		t.Fatalf("换了备用模型要说明：%s", body)
 	}
 	if body = h.do("GET", "/api/v1/hostower/agents", "").Body.String(); !strings.Contains(body, `"canWrite":true`) || strings.Contains(body, "/srv") {
 		t.Fatalf("助手：%s", body)

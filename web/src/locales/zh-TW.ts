@@ -1660,6 +1660,12 @@ const dict: Record<string, string> = {
   "error.bot_edit_busy": "上一次的修改還沒做完，等它做完再改。",
   "error.bot_edit_too_many": "這一小時改得太多了，過一會兒再來。改好的還在，不用重新填。",
   "error.bad_fallback": "備用模型選得不對：自己選時至少選一個，同一個不能選兩次。",
+  "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} 限流或額度用完了，這條由備用模型 {model} 回答。",
+  "{from} 那边出错或太忙，这条由备用模型 {model} 回答。": "{from} 那邊出錯或太忙，這條由備用模型 {model} 回答。",
+  "{from} 的登录或 API Key 用不了，这条由备用模型 {model} 回答。": "{from} 的登入或 API Key 用不了，這條由備用模型 {model} 回答。",
+  "服务商说没有 {from} 这个模型，这条由备用模型 {model} 回答。": "服務商說沒有 {from} 這個模型，這條由備用模型 {model} 回答。",
+  "连不上 {from}，这条由备用模型 {model} 回答。": "連不上 {from}，這條由備用模型 {model} 回答。",
+  "{from} 没用上，这条由备用模型 {model} 回答。": "{from} 沒用上，這條由備用模型 {model} 回答。",
 };
 
 export default dict;

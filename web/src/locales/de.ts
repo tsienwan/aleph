@@ -1660,6 +1660,12 @@ const dict: Record<string, string> = {
   "error.bot_edit_busy": "Die letzte Änderung ist noch nicht fertig. Warte, bis sie abgeschlossen ist.",
   "error.bot_edit_too_many": "In dieser Stunde wurde zu oft geändert. Versuche es später noch einmal. Deine Eingaben bleiben erhalten.",
   "error.bad_fallback": "Prüfe die Ersatzmodelle: mindestens eines, und keines doppelt.",
+  "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} ist gedrosselt oder das Kontingent ist aufgebraucht. Geantwortet hat das Ersatzmodell {model}.",
+  "{from} 那边出错或太忙，这条由备用模型 {model} 回答。": "{from} hatte einen Fehler oder war überlastet. Geantwortet hat das Ersatzmodell {model}.",
+  "{from} 的登录或 API Key 用不了，这条由备用模型 {model} 回答。": "Anmeldung oder API-Schlüssel für {from} funktioniert nicht. Geantwortet hat das Ersatzmodell {model}.",
+  "服务商说没有 {from} 这个模型，这条由备用模型 {model} 回答。": "Laut Anbieter gibt es {from} nicht. Geantwortet hat das Ersatzmodell {model}.",
+  "连不上 {from}，这条由备用模型 {model} 回答。": "{from} ist nicht erreichbar. Geantwortet hat das Ersatzmodell {model}.",
+  "{from} 没用上，这条由备用模型 {model} 回答。": "{from} konnte nicht genutzt werden. Geantwortet hat das Ersatzmodell {model}.",
 };
 
 export default dict;

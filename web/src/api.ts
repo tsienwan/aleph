@@ -428,6 +428,14 @@ export interface HoReply extends Peer {
   since?: number; // 还在答的，按这台设备的钟是从什么时候开始的；收到时算出来的
   files: string[];
   asked?: string[]; // 答的时候找过哪些队友（智能体的编号）
+  switch?: HoSwitch; // 不是选定的模型答的，换了备用模型
+}
+
+// HoSwitch：from 是选定的模型，model 是最后答的那个备用模型；why 是 from 为什么没用上：limit、busy、login、missing、net，不知道就没有。
+export interface HoSwitch {
+  from: string;
+  model: string;
+  why?: string;
 }
 
 export interface HoTurn {

@@ -903,6 +903,28 @@
   line-height: 22px;
 }
 
+/* 这条是备用模型答的 */
+.reply-swap {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.reply-swap svg {
+  flex: none;
+  margin-top: 3.5px;
+}
+
+.reply-swap span {
+  min-width: 0;
+}
+
 /* 到点自己做的事：不是我说的话，放在中间 */
 .said-auto {
   display: grid;
