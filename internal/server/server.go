@@ -204,13 +204,14 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/offline", a.downloads)
 	api.HandleFunc("POST /api/v1/offline/{id}/cancel", a.cancelDownload)
 	// 找外部资源，见 resources.go。
-	rs := &resources{a: a}
+	rs := &resources{a: a, su: su}
 	api.HandleFunc("GET /api/v1/settings/indexer", rs.get)
 	api.HandleFunc("PUT /api/v1/settings/indexer", au.fresh(rs.connect))
 	api.HandleFunc("DELETE /api/v1/settings/indexer", au.fresh(rs.disconnect))
 	api.HandleFunc("GET /api/v1/resources", rs.search)
 	api.HandleFunc("POST /api/v1/names/guess", rs.guess)
 	api.HandleFunc("POST /api/v1/names/match", rs.match)
+	api.HandleFunc("POST /api/v1/names/ask", rs.ask)
 	api.HandleFunc("POST /api/v1/resources/{id}/download", rs.download)
 	ar := newAgentRes(rs)
 	api.HandleFunc("POST /api/v1/settings/indexer/agent", au.fresh(ar.open))

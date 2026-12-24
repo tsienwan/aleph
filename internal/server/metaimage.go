@@ -100,6 +100,26 @@ func (r *rests) until(key string, d time.Duration) {
 	r.m[key] = now.Add(d)
 }
 
+// claim 占住 key，d 以内别人都占不到；已经有人占着时返回 false。
+func (r *rests) claim(key string, d time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	if now.Before(r.m[key]) {
+		return false
+	}
+	for k, t := range r.m {
+		if t.Before(now) {
+			delete(r.m, k)
+		}
+	}
+	if r.m == nil {
+		r.m = map[string]time.Time{}
+	}
+	r.m[key] = now.Add(d)
+	return true
+}
+
 func (r *rests) resting(key string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

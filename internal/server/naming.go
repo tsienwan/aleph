@@ -911,6 +911,11 @@ func (a *lb) compose(ctx context.Context, in matchReq, title string, cats []int,
 		if w.season != nil && *w.season > 1 {
 			w = a.firstSeason(ctx, w, in.Lang)
 		}
+		if v, ok := a.looked.get(askKey(title, in.Kind)); ok && g.Kind != names.Movie { // 规则没认出第几集、模型认出来了的
+			if h := v.(names.Guess); g.Season == nil && g.Episode == nil && !g.Pack && !g.Loose {
+				g.Season, g.Episode = h.Season, h.Episode
+			}
+		}
 		read := names.Work{Title: w.title}
 		for _, x := range g.Works() { // 选的这本和哪种读法对得上，就用那种读法里的作者
 			if w.named(x.Title) || w.aliased(x.Title) {

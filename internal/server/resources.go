@@ -34,6 +34,7 @@ type found struct {
 
 type resources struct {
 	a  *lb
+	su *sunny // 认不出片名时借它的模型和每天的上限，见 naming_ai.go；nil 是不问
 	mu sync.Mutex
 	m  map[string]found
 }
