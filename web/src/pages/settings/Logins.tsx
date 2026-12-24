@@ -18,13 +18,20 @@ export interface Login {
 
 const few = 4; // 页面上先列几条
 
+// 今年的不写年份：手机上一行放得下，不用把时刻挤到下一行
+function when(sec: number): string {
+  const d = new Date(sec * 1000);
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return d.toLocaleString(document.documentElement.lang || undefined, { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 // Logins 是登录记录：什么时候、什么设备、从哪个地址登录的，输错的也记。由 AccountPane 读好，和别的几段一起画。
 export function Logins({ list }: { list: Login[] }) {
   const [all, setAll] = useState(false);
   if (list.length === 0) return null;
   const line = (x: Login) => {
     const how = x.method === "passkey" ? "Passkey" : x.method === "recovery" ? t("密码加恢复码") : t("密码加动态码");
-    return [x.ok ? how : t("输错了 {n} 次", { n: x.n || 1 }), x.from, new Date(x.at * 1000).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" · ");
+    return [x.ok ? how : t("输错了 {n} 次", { n: x.n || 1 }), x.from, when(x.at)].filter(Boolean).join(" · ");
   };
   const row = (x: Login) => (
     <div key={x.id} className="set-row">
