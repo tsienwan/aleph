@@ -152,6 +152,12 @@ func renamePlan(t target, title, year, was string, siblings []lumibox.Entry, ins
 	r.New = name
 	swaps := [][2]string{{t.e.Name, name}, {yearTailRe.ReplaceAllString(t.e.Name, ""), title}, {was, title}}
 	slices.SortStableFunc(swaps, func(a, b [2]string) int { return len(b[0]) - len(a[0]) })
+	// 旧文件夹名里没写年份时，里面的集也不加：标准的集名是“片名 S01E02.mkv”，电影才是“片名 (年份).mkv”
+	episode := func(dir, file string) bool {
+		stem, _ := splitExt(file)
+		_, _, ok := episodeOf(stem)
+		return t.kind == "video" && (ok || dir != "") && !yearTailRe.MatchString(t.e.Name)
+	}
 	dirs := []string{}
 	for d := range inside {
 		dirs = append(dirs, d)
@@ -162,7 +168,11 @@ func renamePlan(t target, title, year, was string, siblings []lumibox.Entry, ins
 			if e.IsDir || strings.HasPrefix(e.Name, ".") {
 				continue
 			}
-			if to, ok := retitled(e.Name, swaps); ok {
+			to, ok := retitled(e.Name, swaps)
+			if ok && startsWith(e.Name, t.e.Name) && episode(d, e.Name) {
+				to = title + e.Name[len(t.e.Name):]
+			}
+			if ok {
 				put(&r.Inside, path.Join(d, e.Name), to, inside[d])
 			}
 		}

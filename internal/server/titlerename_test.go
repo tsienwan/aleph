@@ -236,10 +236,10 @@ func TestTitleRename(t *testing.T) {
 	if code != 200 || out.State != "done" || out.Name != next || len(out.Kept) != 0 {
 		t.Fatalf("应该改好了：%d %+v", code, out)
 	}
-	eq(t, "交给 Lumibox 的", f.sent, old+" → "+next, "  群星渡口 全集 第06话.mp4 → 星海摆渡人 (2023) 第06话.mp4", "  Season 01/群星渡口 S01E01.mkv → 星海摆渡人 S01E01.mkv",
+	eq(t, "交给 Lumibox 的", f.sent, old+" → "+next, "  群星渡口 全集 第06话.mp4 → 星海摆渡人 第06话.mp4", "  Season 01/群星渡口 S01E01.mkv → 星海摆渡人 S01E01.mkv",
 		"  Season 01/群星渡口 S01E01.chs.srt → 星海摆渡人 S01E01.chs.srt", "群星渡口 全集 第07话.mkv → 星海摆渡人 (2023) 第07话.mkv", "群星渡口 全集-poster.jpg → 星海摆渡人 (2023)-poster.jpg")
 	eq(t, "旁边的", f.names("/影视"), next+"/", next+" 第07话.mkv", next+"-poster.jpg", "群星渡口外传/", "别的.mp4")
-	eq(t, "里面的", f.names("/影视/"+next), "Season 01/", "Other/", next+" 第06话.mp4", "群星渡口外传.mp4", "群星渡口2.mp4", "说明.txt", "poster.jpg")
+	eq(t, "里面的", f.names("/影视/"+next), "Season 01/", "Other/", "星海摆渡人 第06话.mp4", "群星渡口外传.mp4", "群星渡口2.mp4", "说明.txt", "poster.jpg")
 	st := h.st.Get()
 	if st.Progress[0] != ref(next, "Season 01/星海摆渡人 S01E01.mkv") || st.Progress[1].Name != "群星渡口外传" || st.Favorites[0].Name != next || st.Tweaks[0].Name != next || st.AgentRes.Dirs[1] != "/影视/"+next {
 		t.Fatalf("进度、收藏这些没跟上：%+v", st)
@@ -425,7 +425,7 @@ func TestTitleRenameResume(t *testing.T) {
 	if o := state(); o.State != "done" || o.Name != "归航 (2021)" {
 		t.Fatalf("接着跟完：%+v", o)
 	}
-	if p := h.st.Get().Progress[0]; p.Name != "归航 (2021)" || p.Part != "归航 (2021) 第1集.mkv" {
+	if p := h.st.Get().Progress[0]; p.Name != "归航 (2021)" || p.Part != "归航 第1集.mkv" {
 		t.Fatalf("进度没跟上：%+v", p)
 	}
 }
@@ -446,6 +446,31 @@ func TestTitleRenameDownloading(t *testing.T) {
 	f.busy[0].CreatedAt = 200 // 编号给了别的任务
 	if code, out := retitle(t, a, "video", "", "雾港来信", "归航", ""); code != 200 || out.State != "done" || a.news.Plans()["70"].Folder != "归航" {
 		t.Fatalf("不是那个任务，可以改：%d %+v", code, out)
+	}
+}
+
+// 里面的文件叫什么：旧文件夹写了年份的照旧带着，没写的集不加、电影加；片名换了年份没换的也对。
+func TestRenamePlanInside(t *testing.T) {
+	for _, c := range [][5]string{ // 旧文件夹、资料里的片名、在哪一层、旧文件、新文件
+		{"雾港", "", "", "雾港.mkv", "归航 (2021).mkv"},
+		{"雾港", "", "", "雾港 - 2160p.mkv", "归航 (2021) - 2160p.mkv"},
+		{"雾港", "", "Season 01", "雾港 S01E02.chs.srt", "归航 S01E02.chs.srt"},
+		{"雾港", "", "", "雾港 第3集.mp4", "归航 第3集.mp4"},
+		{"雾港 (2020)", "", "", "雾港 (2020).mkv", "归航 (2021).mkv"},
+		{"雾港 (2020)", "", "Season 01", "雾港 S01E02.mkv", "归航 S01E02.mkv"},
+		{"Fog.Harbor.2020", "雾港", "", "雾港-poster.jpg", "归航-poster.jpg"},
+		{"Fog.Harbor.2020", "雾港", "", "Fog.Harbor.2020.1080p.mkv", "归航 (2021).1080p.mkv"},
+		{"雾港", "", "", "雾港2.mkv", ""},
+	} {
+		in := map[string][]lumibox.Entry{c[2]: {{Name: c[3]}}}
+		r := renamePlan(target{kind: "video", dir: "/影视", e: lumibox.Entry{Name: c[0], IsDir: true}}, "归航", "2021", c[1], nil, in)
+		got := ""
+		if len(r.Inside) > 0 {
+			got = r.Inside[0].To
+		}
+		if got != c[4] || r.New != "归航 (2021)" {
+			t.Errorf("%v → %q", c, got)
+		}
 	}
 }
 
