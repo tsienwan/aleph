@@ -1234,6 +1234,8 @@ const dict: Record<string, string> = {
   "error.indexer_bad_url": "Adresse non valide. Une adresse publique doit utiliser https.",
   "error.indexer_key_required": "Saisissez la clé. Si l'adresse a changé, saisissez-la de nouveau.",
   "error.resource_gone": "Ce résultat a expiré. Relancez la recherche.",
+  "error.dst_gone": "Ce dossier n'existe plus. Choisissez-en un autre.",
+  "error.bad_unit": "Saisons, épisodes, tomes et chapitres s'écrivent en chiffres, plusieurs sous la forme 1-12. Laissez vide si vous ne savez pas.",
   "error.indexer_off": "La recherche de téléchargements n'est pas configurée.",
   "error.agent_dirs_required": "Gardez au moins un dossier.",
   "error.agent_dirs_many": "Choisissez au plus 10 dossiers.",

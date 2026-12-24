@@ -1290,6 +1290,8 @@ const en: Record<string, string> = {
   "error.indexer_bad_url": "That address isn't valid. Public addresses must use https.",
   "error.indexer_key_required": "Enter the key. If the address changed, enter it again.",
   "error.resource_gone": "That result has expired. Search again.",
+  "error.dst_gone": "This folder no longer exists. Choose another one.",
+  "error.bad_unit": "Use numbers for seasons, episodes, volumes and chapters. Write several as 1-12, or leave it empty if you don't know.",
   "error.indexer_off": "Download search isn't set up.",
   "error.agent_dirs_required": "Keep at least one folder.",
   "error.agent_dirs_many": "Choose at most 10 folders.",

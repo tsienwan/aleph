@@ -1234,6 +1234,8 @@ const dict: Record<string, string> = {
   "error.indexer_bad_url": "주소가 올바르지 않습니다. 공개 주소는 https를 사용해야 합니다.",
   "error.indexer_key_required": "키를 입력하세요. 주소가 바뀌면 다시 입력해야 합니다.",
   "error.resource_gone": "이 결과는 만료되었습니다. 다시 검색하세요.",
+  "error.dst_gone": "이 폴더가 더 이상 없습니다. 다른 폴더를 선택하세요.",
+  "error.bad_unit": "시즌, 화, 권은 숫자로 입력하세요. 여러 개는 1-12처럼 쓰고, 모르면 비워 두세요.",
   "error.indexer_off": "자료 검색이 아직 연결되지 않았습니다.",
   "error.agent_dirs_required": "폴더를 하나 이상 남겨 두세요.",
   "error.agent_dirs_many": "폴더는 최대 10개까지 선택할 수 있습니다.",

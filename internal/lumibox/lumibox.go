@@ -87,6 +87,8 @@ type TokenInfo struct {
 	ReadOnly bool     `json:"read_only"`
 	// RenameInside 不是 0 时，批量改名能连文件夹里面的一起改（见 Rename.Inside），旧版的 Lumibox 没有这一项。
 	RenameInside int `json:"rename_inside"`
+	// OfflinePlace 不是 0 时，离线下载能直接存成标准的名字（见 Place）。
+	OfflinePlace int `json:"offline_place"`
 }
 
 // Entry 是目录里的一项。Mtime 是修改时间的 Unix 秒数，不知道时是 0。

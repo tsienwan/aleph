@@ -1234,6 +1234,8 @@ const dict: Record<string, string> = {
   "error.indexer_bad_url": "位址不對。公網位址要用 https。",
   "error.indexer_key_required": "要填金鑰；位址變了也要重新填。",
   "error.resource_gone": "這條結果過期了，請重新搜尋一次。",
+  "error.dst_gone": "這個資料夾不在了，換一個。",
+  "error.bad_unit": "季、集、卷、話寫數字，幾卷寫成 1-12，不知道就空著。",
   "error.indexer_off": "還沒有接資源搜尋。",
   "error.agent_dirs_required": "至少留一個目錄。",
   "error.agent_dirs_many": "最多選 10 個目錄。",

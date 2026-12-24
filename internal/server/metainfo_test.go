@@ -27,18 +27,23 @@ type drive struct {
 	over    []string // 带着 overwrite 写的
 	noWrite bool     // 目录不能写
 	noDel   bool     // 令牌的主人不能删改
+	token   string   // 查令牌的回话里另外带的几项，以逗号开头
+	asked   int      // 查过几次令牌
+	mux     *http.ServeMux
 }
 
 func newDrive(t *testing.T, dirs map[string][]lumibox.Entry) *drive {
 	t.Helper()
 	d := &drive{dirs: dirs, files: map[string]string{}, lists: map[string]int{}}
 	mux := http.NewServeMux()
+	d.mux = mux
 	deny := func(w http.ResponseWriter, code int, name string) {
 		w.WriteHeader(code)
 		fmt.Fprintf(w, `{"error":{"code":%q,"message":"不行"}}`, name)
 	}
 	mux.HandleFunc("/api/v1/token", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"user":{"id":1,"name":"tester","role":"user"},"paths":["/"],"read_only":false}`))
+		d.asked++
+		w.Write([]byte(`{"user":{"id":1,"name":"tester","role":"user"},"paths":["/"],"read_only":false` + d.token + `}`))
 	})
 	mux.HandleFunc("/api/v1/fs/list", func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Query().Get("path")

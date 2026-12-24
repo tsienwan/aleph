@@ -13,6 +13,7 @@ import (
 
 	"github.com/tsienwan/aleph/internal/indexer"
 	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/names"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -126,6 +127,8 @@ type resourceView struct {
 	Seeders int    `json:"seeders"`
 	Source  string `json:"source"`
 	At      int64  `json:"at"`
+	// Guess 是从名字里认出来的：什么类型、片名、第几季第几集。只看名字，不联网
+	Guess names.Guess `json:"guess"`
 }
 
 func (s *resources) search(w http.ResponseWriter, r *http.Request) {
@@ -134,12 +137,18 @@ func (s *resources) search(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_query", "搜索词不能为空，也不能超过 100 个字。")
 		return
 	}
+	if s.demo() {
+		s.demoSearch(w, q)
+		return
+	}
+	tidy := make(chan string, 1) // 和搜索一起问，不多等
+	go func() { tidy <- s.a.canPlace(context.WithoutCancel(r.Context())) }()
 	out, err := s.look(r.Context(), q, false)
 	switch {
 	case err == errNoIndexer:
 		writeJSON(w, http.StatusOK, map[string]any{"state": "off", "items": []resourceView{}})
 	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "items": out})
+		writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "tidy": <-tidy, "items": out})
 	case r.Context().Err() == nil:
 		indexerFail(w, err)
 	}
@@ -180,7 +189,7 @@ func (s *resources) look(ctx context.Context, q string, agent bool) ([]resourceV
 	for _, it := range items {
 		id := store.NewID()
 		s.m[id] = found{it, conf, now.Add(resourceTTL), agent}
-		out = append(out, resourceView{id, clip(it.Title, 300), it.Size, it.Seeders, clip(it.Source, 60), it.At})
+		out = append(out, resourceView{id, clip(it.Title, 300), it.Size, it.Seeders, clip(it.Source, 60), it.At, names.Parse(it.Title, it.Cats)})
 	}
 	return out, nil
 }
@@ -202,10 +211,8 @@ func (s *resources) download(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
 		return
 	}
-	s.mu.Lock()
-	f, ok := s.m[r.PathValue("id")]
-	s.mu.Unlock()
-	if !ok || f.agent || !s.valid(f, time.Now()) {
+	f, ok := s.pickUp(r.PathValue("id"))
+	if !ok {
 		writeErr(w, http.StatusGone, "resource_gone", "这条结果过期了，重新搜一次。")
 		return
 	}

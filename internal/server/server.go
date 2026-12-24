@@ -208,6 +208,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("PUT /api/v1/settings/indexer", au.fresh(rs.connect))
 	api.HandleFunc("DELETE /api/v1/settings/indexer", au.fresh(rs.disconnect))
 	api.HandleFunc("GET /api/v1/resources", rs.search)
+	api.HandleFunc("POST /api/v1/names/guess", rs.guess)
+	api.HandleFunc("POST /api/v1/names/match", rs.match)
 	api.HandleFunc("POST /api/v1/resources/{id}/download", rs.download)
 	ar := newAgentRes(rs)
 	api.HandleFunc("POST /api/v1/settings/indexer/agent", au.fresh(ar.open))

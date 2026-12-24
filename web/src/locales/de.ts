@@ -1234,6 +1234,8 @@ const dict: Record<string, string> = {
   "error.indexer_bad_url": "Die Adresse ist ungültig. Öffentliche Adressen brauchen https.",
   "error.indexer_key_required": "Trage den Schlüssel ein. Nach einer Adressänderung ist er erneut nötig.",
   "error.resource_gone": "Dieses Ergebnis ist abgelaufen. Such noch einmal.",
+  "error.dst_gone": "Diesen Ordner gibt es nicht mehr. Wähle einen anderen.",
+  "error.bad_unit": "Staffeln, Folgen, Bände und Kapitel als Zahl angeben, mehrere als 1-12. Leer lassen, wenn unbekannt.",
   "error.indexer_off": "Die Download-Suche ist noch nicht eingerichtet.",
   "error.agent_dirs_required": "Behalte mindestens einen Ordner.",
   "error.agent_dirs_many": "Wähle höchstens 10 Ordner.",

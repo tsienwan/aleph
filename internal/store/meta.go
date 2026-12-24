@@ -213,6 +213,18 @@ func (s *Infos) Get(kind, dir, name string) (Info, bool) {
 	return it, ok
 }
 
+// In 返回一个库目录里全部作品的资料，几类媒体都算。里面的列表是共用的，不要改。
+func (s *Infos) In(dir string) (out []Info) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, it := range s.m {
+		if it.Dir == dir {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // Change 在锁里改一项的资料。fn 拿到现在的那份（had 是 false 时还没有），改好以后返回要并进人物库的人；
 // ok 是 false 就什么都不存。两边同时存时，后来的那个看得到前一个存好的样子，由 fn 决定要不要盖掉。
 func (s *Infos) Change(kind, dir, name string, fn func(it *Info, had bool) (people []Person, ok bool)) (saved bool, err error) {

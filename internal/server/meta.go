@@ -96,6 +96,8 @@ type metaResult struct {
 	Series   bool     `json:"series,omitempty"`
 	poster   string   // 原始的图片地址
 	authors  []string // 作者的各种写法：作者、作画、原作都算，核对时和哪个对上都行
+	names    []string // 来源给的全部正式名字，不管界面是什么语言；核对片名用
+	aliases  []string // 别名
 	// 下面这些只在选定之后取详细资料时才有。
 	lang      string // 简介是哪种语言，空的是来源没说
 	genres    []string
@@ -427,6 +429,7 @@ func (t tmdbItem) result(mediaType string) metaResult {
 	if mediaType == "tv" {
 		r.Title, r.Original, r.Year = t.Name, t.OriginalName, year(t.FirstAirDate)
 	}
+	r.names = filled(r.Title, r.Original)
 	if t.PosterPath != "" && strings.HasPrefix(t.PosterPath, "/") && !strings.Contains(t.PosterPath, "..") {
 		r.poster = tmdbImage + "w500" + t.PosterPath
 	}
@@ -676,6 +679,7 @@ func (s bgmSubject) result(lang string) metaResult {
 	if s.NameCN != "" && (lang == "" || strings.HasPrefix(lang, "zh")) { // 中文名只给用中文界面的人；别的语言看原名
 		r.Title, r.Original = s.NameCN, s.Name
 	}
+	r.names, r.aliases = filled(s.Name, s.NameCN), filled(s.Infobox.get("别名")...)
 	img := s.Images.Large
 	if img == "" {
 		img = s.Images.Common
@@ -688,6 +692,16 @@ func (s bgmSubject) result(lang string) metaResult {
 		}
 	}
 	return r
+}
+
+// filled 去掉空的和重复的。
+func filled(list ...string) (out []string) {
+	for _, s := range list {
+		if s = lineText(s, 200); s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // bgmTypes 是每类媒体在 Bangumi 里对应的条目类型：1 书籍、2 动画、6 三次元。
@@ -854,7 +868,7 @@ type olDoc struct {
 }
 
 func (d olDoc) result() metaResult {
-	r := metaResult{Source: "openlibrary", ID: d.Key, Title: d.Title}
+	r := metaResult{Source: "openlibrary", ID: d.Key, Title: d.Title, names: filled(d.Title)}
 	if d.Year > 0 {
 		r.Year = strconv.Itoa(d.Year)
 	}
@@ -927,7 +941,7 @@ func olDetail(ctx context.Context, id string) (metaResult, error) {
 	if err := metaGet(ctx, "GET", olAPI+id+".json", nil, nil, &w); err != nil {
 		return metaResult{}, err
 	}
-	r := metaResult{Source: "openlibrary", ID: id, Title: w.Title}
+	r := metaResult{Source: "openlibrary", ID: id, Title: w.Title, names: filled(w.Title)}
 	r.Overview = olText(w.Description)
 	for _, c := range w.Covers {
 		if c > 0 {
@@ -997,16 +1011,7 @@ func (a *lb) metaSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	var list []metaResult
-	var err error
-	switch source {
-	case "tmdb":
-		list, err = tmdbSearch(ctx, a.o.Store.Get().Meta.TMDBKey, text, lang)
-	case "bangumi":
-		list, err = bgmSearch(ctx, kind, text, lang)
-	case "openlibrary":
-		list, err = olSearch(ctx, text)
-	}
+	list, err := a.metaFind(ctx, source, kind, text, lang)
 	if err != nil {
 		metaFail(w, err)
 		return
@@ -1014,6 +1019,7 @@ func (a *lb) metaSearch(w http.ResponseWriter, r *http.Request) {
 	if len(list) > maxMetaResults {
 		list = list[:maxMetaResults]
 	}
+	list = slices.Clone(list) // 记着的那份以后还要用，不能改
 	for i := range list {
 		list[i].Overview = clipText(list[i].Overview, 300)
 		list[i].Poster = posterURL(list[i].poster)

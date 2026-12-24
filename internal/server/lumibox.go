@@ -114,6 +114,8 @@ type lb struct {
 	filled rests
 	asks   flights // 正在取生平的人，和刚才没取到的（见 metaperson.go）
 	asked  rests
+	looked ttlCache // 在资料库里搜过的（见 naming.go）
+	placed placing  // Lumibox 支不支持整理名字
 
 	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换

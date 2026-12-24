@@ -1234,6 +1234,8 @@ const dict: Record<string, string> = {
   "error.indexer_bad_url": "アドレスが正しくありません。公開アドレスでは https が必要です。",
   "error.indexer_key_required": "キーを入力してください。アドレスが変わったときも再入力が必要です。",
   "error.resource_gone": "この結果は期限切れです。もう一度検索してください。",
+  "error.dst_gone": "このフォルダはもうありません。別のフォルダを選んでください。",
+  "error.bad_unit": "シーズン・話・巻は数字で入力してください。複数は 1-12 のように書き、分からなければ空のままにします。",
   "error.indexer_off": "リソース検索がまだ接続されていません。",
   "error.agent_dirs_required": "フォルダを 1 つ以上残してください。",
   "error.agent_dirs_many": "選べるフォルダは10個までです。",
