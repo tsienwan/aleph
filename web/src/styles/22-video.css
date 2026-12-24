@@ -133,6 +133,11 @@
   background: rgba(255, 255, 255, 0.2);
 }
 
+/* “1.25×”比图标宽。宽度一直是这么多，换了倍速旁边的按钮不挪 */
+.vc-ib:has(> .vc-rate) {
+  width: 48px;
+}
+
 .vc-rate {
   font-size: 13px;
   font-weight: 650;

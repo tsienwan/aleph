@@ -183,6 +183,27 @@ const fadeSecs = 12;
 
 const same = (a: Now | null, b: Pick<Now, "dir" | "name" | "part">) => !!a && a.dir === b.dir && a.name === b.name && a.part === b.part;
 
+// still 把现在这一帧垫在画面底下，等新的画面出来再撤：不然换一集时会黑一下，网络慢就黑得更久。
+function still(video: HTMLVideoElement) {
+  if (video.readyState < 2 || !video.videoWidth) return;
+  const c = document.createElement("canvas");
+  c.width = Math.min(960, video.videoWidth);
+  c.height = Math.round((c.width / video.videoWidth) * video.videoHeight);
+  try {
+    c.getContext("2d")?.drawImage(video, 0, 0, c.width, c.height);
+    video.poster = c.toDataURL("image/jpeg", 0.8);
+  } catch {
+    return; // 取不到画面就照旧
+  }
+  const off = () => {
+    video.removeAttribute("poster");
+    video.removeEventListener("loadeddata", off);
+    video.removeEventListener("error", off);
+  };
+  video.addEventListener("loadeddata", off);
+  video.addEventListener("error", off);
+}
+
 export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void flushLate();
@@ -452,6 +473,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(
     (n: Now, resume: number) => {
+      if (nowRef.current?.dir === n.dir && nowRef.current.name === n.name) still(video);
       nowRef.current = n;
       resumeAt.current = resume;
       setNow(n);

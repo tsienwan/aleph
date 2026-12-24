@@ -133,7 +133,15 @@ export function Pick({ label, icon, on, disabled, center, value, options, onPick
     const from = b.getBoundingClientRect();
     const inside = (e: Event) => el.contains(e.target as Node) || b.contains(e.target as Node);
     // 等这一下点完再关：画面那边要知道菜单还开着，这一下才不会顺便把视频停了
-    const away = (e: PointerEvent) => !inside(e) && window.setTimeout(() => put(false));
+    const away = (e: PointerEvent) => {
+      if (inside(e)) return;
+      window.setTimeout(() => put(false));
+      // 手机上点画面中间是想把单子关掉，那里正好是播放和快进的大按钮：这一下不算按到它们
+      if (e.pointerType === "mouse" || !(e.target as Element).closest(".vc-mid")) return;
+      const eat = (c: MouseEvent) => c.stopPropagation();
+      document.addEventListener("click", eat, { capture: true, once: true });
+      window.setTimeout(() => document.removeEventListener("click", eat, true), 600);
+    };
     const moved = () => {
       const now = b.getBoundingClientRect();
       if (Math.abs(now.top - from.top) + Math.abs(now.left - from.left) > 4) put(false); // 滚走了，不再贴着按钮
@@ -280,7 +288,10 @@ export function Controls({ video, stage, keys, auto, rate, onRate, onHold, subs,
     const move = (e: PointerEvent) => e.pointerType === "mouse" && wake(video.paused);
     const out = (e: PointerEvent) => e.pointerType === "mouse" && !video.paused && sleep();
     const focus = (e: FocusEvent) => (e.target as Element).matches?.(":focus-visible") && wake(video.paused);
+    // 收起来的控件键盘进不去：按 Tab 时先露出来，这一下就能停到上面；停在控件上接着按键，也不收起
+    const tab = (e: KeyboardEvent) => (e.key === "Tab" || el.contains(e.target as Node)) && wake(video.paused);
     const change = () => setFull(isFull());
+    document.addEventListener("keydown", tab);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerleave", out);
     el.addEventListener("focusin", focus);
@@ -289,6 +300,7 @@ export function Controls({ video, stage, keys, auto, rate, onRate, onHold, subs,
     change();
     return () => {
       size.disconnect();
+      document.removeEventListener("keydown", tab);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerleave", out);
       el.removeEventListener("focusin", focus);

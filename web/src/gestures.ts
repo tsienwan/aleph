@@ -89,6 +89,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
     let press = 0; // 等着看是不是按住不放
     let held = false;
     let mouse = false; // 这一下是不是鼠标点的画面
+    let touched = false; // 这一下是不是手指点的画面
     const release = () => {
       window.clearTimeout(press);
       if (!held) return false;
@@ -100,6 +101,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
 
     const down = (e: PointerEvent) => {
       mouse = e.pointerType === "mouse" && e.button === 0 && !own(e) && !act.current.busy();
+      touched = e.pointerType !== "mouse" && !own(e);
       if (e.pointerType === "mouse" || !e.isPrimary || own(e) || act.current.busy()) return;
       const rect = el.getBoundingClientRect();
       start = { x: e.clientX, y: e.clientY, t: Date.now(), w: rect.width, base: video.currentTime, id: e.pointerId };
@@ -169,6 +171,13 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       }
     };
     const click = (e: MouseEvent) => mouse && !own(e) && toggle(video);
+    // 手指抬起时控件刚好在手指底下冒出来，浏览器随后补的那次点击会落到控件上：本来只想看看控件，却暂停了或者换了一集。挡掉。
+    const ghost = (e: MouseEvent) => {
+      if (touched && e.detail > 0 && own(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
     const double = (e: MouseEvent) => mouse && !own(e) && toggleFull(el, video);
     // 按住时安卓会弹出视频的菜单，挡掉；电脑上右键照常
     const menu = (e: Event) => (e as PointerEvent).pointerType !== "mouse" && e.preventDefault();
@@ -182,10 +191,12 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       ["contextmenu", menu],
     ];
     on.forEach(([name, fn]) => el.addEventListener(name, fn as EventListener));
+    el.addEventListener("click", ghost, true);
     return () => {
       release();
       window.clearTimeout(single);
       on.forEach(([name, fn]) => el.removeEventListener(name, fn as EventListener));
+      el.removeEventListener("click", ghost, true);
     };
   }, [stage, video]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -52,8 +52,18 @@
   position: sticky;
   top: calc(var(--play-bar) + var(--safe-t));
   z-index: 4;
+  width: 100%;
   aspect-ratio: 16 / 9;
+  max-height: calc(100dvh - var(--play-bar) - var(--safe-t)); /* 比屏幕还高的话，进度条就在屏幕外面了 */
   background: #000;
+}
+
+/* 手机横过来：画面占满一屏，再吸顶就挡住了下面的简介和剧集 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .watch-stage {
+    position: relative;
+    top: 0;
+  }
 }
 
 .watch-slot,
