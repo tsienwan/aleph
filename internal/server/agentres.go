@@ -58,12 +58,12 @@ func newAgentRes(rs *resources) *agentRes {
 func (s *agentRes) serve() *mcp {
 	str := func(about string) map[string]string { return map[string]string{"type": "string", "description": about} }
 	return &mcp{name: "aleph-resources", hash: func() string { return s.st.AgentRes().Hash }, tools: []mcpTool{
-		{name: "find_resources", call: s.find, spec: map[string]any{
+		{name: "find_resources", call: s.hide(s.find), spec: map[string]any{
 			"description": "Search the user's own download index by title. Returns up to 20 results with an id, name, size, seeders, source and date.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"query": str("Title to look for. Not a URL or magnet link.")}, "required": []string{"query"}},
 			"annotations": map[string]bool{"readOnlyHint": true},
 		}},
-		{name: "save_resource", call: s.save, spec: map[string]any{
+		{name: "save_resource", call: s.hide(s.save), spec: map[string]any{
 			"description": "Download one result into the user's drive. First show the user the results and let them choose; call this only after they have picked one.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"id":     str("id from find_resources, valid for one hour"),
@@ -71,12 +71,26 @@ func (s *agentRes) serve() *mcp {
 			}, "required": []string{"id"}, "additionalProperties": false},
 			"annotations": map[string]bool{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true},
 		}},
-		{name: "list_downloads", call: s.list, spec: map[string]any{
+		{name: "list_downloads", call: s.hide(s.list), spec: map[string]any{
 			"description": "Status and progress of the downloads you started with save_resource.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 			"annotations": map[string]bool{"readOnlyHint": true},
 		}},
 	}}
+}
+
+// hide 把索引的密钥和 Lumibox 的令牌从给 Agent 看的文字里去掉：名字和错误是外面来的，里面可能夹着。
+func (s *agentRes) hide(call func(mcpCall) (string, bool)) func(mcpCall) (string, bool) {
+	return func(c mcpCall) (string, bool) {
+		st := s.st.Get()
+		text, ok := call(c)
+		for _, k := range []string{st.Indexer.Key, st.Lumibox.Token} {
+			if len(k) >= 8 { // 太短的会把别的字也换掉
+				text = strings.ReplaceAll(text, k, "…")
+			}
+		}
+		return text, ok
+	}
 }
 
 // find 按名字找。

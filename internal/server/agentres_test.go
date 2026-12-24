@@ -680,3 +680,28 @@ func TestAgentHourlyStays(t *testing.T) {
 	e.key = e.open()
 	over("重接资源搜索")
 }
+
+// 索引把密钥写进名字、来源或错误里，也不会带给 Agent。
+func TestAgentNoSecrets(t *testing.T) {
+	e := newAgentEnv(t, "")
+	e.seed(1)
+	e.items[0]["title"], e.items[0]["indexer"] = "片子 /dl/1?apikey="+testIndexerKey, "站 "+testIndexerKey
+	text, _ := e.tool("find_resources", map[string]any{"query": "片子"})
+	saved, _ := e.tool("save_resource", map[string]any{"id": resID.FindStringSubmatch(text)[1]})
+	list, _ := e.tool("list_downloads", nil)
+
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`<error code="900" description="GET /api?t=search&amp;apikey=` + r.URL.Query().Get("apikey") + ` failed"/>`))
+	}))
+	t.Cleanup(bad.Close)
+	e.st.Update(func(st *store.State) { st.Indexer.URL, st.Indexer.Kind = bad.URL, "torznab" })
+	failed, ok := e.tool("find_resources", map[string]any{"query": "片子"})
+	if ok || !strings.Contains(failed, "资源索引") {
+		t.Fatalf("要说清楚没搜成：%s", failed)
+	}
+	for _, s := range []string{text, saved, list, failed} {
+		if strings.Contains(s, testIndexerKey) {
+			t.Errorf("带出了索引的密钥：%s", s)
+		}
+	}
+}
