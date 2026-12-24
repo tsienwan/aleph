@@ -133,6 +133,8 @@ export default function Agent() {
       here.current = undefined;
     };
   }, [spot]);
+  // 现在按发送是发到哪里。新话题的第一条交成以后网址晚一步才换，那一下已经算在它里面，不然第二条会另开一个话题
+  const into = () => (current === "new" && born.current) || spot;
   const files = useLibrary(person, hl.on);
 
   // 只说了和谁：打开最近的那个话题，没有就开新的。电脑上什么都没说时打开第一个人
@@ -416,11 +418,11 @@ export default function Agent() {
 
   // sendText 把一条交给发件箱，一条一条地发。retry 是没做成的那条再发一次：不是从输入框来的，没发出去也不放回输入框
   const sendText = (text: string, files: Attachment[], as: Platform | "" = draft, retry = false): Promise<string> => {
-    const from = spot;
+    const from = into();
     if (!from) return Promise.resolve("");
     setError(null);
     near.current = true;
-    const open = (key: string) => here.current === from || here.current === key;
+    const open = (key: string) => here.current === from || here.current === key || (!!key && born.current === key);
     const mine: ChatMessage = { role: "user", text, files, at: Math.floor(Date.now() / 1000), draft: as || undefined };
     // key 空的是新话题的第一条
     const give = async (id: string, key: string): Promise<Posted> => {
@@ -471,9 +473,10 @@ export default function Agent() {
   // 群聊里能点名的人；点了谁就只有谁回答
   const members = useMemo(() => (group && viaHo ? person.peers.map((x) => ({ key: peerKey(x), label: [peerName(x, hl.agents), tellApart(x, person.peers, hl.agents)].filter(Boolean).join("·"), peer: x, face: <PeerFace kind={x.kind} bot={faceOf(x, hl.agents)} size={26} /> })) : undefined), [group, viaHo, person, hl.agents]);
   const sendHo = (text: string, to?: Peer[], retry = false): Promise<string> => {
-    if (!spot) return Promise.resolve("");
+    const from = into();
+    if (!from) return Promise.resolve("");
     near.current = true;
-    return post({ at: spot, text, files: [], draft: "", n: hs.chat?.turns.length ?? 0 }, (id, key) => hs.give(id, key, text, to, retry)).then((back) => (retry ? "" : back));
+    return post({ at: from, text, files: [], draft: "", n: hs.chat?.turns.length ?? 0 }, (id, key) => hs.give(id, key, text, to, retry)).then((back) => (retry ? "" : back));
   };
   // 没做成的那条再发一次
   const again = useRef({ mine: (_: ChatMessage) => {}, far: (_: HoTurn, __: HoReply) => {} });
