@@ -119,7 +119,14 @@ func (c *Client) Chat(ctx context.Context, system string, msgs []Msg, max int, f
 	}
 	body := map[string]any{"model": c.model, "stream": true, "max_tokens": max, "messages": list, "stream_options": map[string]any{"include_usage": true}}
 	// 唠嗑不需要慢慢想：能关思考的把它关掉，第一个字来得快，也省钱
-	if u, err := url.Parse(c.base); err == nil && strings.HasSuffix(u.Hostname(), "bigmodel.cn") {
+	host := ""
+	if u, err := url.Parse(c.base); err == nil {
+		host = u.Hostname()
+	}
+	if host == "api.openai.com" || strings.HasSuffix(host, ".api.openai.com") { // 后一种是分地区的地址
+		newLimit(body)
+		body["reasoning_effort"] = "none"
+	} else if host == "api.deepseek.com" || strings.HasSuffix(host, "bigmodel.cn") {
 		body["thinking"] = map[string]any{"type": "disabled"}
 	} else if strings.HasPrefix(c.model, "qwen") && !strings.Contains(c.model, "character") {
 		body["enable_thinking"] = false
@@ -131,6 +138,10 @@ func (c *Client) Chat(ctx context.Context, system string, msgs []Msg, max int, f
 		delete(body, "stream_options")
 		delete(body, "enable_thinking")
 		delete(body, "thinking")
+		delete(body, "reasoning_effort")
+		if strings.Contains(e.Message, "max_completion_tokens") {
+			newLimit(body)
+		}
 		res, err = c.post(ctx, body)
 	}
 	if err != nil {
@@ -195,6 +206,14 @@ func (c *Client) Chat(ctx context.Context, system string, msgs []Msg, max int, f
 		return done(), err
 	}
 	return done(), nil
+}
+
+// newLimit 把字数上限换成 OpenAI 新的字段名：它的新模型不收 max_tokens。
+func newLimit(body map[string]any) {
+	if v, ok := body["max_tokens"]; ok {
+		body["max_completion_tokens"] = v
+		delete(body, "max_tokens")
+	}
 }
 
 func (c *Client) post(ctx context.Context, body any) (*http.Response, error) {
