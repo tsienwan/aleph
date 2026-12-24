@@ -96,7 +96,7 @@ export function SunnyLayer({ chat, eye }: { chat: boolean; eye: boolean }) {
       <button type="button" ref={hit} className="sunny-hit" aria-label={label} aria-expanded={view.chat} title={view.mode === "tucked" ? label : undefined}>
         <i aria-hidden />
       </button>
-      {view.chat && <SunnyChat ready={chat} eye={eye} side={view.side} kind={kind ?? "page"} />}
+      {view.chat && <SunnyChat ready={chat} eye={eye} mode={view.mode} side={view.side} kind={kind ?? "page"} />}
     </div>
   );
 }

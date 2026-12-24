@@ -347,12 +347,12 @@ class Ctl {
       });
   }
 
-  // check 隔一会儿看一下要不要先让开：全屏播放、开着弹窗、手机键盘弹着（又不是在和她聊天）
+  // check 隔一会儿看一下要不要先让开：全屏播放、开着弹窗（选项单和她自己的“更多”不算，选完位置要看着她走过去）、手机键盘弹着（又不是在和她聊天）
   private check(force = false) {
     const vv = window.visualViewport;
     const keyboard = !!vv && vv.height < window.innerHeight * 0.75;
     const native = [...document.querySelectorAll<HTMLVideoElement & { webkitDisplayingFullscreen?: boolean }>("video")].some((v) => v.webkitDisplayingFullscreen);
-    const blocked = !!document.fullscreenElement || native || !!document.querySelector("dialog[open], .preview, [role=dialog]:not(.sunny-chat)") || (keyboard && !this.chat && !this.held);
+    const blocked = !!document.fullscreenElement || native || !!document.querySelector("dialog[open]:not(.lang-pop, :has(.sunny-menu)), .preview, [role=dialog]:not(.sunny-chat)") || (keyboard && !this.chat && !this.held);
     if (blocked === this.blocked && !force) {
       if (!blocked && !this.slot && !this.held) this.settle(false);
       return;

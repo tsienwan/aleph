@@ -1,9 +1,10 @@
-import { ArrowUp, Ellipsis, Square, X } from "lucide-react";
+import { ArrowUp, Bot, Ellipsis, History, Square, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { get, send } from "../api";
 import { haptic } from "../haptics";
 import { k, t } from "../i18n";
+import { SunnyMenu } from "./SunnyMenu";
 import { ctl } from "./ctl";
 import { setPref, usePref } from "./prefs";
 import { drawn, sceneNow } from "./scene";
@@ -25,19 +26,18 @@ const CHIPS: Record<Cat, string[]> = {
 // 往上展开放不下、下面又更宽敞，才往下
 const flip = (above: number, below: number, need: number) => above < need && below > above;
 
-export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boolean; side: Side; kind: Cat }) {
+export function SunnyChat({ ready, eye, mode, side, kind }: { ready: boolean; eye: boolean; mode: string; side: Side; kind: Cat }) {
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const note = useRef<HTMLDivElement>(null); // 同意卡片、没接模型的卡片里的字：长短是定的
-  const pop = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [said, setSaid] = useState<Said[]>([]);
   const [now, setNow] = useState<string | null>(null); // 正在说的这一句；null 是没在说
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false); // 展开看之前聊的
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<HTMLElement | null>(null); // “更多”贴着哪个按钮，没打开是 null
   const [after, setAfter] = useState<After>({}); // 刚记住了什么、要不要忘掉
   // 漫画的画面和字幕、正文分开问：画面会发给看图的那个模型
   const look = kind === "comic" ? "pages" : "context";
@@ -126,16 +126,6 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
     }
     // 键盘弹着又横着拿时可能什么都放不下：至少留一两行字和按钮
     css({ "--sunny-room": `${Math.max(96, Math.floor(room))}px` });
-
-    const m = pop.current;
-    if (m) {
-      const cap = m.parentElement!.getBoundingClientRect();
-      const above = cap.top - 8 - top;
-      const below = bottom - cap.bottom - 8;
-      const down = flip(above, below, m.scrollHeight);
-      m.toggleAttribute("data-down", down);
-      m.style.maxHeight = `${Math.max(96, Math.floor(down ? below : above))}px`;
-    }
   }, [ready]);
   useLayoutEffect(place);
   useEffect(() => {
@@ -152,10 +142,12 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
     };
   }, [place]);
 
-  // 点外面、按 Esc 收起；正在打字或者她正在说的时候点外面不收
-  const keep = !!text || now !== null;
+  // 点外面、按 Esc 收起；正在打字或者她正在说的时候点外面不收。“更多”开着时先收它，聊天留着
+  const keep = !!text || now !== null || !!menu;
   const keepRef = useRef(keep);
   keepRef.current = keep;
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
   useEffect(() => {
     const off = (e: PointerEvent) => {
       const el = e.target as Element;
@@ -163,7 +155,7 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
       ctl.closeChat();
     };
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || menuRef.current) return;
       e.stopPropagation();
       ctl.closeChat();
       document.querySelector<HTMLElement>(".sunny-hit")?.focus();
@@ -189,7 +181,7 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
     setText("");
     setError(null);
     setAfter({});
-    setMenu(false);
+    setMenu(null);
     setNow("");
     const at = Math.floor(Date.now() / 1000);
     setSaid((l) => [...l, { role: "user", text: q, at }]);
@@ -223,7 +215,6 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
   };
 
   const drop = (id: string) => send("DELETE", `/sunny/memory/${id}`).then(() => setAfter({}), (e: Error) => setError(e.message));
-  const place2 = (mode: "stand" | "edge" | "tucked", s: Side) => () => ctl.place(mode, s);
   const shown = all ? said : said.slice(said.map((m) => m.role).lastIndexOf("user"));
   const lastAsk = [...said].reverse().find((m) => m.role === "user")?.text;
   const card = ready && (shown.length > 0 || now !== null || error);
@@ -237,10 +228,10 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
             <p>{kind === "comic" ? t("你和她聊天、她自己找话说的时候，你正翻到的这一页会发给你给她接的看图模型。后面的页不会发。") : t("你和她聊天时，刚放过的字幕或刚读过的正文（最多两分钟或 1500 字）会发给你给她接的模型。后面的情节不会发，设置、文件和主机里的内容也不会发。")}</p>
           </div>
           <div className="sunny-card-acts">
-            <button type="button" onClick={() => answer(false)}>
+            <button type="button" className="say-btn" onClick={() => answer(false)}>
               {t("先不用")}
             </button>
-            <button type="button" onClick={() => answer(true)}>
+            <button type="button" className="say-btn say-main" onClick={() => answer(true)}>
               {t("让她看")}
             </button>
           </div>
@@ -251,11 +242,11 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
             <p>{t("我还不会聊天。给我接一个模型就会了，很便宜的。")}</p>
           </div>
           <div className="sunny-card-acts">
-            <button type="button" onClick={() => navigate("/settings/sunny")}>
-              {t("去设置")}
-            </button>
-            <button type="button" onClick={() => ctl.closeChat()}>
+            <button type="button" className="say-btn" onClick={() => ctl.closeChat()}>
               {t("知道了")}
+            </button>
+            <button type="button" className="say-btn say-main" onClick={() => navigate("/settings/sunny")}>
+              {t("去设置")}
             </button>
           </div>
         </div>
@@ -270,23 +261,25 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
               ))}
               {now !== null && <p className={now ? undefined : "sunny-dots"}>{now || "…"}</p>}
               {after.saved && (
-                <p className="sunny-note">
-                  {t("记住了：{text}", { text: after.saved.text })}
-                  <button type="button" onClick={() => drop(after.saved!.id)}>
+                <div className="sunny-note">
+                  <span>{t("记住了：{text}", { text: after.saved.text })}</span>
+                  <button type="button" className="say-btn" onClick={() => drop(after.saved!.id)}>
                     {t("撤销")}
                   </button>
-                </p>
+                </div>
               )}
               {after.forget && (
-                <p className="sunny-note">
-                  {t("要忘掉这条吗：{text}", { text: after.forget.text })}
-                  <button type="button" onClick={() => drop(after.forget!.id)}>
-                    {t("忘掉")}
-                  </button>
-                  <button type="button" onClick={() => setAfter({})}>
-                    {t("取消")}
-                  </button>
-                </p>
+                <div className="sunny-note">
+                  <span>{t("要忘掉这条吗：{text}", { text: after.forget.text })}</span>
+                  <div>
+                    <button type="button" className="say-btn" onClick={() => setAfter({})}>
+                      {t("取消")}
+                    </button>
+                    <button type="button" className="say-btn say-main" onClick={() => drop(after.forget!.id)}>
+                      {t("忘掉")}
+                    </button>
+                  </div>
+                </div>
               )}
               {after.refused && <p className="sunny-note">{t("这句像是有密码、密钥或者联系方式，没有记。")}</p>}
               {error && <p className="sunny-err">{error}</p>}
@@ -294,19 +287,22 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
             {now === null && (
               <div className="sunny-card-acts">
                 {said.length > 2 && (
-                  <button type="button" onClick={() => setAll(!all)}>
+                  <button type="button" className="say-btn" onClick={() => setAll(!all)}>
+                    <History size={15} strokeWidth={2} aria-hidden />
                     {all ? t("只看刚才的") : t("看之前聊的")}
                   </button>
                 )}
                 {lastAsk && (
                   <button
                     type="button"
+                    className="say-btn"
                     onClick={() => {
                       setHandoff(lastAsk);
                       ctl.closeChat();
                       navigate("/agent?c=new");
                     }}
                   >
+                    <Bot size={15} strokeWidth={2} aria-hidden />
                     {t("拿去问 Agent")}
                   </button>
                 )}
@@ -339,7 +335,7 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
           go(text);
         }}
       >
-        <button type="button" className="sunny-btn" aria-label={t("更多")} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+        <button type="button" className="sunny-btn" aria-label={t("更多")} aria-haspopup="menu" aria-expanded={!!menu} title={t("更多")} onClick={(e) => setMenu(menu ? null : e.currentTarget)}>
           <Ellipsis size={20} aria-hidden />
         </button>
         <textarea
@@ -371,44 +367,16 @@ export function SunnyChat({ ready, eye, side, kind }: { ready: boolean; eye: boo
             <X size={19} aria-hidden />
           </button>
         )}
-        {menu && (
-          <div className="sunny-menu" role="menu" ref={pop} aria-label={t("更多")}>
-            {(
-              [
-                [k("站在左边"), place2("stand", "left")],
-                [k("站在右边"), place2("stand", "right")],
-                [k("从左边探头"), place2("edge", "left")],
-                [k("从右边探头"), place2("edge", "right")],
-                [k("收起来"), place2("tucked", side)],
-                [k("回到默认的位置"), () => (ctl.closeChat(), ctl.reset())],
-              ] as [string, () => void][]
-            ).map(([label, f]) => (
-              <button key={label} type="button" role="menuitem" className="menu-item" onClick={f}>
-                {t(label)}
-              </button>
-            ))}
-            {said.length > 0 && (
-              <button
-                type="button"
-                role="menuitem"
-                className="menu-item"
-                onClick={() => {
-                  setMenu(false);
-                  send("DELETE", "/sunny/chat").then(() => setSaid([]), () => null);
-                }}
-              >
-                {t("清空这次聊天")}
-              </button>
-            )}
-            <button type="button" role="menuitem" className="menu-item" onClick={() => navigate("/settings/memory")}>
-              {t("记忆")}
-            </button>
-            <button type="button" role="menuitem" className="menu-item" onClick={() => navigate("/settings/sunny")}>
-              {t("角色设置")}
-            </button>
-          </div>
-        )}
       </form>
+      )}
+      {menu && (
+        <SunnyMenu
+          anchor={menu}
+          mode={mode}
+          side={side}
+          onClear={said.length > 0 ? () => send("DELETE", "/sunny/chat").then(() => (setSaid([]), setAfter({}), setError(null)), (e: Error) => setError(e.message)) : undefined}
+          onClose={() => setMenu(null)}
+        />
       )}
     </div>
   );
