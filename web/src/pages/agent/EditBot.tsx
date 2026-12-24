@@ -101,6 +101,7 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
   const wide = useMedia("(min-width: 900px)");
   const box = useRef<HTMLFormElement>(null);
   const here = useRef(true); // 窗口还开着
+  const waited = useRef(false); // 刚才还没做完
   const out = useRef({ onDone, onClose });
   out.current = { onDone, onClose };
   const { choices: some, sure } = useModels(useMemo(() => [{ host: card.host, kind: card.kind }], [card.host, card.kind]));
@@ -129,6 +130,8 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
       const mine = draftOf(key);
       const half = mine?.change ?? {};
       const same = isEmpty(changesOf(now, { ...now, ...half }));
+      const over = waited.current && !going(j);
+      waited.current = going(j);
       if (going(j)) {
         setError(null);
         if (mine && j!.wait && same) keepDraft(key, { change: half, sent: true }); // 交出去了，只是没等到回音
@@ -142,6 +145,7 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
         out.current.onDone(key);
         return out.current.onClose();
       }
+      if (over) out.current.onDone(key); // 别处改的也做完了：名单跟着换
       if (mine?.sent) keepDraft(key, { change: half });
       setForm({ ...now, ...half });
       setRedo(j ? Object.keys(half) : []);
