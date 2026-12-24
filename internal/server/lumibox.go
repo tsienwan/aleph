@@ -112,6 +112,8 @@ type lb struct {
 	pics   *pictures   // 资料里的图片（见 metaimage.go）
 	fills  flights     // 正在补全的作品，和刚试过的（见 metainfo.go）
 	filled rests
+	asks   flights // 正在取生平的人，和刚才没取到的（见 metaperson.go）
+	asked  rests
 
 	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换

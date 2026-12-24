@@ -889,6 +889,29 @@ func olSearch(ctx context.Context, q string) ([]metaResult, error) {
 	return list, nil
 }
 
+// olText 读 Open Library 的一段文字：有时直接是文字，有时包了一层 {"value": "…"}。
+func olText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var o struct {
+		Value string `json:"value"`
+	}
+	json.Unmarshal(raw, &o)
+	return o.Value
+}
+
+// olPhoto 是作者的照片。
+func olPhoto(ids []int64) string {
+	for _, id := range ids {
+		if id > 0 {
+			return olCovers + "/a/id/" + strconv.FormatInt(id, 10) + "-M.jpg"
+		}
+	}
+	return ""
+}
+
 func olDetail(ctx context.Context, id string) (metaResult, error) {
 	var w struct {
 		Title       string          `json:"title"`
@@ -905,15 +928,7 @@ func olDetail(ctx context.Context, id string) (metaResult, error) {
 		return metaResult{}, err
 	}
 	r := metaResult{Source: "openlibrary", ID: id, Title: w.Title}
-	var s string
-	if json.Unmarshal(w.Description, &s) != nil {
-		var o struct {
-			Value string `json:"value"`
-		}
-		json.Unmarshal(w.Description, &o)
-		s = o.Value
-	}
-	r.Overview = s
+	r.Overview = olText(w.Description)
 	for _, c := range w.Covers {
 		if c > 0 {
 			r.poster = olCovers + "/b/id/" + strconv.FormatInt(c, 10) + "-L.jpg"
@@ -938,13 +953,7 @@ func olDetail(ctx context.Context, id string) (metaResult, error) {
 			r.partial = true
 			continue
 		}
-		p := metaPerson{ref: "openlibrary:" + path.Base(au.Author.Key), name: a.Name, job: "author"}
-		for _, ph := range a.Photos {
-			if ph > 0 {
-				p.photo = olCovers + "/a/id/" + strconv.FormatInt(ph, 10) + "-M.jpg"
-				break
-			}
-		}
+		p := metaPerson{ref: "openlibrary:" + path.Base(au.Author.Key), name: a.Name, job: "author", photo: olPhoto(a.Photos)}
 		r.people = addPerson(r.people, p)
 		if one := names.Author(lineText(a.Name, 80)); one != "" {
 			r.authors = append(r.authors, one)

@@ -497,7 +497,7 @@ func (a *lb) infoView(t target, list []part) (desc, from string, info map[string
 	cast, _ := a.o.Infos.Cast(in)
 	people := make([]map[string]any, 0, len(cast))
 	for _, p := range cast {
-		people = append(people, map[string]any{"ref": p.Ref, "name": p.Name, "role": p.Role, "job": p.Job, "photo": imageURL(p.File), "about": p.About})
+		people = append(people, map[string]any{"ref": p.Ref, "name": p.Name, "role": p.Role, "job": p.Job, "photo": imageURL(p.File), "about": p.About, "works": a.worksOf(in, p.Ref)})
 	}
 	whole, seasons, want := a.needs(t, in, list, false)
 	episodes := map[string]any{}
