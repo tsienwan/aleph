@@ -194,6 +194,24 @@ export function FormActions({
   );
 }
 
+// Prices 是一个模型的输入、输出两格价格：总是一起填，所以共用一行名字，手机上也并排。
+export function Prices({ input, output, onInput, onOutput }: { input: string; output: string; onInput: (v: string) => void; onOutput: (v: string) => void }) {
+  const box = (label: string, value: string, onChange: (v: string) => void) => (
+    <label className="field">
+      <span>{label}</span>
+      <input inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+  const name = t("价格（元 / 百万 token），不知道就空着");
+  return (
+    <div className="set-pair" role="group" aria-label={name}>
+      <span>{name}</span>
+      {box(t("输入"), input, onInput)}
+      {box(t("输出"), output, onOutput)}
+    </div>
+  );
+}
+
 export function randomKey(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
     b.toString(16).padStart(2, "0"),

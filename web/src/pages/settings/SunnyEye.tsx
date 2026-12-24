@@ -3,7 +3,7 @@ import { useState } from "react";
 import { send } from "../../api";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Tile } from "./parts";
+import { ErrorLine, Fact, FormActions, Label, Prices, ServiceHead, Status, Tile } from "./parts";
 import type { SunnyConf } from "./SunnyPane";
 
 const blank = { url: "", key: "", model: "", in: "", out: "" };
@@ -108,8 +108,7 @@ export function SunnyEye({ conf, stale, onChange, children }: { conf: SunnyConf;
             {form === "other" && field("url", t("接口地址"), { type: "url", required: true, placeholder: "https://api.example.com/v1" })}
             {form === "other" && field("key", t("接口密钥"), { type: "password", required: !kept, placeholder: kept ? t("不填就沿用已保存的") : "sk-…" })}
             {field("model", t("能看图的模型"), { required: true, autoFocus: true, placeholder: "glm-4.6v-flash" })}
-            {field("in", t("输入价格（元 / 百万 token）"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
-            {field("out", t("输出价格（元 / 百万 token）"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
+            <Prices input={f.in} output={f.out} onInput={(v) => setF({ ...f, in: v })} onOutput={(v) => setF({ ...f, out: v })} />
           </div>
           <p className="set-note">{t("保存前会先给它看一张红色的图，确认它真的看得见。花的钱和聊天算在一起，到每天的上限就停。")}</p>
           <ErrorLine error={error} />

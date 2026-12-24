@@ -9,7 +9,7 @@ import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { SunnyEye } from "./SunnyEye";
 import { SunnySky } from "./SunnySky";
-import { Danger, ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Switch, Tile } from "./parts";
+import { Danger, ErrorLine, Fact, FormActions, Label, Prices, ServiceHead, Status, Switch, Tile } from "./parts";
 
 export interface SunnyConf {
   connected: boolean;
@@ -140,8 +140,8 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
     }
   };
 
-  const field = (key: keyof typeof f, label: string, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className="field">
+  const field = (key: keyof typeof f, label: string, more: React.InputHTMLAttributes<HTMLInputElement> = {}, full = false) => (
+    <label className={full ? "field field-full" : "field"}>
       <span>{label}</span>
       <input autoComplete="off" spellCheck={false} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} {...more} />
     </label>
@@ -235,22 +235,26 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
               field("url", t("接口地址"), { type: "url", required: true, placeholder: "https://api.example.com/v1" })
             )}
             {field("key", t("接口密钥"), { type: "password", required: !same, placeholder: same ? t("不填就沿用已保存的") : "sk-…" })}
-            {field("model", t("模型"), { required: true, placeholder: "qwen-flash-character" })}
-            {field("in", t("输入价格（元 / 百万 token）"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
-            {field("out", t("输出价格（元 / 百万 token）"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
+            <p className="set-note field-full">{t("密钥加密保存在 Aleph 的后端，浏览器之后拿不到它。")}</p>
+            {field("model", t("模型"), { required: true, placeholder: "qwen-flash-character" }, true)}
+            <Prices input={f.in} output={f.out} onInput={(v) => setF({ ...f, in: v })} onOutput={(v) => setF({ ...f, out: v })} />
             {field("daily", t("每天最多花多少（元）"), { inputMode: "decimal", required: true })}
+            <p className="set-note field-side">{t("价格只用来算花了多少、到上限就停；免费或者不知道价格时，按每天 20 万 token 封顶。")}</p>
           </div>
-          <button type="button" className="set-text-btn" onClick={() => setTwo(!two)}>
-            {two ? t("都用同一个模型") : t("看片时换一个更便宜的模型")}
-          </button>
+          <div className="set-group">
+            <div className="set-row">
+              <span className="row-text">
+                <strong>{t("看片时换一个更便宜的模型")}</strong>
+              </span>
+              <Switch on={two} label={t("看片时换一个更便宜的模型")} onChange={setTwo} />
+            </div>
+          </div>
           {two && (
             <div className="set-fields">
-              {field("light", t("看片、看书时用的模型"), { required: true })}
-              {field("lin", t("它的输入价格"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
-              {field("lout", t("它的输出价格"), { inputMode: "decimal", placeholder: t("不知道就空着") })}
+              {field("light", t("看片、看书时用的模型"), { required: true }, true)}
+              <Prices input={f.lin} output={f.lout} onInput={(v) => setF({ ...f, lin: v })} onOutput={(v) => setF({ ...f, lout: v })} />
             </div>
           )}
-          <p className="set-note">{t("密钥加密保存在 Aleph 的后端，浏览器之后拿不到它。价格只用来算花了多少、到上限就停；免费或者不知道价格时，按每天 20 万 token 封顶。")}</p>
           <ErrorLine error={error} />
           <FormActions
             busy={busy}

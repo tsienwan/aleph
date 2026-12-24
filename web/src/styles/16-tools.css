@@ -822,6 +822,17 @@
   }
 }
 
+/* 找天气的地方：手机上弹窗贴着屏幕底边，结果出来会往上长，先把地方留好，正在用的输入框才不挪走 */
+@media (max-width: 599.98px) {
+  .sky-found {
+    height: 38dvh;
+    margin-bottom: calc(-1 * var(--sheet-end));
+    padding-bottom: var(--sheet-end);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 .mono-input {
   font-family: var(--mono) !important;
   letter-spacing: 0.02em;

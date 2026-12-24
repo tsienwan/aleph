@@ -1,11 +1,11 @@
-import { ChevronRight, CloudSun, MapPin } from "lucide-react";
+import { ChevronRight, CloudSun, LoaderCircle, MapPin, Search } from "lucide-react";
 import { useState } from "react";
 import { get, send, useGet } from "../../api";
 import { skyLine, weatherChanged } from "../../companion/weather";
 import type { WeatherData } from "../../companion/weather";
 import { Sheet, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { ErrorLine, FormActions, Label, Tile } from "./parts";
+import { ErrorLine, Label, Tile } from "./parts";
 
 interface Place {
   name: string;
@@ -70,36 +70,38 @@ export function SunnySky({ show }: { show: boolean }) {
       <ErrorLine error={saved ? null : loaded.error} />
       {open && (
         <Sheet title={t("看哪里的天气")} keep onClose={() => setOpen(false)}>
-        <form
-          className="set-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(async () => setFound((await get<{ places: Place[] }>(`/weather/places?q=${encodeURIComponent(q.trim())}&lang=${encodeURIComponent(document.documentElement.lang)}`)).places));
-          }}
-        >
-          <label className="field">
-            <span>{t("城市或地区的名字")}</span>
-            <input required autoFocus autoComplete="off" maxLength={100} value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
           <p className="set-note">{t("地名和大概的位置（精确到一公里左右）会发给 Open-Meteo 查天气，不用注册。角色只知道天气怎么样，不知道你在哪。")}</p>
-          <ErrorLine error={error} />
-          <FormActions busy={busy} busyLabel={t("正在找…")} label={t("找一找")} onCancel={() => setOpen(false)} />
-          {found && found.length === 0 && <p className="set-note">{t("没有找到这个地方，换个写法试试。")}</p>}
-          {found && found.length > 0 && (
-            <div className="set-group">
-              {found.map((p) => (
-                <button key={`${p.lat},${p.lon}`} type="button" className="set-row set-row-btn" disabled={busy} onClick={() => put({ place: p.name, lat: p.lat, lon: p.lon })}>
-                  <Tile icon={MapPin} />
-                  <span className="row-text">
-                    <strong>{p.name}</strong>
-                    <span>{p.area}</span>
-                  </span>
-                  <ChevronRight size={18} aria-hidden className="set-chev" />
-                </button>
-              ))}
-            </div>
-          )}
-        </form>
+          <form
+            className="meta-search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (window.matchMedia("(pointer: coarse)").matches) (document.activeElement as HTMLElement | null)?.blur(); // 收起键盘，不然挡着结果
+              run(async () => setFound((await get<{ places: Place[] }>(`/weather/places?q=${encodeURIComponent(q.trim())}&lang=${encodeURIComponent(document.documentElement.lang)}`)).places));
+            }}
+          >
+            <input required autoComplete="off" enterKeyHint="search" maxLength={100} placeholder={t("城市或地区的名字")} aria-label={t("城市或地区的名字")} value={q} onChange={(e) => setQ(e.target.value)} />
+            <button type="submit" className="btn btn-primary" disabled={busy || !q.trim()} aria-busy={busy}>
+              {busy ? <LoaderCircle size={16} className="spin" aria-hidden /> : <Search size={16} aria-hidden />} {t("找一找")}
+            </button>
+          </form>
+          <div className="sky-found">
+            <ErrorLine error={error} />
+            {found && found.length === 0 && <p className="set-note">{t("没有找到这个地方，换个写法试试。")}</p>}
+            {found && found.length > 0 && (
+              <div className="set-group">
+                {found.map((p) => (
+                  <button key={`${p.lat},${p.lon}`} type="button" className="set-row set-row-btn" disabled={busy} onClick={() => put({ place: p.name, lat: p.lat, lon: p.lon })}>
+                    <Tile icon={MapPin} />
+                    <span className="row-text">
+                      <strong>{p.name}</strong>
+                      <span>{p.area}</span>
+                    </span>
+                    <ChevronRight size={18} aria-hidden className="set-chev" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </Sheet>
       )}
     </>
