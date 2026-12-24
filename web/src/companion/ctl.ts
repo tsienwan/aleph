@@ -373,6 +373,19 @@ class Ctl {
     return this.spot.mode === "stand" ? (this.spot.x < 0.5 ? "left" : "right") : this.spot.side;
   }
 
+  // inset：手机横着拿时，左右被刘海和圆角占掉多少（.sunny-layer 的内边距）
+  private inset(side: Side) {
+    const p = this.layer && getComputedStyle(this.layer);
+    return (p && parseFloat(side === "left" ? p.paddingLeft : p.paddingRight)) || 0;
+  }
+  // wall：探头、收起来时贴着的那条边在屏幕边里面多远。iPhone 横着拿时两侧报的一样宽，其实只有一侧有刘海：
+  // 有刘海的那侧从刘海后面探出来，另一侧还是贴着屏幕边，让开了反而整个人悬在半空。看不出是哪一侧时两边都让
+  private wall(side: Side) {
+    const turn = (window as { orientation?: number }).orientation; // 90 是顶端朝左，-90 是朝右
+    if ((turn === 90 && side === "right") || (turn === -90 && side === "left")) return 0;
+    return this.inset(side);
+  }
+
   // target 算出脚底该在屏幕哪里、用什么姿势
   private target(): { x: number; y: number; form: Form } {
     const W = window.innerWidth;
@@ -380,13 +393,13 @@ class Ctl {
     const s = this.sunny;
     const CH = s ? s.height : W >= 900 ? 120 : 96;
     const half = CH * 0.36;
-    const beside = this.chatSide() === "left" ? 14 + half : W - 14 - half;
+    const beside = this.chatSide() === "left" ? this.inset("left") + 14 + half : W - this.inset("right") - 14 - half;
     if (this.chat && this.capTop) return { x: beside, y: this.capTop - 6, form: "stand" };
     const sp = this.spot;
     if (sp.mode !== "stand") {
       const form = sp.side === "left" ? "edge-left" : "edge-right";
       // 收起来时整个人在屏幕外面，点一下小把手就从那里探进来
-      const into = (sp.mode === "tucked" ? -0.25 : s ? s.peek(form) : PEEK_IN) * CH;
+      const into = this.wall(sp.side) + (sp.mode === "tucked" ? -0.25 : s ? s.peek(form) : PEEK_IN) * CH;
       const mid = Math.max(64 + (CH * PEEK_H) / 2, Math.min(this.low() - 8 - (CH * PEEK_H) / 2, sp.y * H));
       const y = mid + PEEK_UP * CH;
       if (!this.chat) return { x: sp.side === "left" ? into : W - into, y, form };
@@ -400,7 +413,7 @@ class Ctl {
     const W = window.innerWidth;
     const H = window.innerHeight;
     const half = CH * 0.36;
-    const x = Math.max(half + 8, Math.min(W - half - 8, sx));
+    const x = Math.max(this.inset("left") + half + 8, Math.min(W - this.inset("right") - half - 8, sx));
     // 地面：屏幕底边；有页签栏、小窗时站在它们上沿
     const pad = this.layer ? parseFloat(getComputedStyle(this.layer).paddingBottom) || 0 : 0;
     let floor = H - pad - 10;
@@ -491,8 +504,10 @@ class Ctl {
     const W = window.innerWidth;
     const CH = this.sunny?.height ?? (W >= 900 ? 120 : 96);
     const tucked = this.spot.mode === "tucked" && !this.chat;
+    const gap = this.wall(this.spot.side);
     b.dataset.mode = tucked ? "tucked" : t.form;
     b.dataset.side = this.spot.side;
+    b.toggleAttribute("data-inset", gap > 0);
     let w = CH * 0.5;
     let h = CH * 0.95;
     let x = t.x - w / 2;
@@ -500,13 +515,13 @@ class Ctl {
     if (tucked) {
       w = 44;
       h = 60;
-      x = this.spot.side === "left" ? 0 : W - w;
+      x = this.spot.side === "left" ? gap : W - gap - w;
       y = Math.max(70, Math.min(this.low() - h - 20, this.spot.y * window.innerHeight - h / 2));
     } else if (t.form === "edge-left" || t.form === "edge-right") {
       w = Math.max(44, CH * PEEK_W);
       h = CH * PEEK_H;
       y = t.y - PEEK_UP * CH - h / 2;
-      x = t.form === "edge-left" ? 0 : W - w;
+      x = t.form === "edge-left" ? gap : W - gap - w;
     } else if (t.form === "sit") y += CH * 0.12;
     b.style.width = `${Math.round(w)}px`;
     b.style.height = `${Math.round(h)}px`;
@@ -616,6 +631,16 @@ class Ctl {
     if (this.sunny) start();
     else this.load(); // 一直收着、模型还没下载：先下载，这一次拎不起来
   }
+  // swallow：手指抬起以后浏览器还会补一个 click，她这时可能已经走开了，会点到原来在她身后的链接：这一下不算
+  private swallow() {
+    const eat = (e: MouseEvent) => {
+      if (this.hit?.contains(e.target as Node)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("click", eat, { capture: true, once: true });
+    window.setTimeout(() => window.removeEventListener("click", eat, true), 400);
+  }
   private dropAt(x: number): Mode {
     const d = Math.min(x, window.innerWidth - x);
     return d <= TUCK_IN ? "tucked" : d <= EDGE_IN ? "edge" : "stand";
@@ -631,18 +656,9 @@ class Ctl {
     if (p && e.pointerId === p.id) {
       window.clearTimeout(p.timer);
       this.press = null;
-  // swallow：手指抬起以后浏览器还会补一个 click，她这时可能已经走开了，会点到原来在她身后的链接：这一下不算
-  private swallow() {
-    const eat = (e: MouseEvent) => {
-      if (this.hit?.contains(e.target as Node)) return;
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    window.addEventListener("click", eat, { capture: true, once: true });
-    window.setTimeout(() => window.removeEventListener("click", eat, true), 400);
-  }
       if (this.slot) return; // 站在输入框上时，轻点一下由 sunny.ts 自己管（戳一下）
       this.tap(e.clientY < this.y - (this.sunny?.height ?? 100) * 0.52);
+      this.swallow();
       return;
     }
     const h = this.held;
@@ -658,7 +674,6 @@ class Ctl {
   private lost = (e?: PointerEvent) => {
     if (e && e.pointerId !== (this.press ?? this.held)?.id) return; // 别的手指
     if (this.press) window.clearTimeout(this.press.timer);
-      this.swallow();
     this.press = null;
     if (this.held?.home) this.goHome();
     else if (this.held) this.moveTo(this.held.from, false);

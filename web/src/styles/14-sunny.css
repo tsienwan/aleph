@@ -291,6 +291,11 @@ body:has(.sunny-cap) .agent-main > .composer {
   border-radius: 0 12px 12px 0;
 }
 
+/* 手机横着拿，要让开刘海：小把手不贴着屏幕边，两头都是圆的 */
+.sunny-hit[data-inset] i {
+  border-radius: 8px;
+}
+
 /* 拖到边上时那一侧亮一下：细的是会探头，粗的是会收起来 */
 .sunny-layer::before,
 .sunny-layer::after {
@@ -328,9 +333,9 @@ body:has(.sunny-cap) .agent-main > .composer {
 
 .sunny-chat {
   position: absolute;
-  right: 12px;
+  right: calc(12px + env(safe-area-inset-right, 0px));
   bottom: calc(12px + max(var(--sunny-up, 0px), var(--safe-b)));
-  left: 12px;
+  left: calc(12px + env(safe-area-inset-left, 0px));
   display: grid;
   gap: 8px;
   pointer-events: none;
