@@ -72,7 +72,7 @@ function Billboard({ slides, resumeKey, onChange }: { slides: Item[]; resumeKey:
                     <Info size={17} strokeWidth={1.9} aria-hidden />
                     {t("详情")}
                   </Link>
-                  {resume && <ItemActs item={it} className="pill-btn pill-glass pill-icon" focusable={i === at} onDone={onChange} />}
+                  {resume && <ItemActs item={it} className="pill-btn pill-glass pill-icon" beside focusable={i === at} onDone={onChange} />}
                 </span>
               </div>
               {resume && it.progress > 0 && <progress className="bill-progress" value={it.progress} max={1} aria-label={t("进度")} />}

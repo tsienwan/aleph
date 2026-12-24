@@ -8,8 +8,8 @@ import { detailPath } from "./Cover";
 import { Drop } from "./Drop";
 import { toast } from "./Sheet";
 
-// ItemActs 是“继续看”里每一项的“…”：看详情、标成看完、从继续看里拿掉。
-export function ItemActs({ item, className, focusable = true, onDone }: { item: Item; className: string; focusable?: boolean; onDone: () => void }) {
+// ItemActs 是“继续看”里每一项的“…”：看详情、标成看完、从继续看里拿掉。beside 是旁边已经有“详情”按钮，菜单里不再列一遍。
+export function ItemActs({ item, className, beside = false, focusable = true, onDone }: { item: Item; className: string; beside?: boolean; focusable?: boolean; onDone: () => void }) {
   const navigate = useNavigate();
   const mark = async (state: "done" | "hidden", note: string) => {
     haptic("tap");
@@ -29,7 +29,7 @@ export function ItemActs({ item, className, focusable = true, onDone }: { item: 
       title={item.title}
       tabIndex={focusable ? 0 : -1}
       items={[
-        { icon: Info, label: t("详情"), act: () => navigate(detailPath(item)) },
+        ...(beside ? [] : [{ icon: Info, label: t("详情"), act: () => navigate(detailPath(item)) }]),
         { icon: CircleCheck, label: t("标成看完"), act: () => mark("done", t("已标成看完")) },
         { icon: EyeOff, label: t("从继续看里拿掉"), act: () => mark("hidden", t("已从继续看里拿掉。看到哪还记着，再打开会接着看。")) },
       ]}
