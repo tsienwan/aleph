@@ -30,6 +30,7 @@ type agentEnv struct {
 	tasks   []map[string]any // Lumibox 上的任务
 	got     []string         // Lumibox 收到的离线下载
 	down    atomic.Bool      // Lumibox 不收
+	mute    atomic.Bool      // Lumibox 收下了，还没回话连接就断了
 	gone    sync.Map         // 改了名或移走了的目录
 	onFetch func()           // 取种子的时候
 }
@@ -68,6 +69,11 @@ func newAgentEnv(t *testing.T, dirs string) *agentEnv {
 		id := 100 + len(e.tasks)
 		e.got = append(e.got, what)
 		e.tasks = append(e.tasks, map[string]any{"id": id, "kind": "offline", "state": "running", "title": "离线下载 " + what, "done_bytes": 50, "total_bytes": 200, "created_at": time.Now().Unix()})
+		if e.mute.Load() {
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Close()
+			return
+		}
 		fmt.Fprintf(w, `{"task":%d,"tasks":[%d]}`, id, id)
 	}
 	lm.HandleFunc("POST /api/v1/fs/offline", func(w http.ResponseWriter, r *http.Request) {
@@ -614,4 +620,63 @@ func TestAgentDirMoved(t *testing.T) {
 	if s, ok := e.tool("save_resource", map[string]any{"id": id[1], "folder": "剧"}); !ok {
 		t.Fatalf("没存成的不算，目录回来了还能存：%s", s)
 	}
+}
+
+// Lumibox 收下了但没来得及回话：不知道成没成，不能当成没交过，否则同一条会反复下、也不算次数。
+func TestAgentSaveUnsure(t *testing.T) {
+	e := newAgentEnv(t, "")
+	e.seed(12)
+	id := e.find("片子")
+	e.mute.Store(true)
+	for range 3 {
+		if s, ok := e.tool("save_resource", map[string]any{"id": id[0]}); ok || strings.Contains(s, "http") {
+			t.Fatalf("没有回话时不能说成了：%s", s)
+		}
+	}
+	if e.sent() != 1 {
+		t.Fatalf("同一条交了 %d 次", e.sent())
+	}
+	for _, x := range id {
+		e.tool("save_resource", map[string]any{"id": x})
+	}
+	if e.sent() != agentPerHour {
+		t.Fatalf("不知道成没成的也要算次数：Lumibox 收到 %d 次", e.sent())
+	}
+
+	e = newAgentEnv(t, "")
+	e.seed(1)
+	conf := e.st.Lumibox()
+	conf.URL = "http://127.0.0.1:1" // 没有东西在听：话都没送到，不算次数
+	e.st.Update(func(st *store.State) { st.Lumibox = conf })
+	x := e.find("片子")[0]
+	for range 2 {
+		if s, ok := e.tool("save_resource", map[string]any{"id": x}); ok || !strings.Contains(s, "连不上 Lumibox") {
+			t.Fatalf("连不上的可以再试：%s", s)
+		}
+	}
+}
+
+// 换密钥、重接资源搜索、重新搜一遍换个编号，都不会多出次数。
+func TestAgentHourlyStays(t *testing.T) {
+	e := newAgentEnv(t, "")
+	e.seed(20)
+	for _, x := range e.find("片子")[:agentPerHour] {
+		if s, ok := e.tool("save_resource", map[string]any{"id": x}); !ok {
+			t.Fatal(s)
+		}
+	}
+	over := func(when string) {
+		t.Helper()
+		if s, ok := e.tool("save_resource", map[string]any{"id": e.find("片子")[0]}); ok || !strings.Contains(s, "一小时最多存 10 次") || e.sent() != agentPerHour {
+			t.Fatalf("%s以后还是用完了的：%s", when, s)
+		}
+	}
+	over("重新搜")
+	e.key = e.open()
+	over("换密钥")
+	ix := e.st.Get().Indexer
+	e.do("DELETE", "/api/v1/settings/indexer", "")
+	e.do("PUT", "/api/v1/settings/indexer", `{"url":"`+ix.URL+`","key":"`+ix.Key+`"}`)
+	e.key = e.open()
+	over("重接资源搜索")
 }

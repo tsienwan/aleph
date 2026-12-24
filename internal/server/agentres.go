@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptrace"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -168,7 +170,13 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	if !c.still() || !s.rs.valid(f, time.Now()) || !slices.Contains(s.st.AgentRes().Dirs, dst) {
 		return "设置刚刚改过，没有存。", false
 	}
+	var told atomic.Bool // 整个请求都发给 Lumibox 了
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(i httptrace.WroteRequestInfo) { told.Store(i.Err == nil) }})
 	if _, err := s.rs.hand(ctx, cl, f, magnet, torrent, dst); err != nil {
+		var e *lumibox.Error
+		if done = told.Load() && !errors.As(err, &e); done { // 当成没交过的话，同一条会反复下，也绕过了上限
+			return "Lumibox 没有回话，不知道收下了没有。算作交过了，别再存这一条；请用户到 Aleph 的“下载任务”里看看。", false
+		}
 		return "没有存成：" + why(err), false
 	}
 	done = true
