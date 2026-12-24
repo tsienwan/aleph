@@ -505,7 +505,7 @@ const en: Record<string, string> = {
   "在线": "online",
   "{n} 项需要注意": "{n} to check",
   "{when}更新": "updated {when}",
-  "每 15 秒刷新": "refreshes every 15 s",
+  "每 5 秒刷新": "refreshes every 5 s",
   "工具": "Tool",
   "{s} 秒": "{s} s",
   "正在回答…": "Answering…",

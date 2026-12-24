@@ -173,7 +173,7 @@ export function Summary({ hosts, when }: { hosts: Host[]; when: string }) {
       {n > 0 ? <span className="hsum-bad">{t("{n} 项需要注意", { n })}</span> : <span>{t("一切正常")}</span>}
       {" · "}
       {t("{when}更新", { when })}
-      <span className="hsum-wide">{" · " + t("每 15 秒刷新")}</span>
+      <span className="hsum-wide">{" · " + t("每 5 秒刷新")}</span>
     </p>
   );
 }

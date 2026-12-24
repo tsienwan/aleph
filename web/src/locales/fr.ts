@@ -446,7 +446,7 @@ const dict: Record<string, string> = {
   "在线": "en ligne",
   "{n} 项需要注意": "{n} à surveiller",
   "{when}更新": "mis à jour {when}",
-  "每 15 秒刷新": "actualisé toutes les 15 s",
+  "每 5 秒刷新": "actualisé toutes les 5 s",
   "工具": "Outil",
   "{s} 秒": "{s} s",
   "正在回答…": "Réponse en cours…",

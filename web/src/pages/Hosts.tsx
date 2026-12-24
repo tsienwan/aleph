@@ -1,36 +1,57 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { get, useBoot } from "../api";
 import type { HostsData } from "../api";
 import { HostCard, Summary, sortHosts } from "../components/HostRow";
 import { HostowerLogo } from "../components/Logos";
 import { Empty, Page } from "../components/ui";
 import { ago, t } from "../i18n";
+import { useKept } from "../keep";
+import { netBack } from "../net";
 
 // 主机页：只读的主机状态（Hostower 的指标令牌）。要查什么、做什么，在 Agent 页跟助手说。
 
-const REFRESH = 15_000;
+const REFRESH = 5_000; // Hostower 就是 5 秒采一次，再快也没有新的
 
 export default function Hosts() {
   const { boot } = useBoot();
   const connected = !!boot?.services?.hostower;
-  const [data, setData] = useState<HostsData | null>(null);
+  const [data, setData] = useKept<HostsData | null>("hosts", null);
   const [error, setError] = useState<string | null>(null);
-
-  const loadHosts = useCallback(async () => {
-    try {
-      setData(await get<HostsData>("/hosts"));
-      setError(null);
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }, []);
+  const [, tick] = useState(0); // 没读到时也重画，“几分钟前更新”才会跟着走
 
   useEffect(() => {
     if (!connected) return;
-    loadHosts();
-    const timer = window.setInterval(() => document.visibilityState === "visible" && loadHosts(), REFRESH);
-    return () => window.clearInterval(timer);
-  }, [connected, loadHosts]);
+    let ctl: AbortController | null = null; // 正在读的那一次
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      ctl?.abort();
+      const mine = (ctl = new AbortController());
+      get<HostsData>("/hosts", mine.signal)
+        .then(
+          (d) => {
+            setData(d);
+            setError(null);
+          },
+          (e: Error) => e.name !== "AbortError" && setError(e.message),
+        )
+        .finally(() => {
+          if (ctl !== mine) return;
+          ctl = null;
+          tick((n) => n + 1);
+        });
+    };
+    load();
+    // 上一次还没回来就先不问；切回前台、断网又连上时马上读，没回来的那次多半已经断了，不等它
+    const timer = window.setInterval(() => !ctl && load(), REFRESH);
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener(netBack, load);
+    return () => {
+      ctl?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+      window.removeEventListener(netBack, load);
+    };
+  }, [connected, setData]);
 
   if (boot && !connected) {
     return (

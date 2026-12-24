@@ -18,7 +18,9 @@ import (
 // 要在主机上做事，就在会话里跟助手说：Hostower 按 AI 发起处理，照常判级、审批，Aleph 不能批准任何请求，
 // 只给出去 Hostower 批准的链接。主机状态走只读的指标令牌，不写审计，所以可以定时刷新。
 
-const hostsTTL = 10 * time.Second
+// hostsTTL 比页面刷新的间隔（5 秒，和 Hostower 采样的节奏一样）短一点，每次刷新都能拿到新的；
+// 不管开着几个页面，一分钟最多去读 15 次，在 Hostower 的限速（一分钟 30 次）以内。
+const hostsTTL = 4 * time.Second
 
 type ho struct {
 	o       Options
