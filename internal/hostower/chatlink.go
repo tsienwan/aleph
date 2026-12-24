@@ -160,6 +160,39 @@ type LinkChat struct {
 	Mine  bool       `json:"mine"`
 }
 
+// Busy 报告还有没有没答完的（等批准的也算）。
+func (v *LinkChat) Busy() bool {
+	for _, t := range v.Turns {
+		for _, r := range t.Replies {
+			if r.State == "pending" || r.State == "running" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Stuck 报告最后一条是不是没做成：没有一个答出来的，而且不全是跳过、停下的。到点自己发的定时工作不算。
+func (v *LinkChat) Stuck() bool {
+	for i := len(v.Turns) - 1; i >= 0; i-- {
+		if v.Turns[i].Auto {
+			continue
+		}
+		bad := false
+		for _, r := range v.Turns[i].Replies {
+			switch r.State {
+			case "ok":
+				return false
+			case "skipped", "cancelled":
+			default:
+				bad = true
+			}
+		}
+		return bad
+	}
+	return false
+}
+
 // LinkMessage 是要发出去的一条消息。Chat 为空就新开一个会话，这时 Agents 是选的助手（Peer.Key）。
 // To 是群聊里只要哪几个回答；空的是都回答。
 type LinkMessage struct {

@@ -306,6 +306,9 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("PUT /api/v1/hostower/groups", hw.linkGroup)
 	api.HandleFunc("POST /api/v1/hostower/chats/{id}/stop", hw.linkStop)
 	api.HandleFunc("GET /api/v1/hostower/chats/{id}/file", hw.linkFile)
+	// 排着队的消息，见 hostqueue.go。
+	api.HandleFunc("POST /api/v1/hostower/chats/{id}/queue/go", hw.linkResume)
+	api.HandleFunc("DELETE /api/v1/hostower/chats/{id}/queue/{q}", hw.linkWithdraw)
 	use := &activity{}
 	if o.Updater != nil {
 		up := &updates{o: o, u: o.Updater}
@@ -313,7 +316,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 		api.HandleFunc("PUT /api/v1/update", up.set)
 		api.HandleFunc("POST /api/v1/update/check", up.check)
 		api.HandleFunc("POST /api/v1/update/apply", up.apply)
-		o.Updater.SetQuiet(func() bool { return use.quiet() && ch.idle() && a.rx.idle() })
+		o.Updater.SetQuiet(func() bool { return use.quiet() && ch.idle() && hw.idle() && a.rx.idle() })
 	}
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "接口不存在")

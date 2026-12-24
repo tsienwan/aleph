@@ -18,7 +18,8 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// Hostower 里“助手”的会话（新建智能体、找内容和资料库在 hostbots.go）：在 Aleph 的会话页里看、接着说。会话只存在 Hostower，这里每次现取，什么都不落盘。
+// Hostower 里“助手”的会话（新建智能体、找内容和资料库在 hostbots.go）：在 Aleph 的会话页里看、接着说。会话只存在 Hostower，这里每次现取，不留副本；
+// 落盘的只有还没发出去、排着队的几条（hostqueue.go）。
 //   - 用的是单独的会话令牌，令牌只在后端。从这里发出去的消息，Hostower 按 AI 发起处理，照常判级；
 //     要批准时只能去 Hostower 的网页上，这里只给链接（用保存的地址拼，不用回应里带的）。
 //   - 主机收起来、部署时禁用了主机时，这里一次都不去问 Hostower。
@@ -49,27 +50,31 @@ func (h *ho) link(w http.ResponseWriter) (*hostower.Client, string) {
 	return hostower.New(c.URL, "", c.ChatToken), c.URL
 }
 
-// linkFail 把会话接口的错误变成接口错误：Hostower 说得出原因的（找不到、还没答完、不让这么做）各有各的代码，别的和 hoFail 一样。
+// linkFail 把会话接口的错误变成接口错误。
 func linkFail(w http.ResponseWriter, err error) {
+	status, why := linkWhy(err)
+	writeErr(w, status, why.code, why.text)
+}
+
+// linkWhy 说明会话接口的错误：Hostower 说得出原因的（找不到、还没答完、不让这么做）各有各的代码，别的和 hoWhy 一样。
+func linkWhy(err error) (int, refusal) {
 	var he *hostower.Error
 	if !errors.As(err, &he) || errors.Is(err, hostower.ErrNoLink) {
-		hoFail(w, err)
-		return
+		return hoWhy(err)
 	}
 	switch he.Status {
 	case http.StatusBadRequest, http.StatusForbidden:
-		writeErr(w, he.Status, "hostower_refused", "Hostower："+he.Message)
+		return he.Status, refusal{"hostower_refused", "Hostower：" + he.Message}
 	case http.StatusNotFound:
-		writeErr(w, http.StatusNotFound, "hostower_gone", "Hostower 里已经没有它了。")
+		return http.StatusNotFound, refusal{"hostower_gone", "Hostower 里已经没有它了。"}
 	case http.StatusConflict:
-		writeErr(w, http.StatusConflict, "hostower_chat_busy", "上一条还没答完，等它结束再发。")
+		return http.StatusConflict, refusal{"hostower_chat_busy", "上一条还没答完，等它结束再发。"}
 	case http.StatusRequestEntityTooLarge:
-		writeErr(w, http.StatusRequestEntityTooLarge, "hostower_file_too_large", "文件超过 20 MB，到主机上取。")
+		return http.StatusRequestEntityTooLarge, refusal{"hostower_file_too_large", "文件超过 20 MB，到主机上取。"}
 	case http.StatusTooManyRequests:
-		writeErr(w, http.StatusTooManyRequests, "hostower_too_many", "问 Hostower 太频繁了，等一分钟再试。")
-	default:
-		hoFail(w, err)
+		return http.StatusTooManyRequests, refusal{"hostower_too_many", "问 Hostower 太频繁了，等一分钟再试。"}
 	}
+	return hoWhy(err)
 }
 
 func chatURL(base, id string) string {
@@ -106,15 +111,17 @@ type linkWait struct {
 	ApproveURL string `json:"approve_url,omitempty"`
 }
 
-// linkView 是给页面的一个会话：等批准的请求带上去批准的地址，会话带上在 Hostower 里打开的地址。
+// linkView 是给页面的一个会话：等批准的请求带上去批准的地址，会话带上在 Hostower 里打开的地址和排着队的几条。
 type linkView struct {
 	*hostower.LinkChat
 	Waits []linkWait `json:"waiting"`
 	URL   string     `json:"url,omitempty"`
+	queueView
 }
 
-func linkViewOf(base string, c *hostower.LinkChat) linkView {
-	v := linkView{LinkChat: c, Waits: []linkWait{}, URL: chatURL(base, c.ID)}
+// linkViewOf 的调用方要拿着这个会话的 talk（见 hostLine）：读到的会话和队伍才对得上。
+func (h *ho) linkViewOf(base string, c *hostower.LinkChat) linkView {
+	v := linkView{LinkChat: c, Waits: []linkWait{}, URL: chatURL(base, c.ID), queueView: h.queueOf(h.line(base, c.ID))}
 	for _, x := range c.Waits {
 		v.Waits = append(v.Waits, linkWait{x, approveURL(base, x.ID)})
 	}
@@ -299,16 +306,26 @@ func (h *ho) linkChat(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
+	ln := h.line(base, id)
+	ln.talk.RLock()
 	v, err := c.Chat(r.Context(), id)
 	if err != nil {
+		ln.talk.RUnlock()
 		linkFail(w, err)
 		return
 	}
-	writeBig(w, r, map[string]any{"chat": linkViewOf(base, v)}) // 没答完时页面每隔几秒就读一次整段
+	view := h.linkViewOf(base, v)
+	ln.talk.RUnlock()
+	if !v.Busy() {
+		ln.nudge()
+	}
+	writeBig(w, r, map[string]any{"chat": view}) // 没答完时页面每隔几秒就读一次整段
 }
 
+// linkSend 发一条消息，没有会话编号时新开一个。上一条还没答完时替它排着，返回里的 queued 是 true，只带队伍、不带会话。
 func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		ID       string          `json:"id"` // 页面给这一条起的编号；没收到回应再发一次时用同一个，不会发成两条
 		Chat     string          `json:"chat"`
 		Agents   []hostower.Peer `json:"agents"`
 		To       []hostower.Peer `json:"to"` // 群聊里只要哪几个回答
@@ -317,11 +334,18 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 		Provider string          `json:"provider"`
 		Model    string          `json:"model"`
 		Effort   string          `json:"effort"`
+		First    bool            `json:"first"` // 要排队的话排在最前面，见 chat.send
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
 	in.Text = strings.TrimSpace(in.Text)
+	if in.ID == "" {
+		in.ID = randomID("m_")
+	} else if !msgIDRe.MatchString(in.ID) {
+		writeErr(w, http.StatusBadRequest, "bad_request", "请求内容不是合法的 JSON。")
+		return
+	}
 	if n := utf8.RuneCountInString(in.Text); n == 0 || n > maxLinkText {
 		writeErr(w, http.StatusBadRequest, "bad_message", "消息不能为空，也不能太长。")
 		return
@@ -363,12 +387,34 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 	// 页面断开了也要等到结果：消息这时候多半已经发出去了。
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 40*time.Second)
 	defer cancel()
+	ln := h.line(base, in.Chat)
+	ln.talk.Lock()
+	defer ln.talk.Unlock()
+	if id := h.heardAt(ln, in.ID); id != "" { // 上一次已经收下了，只是回应没送到
+		v, err := c.Chat(ctx, id)
+		if err != nil {
+			linkFail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"chat": h.linkViewOf(base, v)})
+		return
+	}
+	q := store.HostQueued{ID: in.ID, Text: m.Text, Write: m.Write, Provider: m.Provider, Model: m.Model, Effort: m.Effort, To: m.To, At: time.Now().Unix()}
+	if len(h.waiting(ln)) > 0 { // 前面还有排着的：接在后面，停着的也跟着接着发
+		h.linkQueue(w, ln, q, in.First, true)
+		return
+	}
 	v, warn, err := c.Send(ctx, m)
 	if err != nil {
+		if status, _ := linkWhy(err); status == http.StatusConflict && in.Chat != "" && h.queue != nil {
+			h.linkQueue(w, ln, q, false, false)
+			return
+		}
 		linkFail(w, err)
 		return
 	}
-	out := map[string]any{"chat": linkViewOf(base, v)}
+	h.hear(in.ID, v.ID)
+	out := map[string]any{"chat": h.linkViewOf(base, v)}
 	if warn != "" {
 		out["warning"] = "Hostower：" + warn
 	}
@@ -384,12 +430,18 @@ func (h *ho) linkStop(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
+	ln := h.line(base, id)
+	ln.talk.RLock()
+	defer ln.talk.RUnlock()
 	v, err := c.Stop(r.Context(), id)
 	if err != nil {
 		linkFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chat": linkViewOf(base, v)})
+	if !v.Busy() {
+		ln.nudge()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chat": h.linkViewOf(base, v)})
 }
 
 // ---------- 文件 ----------

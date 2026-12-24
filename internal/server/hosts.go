@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -32,9 +33,25 @@ type ho struct {
 	hosts []hostower.Host
 	files linkFiles // 会话里刚取来的文件，见 hostchats.go
 	team  team      // 直接连着的 Hermes 里有哪些智能体，见 hostbots.go
+
+	// 经 Hostower 的会话里排着的消息，见 hostqueue.go。
+	queue *store.HostQueue
+	lines map[string]*hostLine
+	heard []heardID
 }
 
-func newHO(o Options) *ho { return &ho{o: o} }
+func newHO(o Options) *ho {
+	h := &ho{o: o, lines: map[string]*hostLine{}}
+	if o.Chats != nil {
+		q, err := store.OpenHostQueue(o.Chats.Dir())
+		if err != nil {
+			log.Printf("打开排队的消息：%v", err) // 排不了队，上一条没答完时就和以前一样说一声
+		} else {
+			h.queue = q
+		}
+	}
+	return h
+}
 
 func (h *ho) client() (*hostower.Client, store.Hostower) {
 	c := h.o.Store.Hostower()
@@ -54,20 +71,26 @@ func (h *ho) demo() bool {
 	return h.o.Demo && h.o.Store.Hostower().URL == "" && !h.o.Store.HostsDisabled()
 }
 
-// hoFail 把 Hostower 的错误变成接口错误。消息是 Hostower 给的原话或我们自己写的说明，按纯文本显示。
+// hoFail 把 Hostower 的错误变成接口错误。
 func hoFail(w http.ResponseWriter, err error) {
+	status, why := hoWhy(err)
+	writeErr(w, status, why.code, why.text)
+}
+
+// hoWhy 说明 Hostower 的错误。消息是 Hostower 给的原话或我们自己写的说明，按纯文本显示。
+func hoWhy(err error) (int, refusal) {
 	var he *hostower.Error
 	switch {
 	case errors.Is(err, hostower.ErrNoToken):
-		writeErr(w, http.StatusConflict, "hostower_no_token", "还没有填这个功能需要的 Hostower 令牌。")
+		return http.StatusConflict, refusal{"hostower_no_token", "还没有填这个功能需要的 Hostower 令牌。"}
 	case errors.Is(err, hostower.ErrNoLink):
-		writeErr(w, http.StatusBadGateway, "hostower_no_link", hostower.ErrNoLink.Message+"。")
+		return http.StatusBadGateway, refusal{"hostower_no_link", hostower.ErrNoLink.Message + "。"}
 	case errors.As(err, &he) && (he.Status == http.StatusUnauthorized || he.Status == http.StatusForbidden):
-		writeErr(w, http.StatusBadGateway, "hostower_unauthorized", "Hostower："+he.Message)
+		return http.StatusBadGateway, refusal{"hostower_unauthorized", "Hostower：" + he.Message}
 	case errors.As(err, &he):
-		writeErr(w, http.StatusBadGateway, "hostower_error", "Hostower："+he.Message)
+		return http.StatusBadGateway, refusal{"hostower_error", "Hostower：" + he.Message}
 	default:
-		writeErr(w, http.StatusBadGateway, "hostower_unreachable", err.Error())
+		return http.StatusBadGateway, refusal{"hostower_unreachable", err.Error()}
 	}
 }
 
