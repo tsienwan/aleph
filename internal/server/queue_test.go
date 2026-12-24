@@ -27,11 +27,13 @@ type cueHermes struct {
 	refuse int                            // 不为 0 时，发起一轮按它回错误
 	steer  func(w http.ResponseWriter)    // 怎么回“现在就说”；空的是收下
 	notes  map[string][]map[string]any    // 每一轮在它的会话里记成什么样；没有的就是读不到
+	states map[string]string              // 每一轮的状态，重启时才用得着；没有的就是查不到
+	did    []string                       // 收拾过哪几轮
 	homes  []*harness                     // 重启以前的那几个 Aleph
 }
 
 func newCue(t *testing.T, h *harness) *cueHermes {
-	f := &cueHermes{lines: map[string]chan map[string]any{}, notes: map[string][]map[string]any{}}
+	f := &cueHermes{lines: map[string]chan map[string]any{}, notes: map[string][]map[string]any{}, states: map[string]string{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/"), "/")
 		f.mu.Lock()
@@ -81,6 +83,21 @@ func newCue(t *testing.T, h *harness) *cueHermes {
 			f.mu.Lock()
 		case r.Method == "GET" && len(p) == 2 && p[0] == "runs" && f.notes[p[1]] != nil:
 			fmt.Fprintf(w, `{"status":"completed","session_id":"s-%s","created_at":1000.5}`, p[1])
+		case r.Method == "GET" && len(p) == 2 && p[0] == "runs" && f.states[p[1]] != "":
+			fmt.Fprintf(w, `{"status":%q,"admission_id":"adm-%s","execution_generation":3}`, f.states[p[1]], p[1])
+		case len(p) == 3 && p[2] == "resolve-unknown":
+			b, _ := io.ReadAll(r.Body)
+			if want := `{"admission_id":"adm-` + p[1] + `","execution_generation":3}`; f.states[p[1]] != "unknown" || string(b) != want {
+				w.WriteHeader(http.StatusConflict)
+				io.WriteString(w, `{"error":{"message":"stale_generation","code":"stale_generation"}}`)
+				return
+			}
+			f.states[p[1]] = "cancelled"
+			f.did = append(f.did, "放开 "+p[1])
+			io.WriteString(w, `{}`)
+		case len(p) == 3 && p[2] == "cancel":
+			f.did = append(f.did, "撤回 "+p[1])
+			io.WriteString(w, `{}`)
 		case strings.HasPrefix(r.URL.Path, "/api/sessions/s-"):
 			run := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/sessions/s-"), "/messages")
 			json.NewEncoder(w).Encode(map[string]any{"data": append([]map[string]any{{"role": "user", "content": "以前说的", "timestamp": 900}}, f.notes[run]...)})
@@ -101,13 +118,13 @@ func newCue(t *testing.T, h *harness) *cueHermes {
 		}
 	}))
 	t.Cleanup(func() {
-		f.CloseClientConnections() // 还没说完的几轮一直连着，不断开就关不掉
-		f.Close()
 		for _, h := range append(f.homes, h) { // 等它们收完尾、不再写盘，数据目录才删得掉
 			soon(t, "测试完了还在回答", func() bool {
+				f.CloseClientConnections() // 还没说完的几轮一直连着，断开以后又查不到，就都结束了
 				return !strings.Contains(h.do("GET", "/api/v1/chats", "").Body.String(), `"running":true`)
 			})
 		}
+		f.Close()
 	})
 	if rec := h.do("PUT", "/api/v1/settings/hermes", `{"url":"`+f.URL+`","key":"k"}`); rec.Code != http.StatusOK {
 		t.Fatalf("连接失败：%d %s", rec.Code, rec.Body)
@@ -154,6 +171,14 @@ func (f *cueHermes) note(n int, rows ...string) {
 	f.mu.Lock()
 	f.notes[fmt.Sprintf("run-%d", n)] = append(out, map[string]any{"role": "session_meta", "timestamp": 2000})
 	f.mu.Unlock()
+}
+
+// restart 像 Hermes 重启：连着的都断开，第 n 轮它自己也说不清做完没有。
+func (f *cueHermes) restart(n int) {
+	f.mu.Lock()
+	f.states[fmt.Sprintf("run-%d", n)] = "unknown"
+	f.mu.Unlock()
+	f.CloseClientConnections()
 }
 
 func (f *cueHermes) got() []string {
@@ -331,6 +356,56 @@ func TestQueue(t *testing.T) {
 	if m := v.Chat.Messages; m[1].At >= m[3].At || m[3].At >= m[5].At {
 		t.Fatalf("几条回答的时间要一条比一条晚：%+v", m)
 	}
+}
+
+// 回答到一半 Hermes 重启了：那一轮它自己也说不清做完没有，不说一声的话，这个会话后面的它都不往下走。
+func TestHermesRestart(t *testing.T) {
+	h := newHarness(t)
+	f := newCue(t, h)
+	did := func(want ...string) {
+		t.Helper()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !slices.Equal(f.did, want) {
+			t.Fatalf("该收拾的是 %v，收拾了 %v", want, f.did)
+		}
+	}
+	a := h.say("", "", "一")
+	h.say(a.Chat, "", "二")
+	f.cue(t, 1, "message.delta", "delta", "说到一半")
+	soon(t, "没有收到", func() bool { return strings.Contains(h.peek(a.Run), "说到一半") })
+	f.restart(1)
+	v := h.want(a.Chat, "一 [说到一半:failed] | 二", "failed")
+	if m := v.Chat.Messages[1]; m.Error != "Hermes 重启了，这一条没答完。" || v.Chat.Remote != "" {
+		t.Fatalf("要写明原因：%+v", v.Chat)
+	}
+	did("放开 run-1")
+	h.do("POST", "/api/v1/chats/"+a.Chat+"/queue/go", "")
+	f.cue(t, 2, "run.completed", "output", "好")
+	h.want(a.Chat, "一 [说到一半:failed] 二 [好:completed] |", "")
+
+	// Aleph 也一起重启了：再发一条时先收拾，再发起
+	h.say(a.Chat, "", "三")
+	soon(t, "没记下是哪一轮", func() bool { return h.view(a.Chat).Chat.Remote == "run-3" })
+	h.reopen(f)
+	f.mu.Lock()
+	f.states["run-3"] = "unknown"
+	f.mu.Unlock()
+	h.say(a.Chat, "", "四")
+	did("放开 run-1", "放开 run-3")
+	f.cue(t, 4, "run.completed", "output", "好")
+	if v := h.want(a.Chat, "一 [说到一半:failed] 二 [好:completed] 三 四 [好:completed] |", ""); v.Chat.Remote != "" {
+		t.Fatalf("知道怎么结束的就不用再记着：%+v", v.Chat)
+	}
+
+	// 不知道是哪一轮挡着的：它说没做成的这一条其实还排着，要撤回来
+	h.say(a.Chat, "", "五")
+	f.cue(t, 5, "run.failed", "error", "unknown_execution")
+	v = h.want(a.Chat, "一 [说到一半:failed] 二 [好:completed] 三 四 [好:completed] 五 [:failed] |", "")
+	if m := v.Chat.Messages; !strings.Contains(m[len(m)-1].Error, "请开一个新话题") {
+		t.Fatalf("要说清楚怎么办：%+v", m[len(m)-1])
+	}
+	did("放开 run-1", "放开 run-3", "撤回 run-5")
 }
 
 // 排着的每一条都按发的时候选的来，附件也一样；满了要说清楚。

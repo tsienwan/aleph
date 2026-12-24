@@ -100,7 +100,8 @@ type Chat struct {
 	Updated  int64     `json:"updated"`
 	Model    Pick      `json:"model"` // 这个会话最近一次用的模型和思考强度
 	Messages []Message `json:"messages"`
-	Queue    []Queued  `json:"queue,omitempty"` // 排着队、还没发的
+	Queue    []Queued  `json:"queue,omitempty"`  // 排着队、还没发的
+	Remote   string    `json:"remote,omitempty"` // Hermes 那边正在答的是哪一轮，知道它怎么结束的才清掉
 }
 
 // Waiting 是还要发出去的那几条，不算已经告诉它了的。

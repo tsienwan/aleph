@@ -2,7 +2,8 @@
 //
 // 只用这几个接口：POST /v1/runs 发起一轮回答，GET /v1/runs/{id}/events 读它的事件流（SSE），
 // GET /v1/runs/{id} 查状态，POST /v1/runs/{id}/approval 应答 Hermes 自己的危险操作审批，
-// POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/steer 中途补一句，POST /v1/runs/{id}/stop 停下；
+// POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/steer 中途补一句，POST /v1/runs/{id}/stop 停下，
+// POST /v1/runs/{id}/resolve-unknown、/cancel 收拾它重启时没答完的（见 Release）；
 // 另外用 /api/sessions 在单独的会话里问一句（见 ask.go）、读一轮回答在会话里记成什么样（见 lines.go）。
 // 接口密钥等于“能让 Hermes 执行命令”，所以只在 Aleph 的后端保存和使用，浏览器拿不到。
 package hermes
@@ -296,6 +297,9 @@ type Status struct {
 
 	Session string  `json:"session_id"` // 记在哪个会话里；太长压缩过以后，和发起时给的不一样
 	Created float64 `json:"created_at"` // 什么时候收下的，按 Hermes 的钟，秒
+
+	Admission  string `json:"admission_id"` // 下面两个是 Release 要原样带回去的
+	Generation int64  `json:"execution_generation"`
 }
 
 // Get 查一轮回答的状态（事件流断了以后用它收尾）。
@@ -303,6 +307,24 @@ func (c *Client) Get(ctx context.Context, runID string) (Status, error) {
 	var s Status
 	err := c.do(ctx, http.MethodGet, "/v1/runs/"+url.PathEscape(runID), nil, &s)
 	return s, err
+}
+
+// Unknown 是 Hermes 重启时还没答完的一轮的状态：它不知道做到了哪，也不会接着做。
+// Blocked 是同一个会话里再发起的那一轮收到的错误：前面有这样一轮，它不往下走。
+const (
+	Unknown = "unknown"
+	Blocked = "unknown_execution"
+)
+
+// Release 告诉 Hermes 不等这一轮了，同一个会话里后面的才能接着走。st 是刚查到的状态，要是 Unknown。
+func (c *Client) Release(ctx context.Context, runID string, st Status) error {
+	body := map[string]any{"admission_id": st.Admission, "execution_generation": st.Generation}
+	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/resolve-unknown", body, nil)
+}
+
+// Cancel 撤回还排着、没开始的一轮。
+func (c *Client) Cancel(ctx context.Context, runID string) error {
+	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/cancel", nil, nil)
 }
 
 // Prompt 说明应答的是哪一次审批或提问，两个值都来自 Hermes 的事件。

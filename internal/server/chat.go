@@ -32,6 +32,7 @@ import (
 const (
 	maxRuns        = 4                // Aleph 同时让 Agent 跑的回答数
 	runTimeout     = 30 * time.Minute // 一轮回答最长多久
+	reachTimeout   = time.Minute      // 回答到一半连不上 Hermes 了，最多等它多久；它重启一次要半分钟上下
 	runKeep        = 10 * time.Minute // 回答结束后状态在内存里留多久（给晚到的订阅者）
 	maxInput       = 16 << 10         // 一条消息最多多少字节
 	maxToolText    = 500              // 工具的预览和结果最多留多少字
@@ -168,6 +169,7 @@ type run struct {
 	ctx     context.Context // OpenClaw、Codex 的这一轮用的，停下就是取消它
 	cancel  func()
 	started time.Time
+	adrift  bool // 不知道 Hermes 那边怎么结束的
 
 	tell    sync.Mutex     // “现在就说”正在问 Hermes 时拿着，这一轮要等它问完才收尾
 	settled chan struct{}  // 记进会话、下一条也接上以后关掉
@@ -758,11 +760,21 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
 	cl, _ := c.clientOf(ch.Bot)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if ch.Remote != "" { // 上一轮没等到结果：它重启过的话，不说一声，这一条会一直被挡着
+		if st, err := cl.Get(ctx, ch.Remote); err == nil && st.Status == hermes.Unknown {
+			if err := cl.Release(ctx, ch.Remote, st); err != nil {
+				log.Printf("会话 %s 的上一轮收拾不了：%v", ch.ID, err)
+			}
+		}
+	}
 	remote, err := cl.Start(ctx, turn, ru.view.ID)
 	if err != nil {
 		ru.fail(err.Error())
 		c.wrapUp(ru)
 		return err
+	}
+	if _, err := c.o.Chats.Edit(ch.ID, func(ch *store.Chat) error { ch.Remote = remote; return nil }); err != nil {
+		log.Printf("记不下会话 %s：%v", ch.ID, err)
 	}
 	ru.mu.Lock()
 	ru.remote = remote
@@ -785,15 +797,42 @@ func (c *chat) follow(cl *hermes.Client, ru *run) {
 	remote := ru.where()
 	events, enough := context.WithCancel(ctx)
 	defer enough()
+	blocked := false
 	err := cl.Events(events, remote, func(e hermes.Event) {
+		if e.Type == "run.failed" && e.Str("error") == hermes.Blocked {
+			blocked = true
+			enough()
+			return
+		}
 		if apply(ru, e); ru.done() {
 			enough() // 说完了就不等它断开，排着的下一条马上能接上
 		}
 	})
+	if blocked {
+		// 它说没做成，其实还排着，哪天通了会自己跑起来：撤回来，免得你重发以后又冒出一遍
+		if err := cl.Cancel(ctx, remote); err != nil {
+			log.Printf("撤不回被挡住的一轮：%v", err)
+		}
+		ru.fail("Hermes 重启过，这个话题里有一条它不知道做完了没有，后面的都被挡住了。请开一个新话题。")
+	}
+	reached, lost := time.Now(), false // 上一次连得上是什么时候；它是不是重启过
 	for !ru.done() && ctx.Err() == nil {
 		// 事件流断了（或者一开始就没连上）：每两秒查一次状态。
 		st, gerr := cl.Get(ctx, remote)
+		var he *hermes.Error
+		if gerr == nil {
+			reached = time.Now()
+		}
+		if gerr == nil && st.Status == hermes.Unknown && !lost {
+			lost = true
+			if gerr = cl.Release(ctx, remote, st); gerr == nil {
+				continue // 再看一眼：它找得回结果的话，这时已经有了
+			}
+		}
 		switch {
+		case lost && (gerr != nil || st.Status == "cancelled" || st.Status == hermes.Unknown):
+			ru.adrift = st.Status != "cancelled"
+			ru.fail("Hermes 重启了，这一条没答完。")
 		case gerr == nil && (st.Status == "completed" || st.Status == "failed" || st.Status == "cancelled" || st.Status == "interrupted"):
 			ru.update(func(v *RunView) {
 				v.State, v.pending = st.Status, st.Pending
@@ -805,9 +844,13 @@ func (c *chat) follow(cl *hermes.Client, ru *run) {
 					v.Error = clip(st.Error, 500)
 				}
 			})
-		case gerr != nil && err != nil:
-			// 两条路都不通，按失败收尾。
-			ru.update(func(v *RunView) { v.State, v.Error = "failed", clip(err.Error(), 300) })
+		case errors.As(gerr, &he) && he.Status < 500, time.Since(reached) > reachTimeout:
+			why := "和 Hermes 的连接断了，不知道这一条答完了没有。"
+			if errors.As(err, &he) || errors.As(gerr, &he) { // 它自己说了为什么
+				why = he.Message
+			}
+			ru.adrift = true
+			ru.fail(why)
 		default:
 			select {
 			case <-ctx.Done():
@@ -816,6 +859,7 @@ func (c *chat) follow(cl *hermes.Client, ru *run) {
 		}
 	}
 	if !ru.done() {
+		ru.adrift = true
 		ru.update(func(v *RunView) { v.State, v.Error = "failed", "回答太久了，Aleph 不再等它。" })
 	}
 	c.wrapUp(ru)
@@ -874,6 +918,9 @@ func (c *chat) wrapUp(ru *run) {
 			ch.Messages = append(ch.Messages, l.Message)
 		}
 		ch.Queue, ch.Updated = rest, last.At
+		if ch.Remote == ru.remote && !ru.adrift {
+			ch.Remote = ""
+		}
 		if v.State == "failed" {
 			return holdFailed
 		}
