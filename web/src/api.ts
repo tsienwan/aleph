@@ -201,11 +201,11 @@ async function call(path: string, init: RequestInit, retried = false): Promise<R
     window.dispatchEvent(new Event(authChanged));
   }
   if (res.status >= 502 && res.status <= 504) suspect(); // 前面的反代还在，Aleph 没在跑（比如正在更新）
-  const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+  const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string }; match?: unknown } | null;
   if (data?.error?.code === "need_verify" && !retried && (await promptCode())) return call(path, init, true);
   const message = data?.error?.message ?? t("请求失败（{status}）", { status: res.status });
-  // code 给需要按原因分别处理的地方用
-  throw Object.assign(new Error(tError(data?.error?.code ?? "", message)), { code: data?.error?.code ?? "" });
+  // code 给需要按原因分别处理的地方用；match 是下载时文件夹刚刚变了，后端顺便给的新样子
+  throw Object.assign(new Error(tError(data?.error?.code ?? "", message)), { code: data?.error?.code ?? "", match: data?.match });
 }
 
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {

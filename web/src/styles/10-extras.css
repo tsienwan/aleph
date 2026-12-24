@@ -356,6 +356,164 @@
   margin-top: 12px;
 }
 
+/* ---------- 按“下载”之前的弹窗（components/SaveSheet.tsx） ---------- */
+.save {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.save-head {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.save-cover {
+  flex: none;
+  width: 84px;
+  height: 126px;
+}
+
+.save-cover > .skel,
+.save-file {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border-radius: var(--r-sm);
+}
+
+.save-file {
+  background: var(--chip);
+  color: var(--dim);
+}
+
+.save-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.save-name strong {
+  font-size: 20px;
+  line-height: 27px;
+  overflow-wrap: anywhere;
+}
+
+.save-name > span:not(.skel) {
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* 骨架里垫着估出来的字（看不见），占的地方就和结果差不多 */
+.skel.skel-text {
+  display: inline;
+  border-radius: 6px;
+  color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* 状态行一直是两行高：核对完、晚到的结果换字时，下面的不动 */
+.save-state {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.save-state > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.save-state .spin {
+  vertical-align: -3px;
+}
+
+.save-acts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.sheet .save .btn {
+  min-height: 44px;
+  border-radius: 22px;
+}
+
+.save-as h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.save-as ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.save-as li {
+  min-height: 24px;
+  font-size: 14px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.save-as p {
+  margin: 0;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 24px;
+}
+
+.save-slash {
+  color: var(--dim);
+}
+
+.save-old {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.save .dst-row {
+  min-height: 0;
+  padding: 0;
+}
+
+.dst-row .mono {
+  overflow-wrap: anywhere;
+}
+
+.save-none {
+  margin: -8px 0 0;
+}
+
+.save-none .set-text-btn {
+  padding: 14px 0;
+}
+
+.pop-sheet .sheet-actions.save-go .btn {
+  min-height: 44px;
+  border-radius: 22px;
+}
+
+@media (max-width: 599px) {
+  .pop-sheet .sheet-actions.save-go .btn {
+    flex: 1;
+    min-height: 48px;
+    border-radius: 24px;
+  }
+}
+
 /* 侧栏“媒体”下的三项：比上一级缩进一点，图标小一号 */
 @media (min-width: 900px) {
 }

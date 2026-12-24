@@ -1,13 +1,14 @@
-import { Bot, Check, ChevronRight, CloudDownload, LoaderCircle, PackageSearch, TriangleAlert } from "lucide-react";
+import { Bot, Check, ChevronRight, CloudDownload, PackageSearch, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { send, useBoot, useGet } from "../../api";
+import { useNavigate } from "react-router-dom";
+import { useBoot, useGet } from "../../api";
 import { setHandoff } from "../../companion/talk";
+import { SaveSheet, breakable } from "../../components/SaveSheet";
+import type { SaveItem } from "../../components/SaveSheet";
 import { Chips, Empty } from "../../components/ui";
 import { humanSize } from "../../files";
-import { haptic } from "../../haptics";
 import { ago, t } from "../../i18n";
-import { DstRow, useDst } from "./dst";
+import type { Guess } from "../../saving";
 
 interface Resource {
   id: string;
@@ -16,10 +17,8 @@ interface Resource {
   seeders: number;
   source: string;
   at: number;
+  guess: Guess;
 }
-
-// 资源名里点和下划线后面都能换行，不会把一个词从中间断开。
-const breakable = (s: string) => s.replace(/[._]+/g, "$&\u200b");
 
 const step = 40;
 type Sort = "seeders" | "size" | "at";
@@ -53,44 +52,29 @@ function AskAgent({ q }: { q: string }) {
   );
 }
 
-function ResourceRow({ r, dst, ready, onSaved }: { r: Resource; dst: string; ready: boolean; onSaved: () => void }) {
-  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
-  const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    setState("busy");
-    setError(null);
-    try {
-      await send("POST", `/resources/${encodeURIComponent(r.id)}/download`, { dst });
-      haptic("done");
-      setState("done");
-      onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-      setState("idle");
-    }
-  };
+function ResourceRow({ r, got, onGet }: { r: Resource; got: boolean; onGet: () => void }) {
   const facts = [r.size > 0 && humanSize(r.size), t("{n} 人做种", { n: r.seeders }), r.source, ago(r.at)].filter(Boolean).join(" · ");
-  const label = state === "done" ? t("已交给 Lumibox") : t("存到 Lumibox：{name}", { name: r.title });
+  const label = got ? t("已交给 Lumibox") : t("存到 Lumibox：{name}", { name: r.title });
   return (
     <div className="file-row res-row">
       <span className="file-text">
         <strong>{breakable(r.title)}</strong>
-        <span className={error ? "upload-error" : undefined}>{error ?? facts}</span>
+        <span>{facts}</span>
       </span>
-      <button type="button" className={state === "done" ? "res-get res-got" : "res-get"} disabled={state !== "idle" || !ready} aria-label={label} title={label} onClick={save}>
-        {state === "busy" ? <LoaderCircle size={19} className="spin" aria-hidden /> : state === "done" ? <Check size={19} strokeWidth={2.2} aria-hidden /> : <CloudDownload size={19} strokeWidth={1.8} aria-hidden />}
+      <button type="button" className={got ? "res-get res-got" : "res-get"} disabled={got} aria-label={label} title={label} aria-haspopup="dialog" onClick={onGet}>
+        {got ? <Check size={19} strokeWidth={2.2} aria-hidden /> : <CloudDownload size={19} strokeWidth={1.8} aria-hidden />}
       </button>
     </div>
   );
 }
 
-// Resources 是搜索页的“网上的资源”：在你接的资源索引里找，看中哪条点一下，就让 Lumibox 去下载。
+// Resources 是搜索页的“网上的资源”：在你接的资源索引里找，看中哪条点一下，在弹窗里看清楚名字和目录，再让 Lumibox 去下载。
 export function Resources({ q }: { q: string }) {
-  const { data, error } = useGet<{ state: "ok" | "off"; items?: Resource[] }>(`/resources?q=${encodeURIComponent(q)}`);
-  const [dst, setDst, keepDst, ready] = useDst();
+  const { data, error } = useGet<{ state: "ok" | "off"; tidy?: SaveItem["tidy"]; items?: Resource[] }>(`/resources?q=${encodeURIComponent(q)}`);
   const [sort, setSort] = useState<Sort>("seeders");
   const [max, setMax] = useState(step);
-  const [any, setAny] = useState(false); // 已经存过至少一条
+  const [open, setOpen] = useState<Resource | null>(null); // 正在哪一条的下载弹窗里
+  const [got, setGot] = useState<string[]>([]); // 已经交给 Lumibox 的
   if (error) {
     return (
       <>
@@ -122,9 +106,6 @@ export function Resources({ q }: { q: string }) {
   }
   return (
     <>
-      <div className="card list">
-        <DstRow dst={dst} onChange={setDst} />
-      </div>
       <Chips<Sort>
         value={sort}
         onChange={setSort}
@@ -134,25 +115,9 @@ export function Resources({ q }: { q: string }) {
           { key: "size", label: t("最大") },
         ]}
       />
-      {any && (
-        <p className="note" role="status">
-          {t("Lumibox 已经开始下载，页面可以关掉。")} <Link to="/downloads" className="set-text-btn">
-            {t("看下载任务")}
-          </Link>
-        </p>
-      )}
       <div className="card list">
         {items.slice(0, max).map((r) => (
-          <ResourceRow
-            key={r.id}
-            r={r}
-            dst={dst}
-            ready={ready}
-            onSaved={() => {
-              keepDst();
-              setAny(true);
-            }}
-          />
+          <ResourceRow key={r.id} r={r} got={got.includes(r.id)} onGet={() => setOpen(r)} />
         ))}
       </div>
       {items.length > max && (
@@ -161,6 +126,16 @@ export function Resources({ q }: { q: string }) {
         </button>
       )}
       <AskAgent q={q} />
+      {open && (
+        <SaveSheet
+          item={{ id: open.id, title: open.title, guess: open.guess, tidy: data.tidy ?? "" }}
+          onClose={() => setOpen(null)}
+          onSaved={() => {
+            setGot((l) => [...l, open.id]);
+            setOpen(null);
+          }}
+        />
+      )}
     </>
   );
 }

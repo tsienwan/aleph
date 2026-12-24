@@ -1,6 +1,7 @@
 import { CircleCheck, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { t } from "../i18n";
 import { SheetHead } from "./Reader";
 import { aboveKeys, openDialog } from "./dialog";
@@ -64,10 +65,16 @@ interface Note {
   id: number;
   text: string;
   bad: boolean;
+  go?: Go;
+}
+// Go 是提示条后面带的一个去处，比如“看下载任务”。
+interface Go {
+  label: string;
+  to: string;
 }
 
 let showAsk: ((a: Ask) => Promise<string | null>) | null = null;
-let showNote: ((text: string, bad: boolean) => void) | null = null;
+let showNote: ((text: string, bad: boolean, go?: Go) => void) | null = null;
 
 // ask 弹出一个确认框，点了 ok 才是 true。
 export async function ask(text: string, ok: string, opt: { danger?: boolean; no?: string } = {}): Promise<boolean> {
@@ -81,8 +88,8 @@ export async function askText(label: string, ok: string, max = 255): Promise<str
 
 // toast 在屏幕底部说一声，过几秒自己收起来。
 export const toast = {
-  ok: (text: string) => showNote?.(text, false),
-  error: (text: string) => showNote?.(text, true),
+  ok: (text: string, go?: Go) => showNote?.(text, false, go),
+  error: (text: string, go?: Go) => showNote?.(text, true, go),
 };
 
 // lift 量一量底下能打字的地方（会话的输入框、小葵的聊天框）在哪，提示条停在它上面 12px，不挡着打字和发送；没有时按样式里写的摆。
@@ -124,8 +131,8 @@ export function Dialogs() {
         setQ(a);
       });
     // 接连几条就往上摞，最多三条；同一句话只留最新的
-    showNote = (text, bad) => {
-      const n = { id: ++id, text, bad };
+    showNote = (text, bad, go) => {
+      const n = { id: ++id, text, bad, go };
       setNotes((l) => [...l.filter((x) => x.text !== text), n].slice(-3));
     };
     return () => {
@@ -220,13 +227,18 @@ function Toast({ note, onClose }: { note: Note; onClose: () => void }) {
   const shut = useRef(onClose);
   shut.current = onClose;
   useEffect(() => {
-    const timer = window.setTimeout(() => shut.current(), note.bad ? 8000 : 4000);
+    const timer = window.setTimeout(() => shut.current(), note.bad || note.go ? 8000 : 4000);
     return () => window.clearTimeout(timer);
   }, [note]);
   return (
     <div className="toast" role={note.bad ? "alert" : "status"}>
       {note.bad ? <TriangleAlert size={18} strokeWidth={1.9} className="toast-bad" aria-hidden /> : <CircleCheck size={18} strokeWidth={1.9} className="toast-ok" aria-hidden />}
       <span>{note.text}</span>
+      {note.go && (
+        <Link to={note.go.to} className="toast-go" onClick={onClose}>
+          {note.go.label}
+        </Link>
+      )}
       <button type="button" className="toast-x" onClick={onClose} aria-label={t("关闭")}>
         <X size={16} strokeWidth={2} aria-hidden />
       </button>

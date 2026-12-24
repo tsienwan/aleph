@@ -19,7 +19,7 @@ import { EpisodeList } from "./play/Episodes";
 
 const kindName = { video: k("视频"), comic: k("漫画"), novel: k("小说") } as const;
 const partCount = { video: k("共 {n} 集"), comic: k("共 {n} 话"), novel: k("共 {n} 章") } as const;
-const listTitle = { video: k("剧集"), comic: k("目录"), novel: k("目录") } as const;
+const listTitle = { video: k("分集"), comic: k("目录"), novel: k("目录") } as const;
 const startAction = { video: k("播放"), comic: k("开始看"), novel: k("开始读") } as const;
 const resumeAction = { video: k("继续播放"), comic: k("接着看"), novel: k("接着读") } as const;
 const peopleTitle = { video: k("演职人员"), comic: k("作者和角色"), novel: k("作者和角色") } as const;

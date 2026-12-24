@@ -229,6 +229,14 @@
   color: var(--warn);
 }
 
+.toast-go {
+  flex: none;
+  margin: -12px 0;
+  padding: 12px 4px;
+  color: var(--acc-text);
+  font-weight: 600;
+}
+
 .toast-x {
   display: grid;
   flex: none;

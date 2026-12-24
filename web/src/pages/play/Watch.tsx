@@ -177,9 +177,9 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
         </div>
       </div>
       {multi && (
-        <aside className="watch-side" aria-label={t("剧集")}>
+        <aside className="watch-side" aria-label={t("分集")}>
           <div className="watch-side-head">
-            <h2>{t("剧集")}</h2>
+            <h2>{t("分集")}</h2>
             <span>{t("共 {n} 集", { n: parts.length })}</span>
           </div>
           <EpisodeList parts={parts} current={part} savedIndex={savedIndex} onPick={pick} />

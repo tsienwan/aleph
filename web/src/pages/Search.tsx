@@ -48,14 +48,14 @@ function linksOf(q: string): string[] {
 
 function OfflineCard({ links }: { links: string[] }) {
   const navigate = useNavigate();
-  const [dst, setDst, keepDst, ready] = useDst();
+  const d = useDst("video");
   const [busy, setBusy] = useState(false);
 
   const start = async () => {
     setBusy(true);
     try {
-      await send("POST", "/offline", { urls: links, dst });
-      keepDst();
+      await send("POST", "/offline", { urls: links, dst: d.dst });
+      d.keep();
       navigate("/downloads");
     } catch (err) {
       toast.error((err as Error).message);
@@ -77,9 +77,9 @@ function OfflineCard({ links }: { links: string[] }) {
             </span>
           </div>
         ))}
-        <DstRow dst={dst} onChange={setDst} />
+        <DstRow dst={d.dst} onChange={d.choose} />
       </div>
-      <button type="button" className="btn btn-primary btn-block offline-go" disabled={busy || !ready} onClick={start}>
+      <button type="button" className="btn btn-primary btn-block offline-go" disabled={busy || !d.ready} onClick={start}>
         <CloudDownload size={18} strokeWidth={1.8} aria-hidden />
         {busy ? t("正在提交…") : t("让 Lumibox 下载")}
       </button>
