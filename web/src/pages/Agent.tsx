@@ -701,8 +701,8 @@ export default function Agent() {
           id={spot ?? current}
           born={born.current}
           hint={group ? t("发到群里，输入 @ 点名") : person ? t("给 {name} 发消息", { name: person.name }) : t("给 Agent 发消息")}
-          running={hs.id ? hs.running : running || passing}
-          stopping={hs.id ? hs.stopping : !!run?.stopping}
+          running={hs.id ? hs.running || hs.moving : running || passing} // 两条之间“停下”留着、先不能点，不闪一下
+          stopping={hs.id ? hs.stopping || !hs.running : !!run?.stopping}
           wait={hs.id ? !hs.chat : !!current && current !== "new" && !fixed && !error}
           agent={agent}
           members={members}
@@ -711,7 +711,7 @@ export default function Agent() {
           options={options}
           onPick={setPick}
           onSend={viaHo ? (text) => sendHo(text, members && mentioned(text, members)?.map((m) => m.peer)) : sendText}
-          onStop={hs.id ? (hs.chat?.mine ? hs.stop : undefined) : stop}
+          onStop={hs.id ? ((hs.running ? hs.chat?.mine : hs.moving) ? hs.stop : undefined) : stop}
           seed={seed}
           draft={draft}
           onDraft={setDraft}

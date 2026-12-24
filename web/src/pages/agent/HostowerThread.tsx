@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { get } from "../../api";
 import type { HoAgent, HoChat, HoReply, HoTurn, Made, Peer } from "../../api";
 import { t } from "../../i18n";
-import { isBusy, isOpen, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
+import { isBusy, isOpen, moving, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
 import { MadeFiles } from "./Made";
 import { Bubbles, Fail, Live, Under, UserMsg } from "./Messages";
 import { Ticker } from "./Ticker";
@@ -192,7 +192,7 @@ export function HostowerThread({ hs, onRetry, children }: { hs: Hostower; onRetr
     () =>
       chat?.turns.map((x, i) => {
         const sec = Date.parse(x.at) / 1000;
-        const last = i === chat.turns.length - 1 && !isBusy(chat) && !x.summary;
+        const last = i === chat.turns.length - 1 && !isBusy(chat) && !moving(chat) && !x.summary; // 下一条马上就发的先不放“再试一次”，不然冒出来一下又收回去，下面的跟着跳
         return (
           <div key={i} className="turn">
             {!x.auto && (i === 0 || sec - Date.parse(chat.turns[i - 1].at) / 1000 > 3600) && <time className="stamp">{stampOf(sec)}</time>}
