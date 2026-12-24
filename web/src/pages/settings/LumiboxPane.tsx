@@ -1,4 +1,3 @@
-import { FolderOpen, Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { send } from "../../api";
@@ -7,7 +6,7 @@ import { DirPicker } from "../../components/DirPicker";
 import { LumiboxLogo } from "../../components/Logos";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { Danger, ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Tile, dirCount, libraries } from "./parts";
+import { Danger, DirList, ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Tile, dirCount, libraries } from "./parts";
 
 export type Lumibox = SettingsData["lumibox"];
 
@@ -139,43 +138,7 @@ export function LumiboxPane({
                   <span>{dirCount(dirs.length)}</span>
                 </span>
               </div>
-              {/* 一行一个目录：文件夹名加粗，上一级路径小字写在下面，长了从中间省略 */}
-              <ul className="set-dirs">
-                {dirs.map((d) => {
-                  const cut = d.lastIndexOf("/");
-                  const leaf = d.slice(cut + 1) || "/";
-                  const parent = cut > 0 ? d.slice(0, cut) : "/";
-                  return (
-                    <li key={d} className="set-dir" title={d}>
-                      <FolderOpen size={18} strokeWidth={1.8} className="set-dir-icon" aria-hidden />
-                      <span className="set-dir-text">
-                        <strong className="ellipsis">{leaf}</strong>
-                        <span className="ellipsis">{parent}</span>
-                      </span>
-                      <button
-                        type="button"
-                        className="set-dir-x"
-                        aria-label={t("移除 {dir}", { dir: d })}
-                        title={t("移除 {dir}", { dir: d })}
-                        onClick={() =>
-                          saveDirs(
-                            l.key,
-                            dirs.filter((x) => x !== d),
-                          )
-                        }
-                      >
-                        <X size={16} strokeWidth={2} aria-hidden />
-                      </button>
-                    </li>
-                  );
-                })}
-                <li>
-                  <button type="button" className="set-add" onClick={() => setPicking(l.key)} aria-label={t(l.pick)}>
-                    <Plus size={18} strokeWidth={2} aria-hidden />
-                    {t("添加目录")}
-                  </button>
-                </li>
-              </ul>
+              <DirList dirs={dirs} onRemove={(d) => saveDirs(l.key, dirs.filter((x) => x !== d))} onAdd={() => setPicking(l.key)} addLabel={t(l.pick)} />
             </div>
           );
         })}

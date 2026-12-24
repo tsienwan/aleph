@@ -1,10 +1,10 @@
 import { BookOpen, Ellipsis, FileText, Film, Star } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
-import { CopyButton } from "../../components/Markdown";
-import { Sheet, ask, toast } from "../../components/Sheet";
+import { ask, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { ago, day, k, t } from "../../i18n";
+import { KeySheet } from "./KeySheet";
 import { Danger, ErrorLine, Label, Switch, Tile } from "./parts";
 
 interface Item {
@@ -98,12 +98,6 @@ export function MemoryPane() {
       toast.error((e as Error).message);
     }
   };
-  const config = `mcp_servers:
-  aleph_memory:
-    url: "${location.origin}/agent-memory"
-    headers:
-      Authorization: "Bearer ${key}"
-    skip_preflight: true`;
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(mem, null, 2)], { type: "application/json" }));
     const a = document.createElement("a");
@@ -263,25 +257,7 @@ export function MemoryPane() {
       <p className="set-foot">
         {t("只记你和角色聊天时你自己说的事，还有一起看过的作品；不看你和 Agent 的对话，不从字幕和正文里记，也不记密码、密钥、地址和电话。记忆加密存在你的服务器上。聊天时，和话题有关的几条会发给聊天用的模型；聊完以后，你说过的话会发给它整理一次。")}
       </p>
-      {key && (
-        <Sheet title={t("让 Agent 查得到")} keep onClose={() => setKey("")}>
-          <p className="set-note">{t("把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。")}</p>
-          <figure className="md-code">
-            <figcaption className="md-code-head">
-              <span>config.yaml</span>
-              <CopyButton text={config} />
-            </figcaption>
-            <pre>
-              <code>{config}</code>
-            </pre>
-          </figure>
-          <div className="sheet-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setKey("")}>
-              {t("我记下了")}
-            </button>
-          </div>
-        </Sheet>
-      )}
+      {key && <KeySheet title={t("让 Agent 查得到")} name="aleph_memory" path="/agent-memory" secret={key} onClose={() => setKey("")} />}
     </>
   );
 }

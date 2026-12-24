@@ -1106,7 +1106,7 @@ const dict: Record<string, string> = {
   "error.memory_bad": "Die Erinnerung darf weder leer noch zu lang sein.",
   "让 Agent 查得到": "Den Agent nachschlagen lassen",
   "不会每次都发给它。聊到你们以前的事、需要知道你的喜好时，它自己来查，每次只给几条。它只能查，不能改": "Erinnerungen gehen nicht mit jeder Nachricht mit. Geht es um Früheres oder deine Vorlieben, schlägt der Agent nach und bekommt nur wenige. Er kann lesen, aber nichts ändern",
-  "把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "Füge diese Zeilen in die config.yaml von Hermes ein und sende ihm /reload mcp. Der Schlüssel wird nur einmal gezeigt. Aus- und wieder einschalten erzeugt einen neuen.",
+  "把这几行加进 Hermes 的 config.yaml；里面已经有 mcp_servers 的，只加它下面那几行。再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "Füge diese Zeilen in die config.yaml von Hermes ein. Steht dort schon mcp_servers, dann nur die Zeilen darunter. Sende ihm danach /reload mcp. Der Schlüssel wird nur einmal gezeigt. Aus- und wieder einschalten erzeugt einen neuen.",
   "error.extract_failed": "Die Untertitel konnten nicht aus dem Video gelesen werden.",
   "error.hostower_unauthorized": "Hostower hat das Token abgelehnt.",
   "error.hostower_error": "Hostower hat einen Fehler gemeldet.",

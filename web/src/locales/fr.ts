@@ -1106,7 +1106,7 @@ const dict: Record<string, string> = {
   "error.memory_bad": "Le souvenir ne peut être ni vide ni trop long.",
   "让 Agent 查得到": "Laisser l'Agent consulter",
   "不会每次都发给它。聊到你们以前的事、需要知道你的喜好时，它自己来查，每次只给几条。它只能查，不能改": "Rien n'est envoyé à chaque message. Quand il est question du passé ou de vos goûts, l'Agent consulte et n'en reçoit que quelques-uns. Il peut lire, pas modifier",
-  "把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "Ajoutez ces lignes au config.yaml de Hermes, puis envoyez-lui /reload mcp. La clé ne s'affiche qu'une fois. Désactiver puis réactiver en crée une nouvelle.",
+  "把这几行加进 Hermes 的 config.yaml；里面已经有 mcp_servers 的，只加它下面那几行。再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "Ajoutez ces lignes au config.yaml de Hermes. S'il contient déjà mcp_servers, ajoutez seulement les lignes en dessous. Envoyez-lui ensuite /reload mcp. La clé ne s'affiche qu'une fois. Désactiver puis réactiver en crée une nouvelle.",
   "error.extract_failed": "Impossible d'extraire les sous-titres de cette vidéo.",
   "error.hostower_unauthorized": "Hostower a refusé le jeton.",
   "error.hostower_error": "Hostower a renvoyé une erreur.",

@@ -1,4 +1,4 @@
-import { BookOpen, FileText, Film } from "lucide-react";
+import { BookOpen, FileText, Film, FolderOpen, Plus, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { MediaKind } from "../../api";
@@ -51,6 +51,39 @@ export function dirCount(n: number): string {
   if (n === 0) return t("还没有选");
   if (n === 1) return t("1 个目录");
   return t("{n} 个目录 · 合在一起显示", { n });
+}
+
+// DirList 是选好的目录：一行一个，文件夹名加粗，上一级路径小字写在下面，长了从中间省略。没有 onAdd 时不能再加。
+export function DirList({ dirs, onRemove, onAdd, addLabel }: { dirs: string[]; onRemove: (dir: string) => void; onAdd?: () => void; addLabel: string }) {
+  return (
+    <ul className="set-dirs">
+      {dirs.map((d) => {
+        const cut = d.lastIndexOf("/");
+        const leaf = d.slice(cut + 1) || "/";
+        const parent = cut > 0 ? d.slice(0, cut) : "/";
+        return (
+          <li key={d} className="set-dir" title={d}>
+            <FolderOpen size={18} strokeWidth={1.8} className="set-dir-icon" aria-hidden />
+            <span className="set-dir-text">
+              <strong className="ellipsis">{leaf}</strong>
+              <span className="ellipsis">{parent}</span>
+            </span>
+            <button type="button" className="set-dir-x" aria-label={t("移除 {dir}", { dir: d })} title={t("移除 {dir}", { dir: d })} onClick={() => onRemove(d)}>
+              <X size={16} strokeWidth={2} aria-hidden />
+            </button>
+          </li>
+        );
+      })}
+      {onAdd && (
+        <li>
+          <button type="button" className="set-add" onClick={onAdd} aria-label={addLabel}>
+            <Plus size={18} strokeWidth={2} aria-hidden />
+            {t("添加目录")}
+          </button>
+        </li>
+      )}
+    </ul>
+  );
 }
 
 // ---------- 小零件 ----------

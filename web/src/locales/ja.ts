@@ -1106,7 +1106,7 @@ const dict: Record<string, string> = {
   "error.memory_bad": "思い出は空にできません。長すぎる場合も保存できません。",
   "让 Agent 查得到": "Agent から調べられるようにする",
   "不会每次都发给它。聊到你们以前的事、需要知道你的喜好时，它自己来查，每次只给几条。它只能查，不能改": "毎回送ることはありません。以前の話や好みが必要なときに Agent が自分で調べ、数件だけ受け取ります。見るだけで変更はできません",
-  "把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "この内容を Hermes の config.yaml に追加し、/reload mcp と送ってください。キーが表示されるのは今回だけです。オフにして再度オンにすると新しいキーになります。",
+  "把这几行加进 Hermes 的 config.yaml；里面已经有 mcp_servers 的，只加它下面那几行。再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "この内容を Hermes の config.yaml に追加してください。すでに mcp_servers がある場合は、その下の行だけを追加します。そのあと /reload mcp と送ってください。キーが表示されるのは今回だけです。オフにして再度オンにすると新しいキーになります。",
   "error.extract_failed": "動画から字幕を取り出せませんでした。",
   "error.hostower_unauthorized": "Hostower がトークンを受け付けませんでした。",
   "error.hostower_error": "Hostower がエラーを返しました。",

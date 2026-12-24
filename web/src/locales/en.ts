@@ -1162,7 +1162,7 @@ const en: Record<string, string> = {
   "error.memory_bad": "The memory can't be empty or too long.",
   "让 Agent 查得到": "Let the Agent look things up",
   "不会每次都发给它。聊到你们以前的事、需要知道你的喜好时，它自己来查，每次只给几条。它只能查，不能改": "Memories aren't sent with every message. When the past or your preferences come up, the Agent looks them up and gets only a few. It can read but not change them",
-  "把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "Add these lines to Hermes' config.yaml, then send it /reload mcp. The key is shown only once. Turning this off and on again creates a new one.",
+  "把这几行加进 Hermes 的 config.yaml；里面已经有 mcp_servers 的，只加它下面那几行。再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "Add these lines to Hermes' config.yaml. If it already has mcp_servers, add only the lines below it. Then send it /reload mcp. The key is shown only once. Turning this off and on again creates a new one.",
   "error.extract_failed": "Couldn't extract the subtitles from this video.",
   "error.hostower_unauthorized": "Hostower didn't accept the token.",
   "error.hostower_error": "Hostower returned an error.",

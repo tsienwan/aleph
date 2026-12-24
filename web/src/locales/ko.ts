@@ -1106,7 +1106,7 @@ const dict: Record<string, string> = {
   "error.memory_bad": "기억은 비어 있거나 너무 길 수 없습니다.",
   "让 Agent 查得到": "Agent가 찾아볼 수 있게",
   "不会每次都发给它。聊到你们以前的事、需要知道你的喜好时，它自己来查，每次只给几条。它只能查，不能改": "매번 보내지 않아요. 예전 이야기나 취향이 필요할 때 Agent가 직접 찾아보고, 몇 가지만 받아요. 읽기만 하고 바꿀 수는 없어요",
-  "把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "이 내용을 Hermes의 config.yaml에 추가한 뒤 /reload mcp를 보내세요. 키는 이번에만 표시돼요. 껐다가 다시 켜면 새 키로 바뀌어요.",
+  "把这几行加进 Hermes 的 config.yaml；里面已经有 mcp_servers 的，只加它下面那几行。再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "이 내용을 Hermes의 config.yaml에 추가하세요. 이미 mcp_servers가 있으면 그 아래 줄만 추가하면 돼요. 그런 다음 /reload mcp를 보내세요. 키는 이번에만 표시돼요. 껐다가 다시 켜면 새 키로 바뀌어요.",
   "error.extract_failed": "영상에서 자막을 추출하지 못했습니다.",
   "error.hostower_unauthorized": "Hostower가 토큰을 거부했습니다.",
   "error.hostower_error": "Hostower에서 오류가 발생했습니다.",

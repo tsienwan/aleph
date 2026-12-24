@@ -1106,7 +1106,7 @@ const dict: Record<string, string> = {
   "error.memory_bad": "記憶不能是空的，也不能太長。",
   "让 Agent 查得到": "讓 Agent 查得到",
   "不会每次都发给它。聊到你们以前的事、需要知道你的喜好时，它自己来查，每次只给几条。它只能查，不能改": "不會每次都傳給它。聊到你們以前的事、需要知道你的喜好時，它自己來查，每次只給幾條。它只能查，不能改",
-  "把这几行加进 Hermes 的 config.yaml，再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "把這幾行加進 Hermes 的 config.yaml，再對它說 /reload mcp。金鑰只顯示這一次，關掉再打開會換一把新的。",
+  "把这几行加进 Hermes 的 config.yaml；里面已经有 mcp_servers 的，只加它下面那几行。再对它说 /reload mcp。密钥只显示这一次，关掉再打开会换一把新的。": "把這幾行加進 Hermes 的 config.yaml；裡面已經有 mcp_servers 的，只加它下面那幾行。再對它說 /reload mcp。金鑰只顯示這一次，關掉再打開會換一把新的。",
   "error.extract_failed": "取不出影片裡的字幕。",
   "error.hostower_unauthorized": "Hostower 不認這個權杖。",
   "error.hostower_error": "Hostower 出錯了。",
