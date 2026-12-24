@@ -1,4 +1,4 @@
-import { Archive, ChevronRight, CloudUpload, Download, FolderOpen, History, LoaderCircle, RotateCcw, Trash2, Upload } from "lucide-react";
+import { Archive, ChevronRight, CloudUpload, Download, Ellipsis, FolderOpen, History, LoaderCircle, RotateCcw, Send, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { fetchFile, send, sendForm, useGet } from "../../api";
@@ -119,11 +119,12 @@ export function BackupPane({ onSaved }: { onSaved: () => void }) {
         </button>
         {cloud.dir && (
           <button type="button" className="set-row set-row-btn" disabled={busy !== null} onClick={() => run("cloud", () => send<BackupState>("POST", "/backup/cloud/run"), t("传好了"))}>
+            <Tile icon={Send} />
             <span className="row-text">
               <strong>{t("现在传一份")}</strong>
               <span className={cloud.error ? "alert-text" : undefined}>{cloud.error ? t("上次没传成：{why}", { why: cloud.error }) : cloud.last ? t("上次：{when}", { when: ago(cloud.last) }) : t("还没传过")}</span>
             </span>
-            {busy === "cloud" ? <LoaderCircle size={18} className="spin set-chev" aria-hidden /> : chev}
+            {busy === "cloud" && <LoaderCircle size={18} className="spin set-chev" aria-hidden />}
           </button>
         )}
       </div>
@@ -136,7 +137,7 @@ export function BackupPane({ onSaved }: { onSaved: () => void }) {
             <strong>{t("现在留一份")}</strong>
             <span>{t("每天也会自动留一份，存在 Aleph 自己这里，留最近 7 份")}</span>
           </span>
-          {busy === "snap" ? <LoaderCircle size={18} className="spin set-chev" aria-hidden /> : chev}
+          {busy === "snap" && <LoaderCircle size={18} className="spin set-chev" aria-hidden />}
         </button>
         {st.snapshots.map((s) => (
           <button key={s.id} type="button" className="set-row set-row-btn" onClick={(e) => setSnap(snap ? null : { ...s, anchor: e.currentTarget })} aria-haspopup="menu" aria-expanded={snap?.id === s.id}>
@@ -145,7 +146,7 @@ export function BackupPane({ onSaved }: { onSaved: () => void }) {
               <strong>{when(s.at)}</strong>
               <span>{[s.kind === "undo" ? t("恢复之前留的") : ago(s.at), humanSize(s.size)].filter(Boolean).join(" · ")}</span>
             </span>
-            {chev}
+            <Ellipsis size={18} aria-hidden className="set-chev" />
           </button>
         ))}
       </div>
@@ -350,39 +351,38 @@ function RestoreSheet({ from, onClose }: { from: File | Snapshot; onClose: () =>
     });
 
   const c = inside?.contents;
-  const rows: [string, number | string][] = c
-    ? [
-        [t("看到哪里"), c.progress],
-        [t("收藏"), c.favorites],
-        [t("书签"), c.bookmarks],
-        [t("足迹"), c.works],
-        [t("会话"), c.chats],
-        [t("草稿"), c.drafts],
-        [t("记忆"), c.memories ? t("有") : t("没有")],
-        [t("连着的服务"), c.services],
-      ]
-    : [];
+  const rows: [string, number | string | undefined][] = [
+    [t("看到哪里"), c?.progress],
+    [t("收藏"), c?.favorites],
+    [t("书签"), c?.bookmarks],
+    [t("足迹"), c?.works],
+    [t("会话"), c?.chats],
+    [t("草稿"), c?.drafts],
+    [t("记忆"), c && (c.memories ? t("有") : t("没有"))],
+    [t("连着的服务"), c?.services],
+  ];
   return (
-    <Sheet title={t("恢复备份")} sub={isFile ? from.name : when(from.at)} keep onClose={() => !busy && onClose()}>
-      {c ? (
+    <Sheet title={t("恢复备份")} sub={isFile ? from.name : undefined} keep onClose={() => !(busy && c) && onClose()}>
+      {c || (!isFile && !error) ? (
         <>
-          <p className="set-note">{t("{when} 做的，Aleph {v}。里面有：", { when: when(c.at), v: c.app })}</p>
-          <dl className="bk-inside">
+          {/* 快照一打开就在读：先按读到以后的样子画，数字出来时弹窗不跳 */}
+          {c ? <p className="set-note">{t("{when} 做的，Aleph {v}。里面有：", { when: when(c.at), v: c.app })}</p> : <p className="set-note">{t("正在打开…")}</p>}
+          <dl className="bk-inside" aria-busy={!c}>
             {rows.map(([name, n]) => (
               <div key={name}>
                 <dt>{name}</dt>
-                <dd>{n}</dd>
+                <dd>{n ?? <span className="skel skel-line bk-wait" />}</dd>
               </div>
             ))}
           </dl>
           <p className="set-note set-note-strong">{t("现在的内容会整个换成这一份。换之前先自动留一份现在的，后悔了还能换回来。")}</p>
           <ErrorLine error={error} />
           <div className="sheet-actions">
-            <button type="button" className="btn btn-soft" disabled={busy} onClick={onClose}>
+            <button type="button" className="btn btn-soft" disabled={busy && !!c} onClick={onClose}>
               {t("取消")}
             </button>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={restore}>
-              {busy ? t("正在恢复…") : t("恢复")}
+            <button type="button" className="btn btn-primary" disabled={busy || !c} onClick={restore}>
+              {busy && c ? t("正在恢复…") : t("恢复")}
             </button>
           </div>
         </>
@@ -401,10 +401,18 @@ function RestoreSheet({ from, onClose }: { from: File | Snapshot; onClose: () =>
           <ErrorLine error={error} />
           <FormActions busy={busy} busyLabel={t("正在打开…")} label={t("打开")} onCancel={onClose} />
         </form>
-      ) : error ? (
-        <ErrorLine error={error} />
       ) : (
-        <p className="set-note">{t("正在打开…")}</p>
+        <>
+          <ErrorLine error={error} />
+          <div className="sheet-actions">
+            <button type="button" className="btn btn-soft" onClick={onClose}>
+              {t("关闭")}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={look}>
+              {t("再试一次")}
+            </button>
+          </div>
+        </>
       )}
     </Sheet>
   );

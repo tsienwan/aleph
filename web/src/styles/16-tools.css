@@ -865,6 +865,11 @@
   font-weight: 600;
 }
 
+.bk-wait {
+  width: 24px;
+  margin: 5px 0;
+}
+
 .bk-name {
   overflow-wrap: anywhere;
 }
