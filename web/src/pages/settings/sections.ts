@@ -73,6 +73,7 @@ const sections: SectionDef[] = [
     group: () => t("媒体"),
     label: () => t("资源搜索"),
     lead: () => t("在搜索页的“网上的资源”里找，看中哪条点一下，就由 Lumibox 下载。"),
+    has: () => [t("让 Agent 帮你找和存"), "Prowlarr", "Jackett"],
   },
   {
     id: "meta",

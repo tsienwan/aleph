@@ -125,6 +125,7 @@ export interface Task {
   total_bytes: number;
   speed: number;
   error: string;
+  agent?: boolean; // 是 Agent 加的
 }
 
 export interface DownloadsData {

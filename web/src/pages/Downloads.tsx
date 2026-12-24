@@ -18,6 +18,13 @@ const stateLabel: Record<Task["state"], string> = {
   canceled: k("已取消"),
 };
 
+// detail 是一个任务的小字：为什么失败，或者下了多少、多快。
+function detail(x: Task): string {
+  if (x.state === "failed" && x.error) return x.error;
+  if (x.state === "running" && x.total_bytes > 0) return `${humanSize(x.done_bytes)} / ${humanSize(x.total_bytes)}${x.speed > 0 ? ` · ${humanSize(x.speed)}/s` : ""}`;
+  return x.done_bytes > 0 ? humanSize(x.done_bytes) : "";
+}
+
 // SavedList 是存在这台设备上的作品：没网时也能点开看。
 function SavedList() {
   const saved = useSaved();
@@ -105,14 +112,9 @@ export default function Downloads() {
               <div key={x.id} className="upload-row">
                 <span className="file-text">
                   <strong className="ellipsis">{x.title}</strong>
-                  <span className={x.state === "failed" ? "upload-error ellipsis" : "ellipsis"}>
-                    {x.state === "failed" && x.error
-                      ? x.error
-                      : x.state === "running" && x.total_bytes > 0
-                        ? `${humanSize(x.done_bytes)} / ${humanSize(x.total_bytes)}${x.speed > 0 ? ` · ${humanSize(x.speed)}/s` : ""}`
-                        : x.done_bytes > 0
-                          ? humanSize(x.done_bytes)
-                          : ""}
+                  <span className="task-sub">
+                    {x.agent && <span className="task-by">{t("Agent 加的")}</span>}
+                    <span className={x.state === "failed" ? "upload-error ellipsis" : "ellipsis"}>{detail(x)}</span>
                   </span>
                   {x.state === "running" && x.total_bytes > 0 && <progress value={frac} max={1} aria-label={t("下载进度")} />}
                 </span>
