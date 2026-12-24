@@ -218,3 +218,17 @@ type syncBuf struct {
 
 func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
 func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+func TestDemoAsk(t *testing.T) {
+	st, _ := store.Open(t.TempDir(), "")
+	s := &resources{a: newLB(Options{Store: st, Demo: true})}
+	for title, state := range map[string]string{"特别收藏 归潮记首次公开 蓝光重制 1080p": matchMaybe, "无名海岸.Nameless.Shore.2022.1080p.WEB-DL": matchNone} {
+		in := map[string]any{"name": title, "dst": "/影视", "lang": "zh"}
+		var before, after matchView
+		json.Unmarshal(call(s.match, "POST", "/x", in).Body.Bytes(), &before)
+		json.Unmarshal(call(s.ask, "POST", "/x", in).Body.Bytes(), &after)
+		if before.State != matchNone || after.State != state || state == matchMaybe && len(after.Results) != 1 {
+			t.Fatalf("%s：%+v → %+v", title, before, after)
+		}
+	}
+}

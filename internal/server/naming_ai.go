@@ -106,6 +106,9 @@ func (s *resources) askModel(ctx context.Context, title string, kind names.Kind)
 	if v, ok := a.looked.get(key); ok {
 		return v.(names.Guess), true
 	}
+	if a.demo() {
+		return demoAsk(ctx, title, kind)
+	}
 	if s.su == nil || s.su.spends == nil {
 		return names.Guess{}, false
 	}

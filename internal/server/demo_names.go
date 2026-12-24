@@ -62,6 +62,7 @@ var demoResources = []indexer.Item{
 	{Title: "渡口.epub", Size: 2 << 20, Seeders: 31, Cats: []int{7020}},                                                      // 小说没写作者：只有一个候选
 	{Title: "山中杂记.epub", Size: 2 << 20, Seeders: 28, Cats: []int{7020}},                                                    // 几本同名
 	{Title: "离线地图工具 v2.3 x64", Size: 300 << 20, Seeders: 25, Cats: []int{4000}},                                            // 其他
+	{Title: "特别收藏 归潮记首次公开 蓝光重制 1080p", Size: 7 << 30, Seeders: 21, Cats: []int{2000}},                                      // 没对上，问了模型以后有一个候选
 	{Title: "在很远很远的海的那一边有一座从来没有人去过的灯塔和它的看守人留下的最后一封没有寄出的信.2018.1080p.WEB-DL", Size: 4 << 30, Seeders: 9, Cats: []int{2000}}, // 很长的片名
 }
 
@@ -81,6 +82,7 @@ var demoWorks = []demoWork{
 	{source: "tmdb", id: "movie:900008", title: "慢船", original: "Slow Boat", year: 2024},
 	{source: "tmdb", id: "movie:900009", title: "换新渡口", original: "New Ferry", year: 2022},
 	{source: "tmdb", id: "movie:900010", title: "沉默信使", original: "Silent Courier", year: 2022},
+	{source: "tmdb", id: "movie:900011", title: "归潮记", original: "Returning Tide", year: 2016},
 	{source: "bangumi", id: "900101", title: "星港漫游", author: "林某", platform: "漫画", year: 2019},
 	{source: "bangumi", id: "900102", title: "纸上灯火", author: "陈某某", platform: "漫画", year: 2017},
 	{source: "bangumi", id: "900103", title: "长夜行", author: "某某", platform: "小说", year: 2015},
@@ -119,6 +121,16 @@ func demoFind(ctx context.Context, source, media, q string) ([]metaResult, error
 		}
 	}
 	return list, nil
+}
+
+// demoAsk 假装问了模型：“归潮记”那条问得出来，别的都说不知道。
+func demoAsk(ctx context.Context, title string, kind names.Kind) (names.Guess, bool) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(1500 * time.Millisecond):
+	}
+	g, err := answered(`{"title":"归潮记","type":"movie"}`, title, kind)
+	return g, err == nil
 }
 
 // demo 报告找资源这里给不给演示数据：在演示，又没有接资源搜索。
