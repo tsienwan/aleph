@@ -712,6 +712,11 @@ func TestFilesTokenChanged(t *testing.T) {
 	write.Store(false)
 	see("", `"write":false`, `"read_only":false`)
 
+	// 只有这个目录不能写，和令牌后来改成只读，要分得清
+	see("?path=/一", `"write":false`, `"read_only":false`)
+	token.Store(`{"user":{"id":1,"name":"tester"},"paths":["/"],"read_only":true}`)
+	see("?path=/一", `"write":false`, `"read_only":true`)
+
 	// 令牌改成只能进一个目录：从新的目录开始
 	token.Store(`{"user":{"id":1,"name":"tester"},"paths":["/视频"],"read_only":false}`)
 	see("", `"path":"/视频"`, `"root":"/视频"`)

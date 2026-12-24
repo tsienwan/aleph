@@ -229,6 +229,7 @@ export default function Files() {
   }
   const ViewIcon = grid ? List : LayoutGrid;
   const viewLabel = grid ? t("列表显示") : t("网格显示");
+  const locked = data?.read_only && t("现在的令牌是只读的，不能上传、改名和删除。要的话，在 Lumibox 里把这个令牌改成能写的。");
   return (
     <Page
       title={t("文件")}
@@ -278,7 +279,7 @@ export default function Files() {
         <div className="empty files-empty">
           <FileArt name="" isDir />
           <strong>{t("这个文件夹是空的")}</strong>
-          {data.write && <p>{t("点右上角的“上传”，放点东西进来。")}</p>}
+          {data.write ? <p>{t("点右上角的“上传”，放点东西进来。")}</p> : locked && <p>{locked}</p>}
         </div>
       )}
       {data && items.length > 0 && grid && (
@@ -295,13 +296,12 @@ export default function Files() {
           ))}
         </div>
       )}
-      {data && !data.write && (data.read_only || items.length > 0) && (
+      {data && !data.write && items.length > 0 && (
         <p className="note">
-          {data.read_only
-            ? t("现在的令牌是只读的，不能上传、改名和删除。要的话，在 Lumibox 里把这个令牌改成能写的。")
-            : dir === "/" && files.length === 0
+          {locked ||
+            (dir === "/" && files.length === 0
               ? t("最外层不能直接放文件。点进一个文件夹，再上传、新建和改名。")
-              : t("这个目录在 Lumibox 里只能看，不能上传、改名和删除。")}
+              : t("这个目录在 Lumibox 里只能看，不能上传、改名和删除。"))}
         </p>
       )}
 

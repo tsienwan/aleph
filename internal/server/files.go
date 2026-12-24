@@ -72,7 +72,8 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 			dir = cfg.Root()
 			l, err = list()
 		}
-	case err == nil && l.Write && cfg.ReadOnly: // 令牌原来是只读的，后来放开了
+	case err == nil && l.Write && cfg.ReadOnly, // 令牌原来是只读的，后来放开了
+		err == nil && !l.Write && !cfg.ReadOnly && dir != "/": // 也可能是后来改成只读的。最外层本来就常常不能写，不为它多问一次
 		cfg = a.relearn(ctx, cfg)
 	}
 	if err != nil {
