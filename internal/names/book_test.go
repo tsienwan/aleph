@@ -181,3 +181,21 @@ func TestParseAs(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// 卷和话的写法，和 Lumibox 的 bookName 用同一组例子。
+func TestUnitName(t *testing.T) {
+	for want, u := range map[string]Unit{
+		"星港漫游":                 {},
+		"星港漫游 Vol.01":          {Vol: One(1)},
+		"星港漫游 Vol.120":         {Vol: One(120)},
+		"星港漫游 Vol.01-03":       {Vol: Span{10, 30, true}},
+		"星港漫游 Ch.001-1200":     {Ch: Span{10, 12000, true}},
+		"星港漫游 Vol.02 Ch.007.5": {Vol: One(2), Ch: Span{75, 75, true}},
+		"星港漫游 Vol.00 Ch.000":   {Vol: One(0), Ch: One(0)},
+		"星港漫游 Vol.02.5 Ch.010": {Vol: Span{25, 25, true}, Ch: One(10)},
+	} {
+		if got := UnitName("星港漫游", u); got != want {
+			t.Errorf("%q，想要 %q", got, want)
+		}
+	}
+}
