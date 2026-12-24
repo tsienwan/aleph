@@ -760,6 +760,7 @@ const en: Record<string, string> = {
   "主创": "Creator",
   "原作": "Original work",
   "作者": "Author",
+  "作画": "Art",
   "编剧": "Writer",
   "人物设定": "Character design",
   "插图": "Illustrations",

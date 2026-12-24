@@ -290,6 +290,7 @@ export interface MetaResult {
   id: string;
   title: string;
   original: string;
+  author: string; // 漫画、小说的作者；影视是空的
   year: string;
   overview: string;
   poster: string;

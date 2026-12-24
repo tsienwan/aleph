@@ -58,6 +58,16 @@ func (f *flights) do(key string, fn func()) <-chan struct{} {
 	return ch
 }
 
+// now 返回正在做的那件事的通道；没有在做时是 nil。
+func (f *flights) now(key string) <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ch := f.m[key]; ch != nil {
+		return ch
+	}
+	return nil
+}
+
 // waitFor 等 ch 关上，最多等 d；ctx 结束也不等了。
 func waitFor(ctx context.Context, ch <-chan struct{}, d time.Duration) {
 	t := time.NewTimer(d)

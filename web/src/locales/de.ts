@@ -704,6 +704,7 @@ const dict: Record<string, string> = {
   "主创": "Urheber",
   "原作": "Vorlage",
   "作者": "Autor",
+  "作画": "Zeichnungen",
   "编剧": "Drehbuch",
   "人物设定": "Figurendesign",
   "插图": "Illustrationen",

@@ -177,7 +177,7 @@ export function MetaSheet({
               </span>
               <span className="meta-text">
                 <strong>{r.title}</strong>
-                {busy === r.id ? <em>{t("正在保存…")}</em> : <small>{[r.original && r.original !== r.title ? r.original : "", r.year].filter(Boolean).join(" · ")}</small>}
+                {busy === r.id ? <em>{t("正在保存…")}</em> : <small>{[r.original && r.original !== r.title ? r.original : "", r.author, r.year].filter(Boolean).join(" · ")}</small>}
                 {r.overview && <span className="meta-over">{r.overview}</span>}
               </span>
             </button>

@@ -75,7 +75,7 @@ func fakeMeta(t *testing.T) *site {
 		w.Write([]byte(`{"results":[{"id":7,"media_type":"movie","title":"电影七","original_title":"Seven","release_date":"2001-02-03","overview":"简介七","poster_path":"/p7.png"},{"id":9,"media_type":"person","name":"某人"}]}`))
 	})
 	srv.HandleFunc("GET /3/movie/7", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("append_to_response") != "credits" {
+		if r.URL.Query().Get("append_to_response") != "credits,translations" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}

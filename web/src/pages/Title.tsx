@@ -28,6 +28,7 @@ const jobName: Record<string, string> = {
   creator: k("主创"),
   original: k("原作"),
   author: k("作者"),
+  art: k("作画"),
   script: k("编剧"),
   character_design: k("人物设定"),
   illustration: k("插图"),

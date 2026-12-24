@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -18,15 +19,13 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/names"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// 联网查封面和简介：从 TMDB（影视，要所有者自己的 API 密钥）、Bangumi（动画、漫画、书，不要密钥）、
-// Open Library（书，不要密钥）搜索，由所有者在详情页上选定一条。选定后 Aleph 按来源和编号重新取一次资料、
-// 下载封面，存在自己的数据目录里；Lumibox 令牌能写时，封面再写一份放在作品旁边（见 saveCoverBeside），
-// 以后换了设备、清了 Aleph 的数据，或者用别的播放器，都不用再联网下载。简介和演职人员只存在 Aleph 里。
-// 浏览器只拿到 Aleph 转发的图片，不直接访问这些网站。
+// 联网查作品资料的几个来源：TMDB（影视，要所有者自己的 API 密钥）、Bangumi（动画、漫画、书，不要密钥）、
+// Open Library（书，不要密钥）。这里只管搜索、按编号取一条，换成同一种样子；存起来、给页面看、以后补全在 metainfo.go，
+// 图片在 metaimage.go。浏览器只拿到 Aleph 转发的图片，不直接访问这些网站。
 
 // 这几个地址在测试里会换成本地的假服务。
 var (
@@ -40,14 +39,16 @@ var (
 )
 
 const (
-	maxMetaJSON    = 2 << 20
+	maxMetaJSON    = 8 << 20 // 播了很多年的剧，全剧的演职人员有好几 MB
 	maxMetaResults = 12
 	metaUA         = "Aleph-media-library/1.0"
 )
 
 var (
 	errMetaNoKey = errors.New("还没有填 TMDB 的 API 密钥")
+	errMetaBig   = errors.New("资料网站的回应太大")
 	tmdbIDRe     = regexp.MustCompile(`^(movie|tv):[0-9]{1,12}$`)
+	countryRe    = regexp.MustCompile(`^[A-Z]{2}$`)
 	bgmIDRe      = regexp.MustCompile(`^[0-9]{1,12}$`)
 	olIDRe       = regexp.MustCompile(`^/works/OL[0-9]{1,12}W$`)
 	olAuthorRe   = regexp.MustCompile(`^/authors/OL[0-9]{1,12}A$`)
@@ -86,21 +87,30 @@ type metaResult struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
 	Original string `json:"original"`
+	Author   string `json:"author"` // 漫画、小说的作者，几位时是第一位；影视是空的
 	Year     string `json:"year"`
 	Overview string `json:"overview"`
 	Poster   string `json:"poster"`
-	poster   string // 原始的图片地址
+	// 下面两样只有 Bangumi 有：是哪一类书（漫画、小说、画集……）或影视（TV、剧场版……），是不是整个系列的条目（单行本不是）。
+	Platform string   `json:"platform,omitempty"`
+	Series   bool     `json:"series,omitempty"`
+	poster   string   // 原始的图片地址
+	authors  []string // 作者的各种写法：作者、作画、原作都算，核对时和哪个对上都行
 	// 下面这些只在选定之后取详细资料时才有。
-	genres  []string
-	rating  float64
-	tagline string
-	people  []metaPerson
+	lang      string // 简介是哪种语言，空的是来源没说
+	genres    []string
+	rating    float64
+	tagline   string
+	minutes   int
+	countries []string
+	people    []metaPerson
+	partial   bool // 演职人员没取全：以前存的不要换掉
 }
 
 // metaPerson 是资料网站上的一位演职人员；photo 是原始的照片地址。
-// ref 是他在人物库里的编号；没有的是漫画、小说的角色。
+// ref 是他在人物库里的编号；没有的是漫画、小说的角色，about 是角色的介绍。
 type metaPerson struct {
-	ref, name, role, job, photo string
+	ref, name, role, job, photo, about string
 }
 
 // 演职人员最多取几位：主创（导演、作者这类）和演员（角色）分开数。
@@ -112,7 +122,7 @@ const (
 // addPerson 加一位演职人员。同一个人担任多个职务时只留第一次，演几个角色时写在一起。
 // 认人按编号：同一部里可能有两位同名的导演；没有编号的才按名字。
 func addPerson(list []metaPerson, p metaPerson) []metaPerson {
-	p.name, p.role = personText(p.name), personText(p.role)
+	p.name, p.role = lineText(p.name, 80), lineText(p.role, 80)
 	if p.name == "" {
 		return list
 	}
@@ -128,15 +138,24 @@ func addPerson(list []metaPerson, p metaPerson) []metaPerson {
 	return append(list, p)
 }
 
-// personText 整理资料网站给的名字、角色名这类短文字：去掉控制字符和会打乱文字方向的字符，最多 80 字。
-func personText(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200d' {
+// bodyText 整理资料网站给的一段文字：去掉控制字符和会打乱文字方向的字符，留着换行，最多 n 字。
+func bodyText(s string, n int) string {
+	return clipText(strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\u200d' || r == '\u200c':
+			return r
+		case r == '\t':
 			return ' '
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+			return -1
 		}
 		return r
-	}, s)
-	return clipText(strings.Join(strings.Fields(s), " "), 80)
+	}, strings.ReplaceAll(s, "\r\n", "\n")), n)
+}
+
+// lineText 整理名字、标题这类只占一行的文字。
+func lineText(s string, n int) string {
+	return clipText(strings.Join(strings.Fields(bodyText(s, 1<<20)), " "), n)
 }
 
 // refOf 拼出人物编号；来源没给编号时是空的。
@@ -159,7 +178,11 @@ func httpsURL(raw string) string {
 	return u.String()
 }
 
-type metaError struct{ msg string }
+// metaError 是资料网站没给出资料；status 是它的状态码，连不上时是 0。
+type metaError struct {
+	msg    string
+	status int
+}
 
 func (e *metaError) Error() string { return e.msg }
 
@@ -183,19 +206,38 @@ func metaGet(ctx context.Context, method, u string, body any, header http.Header
 	}
 	res, err := metaClient.Do(req)
 	if err != nil {
-		return &metaError{"连不上资料网站：" + req.URL.Host}
+		return &metaError{"连不上资料网站：" + req.URL.Host, 0}
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusUnauthorized {
-		return &metaError{"资料网站不认这个 API 密钥"}
+		return &metaError{"资料网站不认这个 API 密钥", res.StatusCode}
 	}
 	if res.StatusCode == http.StatusNotFound {
-		return &metaError{"资料网站上没有这一条"}
+		return &metaError{"资料网站上没有这一条", res.StatusCode}
 	}
 	if res.StatusCode/100 != 2 {
-		return &metaError{fmt.Sprintf("资料网站返回了 %d", res.StatusCode)}
+		return &metaError{fmt.Sprintf("资料网站返回了 %d", res.StatusCode), res.StatusCode}
 	}
-	return json.NewDecoder(io.LimitReader(res.Body, maxMetaJSON)).Decode(out)
+	b, err := io.ReadAll(io.LimitReader(res.Body, maxMetaJSON+1))
+	if err != nil {
+		return &metaError{"连不上资料网站：" + req.URL.Host, 0}
+	}
+	if len(b) > maxMetaJSON {
+		return errMetaBig
+	}
+	if json.Unmarshal(b, out) != nil {
+		return &metaError{"资料网站的回应读不懂", res.StatusCode}
+	}
+	return nil
+}
+
+// metaStatus 是资料网站返回的状态码；不是网站回的错误、或者连不上时是 0。
+func metaStatus(err error) int {
+	var me *metaError
+	if errors.As(err, &me) {
+		return me.status
+	}
+	return 0
 }
 
 // tmdbAuth 把密钥放进请求：v4 的读令牌（很长，eyJ 开头）放在头里，v3 的 API 密钥放在参数里。
@@ -257,11 +299,20 @@ type tmdbItem struct {
 	Genres        []struct {
 		Name string `json:"name"`
 	} `json:"genres"`
-	CreatedBy []tmdbPerson `json:"created_by"`
-	Credits   struct {
-		Cast []tmdbPerson `json:"cast"`
-		Crew []tmdbPerson `json:"crew"`
-	} `json:"credits"`
+	Runtime             int      `json:"runtime"`
+	OriginCountry       []string `json:"origin_country"`
+	ProductionCountries []struct {
+		Code string `json:"iso_3166_1"`
+	} `json:"production_countries"`
+	CreatedBy    []tmdbPerson `json:"created_by"`
+	Credits      *tmdbCredits `json:"credits"`           // 电影的
+	Aggregate    *tmdbCredits `json:"aggregate_credits"` // 剧集整部的；剧集的 credits 只有最新一季的人
+	Translations tmdbTexts    `json:"translations"`
+}
+
+type tmdbCredits struct {
+	Cast []tmdbPerson `json:"cast"`
+	Crew []tmdbPerson `json:"crew"`
 }
 
 type tmdbPerson struct {
@@ -270,6 +321,98 @@ type tmdbPerson struct {
 	Character   string `json:"character"`
 	Job         string `json:"job"`
 	ProfilePath string `json:"profile_path"`
+	Order       int    `json:"order"`
+	// 剧集整部的演职人员把每个角色、每样职务分开写，各有演了几集、做了几集
+	Roles []struct {
+		Character string `json:"character"`
+		Episodes  int    `json:"episode_count"`
+	} `json:"roles"`
+	Jobs []struct {
+		Job      string `json:"job"`
+		Episodes int    `json:"episode_count"`
+	} `json:"jobs"`
+}
+
+// role 是他演的角色；整部剧里演过几个时取集数最多的。
+func (p tmdbPerson) role() string {
+	name, most := p.Character, -1
+	for _, r := range p.Roles {
+		if r.Character != "" && r.Episodes > most {
+			name, most = r.Character, r.Episodes
+		}
+	}
+	return name
+}
+
+// directed 是他导了几集，电影算一集；不是导演时是 0。
+func (p tmdbPerson) directed() (n int) {
+	if p.Job == "Director" {
+		n = 1
+	}
+	for _, j := range p.Jobs {
+		if j.Job == "Director" {
+			n += max(j.Episodes, 1)
+		}
+	}
+	return n
+}
+
+// tmdbTexts 是一部作品、一个人的各种语言的介绍。
+type tmdbTexts struct {
+	List []struct {
+		Lang   string `json:"iso_639_1"`
+		Region string `json:"iso_3166_1"`
+		Data   struct {
+			Overview  string `json:"overview"`
+			Biography string `json:"biography"`
+		} `json:"data"`
+	} `json:"translations"`
+}
+
+// texts 按语言整理：中文分成 zh-CN 和 zh-TW，别的只看语言、不看地区。同一种语言有几份时用先给的。
+func (t tmdbTexts) texts() map[string]string {
+	out := map[string]string{}
+	for _, x := range t.List {
+		s := strings.TrimSpace(x.Data.Overview + x.Data.Biography) // 作品只有前一样，人只有后一样
+		code := strings.ToLower(x.Lang)
+		if code == "zh" {
+			code = "zh-CN"
+			if r := strings.ToUpper(x.Region); r == "TW" || r == "HK" || r == "MO" {
+				code = "zh-TW"
+			}
+		}
+		if s != "" && code != "" && out[code] == "" {
+			out[code] = s
+		}
+	}
+	return out
+}
+
+// textLang 是界面语言对应的文字语言。
+func textLang(lang string) string {
+	if lang == "" || lang == "zh" {
+		return "zh-CN"
+	}
+	return lang
+}
+
+// pickText 挑一种语言的文字：界面语言，没有时简体和繁体互相顶上，再没有用英文，最后有什么用什么。got 是实际用的语言。
+func pickText(texts map[string]string, lang string) (s, got string) {
+	want := textLang(lang)
+	order := []string{want}
+	switch want {
+	case "zh-CN":
+		order = append(order, "zh-TW")
+	case "zh-TW":
+		order = append(order, "zh-CN")
+	}
+	order = append(append(order, "en"), slices.Sorted(maps.Keys(texts))...)
+	for _, l := range order {
+		if texts[l] != "" {
+			return texts[l], l
+		}
+	}
+	return "", ""
 }
 
 func tmdbPhoto(p string) string {
@@ -316,41 +459,139 @@ func tmdbDetail(ctx context.Context, key, id, lang string) (metaResult, error) {
 		return metaResult{}, errMetaNoKey
 	}
 	typ, num, _ := strings.Cut(id, ":")
-	v := url.Values{"language": {tmdbLang(lang)}, "append_to_response": {"credits"}}
-	h := tmdbAuth(key, v)
+	// 演职人员太多、一次读不下来时退一步，最后宁可没有演职人员，也不让整次失败
+	extras := []string{"credits,translations", "translations"}
+	if typ == "tv" {
+		extras = append([]string{"aggregate_credits,translations"}, extras...)
+	}
 	var it tmdbItem
-	if err := metaGet(ctx, "GET", tmdbAPI+"/"+typ+"/"+num+"?"+v.Encode(), nil, h, &it); err != nil {
-		return metaResult{}, err
-	}
-	r := it.result(typ)
-	r.tagline, r.rating = it.Tagline, it.VoteAverage
-	for _, g := range it.Genres {
-		if len(r.genres) < 4 && g.Name != "" {
-			r.genres = append(r.genres, clipText(g.Name, 20))
-		}
-	}
-	crew := 0
-	for _, p := range it.CreatedBy {
-		if crew < maxCrew {
-			r.people, crew = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, job: "creator", photo: tmdbPhoto(p.ProfilePath)}), crew+1
-		}
-	}
-	for _, p := range it.Credits.Crew {
-		if p.Job == "Director" && crew < maxCrew {
-			r.people, crew = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, job: "director", photo: tmdbPhoto(p.ProfilePath)}), crew+1
-		}
-	}
-	for i, p := range it.Credits.Cast {
-		if i >= maxCast {
+	for _, x := range extras {
+		it = tmdbItem{}
+		v := url.Values{"language": {tmdbLang(lang)}, "append_to_response": {x}}
+		h := tmdbAuth(key, v)
+		err := metaGet(ctx, "GET", tmdbAPI+"/"+typ+"/"+num+"?"+v.Encode(), nil, h, &it)
+		if err == nil {
 			break
 		}
-		r.people = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, role: p.Character, photo: tmdbPhoto(p.ProfilePath)})
+		if !errors.Is(err, errMetaBig) || x == "translations" {
+			return metaResult{}, err
+		}
+	}
+	r := it.result(typ)
+	if s, l := pickText(it.Translations.texts(), lang); s != "" {
+		r.Overview, r.lang = s, l
+	}
+	r.tagline, r.rating, r.minutes = it.Tagline, it.VoteAverage, it.Runtime
+	for _, g := range it.Genres {
+		if len(r.genres) < 4 && g.Name != "" {
+			r.genres = append(r.genres, lineText(g.Name, 20))
+		}
+	}
+	codes := it.OriginCountry
+	if len(codes) == 0 {
+		for _, c := range it.ProductionCountries {
+			codes = append(codes, c.Code)
+		}
+	}
+	for _, c := range codes {
+		if len(r.countries) < 3 && countryRe.MatchString(c) && !slices.Contains(r.countries, c) {
+			r.countries = append(r.countries, c)
+		}
+	}
+	for _, p := range it.CreatedBy {
+		if len(r.people) < maxCrew {
+			r.people = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, job: "creator", photo: tmdbPhoto(p.ProfilePath)})
+		}
+	}
+	credits := it.Aggregate
+	if credits == nil {
+		credits = it.Credits
+	}
+	if credits == nil {
+		r.partial = true
+		return r, nil
+	}
+	if typ == "movie" || len(r.people) == 0 { // 剧集先列主创，没有主创才列导演，导得多的在前
+		crew := slices.Clone(credits.Crew)
+		slices.SortStableFunc(crew, func(x, y tmdbPerson) int { return y.directed() - x.directed() })
+		for _, p := range crew {
+			if p.directed() > 0 && len(r.people) < maxCrew {
+				r.people = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, job: "director", photo: tmdbPhoto(p.ProfilePath)})
+			}
+		}
+	}
+	cast := slices.Clone(credits.Cast)
+	slices.SortStableFunc(cast, func(x, y tmdbPerson) int { return x.Order - y.Order })
+	for _, p := range cast[:min(len(cast), maxCast)] {
+		r.people = addPerson(r.people, metaPerson{ref: refOf("tmdb", p.ID), name: p.Name, role: p.role(), photo: tmdbPhoto(p.ProfilePath)})
 	}
 	return r, nil
 }
 
+// tmdbSeason 取一季每集的标题和简介。
+func tmdbSeason(ctx context.Context, key, id string, season int, lang string) ([]store.Episode, error) {
+	if key == "" {
+		return nil, errMetaNoKey
+	}
+	_, num, _ := strings.Cut(id, ":")
+	v := url.Values{"language": {tmdbLang(lang)}}
+	h := tmdbAuth(key, v)
+	var out struct {
+		Episodes []struct {
+			N        int    `json:"episode_number"`
+			Name     string `json:"name"`
+			Overview string `json:"overview"`
+			Date     string `json:"air_date"`
+			Runtime  int    `json:"runtime"`
+		} `json:"episodes"`
+	}
+	if err := metaGet(ctx, "GET", tmdbAPI+"/tv/"+num+"/season/"+strconv.Itoa(season)+"?"+v.Encode(), nil, h, &out); err != nil {
+		return nil, err
+	}
+	list := []store.Episode{}
+	for _, e := range out.Episodes {
+		list = append(list, episodeInfo(season, float64(e.N), 0, e.Name, e.Overview, e.Date, e.Runtime))
+	}
+	return list, nil
+}
+
+// blankTitleRe 认出“第 7 集”“Episode 7”这种等于没有的标题。
+var blankTitleRe = regexp.MustCompile(`(?i)^(?:第\s*\d+\s*[集話话回]|(?:episode|épisode|episodio|folge|ep\.?|エピソード|에피소드)\s*\d+|\d+\s*화|제\s*\d+\s*화|#?\d{1,3})$`)
+
+// maxEpisodeAbout 是每集的简介最多多少字。
+const maxEpisodeAbout = 300
+
+// episodeInfo 整理一集的资料。集数不是整数的（12.5 集这种）对不上文件，返回的 E 是 0。
+func episodeInfo(season int, ep, total float64, title, about, date string, minutes int) store.Episode {
+	e := store.Episode{S: season, Title: lineText(title, 120), About: bodyText(about, maxEpisodeAbout), Date: dayText(date), Minutes: minutes}
+	if ep == math.Trunc(ep) && ep > 0 {
+		e.E = int(ep)
+	}
+	if total == math.Trunc(total) && total > 0 && total != ep {
+		e.N = int(total)
+	}
+	if blankTitleRe.MatchString(e.Title) {
+		e.Title = ""
+	}
+	if e.Minutes < 0 || e.Minutes > 24*60 {
+		e.Minutes = 0
+	}
+	return e
+}
+
+var airDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// dayText 只认“2021-05-02”这样的日期，别的当作没有。
+func dayText(s string) string {
+	if s = strings.TrimSpace(s); !airDateRe.MatchString(s) || strings.HasPrefix(s, "0000") {
+		return ""
+	}
+	return s
+}
+
 type bgmSubject struct {
 	ID      int64  `json:"id"`
+	Type    int    `json:"type"`
 	Name    string `json:"name"`
 	NameCN  string `json:"name_cn"`
 	Summary string `json:"summary"`
@@ -365,7 +606,50 @@ type bgmSubject struct {
 	Tags []struct {
 		Name string `json:"name"`
 	} `json:"tags"`
-	MetaTags []string `json:"meta_tags"` // Bangumi 官方的分类（科幻、冒险这类）；tags 是用户打的标签，常有人名
+	MetaTags []string   `json:"meta_tags"` // Bangumi 官方的分类（科幻、冒险这类）；tags 是用户打的标签，常有人名
+	Platform string     `json:"platform"`
+	Series   bool       `json:"series"`
+	Infobox  bgmInfobox `json:"infobox"`
+}
+
+// bgmInfobox 是条目旁边那张表：每一行的值是一段文字，或者几段（[{"v":"…"}]）。写法不认识的那一行跳过。
+type bgmInfobox []struct {
+	Key   string          `json:"key"`
+	Value json.RawMessage `json:"value"`
+}
+
+func (b bgmInfobox) get(key string) (out []string) {
+	for _, row := range b {
+		if row.Key != key {
+			continue
+		}
+		var one string
+		var many []struct {
+			V string `json:"v"`
+		}
+		if json.Unmarshal(row.Value, &one) == nil {
+			out = append(out, one)
+		} else if json.Unmarshal(row.Value, &many) == nil {
+			for _, x := range many {
+				out = append(out, x.V)
+			}
+		}
+	}
+	return out
+}
+
+// authors 是书的作者的各种写法，第一个最要紧：漫画的作画和原作分开写时，作画在前。
+func (b bgmInfobox) authors() (out []string) {
+	for _, key := range []string{"作者", "作画", "原作"} {
+		for _, v := range b.get(key) {
+			for _, one := range strings.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune("、/／&＆×,，;；\n", r) }) {
+				if one = names.Author(lineText(one, 80)); one != "" && !slices.Contains(out, one) && len(out) < 6 {
+					out = append(out, one)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // bgmImages 是 Bangumi 人物和角色的照片；grid 是裁好的小方形头像。
@@ -383,7 +667,7 @@ func (i bgmImages) best() string {
 
 // bgmJobs 把 Bangumi 的职务换成代号，按显示的先后排；不在这里的职务不显示。
 var bgmJobs = []struct{ relation, job string }{
-	{"导演", "director"}, {"原作", "original"}, {"作者", "author"}, {"系列构成", "script"}, {"脚本", "script"},
+	{"导演", "director"}, {"原作", "original"}, {"作者", "author"}, {"作画", "art"}, {"系列构成", "script"}, {"脚本", "script"},
 	{"人物设定", "character_design"}, {"插图", "illustration"}, {"音乐", "music"},
 }
 
@@ -397,6 +681,12 @@ func (s bgmSubject) result(lang string) metaResult {
 		img = s.Images.Common
 	}
 	r.poster = httpsURL(img)
+	r.Platform, r.Series = lineText(s.Platform, 40), s.Series
+	if s.Type == 1 {
+		if r.authors = s.Infobox.authors(); len(r.authors) > 0 {
+			r.Author = r.authors[0]
+		}
+	}
 	return r
 }
 
@@ -433,22 +723,20 @@ func bgmDetail(ctx context.Context, id, lang string) (metaResult, error) {
 		Images   bgmImages `json:"images"`
 	}
 	if metaGet(ctx, "GET", bgmAPI+"/v0/subjects/"+id+"/persons", nil, nil, &persons) == nil {
-		crew := 0
 		for _, j := range bgmJobs {
 			for _, p := range persons {
-				if p.Relation == j.relation && crew < maxCrew {
-					before := len(r.people)
+				if p.Relation == j.relation && len(r.people) < maxCrew {
 					r.people = addPerson(r.people, metaPerson{ref: refOf("bangumi", p.ID), name: p.Name, job: j.job, photo: p.Images.best()})
-					if len(r.people) > before {
-						crew++
-					}
 				}
 			}
 		}
+	} else {
+		r.partial = true
 	}
 	var chars []struct {
 		Name     string    `json:"name"`
 		Relation string    `json:"relation"`
+		Summary  string    `json:"summary"`
 		Images   bgmImages `json:"images"`
 		Actors   []struct {
 			ID     int64     `json:"id"`
@@ -467,14 +755,67 @@ func bgmDetail(ctx context.Context, id, lang string) (metaResult, error) {
 					// 有配音或演员时显示演员本人和他演的角色，和影视一样
 					r.people = addPerson(r.people, metaPerson{ref: refOf("bangumi", c.Actors[0].ID), name: c.Actors[0].Name, role: c.Name, photo: c.Actors[0].Images.best()})
 				} else {
-					r.people = addPerson(r.people, metaPerson{name: c.Name, job: "character", photo: c.Images.best()})
+					r.people = addPerson(r.people, metaPerson{name: c.Name, job: "character", photo: c.Images.best(), about: bodyText(c.Summary, 1000)})
 				}
 				cast++
 			}
 		}
+	} else {
+		r.partial = true
 	}
 	r.genres = bgmGenres(s, r.people)
 	return r, nil
+}
+
+const bgmPage = 200 // Bangumi 的章节一页最多给几条
+
+// bgmEpisodes 取一个条目的本篇每集的标题和简介，算作第 season 季。want 是文件夹里有的集：
+// 超过一页的长篇再取一页，取有的集最多的那一页。
+func bgmEpisodes(ctx context.Context, id string, season int, want []int, lang string) ([]store.Episode, error) {
+	list := []store.Episode{}
+	page := func(offset int) (total int, err error) {
+		var out struct {
+			Total int `json:"total"`
+			Data  []struct {
+				Ep      float64 `json:"ep"`
+				Sort    float64 `json:"sort"`
+				Name    string  `json:"name"`
+				NameCN  string  `json:"name_cn"`
+				Desc    string  `json:"desc"`
+				Date    string  `json:"airdate"`
+				Seconds int     `json:"duration_seconds"`
+			} `json:"data"`
+		}
+		v := url.Values{"subject_id": {id}, "type": {"0"}, "limit": {strconv.Itoa(bgmPage)}, "offset": {strconv.Itoa(offset)}}
+		if err := metaGet(ctx, "GET", bgmAPI+"/v0/episodes?"+v.Encode(), nil, nil, &out); err != nil {
+			return 0, err
+		}
+		for _, e := range out.Data {
+			title := e.Name
+			if e.NameCN != "" && strings.HasPrefix(textLang(lang), "zh") {
+				title = e.NameCN
+			}
+			list = append(list, episodeInfo(season, e.Ep, e.Sort, title, e.Desc, e.Date, (e.Seconds+30)/60))
+		}
+		return out.Total, nil
+	}
+	total, err := page(0)
+	if err != nil || total <= bgmPage {
+		return list, err
+	}
+	count := map[int]int{}
+	best := 0
+	for _, e := range want {
+		if n := (e - 1) / bgmPage; n > 0 && n*bgmPage < total {
+			if count[n]++; best == 0 || count[n] > count[best] {
+				best = n
+			}
+		}
+	}
+	if best > 0 {
+		_, err = page(best * bgmPage)
+	}
+	return list, err
 }
 
 // bgmGenres 优先用官方分类；没有时才用用户标签，去掉人名、年份和作品名本身。
@@ -517,8 +858,13 @@ func (d olDoc) result() metaResult {
 	if d.Year > 0 {
 		r.Year = strconv.Itoa(d.Year)
 	}
-	if len(d.Authors) > 0 {
-		r.Original = strings.Join(d.Authors[:min(len(d.Authors), 3)], "、")
+	for _, au := range d.Authors {
+		if au = names.Author(lineText(au, 80)); au != "" && len(r.authors) < 6 {
+			r.authors = append(r.authors, au)
+		}
+	}
+	if len(r.authors) > 0 {
+		r.Author = r.authors[0]
 	}
 	if d.Cover > 0 {
 		r.poster = olCovers + "/b/id/" + strconv.FormatInt(d.Cover, 10) + "-L.jpg"
@@ -576,7 +922,7 @@ func olDetail(ctx context.Context, id string) (metaResult, error) {
 	}
 	for _, s := range w.Subjects {
 		if len(r.genres) < 4 && s != "" && len(s) <= 40 {
-			r.genres = append(r.genres, s)
+			r.genres = append(r.genres, lineText(s, 40))
 		}
 	}
 	// 作者的名字和照片在另一个接口里，最多取三位；取不到就算了。
@@ -589,6 +935,7 @@ func olDetail(ctx context.Context, id string) (metaResult, error) {
 			Photos []int64 `json:"photos"`
 		}
 		if metaGet(ctx, "GET", olAPI+au.Author.Key+".json", nil, nil, &a) != nil {
+			r.partial = true
 			continue
 		}
 		p := metaPerson{ref: "openlibrary:" + path.Base(au.Author.Key), name: a.Name, job: "author"}
@@ -599,6 +946,10 @@ func olDetail(ctx context.Context, id string) (metaResult, error) {
 			}
 		}
 		r.people = addPerson(r.people, p)
+		if one := names.Author(lineText(a.Name, 80)); one != "" {
+			r.authors = append(r.authors, one)
+			r.Author = r.authors[0]
+		}
 	}
 	return r, nil
 }
@@ -685,184 +1036,6 @@ func (a *lb) metaPoster(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Write(b)
-}
-
-// metaApply 用选定的一条资料：按来源和编号重新取一次（不信浏览器交来的标题和图片地址），下载封面，存起来。
-func (a *lb) metaApply(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Kind   string `json:"kind"`
-		Dir    string `json:"dir"`
-		Name   string `json:"name"`
-		Source string `json:"source"`
-		ID     string `json:"id"`
-		Lang   string `json:"lang"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	dir := libDir(a.o.Store.Lumibox().Libraries, in.Kind, in.Dir)
-	okID := map[string]*regexp.Regexp{"tmdb": tmdbIDRe, "bangumi": bgmIDRe, "openlibrary": olIDRe}[in.Source]
-	if dir == "" || !validName(in.Name) || okID == nil || !okID.MatchString(in.ID) || !slices.Contains(metaSources(in.Kind, true), in.Source) {
-		writeErr(w, http.StatusBadRequest, "bad_request", "选的这一条不对。")
-		return
-	}
-	if a.o.Infos == nil {
-		writeErr(w, http.StatusInternalServerError, "save_failed", "没有地方保存资料。")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
-	c := lumibox.New(a.o.Store.Lumibox().URL, a.o.Store.Lumibox().Token)
-	target, err := a.find(ctx, c, dir, in.Name)
-	if err != nil {
-		a.notFoundOrFail(w, err)
-		return
-	}
-	var d metaResult
-	switch in.Source {
-	case "tmdb":
-		d, err = tmdbDetail(ctx, a.o.Store.Get().Meta.TMDBKey, in.ID, in.Lang)
-	case "bangumi":
-		d, err = bgmDetail(ctx, in.ID, in.Lang)
-	case "openlibrary":
-		d, err = olDetail(ctx, in.ID)
-	}
-	if err != nil {
-		metaFail(w, err)
-		return
-	}
-	info := store.Info{Kind: in.Kind, Dir: dir, Name: in.Name, Source: in.Source, SourceID: in.ID,
-		Title: clipText(d.Title, 200), Year: d.Year, Overview: clipText(d.Overview, maxDescRunes), Cover: d.poster, Updated: time.Now().UnixMilli(),
-		Genres: d.genres, Tagline: clipText(d.tagline, 200)}
-	if d.rating > 0 && d.rating <= 10 {
-		info.Rating = math.Round(d.rating*10) / 10
-	}
-	defer a.o.Infos.Fetching()()
-	people := []store.Person{}
-	for _, p := range d.people {
-		c := store.Credit{Ref: p.ref, Role: p.role, Job: p.job}
-		if p.ref == "" {
-			c.Name, c.Photo = p.name, p.photo
-		} else {
-			people = append(people, store.Person{Ref: p.ref, Name: p.name, Photo: p.photo})
-		}
-		info.People = append(info.People, c)
-	}
-	var img []byte
-	ctype := ""
-	if d.poster != "" {
-		waitFor(ctx, a.pics.want(d.poster, maxMetaImage, true), imageTry)
-		if img, _ = a.o.Infos.ReadImage(store.ImageFile(d.poster)); img != nil {
-			ctype = imageType(img)
-		}
-	}
-	if err := a.o.Infos.Put(info, people...); err != nil {
-		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
-		return
-	}
-	a.pics.prefetch(info) // 照片在后台取，不让人等
-	out := map[string]any{"ok": true, "title": info.Title, "has_cover": info.Cover != ""}
-	if len(img) > 0 {
-		saved, skipped := a.saveCoverBeside(ctx, c, in.Kind, dir, target, img, ctype)
-		out["saved"], out["skipped"] = saved, skipped
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// posterSuffix 是写回 Lumibox 的封面在文件名后面加的后缀：电影.mkv 的封面叫 电影-poster.jpg。
-const posterSuffix = "-poster"
-
-var imageExtOf = map[string]string{"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "image/bmp": "bmp"}
-
-// coverBeside 决定写回 Lumibox 的封面放在哪个目录、叫什么名字。用的是 Jellyfin、Kodi、Plex 都认的名字，Aleph 自己也认：
-// 视频文件夹（一部剧、一部带花絮的电影）放在文件夹里面，叫 poster.jpg，和里面的视频在一起；
-// 漫画和小说的文件夹放在文件夹旁边，叫 文件夹名-poster.jpg，免得被当成漫画的一页；
-// 单个文件放在它旁边，叫 文件名（去掉扩展名）-poster.jpg。
-func coverBeside(kind, dir string, target lumibox.Entry, ctype string) (into, name string) {
-	ext := imageExtOf[ctype]
-	if ext == "" {
-		return "", ""
-	}
-	if target.IsDir && kind == "video" {
-		return path.Join(dir, target.Name), "poster." + ext
-	}
-	stem := target.Name
-	if !target.IsDir {
-		stem, _ = splitExt(target.Name)
-	}
-	return dir, stem + posterSuffix + "." + ext
-}
-
-// saveCoverBeside 把选定的封面写一份到 Lumibox 里作品旁边。只新建、不覆盖：那里已经有封面图时（不管是你自己放的，
-// 还是以前写进去的）就不写，Aleph 照样优先用自己存的这一张。返回写进去的文件（相对库目录），或者没写的原因（代码，界面上翻译）。
-// 写不进去不影响这次选定的资料。
-func (a *lb) saveCoverBeside(ctx context.Context, c *lumibox.Client, kind, dir string, target lumibox.Entry, img []byte, ctype string) (saved, skipped string) {
-	const (
-		failed      = "failed"      // 读写 Lumibox 时出错
-		readOnly    = "read_only"   // 令牌只读，或者这个目录不能写
-		exists      = "exists"      // 那里已经有封面图
-		unsupported = "unsupported" // 图片格式不认识，或者名字太长
-	)
-	into, name := coverBeside(kind, dir, target, ctype)
-	if name == "" {
-		return "", unsupported
-	}
-	if len(name) > 255 {
-		return "", unsupported
-	}
-	if err := a.acquire(ctx); err != nil {
-		return "", failed
-	}
-	l, err := c.Dir(ctx, into)
-	a.release()
-	if err != nil {
-		return "", failed
-	}
-	if !l.Write {
-		return "", readOnly
-	}
-	stem, _ := splitExt(name)
-	for _, e := range l.Items {
-		s, x := splitExt(e.Name)
-		if e.IsDir || !imageExt[x] {
-			continue
-		}
-		// 视频文件夹里已经有 cover、poster、folder 这类封面图；或者旁边已经有这一项自己的封面图
-		if (target.IsDir && kind == "video" && slices.ContainsFunc(coverStems, func(cs string) bool { return strings.EqualFold(cs, s) })) ||
-			s == stem || s == strings.TrimSuffix(stem, posterSuffix) {
-			return "", exists
-		}
-	}
-	if err := a.acquire(ctx); err != nil {
-		return "", failed
-	}
-	err = c.Upload(ctx, into, name, bytes.NewReader(img), int64(len(img)))
-	a.release()
-	if err != nil {
-		return "", failed
-	}
-	a.cache.reset()
-	rel := name
-	if into != dir {
-		rel = path.Join(target.Name, name)
-	}
-	return rel, ""
-}
-
-// metaClear 不用联网查来的资料了，回到 Lumibox 里的封面和简介。
-func (a *lb) metaClear(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	kind, name := q.Get("kind"), q.Get("name")
-	dir := libDir(a.o.Store.Lumibox().Libraries, kind, q.Get("dir"))
-	if dir == "" || !validName(name) || a.o.Infos == nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", "没有这一项。")
-		return
-	}
-	if err := a.o.Infos.Delete(kind, dir, name); err != nil {
-		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // metaSettings 返回联网查资料的设置；密钥本身永远不返回。
