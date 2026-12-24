@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"log"
 	"maps"
 	"net/http"
 	"strings"
@@ -197,14 +196,17 @@ func (s *resources) look(ctx context.Context, q string, agent bool) ([]resourceV
 // download 让 Lumibox 离线下载搜到的一条。
 func (s *resources) download(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Dst string `json:"dst"`
+		Dst  string  `json:"dst"`
+		Save *saveAs `json:"save"` // 要存成什么；没有就原样存
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c := s.a.client(w)
-	if c == nil {
-		return
+	var c *lumibox.Client
+	if !s.demo() {
+		if c = s.a.client(w); c == nil {
+			return
+		}
 	}
 	dst := cleanDir(in.Dst)
 	if dst == "" {
@@ -218,14 +220,23 @@ func (s *resources) download(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	magnet, torrent, err := f.fetch(ctx)
-	if err != nil {
+	p := parcel{title: f.Title, deal: deal{dst: dst}}
+	if in.Save != nil {
+		if p.deal, ok = s.a.agree(ctx, w, c, *in.Save, f.Title, f.Cats, dst); !ok {
+			return
+		}
+	}
+	if s.demo() {
+		demoHand(w, p)
+		return
+	}
+	if err := f.fetch(ctx, &p); err != nil {
 		indexerFail(w, err)
 		return
 	}
-	ids, err := s.hand(ctx, c, f, magnet, torrent, dst)
+	ids, err := s.a.hand(ctx, c, p)
 	if err != nil {
-		fail(w, err)
+		handFail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": ids})
@@ -236,27 +247,12 @@ func (s *resources) valid(f found, now time.Time) bool {
 	return !now.After(f.exp) && f.from == s.a.o.Store.Get().Indexer
 }
 
-func (f found) fetch(ctx context.Context) (magnet string, torrent []byte, err error) {
-	return indexer.New(f.from.URL, f.from.Key, f.from.Kind).Fetch(ctx, f.Link)
-}
-
-// hand 把一条交给 Lumibox 下到 dst，记下它叫什么、是不是 Agent 交的。
-func (s *resources) hand(ctx context.Context, c *lumibox.Client, f found, magnet string, torrent []byte, dst string) ([]int64, error) {
-	ids, err := submit(ctx, c, magnet, torrent, f.Title, dst)
-	if err == nil && s.a.news != nil {
-		if err := s.a.news.NameTasks(ids, clip(f.Title, 300), f.agent); err != nil {
-			log.Printf("记下载任务的名字：%v", err)
-		}
-	}
-	return ids, err
-}
-
-func submit(ctx context.Context, c *lumibox.Client, magnet string, torrent []byte, title, dst string) ([]int64, error) {
+// fetch 取回磁力链或者种子文件，放进 p。
+func (f found) fetch(ctx context.Context, p *parcel) error {
+	magnet, torrent, err := indexer.New(f.from.URL, f.from.Key, f.from.Kind).Fetch(ctx, f.Link)
 	if magnet != "" {
-		return c.Offline(ctx, []string{magnet}, dst)
+		p.links = []string{magnet}
 	}
-	// 名字只用来显示，去掉路径分隔符
-	name := strings.NewReplacer("/", "_", "\\", "_").Replace(clip(title, 120)) + ".torrent"
-	id, err := c.OfflineTorrent(ctx, torrent, name, dst)
-	return []int64{id}, err
+	p.torrent = torrent
+	return err
 }

@@ -372,19 +372,45 @@ func (c *Client) Search(ctx context.Context, q, scope string) (SearchResult, err
 	return r, c.getJSON(ctx, "/api/v1/fs/search", url.Values{"q": {q}, "scope": {scope}}, &r)
 }
 
+// Place 是离线下载的东西存成什么名字，见 Lumibox 的 docs/api.md。作品的文件夹写在目标目录里，这里只管它下面的。
+type Place struct {
+	Kind      string `json:"kind"` // movie | series | comic | novel | item
+	Name      string `json:"name"` // 电影是“片名 (年份)”，剧是片名，书是不带作者的书名，item 是想叫的名字
+	Author    string `json:"author,omitempty"`
+	Keep      bool   `json:"keep,omitempty"` // 只放进文件夹，里面的名字都不动
+	Season    *int   `json:"season,omitempty"`
+	SeasonTo  *int   `json:"season_to,omitempty"`
+	Episode   *int   `json:"episode,omitempty"`
+	EpisodeTo *int   `json:"episode_to,omitempty"`
+	Label     string `json:"label,omitempty"` // 清晰度，和已有的撞名时加在后面
+}
+
 // Offline 让 Lumibox 把这些链接离线下载到 dst（用 Lumibox 的默认下载工具），返回任务编号。
-func (c *Client) Offline(ctx context.Context, urls []string, dst string) ([]int64, error) {
+// place 是 nil 时原样存；有时一次只能交一个链接，Lumibox 也要支持（见 TokenInfo.OfflinePlace）。
+func (c *Client) Offline(ctx context.Context, urls []string, dst string, place *Place) ([]int64, error) {
 	var out struct {
 		Tasks []int64 `json:"tasks"`
 	}
-	err := c.postJSON(ctx, "/api/v1/fs/offline", map[string]any{"urls": urls, "dst": dst}, &out)
+	in := map[string]any{"urls": urls, "dst": dst}
+	if place != nil {
+		in["place"] = place
+	}
+	err := c.postJSON(ctx, "/api/v1/fs/offline", in, &out)
 	return out.Tasks, err
 }
 
-// OfflineTorrent 把一个种子文件交给 Lumibox 离线下载到 dst，返回任务编号。
-func (c *Client) OfflineTorrent(ctx context.Context, torrent []byte, name, dst string) (int64, error) {
+// OfflineTorrent 把一个种子文件交给 Lumibox 离线下载到 dst，返回任务编号。place 同 Offline。
+func (c *Client) OfflineTorrent(ctx context.Context, torrent []byte, name, dst string, place *Place) (int64, error) {
 	h := http.Header{"Content-Type": {"application/x-bittorrent"}}
-	res, err := c.do(ctx, httpClient, http.MethodPut, "/api/v1/fs/offline/torrent", url.Values{"dst": {dst}, "name": {name}}, h, bytes.NewReader(torrent), int64(len(torrent)))
+	q := url.Values{"dst": {dst}, "name": {name}}
+	if place != nil {
+		b, err := json.Marshal(place)
+		if err != nil {
+			return 0, err
+		}
+		q.Set("place", string(b))
+	}
+	res, err := c.do(ctx, httpClient, http.MethodPut, "/api/v1/fs/offline/torrent", q, h, bytes.NewReader(torrent), int64(len(torrent)))
 	if err != nil {
 		return 0, err
 	}
@@ -406,6 +432,9 @@ type Task struct {
 	Title      string `json:"title"`
 	DoneBytes  int64  `json:"done_bytes"`
 	TotalBytes int64  `json:"total_bytes"`
+	DoneItems  int64  `json:"done_items"`  // 存进网盘的有几个
+	TotalItems int64  `json:"total_items"` // 一共几个；还没下完时是 0
+	Kept       int64  `json:"kept"`        // 结束了还占着多少字节的磁盘
 	Speed      int64  `json:"speed"`
 	Error      string `json:"error"`
 	CreatedAt  int64  `json:"created_at"`

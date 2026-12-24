@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"maps"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -60,11 +61,12 @@ type Rename struct {
 
 // Plan 是一个交给 Lumibox 的下载要存成什么。Dst 是选的目录，Folder 是在它里面建的那一层，不建的时候是空的。
 type Plan struct {
-	Created int64  `json:"created"` // Lumibox 说这个任务什么时候建的：编号会重用，要两样都对得上
+	Created int64  `json:"created"` // Lumibox 说这个任务什么时候建的：编号会重用，要两样都对得上。0 是刚交出去、还没问到
 	Dst     string `json:"dst"`
 	Folder  string `json:"folder"`
 	Kind    string `json:"kind"`
 	Title   string `json:"title"`
+	Author  string `json:"author,omitempty"` // 漫画、小说的作者
 	Year    int    `json:"year,omitempty"`
 	Season  *int   `json:"season,omitempty"` // 没有季是 nil，和第 0 季分得开
 	Episode *int   `json:"episode,omitempty"`
@@ -73,7 +75,8 @@ type Plan struct {
 	Lang    string `json:"lang,omitempty"`
 	Agent   bool   `json:"agent,omitempty"`
 	Tries   int    `json:"tries,omitempty"`
-	Done    bool   `json:"done,omitempty"` // 下完以后要做的都做了，或者不用做了
+	Done    bool   `json:"done,omitempty"`  // 下完以后要做的都做了，或者不用做了
+	Ready   bool   `json:"ready,omitempty"` // 下好了，文件夹里认得出是哪一集、哪一卷
 }
 
 // Path 是这个下载存到哪个文件夹。
@@ -111,7 +114,27 @@ func (n *News) SetPlan(task int64, p Plan) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.s.Plans[strconv.FormatInt(task, 10)] = p
-	keepNewest(n.s.Plans, func(a, b Plan) int { return cmp.Compare(a.Created, b.Created) })
+	at := func(p Plan) int64 { // 还没问到什么时候建的，是刚交出去的
+		if p.Created == 0 {
+			return math.MaxInt64
+		}
+		return p.Created
+	}
+	keepNewest(n.s.Plans, func(a, b Plan) int { return cmp.Compare(at(a), at(b)) })
+	return n.save()
+}
+
+// DropPlan 去掉一个下载计划：新来的任务用了以前的编号，或者这个任务删掉了。
+func (n *News) DropPlan(tasks ...int64) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	was := len(n.s.Plans)
+	for _, id := range tasks {
+		delete(n.s.Plans, strconv.FormatInt(id, 10))
+	}
+	if len(n.s.Plans) == was {
+		return nil
+	}
 	return n.save()
 }
 

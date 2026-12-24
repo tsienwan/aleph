@@ -8,13 +8,11 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/http/httptrace"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -176,19 +174,16 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 		}
 		return "没有存成：" + why(err), false
 	}
-	magnet, torrent, err := f.fetch(ctx)
-	if err != nil { // 坏掉的种子很常见，换一条就是
+	p := parcel{title: f.Title, agent: true, deal: deal{dst: dst}}
+	if err := f.fetch(ctx, &p); err != nil { // 坏掉的种子很常见，换一条就是
 		return "没有存成：" + why(err), true
 	}
 	// 取种子可能要好一会儿，这期间可能关掉了、换了密钥、断开了资源搜索或者拿掉了这个目录
 	if !c.still() || !s.rs.valid(f, time.Now()) || !slices.Contains(s.st.AgentRes().Dirs, dst) {
 		return "设置刚刚改过，没有存。", true
 	}
-	var told atomic.Bool // 整个请求都发给 Lumibox 了
-	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(i httptrace.WroteRequestInfo) { told.Store(i.Err == nil) }})
-	if _, err := s.rs.hand(ctx, cl, f, magnet, torrent, dst); err != nil {
-		var e *lumibox.Error
-		if done = told.Load() && !errors.As(err, &e); done { // 当成没交过的话，同一条会反复下，也绕过了上限
+	if _, err := s.rs.a.hand(ctx, cl, p); err != nil {
+		if done = errors.Is(err, errSilent); done { // 当成没交过的话，同一条会反复下，也绕过了上限
 			return "Lumibox 没有回话，不知道收下了没有。算作交过了，别再存这一条；请用户到 Aleph 的“下载任务”里看看。", false
 		}
 		return "没有存成：" + why(err), false

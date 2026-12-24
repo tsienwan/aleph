@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -12,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/store"
 )
 
 // 搜索和离线下载。搜索用 Lumibox 自己的索引，只在令牌限定的目录里找；
@@ -113,13 +113,16 @@ func (a *lb) offline(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		URLs []string `json:"urls"`
 		Dst  string   `json:"dst"`
+		Save *saveAs  `json:"save"` // 要存成什么，只有一个链接时才行；没有就原样存
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c := a.client(w)
-	if c == nil {
-		return
+	var c *lumibox.Client
+	if !a.demo() {
+		if c = a.client(w); c == nil {
+			return
+		}
 	}
 	dst := cleanDir(in.Dst)
 	if dst == "" {
@@ -137,21 +140,27 @@ func (a *lb) offline(w http.ResponseWriter, r *http.Request) {
 		}
 		links = append(links, u)
 	}
-	if len(links) == 0 || len(links) > maxLinks {
+	if len(links) == 0 || len(links) > maxLinks || in.Save != nil && len(links) > 1 {
 		writeErr(w, http.StatusBadRequest, "bad_link_count", "一次添加 1 到 20 个链接。")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	ids, err := c.Offline(ctx, links, dst)
-	if err != nil {
-		fail(w, err)
+	p := parcel{links: links, deal: deal{dst: dst}}
+	if in.Save != nil {
+		ok := false
+		if p.deal, ok = a.agree(ctx, w, c, *in.Save, linkName(links[0]), nil, dst); !ok {
+			return
+		}
+	}
+	if a.demo() {
+		demoHand(w, p)
 		return
 	}
-	if a.news != nil {
-		if err := a.news.NameTasks(ids, "", false); err != nil {
-			log.Printf("记下载任务的名字：%v", err)
-		}
+	ids, err := a.hand(ctx, c, p)
+	if err != nil {
+		handFail(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": ids})
 }
@@ -159,6 +168,10 @@ func (a *lb) offline(w http.ResponseWriter, r *http.Request) {
 // downloads 列出离线下载任务（只看离线下载，Lumibox 的其他后台任务不在这里显示），最新的在前。
 func (a *lb) downloads(w http.ResponseWriter, r *http.Request) {
 	cfg := a.o.Store.Lumibox()
+	if a.demo() {
+		writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "tasks": a.demoTasks(time.Now())})
+		return
+	}
 	if cfg.URL == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"state": "disconnected", "tasks": []lumibox.Task{}})
 		return
@@ -170,15 +183,15 @@ func (a *lb) downloads(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	type row struct {
-		lumibox.Task
-		Agent bool `json:"agent,omitempty"` // 是 Agent 加的
+	out := []taskRow{}
+	plans := map[string]store.Plan{}
+	if a.news != nil {
+		plans = a.news.Plans()
 	}
-	out := []row{}
 	for _, t := range ts {
 		if t.Kind == "offline" {
 			t.Title = a.taskTitle(t)
-			out = append(out, row{t, a.byAgent(t)})
+			out = append(out, taskRow{t, a.byAgent(t), a.savedOf(t, plans)})
 		}
 	}
 	if len(out) > 100 {

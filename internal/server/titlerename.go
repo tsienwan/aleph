@@ -469,7 +469,7 @@ func (a *lb) incoming(ctx context.Context, c *lumibox.Client, full string) bool 
 	}
 	return slices.ContainsFunc(ts, func(t lumibox.Task) bool {
 		p, ok := plans[fmt.Sprint(t.ID)]
-		return ok && p.Created == t.CreatedAt && taskAlive(t)
+		return ok && (p.Created == t.CreatedAt || p.Created == 0) && taskAlive(t)
 	})
 }
 

@@ -144,3 +144,49 @@ func (s *resources) demoSearch(w http.ResponseWriter, q string) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "tidy": tidy, "items": out})
 }
+
+// demoHome 是演示里提交时的文件夹；“换新渡口”那条故意变了，用来看“文件夹刚刚变了”。
+func demoHome(t names.Target, save saveAs, sh shelfView) home {
+	if t.Title == "换新渡口" {
+		return home{folder: "换新渡口", joined: true}
+	}
+	return homeFor(t, save.Source, save.ID, sh)
+}
+
+// demoHand 假装交给了 Lumibox；“沉默信使”那条是没有等到回话。
+func demoHand(w http.ResponseWriter, p parcel) {
+	if strings.Contains(p.title, "沉默信使") {
+		handFail(w, errSilent)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": []int64{101}})
+}
+
+// demoTasks 是演示的下载任务，每种样子都有。
+func (a *lb) demoTasks(now time.Time) []taskRow {
+	at := func(minutes int) int64 { return now.Add(-time.Duration(minutes) * time.Minute).Unix() }
+	const gb = int64(1) << 30
+	at0 := func(kind names.Kind, dst, folder string, open bool) *savedAt {
+		s := &savedAt{Kind: string(kind), Dst: dst, Folder: folder}
+		if open {
+			s.Work = &workRef{mediaOf(kind), dst, folder}
+		}
+		return s
+	}
+	list := []taskRow{
+		{Task: lumibox.Task{ID: 112, State: "waiting", Title: "雾港来信 (2021)", CreatedAt: at(1)}, Saved: at0(names.Movie, "/影视", "雾港来信 (2021)", false)},
+		{Task: lumibox.Task{ID: 111, State: "running", Title: "群星渡口 (2023) S01E07", DoneBytes: gb, TotalBytes: 2 * gb, Speed: 8 << 20, CreatedAt: at(6)}, Saved: at0(names.Series, "/影视", "群星渡口 (2023)", false)},
+		{Task: lumibox.Task{ID: 110, State: "running", Title: "离线地图工具 v2.3 x64", DoneBytes: 90 << 20, TotalBytes: 300 << 20, Speed: 2 << 20, CreatedAt: at(9)}, Agent: true, Saved: at0(names.Other, "/软件", "", false)},
+		// 下完了，有几个没存进网盘：先占着磁盘，等着重试或者不要了
+		{Task: lumibox.Task{ID: 109, State: "failed", Title: "群星渡口 (2023) S02", DoneItems: 10, TotalItems: 12, DoneBytes: 48 * gb, TotalBytes: 48 * gb, Kept: 8 * gb, Error: "2 个文件没有存进去：目标存储空间不足", CreatedAt: at(180), FinishedAt: at(60)}, Saved: at0(names.Series, "/影视", "群星渡口 (2023)", true)},
+		{Task: lumibox.Task{ID: 108, State: "failed", Title: "极地回声 (2020)", TotalBytes: 4 * gb, Error: "很久没有进度，已停止", CreatedAt: at(600), FinishedAt: at(300)}, Saved: at0(names.Movie, "/影视", "极地回声 (2020)", false)},
+		{Task: lumibox.Task{ID: 107, State: "succeeded", Title: "星港漫游 (林某) Vol.03", DoneItems: 1, TotalItems: 1, DoneBytes: 180 << 20, TotalBytes: 180 << 20, CreatedAt: at(1500), FinishedAt: at(1490)}, Saved: at0(names.Comic, "/漫画", "星港漫游 (林某)", true)},
+		{Task: lumibox.Task{ID: 106, State: "succeeded", Title: "长夜行 (某某)", DoneItems: 1, TotalItems: 1, DoneBytes: 3 << 20, TotalBytes: 3 << 20, CreatedAt: at(1600), FinishedAt: at(1599)}, Agent: true, Saved: at0(names.Novel, "/小说", "长夜行 (某某)", true)},
+		{Task: lumibox.Task{ID: 105, State: "canceled", Title: "夏夜 (1998)", DoneBytes: gb, TotalBytes: 9 * gb, CreatedAt: at(3000), FinishedAt: at(2900)}, Saved: at0(names.Movie, "/影视", "夏夜 (1998)", false)},
+		{Task: lumibox.Task{ID: 104, State: "succeeded", Title: "sample-archive.zip", DoneItems: 1, TotalItems: 1, DoneBytes: 40 << 20, TotalBytes: 40 << 20, CreatedAt: at(4000), FinishedAt: at(3990)}}, // 以前加的，不知道存到了哪里
+	}
+	for i := range list {
+		list[i].Kind = "offline"
+	}
+	return list
+}

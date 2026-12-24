@@ -242,7 +242,9 @@ func settingsView(l store.Lumibox) map[string]any {
 }
 
 func (a *lb) getSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, settingsView(a.o.Store.Lumibox()))
+	l := a.o.Store.Lumibox()
+	l.Libraries = a.libraries()
+	writeJSON(w, http.StatusOK, settingsView(l))
 }
 
 // connect 保存地址和令牌。保存前先用它们访问一次 Lumibox，不对就不保存。
@@ -348,7 +350,7 @@ func (a *lb) setLibraries(w http.ResponseWriter, r *http.Request) {
 // dirs 列出一个目录下的子目录，给“选择目录”用。
 func (a *lb) dirs(w http.ResponseWriter, r *http.Request) {
 	cfg := a.o.Store.Lumibox()
-	if cfg.URL == "" {
+	if cfg.URL == "" && !a.demo() {
 		writeErr(w, http.StatusConflict, "not_connected", "还没有连接 Lumibox。")
 		return
 	}
@@ -357,7 +359,7 @@ func (a *lb) dirs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
 		return
 	}
-	items, err := a.list(r.Context(), lumibox.New(cfg.URL, cfg.Token), dir)
+	items, err := a.entries(r.Context(), lumibox.New(cfg.URL, cfg.Token), dir)
 	if err != nil {
 		fail(w, err)
 		return

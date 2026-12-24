@@ -151,6 +151,31 @@ func (t Target) File() string {
 	return ""
 }
 
+// Name 是说起这一次下载时叫它什么：“群星渡口 (2023) S01E07”“星港漫游 (林某) Vol.03”。
+// 什么都没定下来的（按“其他”存、只归到一个文件夹的）返回空字符串，照资源名显示。
+func (t Target) Name() string {
+	folder := t.Folder()
+	switch {
+	case folder == "" || t.Loose:
+		return ""
+	case t.Kind.Book():
+		return folder + t.unit().write()
+	case t.Kind != Series || t.Season == nil:
+		return folder
+	}
+	s := fmt.Sprintf("%s S%02d", folder, *t.Season)
+	switch {
+	case t.SeasonTo != nil && *t.SeasonTo > *t.Season:
+		return s + fmt.Sprintf("-S%02d", *t.SeasonTo)
+	case t.Episode == nil:
+		return s
+	}
+	if s += fmt.Sprintf("E%02d", *t.Episode); t.EpisodeTo != nil && *t.EpisodeTo > *t.Episode {
+		s += fmt.Sprintf("-E%02d", *t.EpisodeTo)
+	}
+	return s
+}
+
 // 没有逐个改名的文件怎么办，由界面配上说明（Target.Rest）。
 const (
 	RestNone   = ""       // 名字都定了

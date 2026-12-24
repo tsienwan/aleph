@@ -381,3 +381,27 @@ func BenchmarkSearch(b *testing.B) {
 		}
 	}
 }
+
+func TestTargetName(t *testing.T) {
+	for _, c := range []struct {
+		t    Target
+		want string
+	}{
+		{Target{Kind: Movie, Title: "雾港来信", Year: 2021}, "雾港来信 (2021)"},
+		{Target{Kind: Series, Title: "群星渡口", Year: 2023, Season: new(1), Episode: new(7)}, "群星渡口 (2023) S01E07"},
+		{Target{Kind: Series, Title: "群星渡口", Season: new(1), Episode: new(7), EpisodeTo: new(8)}, "群星渡口 S01E07-E08"},
+		{Target{Kind: Series, Title: "群星渡口", Year: 2023, Season: new(2)}, "群星渡口 (2023) S02"},
+		{Target{Kind: Series, Title: "群星渡口", Year: 2023, Season: new(1), SeasonTo: new(3)}, "群星渡口 (2023) S01-S03"},
+		{Target{Kind: Series, Title: "群星渡口", Year: 2023}, "群星渡口 (2023)"},
+		{Target{Kind: Series, Title: "群星夜话", Loose: true}, ""},
+		{Target{Kind: Comic, Title: "星港漫游", Author: "林某", Season: new(3)}, "星港漫游 (林某) Vol.03"},
+		{Target{Kind: Comic, Title: "星港漫游", Author: "林某", Season: new(1), SeasonTo: new(12)}, "星港漫游 (林某) Vol.01-12"},
+		{Target{Kind: Comic, Title: "星港漫游", Episode: new(7), Point: 5}, "星港漫游 Ch.007.5"},
+		{Target{Kind: Novel, Title: "长夜行", Author: "某某"}, "长夜行 (某某)"},
+		{Target{Kind: Other, Title: "离线地图"}, ""},
+	} {
+		if got := c.t.Name(); got != c.want {
+			t.Errorf("%+v：%q，应该是 %q", c.t, got, c.want)
+		}
+	}
+}
