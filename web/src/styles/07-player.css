@@ -595,65 +595,56 @@
   }
 }
 
-/* 播放设置：片头片尾一行一个，字幕时间左右两个按钮 */
+/* 播放、阅读、朗读设置里的行。片头片尾：两个按钮放不下时一起换到下一行，靠右 */
 .skip-row {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  min-height: 56px;
+  gap: 8px 12px;
 }
 
-.skip-row + .skip-row {
-  border-top: 1px solid var(--line);
+.skip-row .row-text {
+  flex: 1 1 auto;
 }
 
-.skip-name {
-  display: grid;
-  flex: 1 1 96px;
-  min-width: 0;
+.skip-acts {
+  margin-left: auto;
 }
 
-.skip-name strong {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.skip-name small {
-  color: var(--dim);
+.skip-acts .btn {
+  padding: 0 13px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
-.skip-row .btn,
-.stepper .btn {
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 18px;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
+/* 一格一格调的：中间写现在的值，宽度固定，换了值两边的按钮不挪 */
 .stepper {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
 .stepper .icon-btn {
-  background: var(--chip);
+  width: 36px;
+  height: 36px;
+}
+
+.stepper .icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .stepper output {
-  min-width: 92px;
+  width: 88px;
   text-align: center;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 
-.stepper .btn {
-  margin-left: 8px;
+/* “复原”没用上时也占着地方 */
+.stepper .step-none {
+  visibility: hidden;
 }
 
 /* 键盘快捷键一览 */
@@ -684,7 +675,9 @@
   margin: 0;
 }
 
-.keys kbd {
+.keys kbd,
+kbd.key {
+  flex: none;
   min-width: 28px;
   padding: 0 8px;
   border: 1px solid var(--line-2);

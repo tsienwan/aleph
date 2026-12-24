@@ -418,6 +418,15 @@
   transform: translateX(20px);
 }
 
+/* 现在用不上的一行：和点不了的按钮一样淡 */
+.set-row-off {
+  opacity: 0.5;
+}
+
+.set-row-off .set-switch {
+  cursor: default;
+}
+
 /* 分组里的分段选择：等宽的一条 */
 .set-group .segments {
   display: flex;
@@ -839,11 +848,6 @@
   background: var(--text);
   color: var(--bg);
 }
-/* 选集弹层：最多占屏幕的七成，列表在里面滚 */
-.parts-sheet .sheet-body {
-  max-height: min(70vh, 640px);
-}
-
 /* 设置页：没连接时顶上的状态行；连接方式里“推荐”的小标签 */
 .set-state .set-st {
   flex: none;

@@ -86,6 +86,30 @@
   grid-template-columns: 1fr;
 }
 
+/* 弹窗里照设置页那样分组成行：组名和说明的间距照旧，第一组贴着标题。整行能点的，指着时比那一组再亮（深）一点 */
+.sheet-set > :first-child {
+  margin-top: 0;
+}
+
+.sheet-set :is(.set-foot, .row-text span) {
+  text-wrap: pretty; /* 不在最后一行孤零零剩一两个字 */
+}
+
+.pop-sheet .set-row-btn:active {
+  background: var(--chip);
+}
+
+@media (hover: hover) {
+  .pop-sheet .set-row-btn:not(:disabled):hover {
+    background: var(--chip);
+  }
+}
+
+.pop-sheet .set-val {
+  max-width: 60%;
+  text-align: right;
+}
+
 .pop-sheet .set-actions .btn,
 .pop-sheet .sheet-actions .btn {
   min-height: 40px;

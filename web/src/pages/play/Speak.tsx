@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pause, Play, Settings2, SkipBack, SkipForward, X } from "lucide-react";
+import { PickRow } from "../../components/PickMenu";
 import { Sheet, toast } from "../../components/Sheet";
-import { Segments } from "../../components/ui";
 import { t } from "../../i18n";
-import { SLEEPS, rateText } from "../../playback";
+import { rateText } from "../../playback";
 import { usePlayer } from "../../player";
 import { SPEEDS, canSpeak, loadSpeed, savedVoice, saveSpeed, saveVoice, sentences, useVoices } from "../../speech";
+import { langName } from "../../subs";
 import { mark, paraEl, rangeOf, reveal } from "./find";
+import { SleepRow } from "./parts";
 
 interface Spot {
   n: number; // 第几块
@@ -246,35 +248,30 @@ export function SpeakBar({ sp }: { sp: Speaker }) {
 
 function SpeakSheet({ sp, onClose }: { sp: Speaker; onClose: () => void }) {
   const voices = useVoices(sp.lang);
-  const [picked, setPicked] = useState(sp.stopAt ? "" : "0");
-  const left = sp.stopAt ? Math.max(1, Math.ceil((sp.stopAt - Date.now()) / 60000)) : 0;
-  const cur = voices.some((v) => v.voiceURI === sp.voice) ? sp.voice : "";
+  const cur = voices.find((v) => v.voiceURI === sp.voice);
   return (
     <Sheet title={t("朗读设置")} onClose={onClose}>
-      <div className="reader-field">
-        <h4>{t("快慢")}</h4>
-        <Segments<string> value={String(sp.speed)} options={SPEEDS.map((n) => ({ key: String(n), label: rateText(n) }))} onChange={(v) => sp.setSpeed(Number(v))} />
-      </div>
-      <div className="reader-field">
-        <h4>{t("定时停止")}</h4>
-        <Segments<string>
-          value={sp.stopAt ? picked : "0"}
-          options={[{ key: "0", label: t("不停") }, ...SLEEPS.map((n) => ({ key: String(n), label: t("{n} 分钟", { n }) }))]}
-          onChange={(v) => {
-            setPicked(v);
-            sp.setStopAt(Number(v) ? Date.now() + Number(v) * 60000 : 0);
-          }}
-        />
-        {left > 0 && <p className="form-hint">{t("还有 {n} 分钟，到时候读完那一句就停。", { n: left })}</p>}
-      </div>
-      <div className="reader-field">
-        <h4>{t("声音")}</h4>
-        {voices.length === 0 ? (
-          <p className="form-hint">{t("这台设备没有列出能读这本书的声音，会用系统默认的。")}</p>
-        ) : (
-          <Segments<string> value={cur} options={[{ key: "", label: t("系统默认") }, ...voices.map((v) => ({ key: v.voiceURI, label: voiceName(v) }))]} onChange={sp.setVoice} />
-        )}
-        <p className="form-hint">{t("声音是这台设备自带的，书里的文字不会发给别人。手机锁屏以后会停，读的时候屏幕会一直亮着。")}</p>
+      <div className="sheet-set">
+        <div className="set-group">
+          {voices.length ? (
+            <PickRow<string>
+              title={t("声音")}
+              value={cur?.voiceURI ?? ""}
+              options={[{ key: "", label: t("系统默认") }, ...voices.map((v) => ({ key: v.voiceURI, label: voiceName(v), group: accent(v.lang) }))]}
+              onPick={sp.setVoice}
+            />
+          ) : (
+            <div className="set-row">
+              <span className="row-text">
+                <strong>{t("声音")}</strong>
+                <span>{t("这台设备没有列出能读这本书的声音，会用系统默认的。")}</span>
+              </span>
+            </div>
+          )}
+          <PickRow<string> title={t("快慢")} value={String(sp.speed)} now={rateText(sp.speed)} options={SPEEDS.map((n) => ({ key: String(n), label: rateText(n) }))} onPick={(v) => sp.setSpeed(Number(v))} />
+          <SleepRow value={sp.stopAt ? { at: sp.stopAt } : null} hint={t("到时候读完那一句再停")} onPick={(v) => sp.setStopAt(v && v !== "end" ? v.at : 0)} />
+        </div>
+        <p className="set-foot">{t("声音是这台设备自带的，书里的文字不会发给别人。手机锁屏以后会停，读的时候屏幕会一直亮着。")}</p>
       </div>
     </Sheet>
   );
@@ -289,3 +286,6 @@ function voiceName(v: SpeechSynthesisVoice): string {
     .trim();
   return s || v.name;
 }
+
+// accent 是声音按什么分组：语言和地区的名字（“中文（中国）”）。安卓上写成 zh_CN，微软的方言声音后面还多一截，都只看前面两段。
+const accent = (lang: string) => langName(lang.split(/[-_]/).slice(0, 2).join("-"), document.documentElement.lang);

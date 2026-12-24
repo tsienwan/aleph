@@ -93,6 +93,15 @@
   background: var(--chip);
 }
 
+/* 选项分组时的组名 */
+.lang-group {
+  padding: 12px var(--row-pad) 4px;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
 .lang-name {
   display: grid;
   gap: 2px;

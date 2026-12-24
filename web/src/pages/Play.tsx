@@ -1,52 +1,22 @@
 import { BookCopy, Bookmark, ChevronLeft, Headphones, List as ListIcon, Search, Settings2 } from "lucide-react";
-import type { Bookmark as BookmarkData } from "../components/Reader";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useGet } from "../api";
 import type { ItemData, MediaKind } from "../api";
-import { BookmarksSheet, PrefsSheet, SheetHead, TocSheet, useReadPrefs, useSheet } from "../components/Reader";
+import { useReadPrefs } from "../components/Reader";
 import { provideScene } from "../companion/scene";
 import { t } from "../i18n";
 import { saveProgress } from "../player";
 import { ComicView, PdfView } from "./play/Comic";
-import { EpisodeList } from "./play/Episodes";
 import { FindSheet } from "./play/FindSheet";
 import { NovelView } from "./play/Novel";
+import { BookmarksSheet, PartsSheet, PrefsSheet, TocSheet, useBookmarks } from "./play/ReadSheets";
+import type { Bookmark as BookmarkData } from "./play/ReadSheets";
 import { Watch } from "./play/Watch";
 import { Notice } from "./play/parts";
 import type { ReaderCtl } from "./play/parts";
 
 const readers = { comic: ComicView, novel: NovelView };
-
-// PartsSheet 是阅读页右上角的按钮打开的选集：和详情页的剧集列表一个样子，打开时滚到正在看的那一话。
-function PartsSheet({
-  title,
-  parts,
-  current,
-  savedIndex,
-  onPick,
-  onClose,
-}: {
-  title: string;
-  parts: ItemData["parts"];
-  current: string;
-  savedIndex: number;
-  onPick: (id: string) => void;
-  onClose: () => void;
-}) {
-  const ref = useSheet();
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("[aria-current='true']")?.scrollIntoView({ block: "center" });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <dialog ref={ref} className="sheet reader-sheet parts-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <div className="sheet-body">
-        <SheetHead title={t("选集")} sub={title} onClose={onClose} />
-        <EpisodeList parts={parts} current={current} savedIndex={savedIndex} onPick={onPick} nowLabel={t("正在看")} />
-      </div>
-    </dialog>
-  );
-}
 
 // Play 是播放和阅读的页面：占满整个屏幕，上面一条细的标题栏。地址里可以带 part，指定从哪一集（一话、一章）开始。
 export default function Play() {
@@ -62,6 +32,7 @@ export default function Play() {
   const [prefs, setPrefs] = useReadPrefs();
   const [sheet, setSheet] = useState<"prefs" | "bookmarks" | "toc" | "parts" | "find" | null>(null);
   const [findText, setFindText] = useState("");
+  const marks = useBookmarks(kind === "comic" || kind === "novel" ? base : null);
   const ctl = useRef<ReaderCtl | null>(null);
 
   const parts = data?.parts ?? [];
@@ -185,12 +156,14 @@ export default function Play() {
       {sheet === "bookmarks" && (kind === "comic" || kind === "novel") && (
         <BookmarksSheet
           kind={kind}
-          dir={dir}
-          name={name}
           part={part}
           parts={parts}
-          here={() => ctl.current?.here() ?? null}
+          marks={marks}
           chapterAt={kind === "novel" && !isPdf ? (pos) => ctl.current?.chapterAt?.(pos) ?? null : undefined}
+          onAdd={() => {
+            const here = ctl.current?.here();
+            if (here) marks.add({ kind, dir, name, part, ...here });
+          }}
           onJump={toBookmark}
           onClose={() => setSheet(null)}
         />

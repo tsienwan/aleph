@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { Keyboard, Minus, Plus } from "lucide-react";
+import { ChevronRight, Undo2, X } from "lucide-react";
 import { Sheet, toast } from "../../components/Sheet";
-import { Segments, useMedia } from "../../components/ui";
+import { useMedia } from "../../components/ui";
 import { clock } from "../../gestures";
 import { k, t } from "../../i18n";
-import { MAX_INTRO, MAX_OUTRO, MAX_SHIFT, SLEEPS } from "../../playback";
+import { MAX_INTRO, MAX_OUTRO, MAX_SHIFT } from "../../playback";
 import { usePlayer } from "../../player";
 import type { Tweak } from "../../api";
+import { Label } from "../settings/parts";
+import { SleepRow, StepRow, Stepper } from "./parts";
 
 // useClock 跟着视频报告放到哪了（整秒）。
 function useClock(video: HTMLVideoElement): number {
@@ -22,24 +24,26 @@ function useClock(video: HTMLVideoElement): number {
 // SkipRow 是片头或片尾的一行：现在设的是多少，一个按钮用正在放的位置，设过的可以清掉。
 function SkipRow({ name, value, at, ok, onSet }: { name: string; value: string; at: number; ok: boolean; onSet: (on: boolean) => void }) {
   return (
-    <div className="skip-row">
-      <span className="skip-name">
+    <div className="set-row skip-row">
+      <span className="row-text">
         <strong>{name}</strong>
-        <small>{value || t("没有设")}</small>
+        <span>{value || t("没有设")}</span>
       </span>
-      {value && (
-        <button type="button" className="btn btn-soft" onClick={() => onSet(false)}>
-          {t("清掉")}
+      <span className="stepper skip-acts">
+        {value && (
+          <button type="button" className="icon-btn" onClick={() => onSet(false)} aria-label={t("清掉")} title={t("清掉")}>
+            <X size={17} strokeWidth={2} aria-hidden />
+          </button>
+        )}
+        <button type="button" className="btn btn-soft" disabled={!ok} onClick={() => onSet(true)}>
+          {t("用现在的位置 {at}", { at: clock(at) })}
         </button>
-      )}
-      <button type="button" className="btn btn-soft" disabled={!ok} onClick={() => onSet(true)}>
-        {t("用现在的位置 {at}", { at: clock(at) })}
-      </button>
+      </span>
     </div>
   );
 }
 
-// PlaySheet 是播放页的“播放设置”：定时停止、片头片尾、字幕大小和时间。
+// PlaySheet 是播放页的“播放设置”：定时停止、片头片尾、字幕大小和时间。倍速和选字幕在播放条上，这里不再放一份。
 export function PlaySheet({ multi, onKeys, onClose }: { multi: boolean; onKeys: () => void; onClose: () => void }) {
   const { video, sleep, setSleep, sub, cue, setCue, tweak, setTweak } = usePlayer();
   const at = useClock(video);
@@ -47,73 +51,61 @@ export function PlaySheet({ multi, onKeys, onClose }: { multi: boolean; onKeys: 
   const dur = video.duration || 0;
   const save = (p: Partial<Tweak>) => setTweak({ ...tweak, ...p }).catch((e: Error) => toast.error(e.message));
   const shift = (d: number) => save({ sub: Math.min(MAX_SHIFT, Math.max(-MAX_SHIFT, Math.round((tweak.sub + d) * 10) / 10)) });
-  const [picked, setPicked] = useState(() => (sleep === "end" ? "end" : sleep ? "" : "off")); // 定时停止刚选了哪个；倒计时走着的时候不高亮哪一个
-  const left = sleep && sleep !== "end" ? Math.max(1, Math.ceil((sleep.at - Date.now()) / 60000)) : 0;
   return (
     <Sheet title={t("播放设置")} onClose={onClose}>
-      <div className="reader-field">
-        <h4>{t("定时停止")}</h4>
-        <Segments<string>
-          value={sleep === "end" ? "end" : sleep ? picked : "off"}
-          options={[
-            { key: "off", label: t("不停") },
-            ...(multi ? [{ key: "end", label: t("放完这一集") }] : []),
-            ...SLEEPS.map((n) => ({ key: String(n), label: t("{n} 分钟", { n }) })),
-          ]}
-          onChange={(v) => {
-            setPicked(v);
-            setSleep(v === "off" ? null : v === "end" ? "end" : { at: Date.now() + Number(v) * 60000 });
-          }}
-        />
-        {left > 0 && <p className="form-hint">{t("还有 {n} 分钟停下，停之前声音会慢慢变小。", { n: left })}</p>}
-      </div>
-      {multi && (
-        <div className="reader-field">
-          <h4>{t("跳过片头片尾")}</h4>
-          <SkipRow name={t("片头")} value={tweak.intro ? t("跳过开头 {n}", { n: clock(tweak.intro) }) : ""} at={at} ok={at >= 1 && at <= MAX_INTRO} onSet={(on) => save({ intro: on ? at : 0 })} />
-          <SkipRow
-            name={t("片尾")}
-            value={tweak.outro ? t("跳过最后 {n}", { n: clock(tweak.outro) }) : ""}
-            at={at}
-            ok={dur > 0 && dur - at >= 1 && dur - at <= MAX_OUTRO && at > dur / 2}
-            onSet={(on) => save({ outro: on ? Math.round(dur - at) : 0 })}
-          />
-          <p className="form-hint">{t("一部剧设一次就行：放到片头刚结束、片尾刚开始的地方，点“用现在的位置”。以后每一集开头自动跳过，到了片尾就放下一集。")}</p>
+      <div className="sheet-set">
+        <div className="set-group">
+          <SleepRow value={sleep} end={multi} hint={t("停之前声音会慢慢变小")} onPick={setSleep} />
+          {/* 只有接着鼠标键盘的才显示 */}
+          {mouse && (
+            <button type="button" className="set-row set-row-btn" onClick={onKeys}>
+              <span className="row-text">
+                <strong>{t("键盘快捷键")}</strong>
+              </span>
+              <kbd className="key">?</kbd>
+              <ChevronRight size={18} className="set-chev" aria-hidden />
+            </button>
+          )}
         </div>
-      )}
-      {sub && (
-        <>
-          <div className="reader-field">
-            <h4>{t("字幕大小")}</h4>
-            <Segments<string> value={String(cue)} options={[t("小"), t("标准"), t("大"), t("特大")].map((label, i) => ({ key: String(i), label }))} onChange={(v) => setCue(Number(v))} />
-          </div>
-          <div className="reader-field">
-            <h4>{t("字幕时间")}</h4>
-            <div className="stepper">
-              <button type="button" className="icon-btn" onClick={() => shift(-0.5)} aria-label={t("字幕早半秒")} title={t("字幕早半秒")}>
-                <Minus size={20} strokeWidth={2} aria-hidden />
-              </button>
-              <output>{tweak.sub === 0 ? t("不挪") : tweak.sub > 0 ? t("晚 {n} 秒", { n: tweak.sub }) : t("早 {n} 秒", { n: -tweak.sub })}</output>
-              <button type="button" className="icon-btn" onClick={() => shift(0.5)} aria-label={t("字幕晚半秒")} title={t("字幕晚半秒")}>
-                <Plus size={20} strokeWidth={2} aria-hidden />
-              </button>
-              {tweak.sub !== 0 && (
-                <button type="button" className="btn btn-soft" onClick={() => save({ sub: 0 })}>
-                  {t("复原")}
-                </button>
-              )}
+        {multi && (
+          <>
+            <Label>{t("跳过片头片尾")}</Label>
+            <div className="set-group">
+              <SkipRow name={t("片头")} value={tweak.intro ? t("跳过开头 {n}", { n: clock(tweak.intro) }) : ""} at={at} ok={at >= 1 && at <= MAX_INTRO} onSet={(on) => save({ intro: on ? at : 0 })} />
+              <SkipRow
+                name={t("片尾")}
+                value={tweak.outro ? t("跳过最后 {n}", { n: clock(tweak.outro) }) : ""}
+                at={at}
+                ok={dur > 0 && dur - at >= 1 && dur - at <= MAX_OUTRO && at > dur / 2}
+                onSet={(on) => save({ outro: on ? Math.round(dur - at) : 0 })}
+              />
             </div>
-            <p className="form-hint">{t("字幕比声音早出来就往晚挪，晚出来就往早挪。这部剧的每一集都用。")}</p>
-          </div>
-        </>
-      )}
-      {mouse && (
-        <div className="reader-field">
-          <button type="button" className="btn btn-soft" onClick={onKeys}>
-            <Keyboard size={17} strokeWidth={1.8} aria-hidden /> {t("键盘快捷键")}
-          </button>
-        </div>
-      )}
+            <p className="set-foot">{t("一部剧设一次就行：放到片头刚结束、片尾刚开始的地方，点“用现在的位置”。以后每一集开头自动跳过，到了片尾就放下一集。")}</p>
+          </>
+        )}
+        {sub && (
+          <>
+            <Label>{t("字幕")}</Label>
+            <div className="set-group">
+              <Stepper title={t("大小")} values={[t("小"), t("标准"), t("大"), t("特大")]} at={cue} onStep={setCue} />
+              <StepRow
+                title={t("时间")}
+                less={t("字幕早半秒")}
+                more={t("字幕晚半秒")}
+                now={tweak.sub === 0 ? t("不挪") : tweak.sub > 0 ? t("晚 {n} 秒", { n: tweak.sub }) : t("早 {n} 秒", { n: -tweak.sub })}
+                canLess={tweak.sub > -MAX_SHIFT}
+                canMore={tweak.sub < MAX_SHIFT}
+                onStep={(d) => shift(d / 2)}
+              >
+                <button type="button" className={tweak.sub ? "icon-btn" : "icon-btn step-none"} onClick={() => save({ sub: 0 })} aria-label={t("复原")} title={t("复原")}>
+                  <Undo2 size={17} strokeWidth={2} aria-hidden />
+                </button>
+              </StepRow>
+            </div>
+            <p className="set-foot">{t("字幕比声音早出来就往晚挪，晚出来就往早挪。这部剧的每一集都用。")}</p>
+          </>
+        )}
+      </div>
     </Sheet>
   );
 }

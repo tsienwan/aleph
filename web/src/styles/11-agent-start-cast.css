@@ -323,6 +323,12 @@
   cursor: default;
 }
 
+/* 键盘焦点画在行的里面：外面那圈会被分组的圆角裁掉，只剩一条线 */
+:is(.set-row-btn, .set-row-link):focus-visible {
+  outline-offset: -3px;
+  border-radius: 16px;
+}
+
 .set-row-form {
   gap: 10px;
 }

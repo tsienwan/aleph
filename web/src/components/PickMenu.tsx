@@ -1,5 +1,5 @@
-import { Check } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, ChevronsUpDown } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { haptic } from "../haptics";
 import { SheetHead } from "./Reader";
@@ -7,7 +7,14 @@ import { giveBack, popAt, POPS, walk } from "./menu";
 
 // PickMenu 是一个按钮，点开从几项里选一项。
 // 列表是一个模态 dialog（焦点、Esc、点外面关闭都由浏览器管）：手机上从底部升起，电脑上贴着按钮弹出来。
-export function PickMenu<K extends string>({ title, className, label, disabled, value, options, onPick, children }: { title: string; className: string; label?: string; disabled?: boolean; value: K; options: { key: K; label: string; sub?: string }[]; onPick: (v: K) => void; children: ReactNode }) {
+export interface PickOption<K extends string> {
+  key: K;
+  label: string;
+  sub?: string;
+  group?: string; // 选项多时分成几组：同一组的挨着放，第一项上面写组名
+}
+
+export function PickMenu<K extends string>({ title, className, label, disabled, value, options, onPick, children }: { title: string; className: string; label?: string; disabled?: boolean; value: K; options: PickOption<K>[]; onPick: (v: K) => void; children: ReactNode }) {
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -56,28 +63,44 @@ export function PickMenu<K extends string>({ title, className, label, disabled, 
       <dialog ref={pop} className="lang-pop" aria-label={title} onClose={() => (setOpen(false), btn.current && giveBack(btn.current, keys.current))} onClick={(e) => e.target === pop.current && pop.current?.close()}>
         <SheetHead title={title} onClose={() => pop.current?.close()} />
         <div className="lang-list" role="menu" aria-label={title} onKeyDown={onKey}>
-          {options.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              role="menuitemradio"
-              aria-checked={value === o.key}
-              className="menu-item"
-              onClick={() => {
-                onPick(o.key);
-                haptic("tap");
-                pop.current?.close();
-              }}
-            >
-              <span className="lang-name">
-                {o.label}
-                {o.sub && <small>{o.sub}</small>}
-              </span>
-              {value === o.key && <Check size={18} aria-hidden />}
-            </button>
+          {options.map((o, i) => (
+            <Fragment key={o.key}>
+              {o.group && o.group !== options[i - 1]?.group && <span className="lang-group">{o.group}</span>}
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={value === o.key}
+                className="menu-item"
+                onClick={() => {
+                  onPick(o.key);
+                  haptic("tap");
+                  pop.current?.close();
+                }}
+              >
+                <span className="lang-name">
+                  {o.label}
+                  {o.sub && <small>{o.sub}</small>}
+                </span>
+                {value === o.key && <Check size={18} aria-hidden />}
+              </button>
+            </Fragment>
           ))}
         </div>
       </dialog>
     </>
+  );
+}
+
+// PickRow 是分组里的一行：左边名字和说明，右边现在选的，整行点开再选。now 不给就写选中那一项的名字。
+export function PickRow<K extends string>({ title, hint, now, disabled, value, options, onPick }: { title: string; hint?: string; now?: string; disabled?: boolean; value: K; options: PickOption<K>[]; onPick: (v: K) => void }) {
+  return (
+    <PickMenu title={title} className="set-row set-row-btn" disabled={disabled} value={value} options={options} onPick={onPick}>
+      <span className="row-text">
+        <strong>{title}</strong>
+        {hint && <span>{hint}</span>}
+      </span>
+      <span className="set-val">{now ?? options.find((o) => o.key === value)?.label}</span>
+      <ChevronsUpDown size={16} className="set-chev" aria-hidden />
+    </PickMenu>
   );
 }

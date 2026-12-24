@@ -415,59 +415,27 @@ a.hero {
   overflow-wrap: anywhere;
 }
 
-/* 阅读设置和书签 */
-.reader-sheet .sheet-body {
-  overflow-y: auto;
-}
-
-/* 每一组设置之间拉开，组名不贴着上一组的按钮；说明文字贴着自己那组 */
-.reader-field {
-  margin-top: 20px;
-}
-
-.reader-field .form-hint {
-  margin-top: 8px;
-}
-
-.reader-sheet .sheet-body > .form-hint:last-child {
-  margin-top: 24px;
-}
-
-.reader-field h4 {
-  margin: 0 0 10px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--dim);
-}
-
+/* 书签：一条一行，点文字跳过去，右边删掉。名字最多两行，页码和时间在它下面，不会被长名字挤没 */
 .bookmarks {
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--line);
 }
 
-.bookmarks li {
-  display: flex;
-  align-items: center;
+.bookmarks .set-row {
   gap: 4px;
-  border-bottom: 1px solid var(--line);
+  padding: 0 6px 0 0;
 }
 
 .bookmark {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  display: grid;
   gap: 2px;
-  padding: 10px 4px;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
+  align-self: stretch;
+  align-content: center;
+  padding: 10px 4px 10px 14px;
   text-align: left;
-  cursor: pointer;
 }
 
 .bookmark:disabled {
@@ -475,26 +443,26 @@ a.hero {
   opacity: 0.55;
 }
 
-.bookmark strong {
-  max-width: 100%;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.bookmark-note {
+.bookmark strong,
+.bookmark > span {
   display: -webkit-box;
+  overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--dim);
   overflow-wrap: anywhere;
 }
 
-.bookmark-when {
-  font-size: 12px;
+.bookmark strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
+}
+
+.bookmark small,
+.bookmark > span {
   color: var(--dim);
+  font-size: 13px;
+  line-height: 19px;
 }
 
 /* 小说目录：一章一行，正在读的那一章加粗、有底色 */

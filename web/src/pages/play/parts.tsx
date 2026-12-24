@@ -1,8 +1,11 @@
-import { LoaderCircle, TriangleAlert } from "lucide-react";
+import { LoaderCircle, Minus, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { MutableRefObject } from "react";
-import type { Here, ReadPrefs } from "../../components/Reader";
+import type { MutableRefObject, ReactNode } from "react";
+import { PickRow } from "../../components/PickMenu";
+import type { ReadPrefs } from "../../components/Reader";
 import { t } from "../../i18n";
+import { SLEEPS } from "../../playback";
+import type { Sleep } from "../../playback";
 import { langName, subLang } from "../../subs";
 import type { SubInfo } from "../../subs";
 import type { Hit } from "./find";
@@ -14,6 +17,13 @@ export interface ViewProps {
   onNext: (() => void) | null; // 有下一集、下一话时才有
   prefs: ReadPrefs;
   ctl: MutableRefObject<ReaderCtl | null>; // 页面通过它问现在读到哪、跳到书签的位置
+}
+
+// Here 是现在读到的位置，存书签用。
+export interface Here {
+  pos: number;
+  total: number;
+  note: string;
 }
 
 export interface ReaderCtl {
@@ -46,6 +56,51 @@ function subName(s: SubInfo): string {
   }
   const known = subLang(s.label, document.documentElement.lang);
   return known || (s.label ? `${s.label} · ${s.format.toUpperCase()}` : t("字幕 · {format}", { format: s.format.toUpperCase() }));
+}
+
+// StepRow 是分组里一格一格调的一行：左边名字，右边减、现在的值、加。children 放在减号左边（比如“复原”），要一直占着地方，按钮才不挪。
+export function StepRow({ title, less, more, now, canLess = true, canMore = true, onStep, children }: { title: string; less: string; more: string; now: string; canLess?: boolean; canMore?: boolean; onStep: (d: 1 | -1) => void; children?: ReactNode }) {
+  return (
+    <div className="set-row step-row" role="group" aria-label={title}>
+      <span className="row-text">
+        <strong>{title}</strong>
+      </span>
+      <span className="stepper">
+        {children}
+        <button type="button" className="icon-btn" disabled={!canLess} onClick={() => onStep(-1)} aria-label={less} title={less}>
+          <Minus size={18} strokeWidth={2} aria-hidden />
+        </button>
+        <output>{now}</output>
+        <button type="button" className="icon-btn" disabled={!canMore} onClick={() => onStep(1)} aria-label={more} title={more}>
+          <Plus size={18} strokeWidth={2} aria-hidden />
+        </button>
+      </span>
+    </div>
+  );
+}
+
+// Stepper 在几档之间调（字号、行距、字幕大小），到头了那一边就点不了。
+export function Stepper({ title, values, at, onStep }: { title: string; values: string[]; at: number; onStep: (i: number) => void }) {
+  return <StepRow title={title} less={t("调小")} more={t("调大")} now={values[at]} canLess={at > 0} canMore={at < values.length - 1} onStep={(d) => onStep(at + d)} />;
+}
+
+// SleepRow 是“定时停止”那一行，看片和朗读都用。end 是能选“放完这一集”；hint 说到点以后怎么停。
+export function SleepRow({ value, end, hint, onPick }: { value: Sleep; end?: boolean; hint: string; onPick: (v: Sleep) => void }) {
+  const [picked, setPicked] = useState(""); // 刚选了几分钟；重新打开时只说还剩多久，不勾哪一个
+  const left = value && value !== "end" ? Math.max(1, Math.ceil((value.at - Date.now()) / 60000)) : 0;
+  return (
+    <PickRow<string>
+      title={t("定时停止")}
+      hint={hint}
+      now={left ? t("{n} 分钟后停", { n: left }) : undefined}
+      value={left ? picked : (value as "end" | null) ?? "off"}
+      options={[{ key: "off", label: t("不停") }, ...(end ? [{ key: "end", label: t("放完这一集") }] : []), ...SLEEPS.map((n) => ({ key: String(n), label: t("{n} 分钟", { n }) }))]}
+      onPick={(v) => {
+        setPicked(v);
+        onPick(v === "off" ? null : v === "end" ? "end" : { at: Date.now() + Number(v) * 60000 });
+      }}
+    />
+  );
 }
 
 // Opening 是书和漫画还没取回来时的样子：网盘在远处时要等几秒，不能一片空白。

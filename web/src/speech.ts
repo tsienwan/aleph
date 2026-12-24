@@ -32,12 +32,20 @@ export function scriptLang(text: string): string {
 
 const base = (lang: string) => lang.toLowerCase().split(/[-_]/)[0];
 
-// useVoices 列出能读这种语言的声音。有的浏览器要等一会儿才给出来。
+// useVoices 列出能读这种语言的声音，同一个地方的挨在一起，和书对得上的排前面。有的浏览器要等一会儿才给出来。
 export function useVoices(lang: string): SpeechSynthesisVoice[] {
   const [list, setList] = useState<SpeechSynthesisVoice[]>([]);
   useEffect(() => {
     if (!canSpeak()) return;
-    const read = () => setList(speechSynthesis.getVoices().filter((v) => base(v.lang) === base(lang)));
+    const place = (v: string) => v.toLowerCase().split(/[-_]/).slice(0, 2).join("-");
+    const rank = (v: SpeechSynthesisVoice) => (place(v.lang) === place(lang) ? "" : place(v.lang));
+    const read = () =>
+      setList(
+        speechSynthesis
+          .getVoices()
+          .filter((v) => base(v.lang) === base(lang))
+          .sort((a, b) => rank(a).localeCompare(rank(b))),
+      );
     read();
     speechSynthesis.addEventListener?.("voiceschanged", read);
     return () => speechSynthesis.removeEventListener?.("voiceschanged", read);
