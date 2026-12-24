@@ -1711,6 +1711,11 @@ const en: Record<string, string> = {
   "最外层不能直接放文件。点进一个文件夹，再上传、新建和改名。": "Files can't go at the top level. Open a folder first, then upload, create or rename.",
   "这个目录在 Lumibox 里只能看，不能上传、改名和删除。": "This folder is view-only in Lumibox, so you can't upload, rename or delete here.",
   "现在的令牌是只读的，不能上传、改名和删除。要的话，在 Lumibox 里把这个令牌改成能写的。": "The current token is read-only, so you can't upload, rename or delete. To do that, allow writing for this token in Lumibox.",
+  "error.bot_edit_refused": "Hostower didn’t accept this change. Check the models you picked, or make the change in Hostower.",
+  "error.bot_edit_web": "Changes on this host need a higher level of approval, so they can only be made on the Hostower website.",
+  "error.bot_edit_busy": "The last change isn’t finished yet. Try again once it is.",
+  "error.bot_edit_too_many": "Too many changes this hour. Try again later. What you entered is kept.",
+  "error.bad_fallback": "Check the backup models: pick at least one, and don’t pick the same one twice.",
 };
 
 export default en;

@@ -297,6 +297,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/hostower/models", hw.linkModels)
 	api.HandleFunc("POST /api/v1/hostower/bots", hw.linkBotCreate)
 	api.HandleFunc("GET /api/v1/hostower/bots/{host}/{profile}", hw.linkBot)
+	api.HandleFunc("PUT /api/v1/hostower/bots/{host}/{profile}", hw.linkBotEdit)
 	api.HandleFunc("GET /api/v1/hostower/library", hw.linkLibrary)
 	api.HandleFunc("GET /api/v1/hostower/chats/search", hw.linkFind)
 	api.HandleFunc("GET /api/v1/hostower/chats", hw.linkChats)

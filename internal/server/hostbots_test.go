@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -62,6 +63,90 @@ func TestHostowerBots(t *testing.T) {
 		if rec := h.do("POST", "/api/v1/hostower/bots", `{"host":"web-2","name":"a"}`); rec.Code != status || !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("Hostower 回 %d：%d %s", status, rec.Code, rec.Body)
 		}
+	}
+}
+
+// 修改智能体：只把带了的几项交给 Hostower，读到的内容照原样给页面；批准的链接用保存的地址拼，不合规矩的不去问。
+func TestHostowerBotEdit(t *testing.T) {
+	f := newChatlink(t)
+	h := newHarness(t)
+	h.link(f)
+	if b := h.do("GET", "/api/v1/hostower/agents", "").Body.String(); !strings.Contains(b, `"edit_bots":false`) {
+		t.Fatalf("旧一点的 Hostower 不能从这里改：%s", b)
+	}
+	const at = "/api/v1/hostower/bots/web-2/xhs-1a2b"
+	set := func(v map[string]any) {
+		f.mu.Lock()
+		f.edit = v
+		f.mu.Unlock()
+	}
+	set(map[string]any{"duty": "写笔记", "persona": "活泼", "provider": "", "model": "", "effort": "", "fallback": map[string]any{"mode": "follow"}, "hermes": nil, "maxFallback": 3, "secret": "不认识的不往外带"})
+	if b := h.do("GET", "/api/v1/hostower/agents", "").Body.String(); !strings.Contains(b, `"edit_bots":true`) {
+		t.Fatalf("能修改时：%s", b)
+	}
+	if b := h.do("GET", at, "").Body.String(); !strings.Contains(b, `"edit":{"duty":"写笔记","persona":"活泼","provider":"","model":"","effort":"","fallback":{"mode":"follow","list":[]},"hermes":null,"maxFallback":3}`) || strings.Contains(b, "不认识的") {
+		t.Fatalf("现在的内容：%s", b)
+	}
+	set(map[string]any{"model": "m1", "provider": "a", "fallback": map[string]any{"mode": "own", "list": []any{map[string]any{"provider": "b", "model": "m2"}}}, "hermes": map[string]any{"provider": "a", "model": "m3"},
+		"job": map[string]any{"state": "pending", "wait": map[string]any{"id": "rq_7", "level": "L1", "approveUrl": "https://elsewhere.example.com/phish"}}})
+
+	rec := h.do("PUT", at, `{"name":" 编辑 ","tune":{"provider":"a","model":"m1","effort":""},"fallback":{"mode":"own","list":[{"provider":"b","model":"m2"}]}}`)
+	b := rec.Body.String()
+	for _, want := range []string{`"approve_url":"` + f.URL + `/requests/rq_7"`, `"tier_url":"` + f.URL + `/settings?tab=security"`, `"hermes":{"provider":"a","model":"m3","fallback":[]}`, `"list":[{"provider":"b","model":"m2"}]`} {
+		if rec.Code != http.StatusOK || !strings.Contains(b, want) {
+			t.Fatalf("修改的回应里没有 %s：%d %s", want, rec.Code, b)
+		}
+	}
+	if strings.Contains(b, "elsewhere") {
+		t.Fatalf("回应里带的地址不能用：%s", b)
+	}
+	if call, body := f.last(); call != "PUT /chatlink/v1/bots/web-2/xhs-1a2b" || body != `{"name":"编辑","tune":{"provider":"a","model":"m1","effort":""},"fallback":{"mode":"own","list":[{"provider":"b","model":"m2"}]}}` {
+		t.Fatalf("交给 Hostower 的不对：%s %s", call, body)
+	}
+	// 清空介绍、改回跟着 Hermes 也是改，要带过去
+	h.do("PUT", at, `{"duty":"","tune":{"provider":"","model":"","effort":""},"fallback":{"mode":"follow","list":[{"provider":"b","model":"m2"}]}}`)
+	if _, body := f.last(); body != `{"duty":"","tune":{"provider":"","model":"","effort":""},"fallback":{"mode":"follow","list":[]}}` {
+		t.Fatalf("清空的几项：%s", body)
+	}
+
+	n := f.seen()
+	for _, c := range []struct{ body, code string }{
+		{`{}`, "bad_bot"}, {`{"name":" "}`, "bad_bot"}, {`{"face":""}`, "bad_bot"}, {`{"face":"../x"}`, "bad_bot"},
+		{`{"name":"` + strings.Repeat("长", maxBotName+1) + `"}`, "bad_bot"}, {`{"duty":"` + strings.Repeat("长", maxBotDuty+1) + `"}`, "bad_bot"}, {`{"persona":"` + strings.Repeat("长", maxBotPersona+1) + `"}`, "bad_bot"},
+		{`{"tune":{"model":"` + strings.Repeat("m", maxModelName+1) + `"}}`, "bad_model"},
+		{`{"fallback":{"mode":"own"}}`, "bad_fallback"}, {`{"fallback":{"mode":"all"}}`, "bad_fallback"}, {`{"fallback":{"mode":"own","list":[{"model":"m2"}]}}`, "bad_fallback"},
+		{`{"fallback":{"mode":"own","list":[{"provider":"b","model":"m2"},{"provider":"b","model":"m2"}]}}`, "bad_fallback"},
+		{`{"lead":true}`, "bad_request"}, {`{"container":"x"}`, "bad_request"},
+	} {
+		if rec := h.do("PUT", at, c.body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"`+c.code+`"`) {
+			t.Fatalf("%.70s：%d %s", c.body, rec.Code, rec.Body)
+		}
+	}
+	if rec := h.do("PUT", "/api/v1/hostower/bots/web-2/default", `{"name":"a"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("default 不是智能体：%d", rec.Code)
+	}
+	if f.seen() != n {
+		t.Fatal("不合规矩的不该去问 Hostower")
+	}
+	for status, want := range map[int]string{400: "bot_edit_refused", 403: "bot_edit_web", 404: "hostower_gone", 409: "bot_edit_busy", 429: "bot_edit_too_many"} {
+		f.mu.Lock()
+		f.fail["/bots/web-2/xhs-1a2b"] = status
+		f.mu.Unlock()
+		if rec := h.do("PUT", at, `{"name":"a"}`); rec.Code != status || !strings.Contains(rec.Body.String(), want) || (status == 400 && !strings.Contains(rec.Body.String(), "Hostower 说的原因")) {
+			t.Fatalf("Hostower 回 %d：%d %s", status, rec.Code, rec.Body)
+		}
+	}
+	// 和别的写请求一样要登录、要同源
+	req := httptest.NewRequest("PUT", "http://127.0.0.1:8660"+at, strings.NewReader(`{"name":"a"}`))
+	req.Header.Set("Origin", "https://evil.example.com")
+	req.AddCookie(h.cookie)
+	rec = httptest.NewRecorder()
+	if h.h.ServeHTTP(rec, req); rec.Code != http.StatusForbidden {
+		t.Fatalf("别的网站发来的修改：%d", rec.Code)
+	}
+	h.cookie = nil
+	if rec := h.do("PUT", at, `{"name":"a"}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("没登录的修改：%d", rec.Code)
 	}
 }
 

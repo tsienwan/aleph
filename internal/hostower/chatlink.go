@@ -16,7 +16,7 @@ import (
 	"github.com/tsienwan/aleph/internal/httpx"
 )
 
-// Hostower 的会话入口（/chatlink/v1）：把“助手”里的会话接过来看、接着说，也能在那边的 Hermes 里新建智能体。会话只存在 Hostower，这里不存。
+// Hostower 的会话入口（/chatlink/v1）：把“助手”里的会话接过来看、接着说，也能在那边的 Hermes 里新建、修改智能体。会话只存在 Hostower，这里不存。
 // 字段名跟 Hostower 回的一样，只留认识的。
 
 const (
@@ -213,12 +213,13 @@ type LinkMessage struct {
 // ErrNoLink 表示那边没有会话入口：版本太旧，或者这个地址不是 Hostower。
 var ErrNoLink = &Error{http.StatusNotFound, "这个 Hostower 还没有会话接入，先把它升级到新版本"}
 
-// LinkCan 是那边的版本让这里做什么：直接新建智能体、改会话和群的名字。
+// LinkCan 是那边的版本让这里做什么：直接新建智能体、修改智能体、改会话和群的名字。
 // LeadSet 是那边指定过主 Agent 没有（指定的那个可能不在名单里）；旧一点的版本不说，也不能让智能体当主 Agent。
 type LinkCan struct {
-	NewBots bool  `json:"newBots"`
-	Names   bool  `json:"names"`
-	LeadSet *bool `json:"leadSet"`
+	NewBots  bool  `json:"newBots"`
+	EditBots bool  `json:"editBots"`
+	Names    bool  `json:"names"`
+	LeadSet  *bool `json:"leadSet"`
 }
 
 // ChatAgents 列出能选来聊天的助手，写好各自主机的别名。
@@ -249,7 +250,8 @@ type NewBot struct {
 	Effort   string `json:"effort,omitempty"`
 }
 
-// BotJob 是新建的进度。State：pending 等批准、running 正在做、ready 建好了、denied 没有批准、failed 没做成。
+// BotJob 是一个智能体建得怎么样了。State：pending 等批准、running 正在做、ready 建好了、denied 没有批准、failed 没做成。
+// Edit 只有建好了的才有，旧一点的 Hostower 也没有。
 type BotJob struct {
 	Host    string    `json:"host"`
 	Kind    string    `json:"kind"`
@@ -259,6 +261,57 @@ type BotJob struct {
 	State   string    `json:"state"`
 	Error   string    `json:"error,omitempty"`
 	Wait    *LinkWait `json:"wait,omitempty"`
+	Edit    *BotEdit  `json:"edit,omitempty"`
+}
+
+// ModelRef 是一个模型：哪个供应商的哪一个。
+type ModelRef struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// BotTune 是单独给一个智能体选的默认模型和思考强度；空的是跟着 Hermes。
+type BotTune struct {
+	ModelRef
+	Effort string `json:"effort"`
+}
+
+// BotFallback 是默认模型用不了时换哪几个。Mode：follow 跟着 Hermes、own 用 List（按顺序）、off 不用备用。
+type BotFallback struct {
+	Mode string     `json:"mode"`
+	List []ModelRef `json:"list"`
+}
+
+// BotEdit 是一个智能体现在的内容，拿来修改。Hermes 是它所在的那个 Hermes 自己用的模型和备用模型，空的是 Hostower 还没读到。
+type BotEdit struct {
+	Duty    string `json:"duty"`
+	Persona string `json:"persona"`
+	BotTune
+	Fallback BotFallback `json:"fallback"`
+	Hermes   *struct {
+		ModelRef
+		Fallback []ModelRef `json:"fallback"`
+	} `json:"hermes"`
+	MaxFallback int `json:"maxFallback"`
+	// Job 是最近一次没做完、或者没做成的修改；做成了就没有。State 和 BotJob 的一样，没有 ready。
+	Job *EditJob `json:"job,omitempty"`
+}
+
+// EditJob 是一次修改的进度。不是用这个令牌改的只有 State。
+type EditJob struct {
+	State string    `json:"state"`
+	Error string    `json:"error,omitempty"`
+	Wait  *LinkWait `json:"wait,omitempty"`
+}
+
+// BotChange 是要改的几项，没带的不动。Tune 三样一起换。
+type BotChange struct {
+	Name     *string      `json:"name,omitempty"`
+	Duty     *string      `json:"duty,omitempty"`
+	Persona  *string      `json:"persona,omitempty"`
+	Face     *string      `json:"face,omitempty"`
+	Tune     *BotTune     `json:"tune,omitempty"`
+	Fallback *BotFallback `json:"fallback,omitempty"`
 }
 
 // CreateBot 新建一个智能体，立即返回；进度用 BotJob 查。
@@ -266,9 +319,18 @@ func (c *Client) CreateBot(ctx context.Context, b NewBot) (*BotJob, error) {
 	return c.botJob(ctx, http.MethodPost, "/bots", b)
 }
 
-// BotJob 查新建的进度。
+// BotJob 查新建、修改的进度；建好了的带着现在的内容。
 func (c *Client) BotJob(ctx context.Context, host, profile string) (*BotJob, error) {
-	return c.botJob(ctx, http.MethodGet, "/bots/"+url.PathEscape(host)+"/"+url.PathEscape(profile), nil)
+	return c.botJob(ctx, http.MethodGet, botPath(host, profile), nil)
+}
+
+// EditBot 修改一个智能体，立即返回；还没做完的在 Edit.Job 里，进度用 BotJob 查。
+func (c *Client) EditBot(ctx context.Context, host, profile string, ch BotChange) (*BotJob, error) {
+	return c.botJob(ctx, http.MethodPut, botPath(host, profile), ch)
+}
+
+func botPath(host, profile string) string {
+	return "/bots/" + url.PathEscape(host) + "/" + url.PathEscape(profile)
 }
 
 func (c *Client) botJob(ctx context.Context, method, path string, body any) (*BotJob, error) {
@@ -277,6 +339,12 @@ func (c *Client) botJob(ctx context.Context, method, path string, body any) (*Bo
 	}
 	if err := c.link(ctx, method, path, nil, body, &out); err != nil {
 		return nil, err
+	}
+	if e := out.Bot.Edit; e != nil {
+		e.Fallback.List = notNil(e.Fallback.List)
+		if e.Hermes != nil {
+			e.Hermes.Fallback = notNil(e.Hermes.Fallback)
+		}
 	}
 	return &out.Bot, nil
 }

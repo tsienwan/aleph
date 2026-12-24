@@ -1655,6 +1655,11 @@ const dict: Record<string, string> = {
   "最外层不能直接放文件。点进一个文件夹，再上传、新建和改名。": "On ne peut pas mettre de fichiers à la racine. Ouvrez d’abord un dossier pour téléverser, créer ou renommer.",
   "这个目录在 Lumibox 里只能看，不能上传、改名和删除。": "Ce dossier est en lecture seule dans Lumibox : impossible de téléverser, de renommer ou de supprimer.",
   "现在的令牌是只读的，不能上传、改名和删除。要的话，在 Lumibox 里把这个令牌改成能写的。": "Le jeton actuel est en lecture seule : impossible de téléverser, de renommer ou de supprimer. Pour cela, autorisez l’écriture pour ce jeton dans Lumibox.",
+  "error.bot_edit_refused": "Hostower a refusé cette modification. Vérifiez les modèles choisis ou faites-la dans Hostower.",
+  "error.bot_edit_web": "Sur cet hôte, les modifications demandent une approbation plus élevée : elles ne se font que sur le site de Hostower.",
+  "error.bot_edit_busy": "La modification précédente n’est pas terminée. Attendez qu’elle le soit.",
+  "error.bot_edit_too_many": "Trop de modifications cette heure-ci. Réessayez plus tard. Votre saisie est conservée.",
+  "error.bad_fallback": "Vérifiez les modèles de secours : au moins un, et jamais deux fois le même.",
 };
 
 export default dict;

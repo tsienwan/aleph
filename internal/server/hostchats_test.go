@@ -30,6 +30,7 @@ type fakeChatlink struct {
 	files  map[string]string
 	alias  map[string]string // 不为 nil 时是认得主机别名的新版本：真名 → 别名
 	bots   []any             // 不为 nil 时是能新建智能体的新版本，web-2 上是容器版的 Hermes，这些是里面的智能体
+	edit   map[string]any    // 不为 nil 时是能修改智能体的新版本，这是 web-2 上 xhs-1a2b 现在的内容
 }
 
 func (f *fakeChatlink) seen() int {
@@ -94,7 +95,7 @@ func newChatlink(t *testing.T) *fakeChatlink {
 			for _, b := range f.bots {
 				list = append(list, b)
 			}
-			out := map[string]any{"agents": list, "newBots": f.bots != nil}
+			out := map[string]any{"agents": list, "newBots": f.bots != nil, "editBots": f.edit != nil}
 			if f.bots != nil {
 				out["leadSet"] = true
 			}
@@ -107,6 +108,8 @@ func newChatlink(t *testing.T) *fakeChatlink {
 				"wait": map[string]any{"id": "rq_9", "level": "L1", "approveUrl": "https://elsewhere.example.com/phish"}, "secret": "不认识的不往外带"}})
 		case "GET /bots/web-2/trip-1a2b":
 			say(w, 200, map[string]any{"bot": map[string]any{"host": "web-2", "kind": "hermes", "profile": "trip-1a2b", "name": "旅行规划", "state": "ready"}})
+		case "GET /bots/web-2/xhs-1a2b", "PUT /bots/web-2/xhs-1a2b":
+			say(w, 200, map[string]any{"bot": map[string]any{"host": "web-2", "kind": "hermes", "profile": "xhs-1a2b", "name": "小红书编辑", "face": "drop.teal", "state": "ready", "edit": f.edit}})
 		case "GET /chats/search":
 			say(w, 200, map[string]any{"chats": []any{map[string]any{"id": "ch-1", "title": "看看磁盘", "peers": chat["peers"], "at": chat["at"], "turn": 0, "who": "web-1/claude", "text": "磁盘用了一半", "n": 2}}})
 		case "GET /library":

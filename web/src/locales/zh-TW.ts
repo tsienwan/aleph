@@ -1655,6 +1655,11 @@ const dict: Record<string, string> = {
   "最外层不能直接放文件。点进一个文件夹，再上传、新建和改名。": "最外層不能直接放檔案。點進一個資料夾，再上傳、新增和重新命名。",
   "这个目录在 Lumibox 里只能看，不能上传、改名和删除。": "這個目錄在 Lumibox 裡只能看，不能上傳、重新命名和刪除。",
   "现在的令牌是只读的，不能上传、改名和删除。要的话，在 Lumibox 里把这个令牌改成能写的。": "現在的權杖是唯讀的，不能上傳、重新命名和刪除。要的話，在 Lumibox 裡把這個權杖改成可以寫入。",
+  "error.bot_edit_refused": "Hostower 沒有收下這次修改。看看選的模型和備用模型，或者到 Hostower 裡改。",
+  "error.bot_edit_web": "這台主機上的修改要更高一級的核准，只能到 Hostower 的網頁上改。",
+  "error.bot_edit_busy": "上一次的修改還沒做完，等它做完再改。",
+  "error.bot_edit_too_many": "這一小時改得太多了，過一會兒再來。改好的還在，不用重新填。",
+  "error.bad_fallback": "備用模型選得不對：自己選時至少選一個，同一個不能選兩次。",
 };
 
 export default dict;

@@ -14,14 +14,17 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// 经 Hostower 的会话入口：新建智能体、在会话里找内容、资料库；还有告诉 Hermes 它有哪些队友。
-//   - 新建的命令由 Hostower 拼、照常判级。要不要批准看那边给这个会话令牌设的档位；这里不能批准，只给去批准的链接。
-//   - 改和删智能体只能在 Hostower 的网页上做，这里给链接。
+// 经 Hostower 的会话入口：新建和修改智能体、在会话里找内容、资料库；还有告诉 Hermes 它有哪些队友。
+//   - 新建和修改的命令由 Hostower 拼、照常判级。要不要批准看那边给这个会话令牌设的档位；这里不能批准，只给去批准的链接。
+//   - 能改的是名字、头像、介绍、设定、默认模型和备用模型，每个智能体各改各的，只把改过的几项交过去；旧一点的 Hostower 不能从这里改，给链接。
+//   - 删智能体、指定主 Agent 只能在 Hostower 的网页上做，这里给链接。
 
 const (
 	maxBotName    = 80
 	maxBotDuty    = 500
 	maxBotPersona = 8000
+	maxModelName  = 200
+	maxFallback   = 50 // 最多几个备用模型由 Hostower 定；用命令设过很多个的也要能改，这里只挡住离谱的
 	maxTeam       = 12
 )
 
@@ -29,14 +32,38 @@ const (
 type botJobView struct {
 	*hostower.BotJob
 	Wait *linkWait `json:"wait,omitempty"`
-	// TierURL 是 Hostower 里设档位的地方：给会话令牌设成“自动”，以后新建就不用每次批准。
-	TierURL string `json:"tier_url,omitempty"`
+	// TierURL 是 Hostower 里设档位的地方：给会话令牌设成“自动”，以后新建和修改就不用每次批准。
+	TierURL string       `json:"tier_url,omitempty"`
+	Edit    *botEditView `json:"edit,omitempty"`
+}
+
+type botEditView struct {
+	*hostower.BotEdit
+	Job *editJobView `json:"job,omitempty"`
+}
+
+type editJobView struct {
+	State   string    `json:"state"`
+	Error   string    `json:"error,omitempty"`
+	Wait    *linkWait `json:"wait,omitempty"`
+	TierURL string    `json:"tier_url,omitempty"`
 }
 
 func botJobOf(base string, b *hostower.BotJob) botJobView {
+	wait := func(w *hostower.LinkWait) (*linkWait, string) {
+		if w == nil {
+			return nil, ""
+		}
+		return &linkWait{*w, approveURL(base, w.ID)}, base + "/settings?tab=security"
+	}
 	v := botJobView{BotJob: b}
-	if b.Wait != nil {
-		v.Wait, v.TierURL = &linkWait{*b.Wait, approveURL(base, b.Wait.ID)}, base+"/settings?tab=security"
+	v.Wait, v.TierURL = wait(b.Wait)
+	if b.Edit != nil {
+		v.Edit = &botEditView{BotEdit: b.Edit}
+		if j := b.Edit.Job; j != nil {
+			v.Edit.Job = &editJobView{State: j.State, Error: j.Error}
+			v.Edit.Job.Wait, v.Edit.Job.TierURL = wait(j.Wait)
+		}
 	}
 	return v
 }
@@ -72,7 +99,7 @@ func (h *ho) linkBotCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_bot", "名字不能空着，几样内容也不能太长。")
 		return
 	}
-	if max(len(in.Provider), len(in.Model), len(in.Effort)) > 200 {
+	if max(len(in.Provider), len(in.Model), len(in.Effort)) > maxModelName {
 		writeErr(w, http.StatusBadRequest, "bad_model", "选的模型或思考强度不对。")
 		return
 	}
@@ -91,10 +118,109 @@ func (h *ho) linkBotCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"bot": botJobOf(base, b2)})
 }
 
-func (h *ho) linkBot(w http.ResponseWriter, r *http.Request) {
+// botEditFail：修改时的 400、403、409、429 各说清是什么事、接下来怎么办。
+func botEditFail(w http.ResponseWriter, err error) {
+	var he *hostower.Error
+	if errors.As(err, &he) {
+		switch he.Status {
+		case http.StatusBadRequest:
+			writeErr(w, he.Status, "bot_edit_refused", "Hostower 没有收下这次修改："+he.Message)
+			return
+		case http.StatusForbidden:
+			writeErr(w, he.Status, "bot_edit_web", "这台主机上的修改要更高一级的批准，只能到 Hostower 的网页上改。")
+			return
+		case http.StatusConflict:
+			writeErr(w, he.Status, "bot_edit_busy", "上一次的修改还没做完，等它做完再改。")
+			return
+		case http.StatusTooManyRequests:
+			writeErr(w, he.Status, "bot_edit_too_many", "这一小时改得太多了，过一会儿再来。改好的还在，不用重新填。")
+			return
+		}
+	}
+	linkFail(w, err)
+}
+
+// botPeer 取地址里说的那个智能体；不认识时已经写好回应。
+func botPeer(w http.ResponseWriter, r *http.Request) (hostower.Peer, bool) {
 	p := hostower.Peer{Host: r.PathValue("host"), Kind: "hermes", Profile: r.PathValue("profile")}
 	if !okPeer(p) || p.Profile == "" {
 		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
+		return p, false
+	}
+	return p, true
+}
+
+// linkBotEdit 修改一个智能体。没带的几项不动；什么都没带的不去问 Hostower。
+func (h *ho) linkBotEdit(w http.ResponseWriter, r *http.Request) {
+	p, ok := botPeer(w, r)
+	if !ok {
+		return
+	}
+	var in hostower.BotChange
+	if !readJSON(w, r, &in) {
+		return
+	}
+	b := store.Bot{Profile: p.Profile, Name: "-"}
+	long := false
+	for _, x := range []struct {
+		s   *string
+		max int
+	}{{in.Name, maxBotName}, {in.Duty, maxBotDuty}, {in.Persona, maxBotPersona}} {
+		if x.s != nil {
+			*x.s = strings.TrimSpace(*x.s)
+			long = long || utf8.RuneCountInString(*x.s) > x.max
+		}
+	}
+	if in.Name != nil {
+		b.Name = *in.Name
+	}
+	if in.Face != nil {
+		b.Face = *in.Face
+	}
+	if long || !b.Ok() || (in.Face != nil && b.Face == "") || in == (hostower.BotChange{}) {
+		writeErr(w, http.StatusBadRequest, "bad_bot", "名字不能空着，几样内容也不能太长。")
+		return
+	}
+	if t := in.Tune; t != nil && max(len(t.Provider), len(t.Model), len(t.Effort)) > maxModelName {
+		writeErr(w, http.StatusBadRequest, "bad_model", "选的模型或思考强度不对。")
+		return
+	}
+	if f := in.Fallback; f != nil && !okFallback(f) {
+		writeErr(w, http.StatusBadRequest, "bad_fallback", "备用模型选得不对：自己选时至少选一个，同一个不能选两次。")
+		return
+	}
+	c, base := h.link(w)
+	if c == nil {
+		return
+	}
+	// 页面断开了也要等到结果：这时候多半已经提交了。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 40*time.Second)
+	defer cancel()
+	got, err := c.EditBot(ctx, p.Host, p.Profile, in)
+	if err != nil {
+		botEditFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bot": botJobOf(base, got)})
+}
+
+// okFallback 只管写法对不对；选的模型能不能用、是不是默认模型由 Hostower 判断，它才读得到清单。
+func okFallback(f *hostower.BotFallback) bool {
+	if f.Mode == "follow" || f.Mode == "off" {
+		f.List = []hostower.ModelRef{}
+		return true
+	}
+	for i, m := range f.List {
+		if m.Provider == "" || m.Model == "" || max(len(m.Provider), len(m.Model)) > maxModelName || slices.Contains(f.List[:i], m) {
+			return false
+		}
+	}
+	return f.Mode == "own" && len(f.List) > 0 && len(f.List) <= maxFallback
+}
+
+func (h *ho) linkBot(w http.ResponseWriter, r *http.Request) {
+	p, ok := botPeer(w, r)
+	if !ok {
 		return
 	}
 	c, base := h.link(w)

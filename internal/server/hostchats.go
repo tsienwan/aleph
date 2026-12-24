@@ -18,7 +18,7 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// Hostower 里“助手”的会话（新建智能体、找内容和资料库在 hostbots.go）：在 Aleph 的会话页里看、接着说。会话只存在 Hostower，这里每次现取，不留副本；
+// Hostower 里“助手”的会话（新建和修改智能体、找内容和资料库在 hostbots.go）：在 Aleph 的会话页里看、接着说。会话只存在 Hostower，这里每次现取，不留副本；
 // 落盘的只有还没发出去、排着队的几条（hostqueue.go）。
 //   - 用的是单独的会话令牌，令牌只在后端。从这里发出去的消息，Hostower 按 AI 发起处理，照常判级；
 //     要批准时只能去 Hostower 的网页上，这里只给链接（用保存的地址拼，不用回应里带的）。
@@ -142,7 +142,7 @@ func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
 	type agent struct {
 		hostower.ChatAgent
 		Own bool   `json:"own"`           // 和直接连在 Aleph 上的是同一个；智能体是它就在直接连着的那个 Hermes 里，能直接和它说话
-		URL string `json:"url,omitempty"` // 智能体在 Hostower 里的设定页：改和删都在那里
+		URL string `json:"url,omitempty"` // 智能体在 Hostower 里的设定页：删在那里，旧一点的 Hostower 改也在那里
 		// LeadURL 打开 Hostower 里指定主 Agent 的弹窗、选好这个智能体；这里不能指定。已经是主 Agent 的、那边的版本还不支持的没有。
 		LeadURL string `json:"lead_url,omitempty"`
 	}
@@ -156,7 +156,7 @@ func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	v := map[string]any{"agents": out, "names": can.Names}
+	v := map[string]any{"agents": out, "names": can.Names, "edit_bots": can.EditBots}
 	if can.LeadSet != nil {
 		v["lead_set"] = *can.LeadSet
 	}

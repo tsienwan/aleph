@@ -1655,6 +1655,11 @@ const dict: Record<string, string> = {
   "最外层不能直接放文件。点进一个文件夹，再上传、新建和改名。": "Auf der obersten Ebene lassen sich keine Dateien ablegen. Erst einen Ordner öffnen, dann hochladen, anlegen oder umbenennen.",
   "这个目录在 Lumibox 里只能看，不能上传、改名和删除。": "Dieser Ordner ist in Lumibox nur lesbar: Hochladen, Umbenennen und Löschen gehen hier nicht.",
   "现在的令牌是只读的，不能上传、改名和删除。要的话，在 Lumibox 里把这个令牌改成能写的。": "Das aktuelle Token ist schreibgeschützt: Hochladen, Umbenennen und Löschen gehen nicht. Dafür in Lumibox das Schreiben für dieses Token erlauben.",
+  "error.bot_edit_refused": "Hostower hat die Änderung nicht angenommen. Prüfe die gewählten Modelle oder ändere es in Hostower.",
+  "error.bot_edit_web": "Änderungen auf diesem Host brauchen eine höhere Genehmigung und gehen nur auf der Hostower-Webseite.",
+  "error.bot_edit_busy": "Die letzte Änderung ist noch nicht fertig. Warte, bis sie abgeschlossen ist.",
+  "error.bot_edit_too_many": "In dieser Stunde wurde zu oft geändert. Versuche es später noch einmal. Deine Eingaben bleiben erhalten.",
+  "error.bad_fallback": "Prüfe die Ersatzmodelle: mindestens eines, und keines doppelt.",
 };
 
 export default dict;
