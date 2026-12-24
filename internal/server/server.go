@@ -147,6 +147,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/inbox/read", ib.read)
 	o.loop(a.followLoop)
 	o.loop(a.renameLoop)
+	o.loop(a.infoLoop)
 
 	// 推送通知，见 push.go。
 	pu := newPusher(o, ib)
