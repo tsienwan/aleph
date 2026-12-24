@@ -94,6 +94,7 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
   const [again, setAgain] = useState(false); // 接着上次没改完的
   const [away, setAway] = useState(""); // 打开时没读到，为什么
   const [slow, setSlow] = useState(false);
+  const [lost, setLost] = useState(""); // 正等着做完，连着几次都问不到，为什么
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; web?: boolean } | null>(null);
   const [dress, setDress] = useState(false);
@@ -122,6 +123,7 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
       const now = nowOf(b);
       if (!now) return setAway(t("Hostower 没有给出它现在的内容，到那边改。"));
       setAway("");
+      setLost("");
       setBot(b);
       const j = b.edit!.job;
       const mine = draftOf(key);
@@ -157,17 +159,20 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
     let timer = 0;
     let wait = 1000;
     let asking = false;
+    let misses = 0;
     const look = async () => {
       if (!bot || document.visibilityState === "visible")
         try {
           asking = true;
           const b = await read(key, ctl.signal);
           if (ctl.signal.aborted) return;
+          misses = 0;
           meet(b);
         } catch (e) {
           if (ctl.signal.aborted) return;
-          // 做到哪一步问不到就过一会儿再问，不换画面；智能体没了才换
+          // 做到哪一步问不到就过一会儿再问，不换画面，几次都问不到才写一句为什么；智能体没了才换
           if (!bot || (e as { code?: string }).code === "hostower_gone") return setAway((e as Error).message);
+          if (++misses >= 3) setLost((e as Error).message);
         } finally {
           asking = false;
         }
@@ -313,6 +318,12 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
             running={job!.state === "running"}
           >
             {!mine && web}
+            {lost && (
+              <p className="nb-note" role="status">
+                <TriangleAlert size={16} aria-hidden />
+                <span>{lost}</span>
+              </p>
+            )}
           </Making>
         ) : away ? (
           <div className="be-off" role="alert">
