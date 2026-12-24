@@ -28,6 +28,7 @@ type cueHostower struct {
 	calls int
 	fail  map[string]int // “方法 路径” → 状态码
 	lose  bool           // 收下以后不给回应，直接断开
+	after int            // 不为 0 时，收下以后回这个状态码：前面的代理等不及了
 }
 
 func newCueHostower(t *testing.T) *cueHostower {
@@ -64,6 +65,10 @@ func newCueHostower(t *testing.T) *cueHostower {
 			f.turns = append(f.turns, map[string]any{"text": in.Text, "at": time.Now(), "replies": []map[string]any{{"host": "web-1", "kind": "claude", "state": "running", "start": time.Now().Add(-90 * time.Second)}}})
 			if f.lose {
 				panic(http.ErrAbortHandler)
+			}
+			if f.after != 0 {
+				say(f.after, map[string]any{})
+				return
 			}
 			say(200, map[string]any{"chat": chat()})
 		case "POST /chats/ch-1/stop":
@@ -323,6 +328,51 @@ func TestFarQueueUnsure(t *testing.T) {
 		t.Fatalf("发重了：%v", got)
 	}
 	h.farLeft(0)
+}
+
+// 前面的代理回 502、其实那边收下了，中间还插进来一条定时工作自己发的：也不会再发一遍。
+func TestFarQueueProxy(t *testing.T) {
+	h := newHarness(t)
+	f := newCueHostower(t)
+	h.linkFar(f)
+	h.farSay("m_aaaaaaaa", "一")
+	h.farSay("m_bbbbbbbb", "二")
+	f.set(func() {
+		f.after = 502
+		f.end("ok")
+	})
+	h.farHeld("hostower_error")
+	f.set(func() {
+		f.after = 0
+		f.end("ok")
+		auto := map[string]any{"text": "早上好", "auto": true, "replies": []map[string]any{{"host": "web-1", "kind": "claude", "state": "ok"}}}
+		f.turns = slices.Insert(f.turns, 1, auto)
+	})
+	h.far("POST", "/ch-1/queue/go", "")
+	h.farLeft(0)
+	if got := f.texts(); !slices.Equal(got, []string{"一", "早上好", "二"}) {
+		t.Fatalf("发重了：%v", got)
+	}
+}
+
+// 上一条没做成，点“接着发”时头一下正好没读到：等一会儿读到了照样接着发，不是又停回去。
+func TestFarQueueAgain(t *testing.T) {
+	h := newHarness(t)
+	f := newCueHostower(t)
+	h.linkFar(f)
+	h.farSay("m_aaaaaaaa", "一")
+	h.farSay("m_bbbbbbbb", "二")
+	f.finish("failed")
+	h.farHeld(holdFailed)
+	f.set(func() { f.fail["GET /chats/ch-1"] = 429 })
+	n := f.asked()
+	h.far("POST", "/ch-1/queue/go", "")
+	soon(t, "没有去问", func() bool { return f.asked() > n })
+	f.set(func() { delete(f.fail, "GET /chats/ch-1") })
+	h.farLeft(0)
+	if got := f.texts(); !slices.Equal(got, []string{"一", "二"}) {
+		t.Fatalf("没有接着发：%v", got)
+	}
 }
 
 // 重启以后队伍还在，停着等你；排满了说清楚；换了一个 Hostower，以前排着的不算数。

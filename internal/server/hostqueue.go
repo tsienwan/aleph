@@ -175,7 +175,7 @@ func (h *ho) stopLine(ln *hostLine, why *refusal) {
 
 // drain 守着一个会话：上一条答完就发下一条，发完了、停住了就走。now 是不用先等。
 func (h *ho) drain(ln *hostLine, now bool) {
-	misses := 0
+	misses, again := 0, now // again 到真的读到一次会话为止：点了“接着发”，头一下没读到也还算数
 	for n := 0; ; n++ {
 		if !now {
 			pause := linkPoll
@@ -187,14 +187,15 @@ func (h *ho) drain(ln *hostLine, now bool) {
 			case <-time.After(pause):
 			}
 		}
-		sent, miss, over := h.step(ln, now)
-		switch now = false; {
+		now = false
+		sent, miss, over := h.step(ln, again)
+		switch {
 		case over:
 			return
 		case sent:
-			n, misses = -1, 0
+			n, misses, again = -1, 0, false
 		case miss == nil:
-			misses = 0
+			misses, again = 0, false
 		default:
 			if misses++; misses >= linkMisses {
 				ln.talk.Lock()
@@ -236,7 +237,9 @@ func (h *ho) step(ln *hostLine, again bool) (sent bool, miss *refusal, over bool
 	}
 	q := h.waiting(ln)[0]
 	h.mu.Lock()
-	unsure := ln.unsure == q.ID && len(v.Turns) > ln.turns && strings.TrimSpace(v.Turns[ln.turns].Text) == q.Text
+	unsure := ln.unsure == q.ID && len(v.Turns) > ln.turns && slices.ContainsFunc(v.Turns[ln.turns:], func(x hostower.LinkTurn) bool { // 中间可能插进来定时工作自己发的
+		return !x.Auto && strings.TrimSpace(x.Text) == q.Text
+	})
 	h.mu.Unlock()
 	if unsure { // 上一次其实发出去了
 		return true, nil, h.sentOut(ln, q)
@@ -254,7 +257,7 @@ func (h *ho) step(ln *hostLine, again bool) (sent bool, miss *refusal, over bool
 	if err == nil {
 		return true, nil, h.sentOut(ln, q)
 	}
-	if he := (*hostower.Error)(nil); errors.As(err, &he) { // 那边说了没收，不是没等到回应
+	if he := (*hostower.Error)(nil); errors.As(err, &he) && he.Status < 500 { // 那边说了没收。5xx 不算：可能是前面的代理等不及了，那边其实收下了
 		h.mu.Lock()
 		ln.unsure = ""
 		h.mu.Unlock()
