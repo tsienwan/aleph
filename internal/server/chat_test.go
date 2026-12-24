@@ -156,9 +156,12 @@ func TestChat(t *testing.T) {
 	if rec.Code != http.StatusOK || sent.Chat == "" || sent.Run == "" {
 		t.Fatalf("发消息失败：%d %s", rec.Code, rec.Body)
 	}
-	// 同一个会话上一条没说完，不能再发。
-	if rec := h.do("POST", "/api/v1/chats/send", `{"chat":"`+sent.Chat+`","text":"再来"}`); rec.Code != http.StatusConflict {
-		t.Fatalf("还在回答时应该是 409，得到 %d", rec.Code)
+	// 同一个会话上一条没说完就再发：排队，能撤回（别的见 queue_test.go）。
+	if rec := h.do("POST", "/api/v1/chats/send", `{"chat":"`+sent.Chat+`","id":"m_again0000","text":"再来"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"queued":true`) {
+		t.Fatalf("还在回答时应该排队，得到 %d %s", rec.Code, rec.Body)
+	}
+	if rec := h.do("DELETE", "/api/v1/chats/"+sent.Chat+"/queue/m_again0000", ""); rec.Code != http.StatusOK {
+		t.Fatalf("撤回：%d %s", rec.Code, rec.Body)
 	}
 
 	// 等 Hermes 请求审批，再从页面应答。

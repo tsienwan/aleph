@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"regexp"
@@ -149,11 +150,11 @@ func (c *chat) followCodex(ctx context.Context, cx *codex.Client, ru *run, t her
 	ru.cancel()
 	// 记下 Codex 的会话编号，下一条消息接着这个会话
 	if thread != "" && thread != ch.Session {
-		if cur, ok := c.o.Chats.Get(ch.ID); ok {
-			cur.Session = thread
-			if err := c.o.Chats.Put(cur); err != nil {
-				log.Printf("记不下会话 %s 的 Codex 编号：%v", ch.ID, err)
-			}
+		if _, err := c.o.Chats.Edit(ch.ID, func(ch *store.Chat) error {
+			ch.Session = thread
+			return nil
+		}); err != nil && !errors.Is(err, store.ErrNoChat) {
+			log.Printf("记不下会话 %s 的 Codex 编号：%v", ch.ID, err)
 		}
 	}
 	c.wrapUp(ru)

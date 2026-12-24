@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -19,6 +20,7 @@ const (
 	MaxChats        = 200   // 最多留多少个会话
 	MaxChatMessages = 200   // 每个会话最多留多少条消息
 	MaxMessageRunes = 20000 // 每条消息最多留多少字
+	MaxQueued       = 10    // 一个会话最多排多少条
 )
 
 // chatMigrations 和设置的 migrations 一样：只在末尾追加。
@@ -39,6 +41,7 @@ type ToolUse struct {
 
 // Message 是一条聊天消息。Role 是 user 或 assistant；Error 是这一轮失败的原因。
 type Message struct {
+	ID    string       `json:"id,omitempty"` // user 的这一条的编号，页面给的：没收到回应又发一次时，靠它认出已经收下了
 	Role  string       `json:"role"`
 	Text  string       `json:"text"`
 	Think string       `json:"think,omitempty"` // 模型给出的思考过程
@@ -49,6 +52,22 @@ type Message struct {
 	State string       `json:"state,omitempty"` // assistant 的这一轮怎么结束的：completed、failed、cancelled
 	Draft string       `json:"draft,omitempty"` // user 的这一条要 Agent 写成哪个平台的发布草稿
 	At    int64        `json:"at"`
+}
+
+// Queued 是一条排着队的消息：上一条还没答完时发的，等它答完按顺序接着发。
+type Queued struct {
+	ID    string       `json:"id"` // 发出去以后就是那条消息的编号
+	Text  string       `json:"text"`
+	Files []Attachment `json:"files,omitempty"`
+	Draft string       `json:"draft,omitempty"`
+	Model Pick         `json:"model"`          // 按下发送时选的，不跟着后来改的变
+	Told  bool         `json:"told,omitempty"` // 已经用“现在就说”告诉它了，这一轮结束时记进会话，不再发
+	At    int64        `json:"at"`
+}
+
+// Said 是它发出去以后记进会话的样子。
+func (q Queued) Said(at int64) Message {
+	return Message{ID: q.ID, Role: "user", Text: q.Text, Files: q.Files, Draft: q.Draft, At: at}
 }
 
 // Attachment 是聊天里的一个文件：用户随消息发的，或者从 Agent 那边取来的。内容放在数据目录的 attachments 下，按编号存。
@@ -79,6 +98,12 @@ type Chat struct {
 	Updated  int64     `json:"updated"`
 	Model    Pick      `json:"model"` // 这个会话最近一次用的模型和思考强度
 	Messages []Message `json:"messages"`
+	Queue    []Queued  `json:"queue,omitempty"` // 排着队、还没发的
+}
+
+// Waiting 是还要发出去的那几条，不算已经告诉它了的。
+func (ch *Chat) Waiting() []Queued {
+	return slices.DeleteFunc(slices.Clone(ch.Queue), func(q Queued) bool { return q.Told })
 }
 
 // Bot 是 Hermes 里的一个智能体（在 Hostower 里建的）。Profile 是它在 Hermes 里的编号；
@@ -127,11 +152,12 @@ type Chats struct {
 	path string
 	mu   sync.Mutex
 	f    chatFile
+	rev  int64
 }
 
 // OpenChats 打开数据目录里的聊天记录。
 func OpenChats(dir string) (*Chats, error) {
-	c := &Chats{path: filepath.Join(dir, "chats.json"), f: chatFile{Version: chatVersion, Chats: []Chat{}}}
+	c := &Chats{path: filepath.Join(dir, "chats.json"), rev: time.Now().UnixMilli(), f: chatFile{Version: chatVersion, Chats: []Chat{}}}
 	b, err := os.ReadFile(c.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return c, nil
@@ -154,6 +180,10 @@ func cloneChat(ch Chat) Chat {
 		ch.Messages[i].Tools = slices.Clone(ch.Messages[i].Tools)
 		ch.Messages[i].Files = slices.Clone(ch.Messages[i].Files)
 		ch.Messages[i].Made = slices.Clone(ch.Messages[i].Made)
+	}
+	ch.Queue = slices.Clone(ch.Queue)
+	for i := range ch.Queue {
+		ch.Queue[i].Files = slices.Clone(ch.Queue[i].Files)
 	}
 	return ch
 }
@@ -212,14 +242,7 @@ func (c *Chats) Put(ch Chat) error {
 			keepMade(ch.Messages, x.Messages)
 		}
 	}
-	if n := len(ch.Messages); n > MaxChatMessages {
-		ch.Messages = ch.Messages[n-MaxChatMessages:]
-	}
-	for i := range ch.Messages {
-		if r := []rune(ch.Messages[i].Text); len(r) > MaxMessageRunes {
-			ch.Messages[i].Text = string(r[:MaxMessageRunes]) + "…"
-		}
-	}
+	trimChat(&ch)
 	next := []Chat{ch}
 	for _, x := range c.f.Chats {
 		if x.ID != ch.ID {
@@ -230,6 +253,56 @@ func (c *Chats) Put(ch Chat) error {
 		next = next[:MaxChats]
 	}
 	return c.save(next)
+}
+
+// trimChat 丢掉超出上限的旧消息，剪短太长的。
+func trimChat(ch *Chat) {
+	if n := len(ch.Messages); n > MaxChatMessages {
+		ch.Messages = ch.Messages[n-MaxChatMessages:]
+	}
+	for i := range ch.Messages {
+		if r := []rune(ch.Messages[i].Text); len(r) > MaxMessageRunes {
+			ch.Messages[i].Text = string(r[:MaxMessageRunes]) + "…"
+		}
+	}
+}
+
+// Edit 改一个会话，返回改完的样子：读、改、存在同一把锁里做，别处同时改的不会互相盖掉。
+// fn 返回错误时什么都不改；改了 Updated 的挪到最前面。
+func (c *Chats) Edit(id string, fn func(*Chat) error) (Chat, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.IndexFunc(c.f.Chats, func(x Chat) bool { return x.ID == id })
+	if i < 0 {
+		return Chat{}, ErrNoChat
+	}
+	ch := cloneChat(c.f.Chats[i])
+	if err := fn(&ch); err != nil {
+		return Chat{}, err
+	}
+	trimChat(&ch)
+	next := slices.Clone(c.f.Chats)
+	next[i] = ch
+	if ch.Updated != c.f.Chats[i].Updated {
+		next = slices.Insert(slices.Delete(next, i, i+1), 0, ch)
+	}
+	if err := c.save(next); err != nil {
+		return Chat{}, err
+	}
+	return cloneChat(ch), nil
+}
+
+// Heard 找编号是 key 的那条消息在哪个会话里，不管已经发了还是在排队；没有时返回空。
+func (c *Chats) Heard(key string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, ch := range c.f.Chats {
+		if slices.ContainsFunc(ch.Messages, func(m Message) bool { return m.ID == key }) ||
+			slices.ContainsFunc(ch.Queue, func(q Queued) bool { return q.ID == key }) {
+			return ch.ID
+		}
+	}
+	return ""
 }
 
 // SetTitle 改会话的标题，不改它在列表里的位置。by 是 auto 时，你已经改过的标题不动（返回 false）。
@@ -322,7 +395,15 @@ func (c *Chats) save(list []Chat) error {
 		return fmt.Errorf("写聊天记录：%w", err)
 	}
 	c.f = f
+	c.rev++
 	return nil
+}
+
+// Rev 越大说明记录越新，每存一次加一；从打开时的时间数起，重启以后也比之前的大。
+func (c *Chats) Rev() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rev
 }
 
 // Files 返回所有会话里还用着的附件编号。
@@ -344,6 +425,11 @@ func markFiles(list []Chat, out map[string]bool) {
 				if f.File != nil {
 					out[f.File.ID] = true
 				}
+			}
+		}
+		for _, q := range ch.Queue {
+			for _, f := range q.Files {
+				out[f.ID] = true
 			}
 		}
 	}

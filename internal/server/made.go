@@ -281,6 +281,11 @@ func (c *chat) claim(id string, at int64, paths []string) []string {
 func (c *chat) dress(ch *store.Chat) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.dressUp(ch)
+}
+
+// dressUp 就是 dress，调用方拿着 c.mu。
+func (c *chat) dressUp(ch *store.Chat) {
 	for i := range ch.Messages {
 		for j := range ch.Messages[i].Made {
 			m := &ch.Messages[i].Made[j]

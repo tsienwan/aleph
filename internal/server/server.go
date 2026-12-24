@@ -249,6 +249,10 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/chats/{id}", ch.get)
 	api.HandleFunc("DELETE /api/v1/chats/{id}", ch.remove)
 	api.HandleFunc("PUT /api/v1/chats/{id}/title", ch.rename)
+	// 排着队的消息，见 queue.go。
+	api.HandleFunc("POST /api/v1/chats/{id}/queue/go", ch.resume)
+	api.HandleFunc("DELETE /api/v1/chats/{id}/queue/{q}", ch.withdraw)
+	api.HandleFunc("POST /api/v1/chats/{id}/queue/{q}/tell", ch.tell)
 	api.HandleFunc("GET /api/v1/chats/runs/{id}/stream", ch.stream)
 	api.HandleFunc("POST /api/v1/chats/runs/{id}/approval", ch.approve)
 	api.HandleFunc("POST /api/v1/chats/runs/{id}/answer", ch.answer)

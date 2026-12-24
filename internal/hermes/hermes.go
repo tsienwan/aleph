@@ -2,7 +2,7 @@
 //
 // 只用这几个接口：POST /v1/runs 发起一轮回答，GET /v1/runs/{id}/events 读它的事件流（SSE），
 // GET /v1/runs/{id} 查状态，POST /v1/runs/{id}/approval 应答 Hermes 自己的危险操作审批，
-// POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/stop 停下；
+// POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/steer 中途补一句，POST /v1/runs/{id}/stop 停下；
 // 另外用 /api/sessions 在单独的会话里问一句（见 ask.go）。
 // 接口密钥等于“能让 Hermes 执行命令”，所以只在 Aleph 的后端保存和使用，浏览器拿不到。
 package hermes
@@ -289,9 +289,10 @@ func (c *Client) Events(ctx context.Context, runID string, fn func(Event)) error
 
 // Status 是一轮回答的状态。
 type Status struct {
-	Status string `json:"status"`
-	Output string `json:"output"`
-	Error  string `json:"error"`
+	Status  string `json:"status"`
+	Output  string `json:"output"`
+	Error   string `json:"error"`
+	Pending string `json:"pending_steer"` // 中途补的话里，没来得及告诉它的
 }
 
 // Get 查一轮回答的状态（事件流断了以后用它收尾）。
@@ -337,6 +338,21 @@ func (c *Client) Approve(ctx context.Context, runID string, p Prompt, choice str
 func (c *Client) Clarify(ctx context.Context, runID string, p Prompt, answer string) error {
 	body := map[string]any{"request_id": p.ID, "execution_generation": p.Generation, "answer": answer}
 	return c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/clarify", body, nil)
+}
+
+// ErrNoSteer 表示这个 Hermes 还没有“中途补一句”的接口。
+var ErrNoSteer = errors.New("这个版本的 Hermes 不支持中途补一句")
+
+// Steer 在它回答到一半时补一句话，它做完手上这一步就会看到。收下了不等于一定来得及看：
+// 没来得及的，会在这一轮的结束事件和状态里用 pending_steer 还回来，好几句用换行连在一起。
+// 它在等你同意、正在停下，或者已经答完时不收（409）；答完有一阵了是 404，带着 run_not_found。
+func (c *Client) Steer(ctx context.Context, runID, text string) error {
+	err := c.do(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(runID)+"/steer", map[string]any{"input": text}, nil)
+	var he *Error
+	if errors.As(err, &he) && (he.Status == http.StatusMethodNotAllowed || he.Status == http.StatusNotFound && he.Code == "") {
+		return ErrNoSteer // 旧版本没有这个地址，回的 404 不带代码
+	}
+	return err
 }
 
 // Stop 让一轮回答停下。

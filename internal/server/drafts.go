@@ -257,14 +257,27 @@ func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "draft_changed", "草稿在别处改过了，刷新看过之后再确认。")
 		return
 	}
+	c.mu.Lock()
 	ch, ok := c.o.Chats.Get(d.Chat)
 	if !ok {
+		c.mu.Unlock()
 		writeErr(w, http.StatusConflict, "chat_not_found", "写这份草稿的对话已经删掉了，没法交回给它发布。")
+		return
+	}
+	// 发布不排队：排着的时候草稿还可能再改，点了确认就该马上交出去
+	if c.busy[ch.ID] != "" {
+		c.mu.Unlock()
+		writeErr(w, http.StatusConflict, "chat_running", "上一条还在回答，等它说完或者先停下。")
+		return
+	}
+	if code, text := c.offline(ch.Agent); code != "" {
+		c.mu.Unlock()
+		writeErr(w, http.StatusConflict, code, text)
 		return
 	}
 	now := time.Now().Unix()
 	text := publishText(d)
-	runID, ok := c.startTurn(w, r, ch, store.Message{Role: "user", Text: text, At: now}, hermes.Turn{Text: text})
+	runID, ok := c.startTurn(w, ch, store.Message{Role: "user", Text: text, At: now}, hermes.Turn{Text: text})
 	if !ok {
 		return
 	}

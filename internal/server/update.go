@@ -103,16 +103,11 @@ func (a *activity) quiet() bool {
 	return a.now.Load() == 0 && time.Since(time.Unix(a.last.Load(), 0)) > quietAfter
 }
 
-// idle 报告没有 Agent 正在回答。
+// idle 报告没有 Agent 正在回答。答完了还没收尾的也不算闲着：排着的下一条要接着发。
 func (c *chat) idle() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, x := range c.runs {
-		if !x.done() {
-			return false
-		}
-	}
-	return len(c.fetching) == 0
+	return len(c.busy) == 0 && len(c.fetching) == 0
 }
 
 // idle 报告没有视频在转换。
