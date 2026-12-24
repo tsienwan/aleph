@@ -1039,19 +1039,11 @@ func (c *chat) stream(w http.ResponseWriter, r *http.Request) {
 		if v.State != "running" {
 			return
 		}
-	wait:
-		for {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-ping.C:
-				if _, err := w.Write([]byte(": ping\n\n")); err != nil {
-					return
-				}
-				fl.Flush()
-			case <-changed:
-				break wait
-			}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C: // 没有新的也发一次：页面好知道这条连接还活着
+		case <-changed:
 		}
 		select {
 		case <-r.Context().Done():
