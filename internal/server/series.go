@@ -27,6 +27,9 @@ const seriesMark = store.SeriesMark
 // 只有数字（“冰雪奇缘 2”）不算，那多半是续集，是另一部作品。
 var episodeMark = regexp.MustCompile(`^[\s_\-·:：.,，]*(第\s*[0-9０-９零〇一二两三四五六七八九十百千]+\s*[话話集卷回章部篇期季]|(?i:s\d+\s*e\d+|ep|episode|vol|volume|ch|chapter|part|#)\.?\s*\d+)`)
 
+// otherWork 认出名字后半截是“第几部、第几季”：里面的话又从头数起，是另一部。
+var otherWork = regexp.MustCompile(`^[\s_\-·:：.,，]*第\s*[0-9０-９零〇一二两三四五六七八九十百千]+\s*[部篇期季]`)
+
 // formatRank 越小越优先：浏览器能直接打开的、信息更全的排前面。
 var formatRank = map[string]map[string]int{
 	"video": {"mp4": 0, "m4v": 1, "webm": 2, "mov": 3, "mkv": 4},
@@ -65,7 +68,7 @@ func groupEntries(kind string, entries []lumibox.Entry) grouping {
 		}
 		name := e.Name
 		if e.IsDir && kind != "comic" {
-			continue // 视频、小说的一集只能是一个文件；“第二季”这样的文件夹另算一部
+			continue // 视频、小说的一集只能是一个文件；“第二季”这样的文件夹另算一部。漫画的见下面
 		}
 		if !e.IsDir {
 			stem, ext := splitExt(name)
@@ -76,7 +79,7 @@ func groupEntries(kind string, entries []lumibox.Entry) grouping {
 		}
 		best := ""
 		for _, f := range folders {
-			if f != e.Name && len(f) > len(best) && len(name) > len(f) && strings.HasPrefix(name, f) && episodeMark.MatchString(name[len(f):]) {
+			if f != e.Name && len(f) > len(best) && len(name) > len(f) && strings.HasPrefix(name, f) && episodeMark.MatchString(name[len(f):]) && !(e.IsDir && otherWork.MatchString(name[len(f):])) {
 				best = f
 			}
 		}

@@ -163,12 +163,11 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 		}
 		s, x := splitExt(e.Name)
 		switch {
-		case t.kind == "video" && !e.IsDir && videoExt[x],
-			t.kind == "novel" && !e.IsDir && (textExt[x] || docExt[x]),
-			t.kind == "comic" && !e.IsDir && (pageArcExt[x] || docExt[x]):
+		case t.kind == "video" && !e.IsDir && videoExt[x]:
 			out = append(out, part{ID: e.Name, Title: s})
-		case t.kind == "comic" && e.IsDir:
-			out = append(out, part{ID: e.Name, Title: e.Name})
+		case t.kind == "novel" && !e.IsDir && (textExt[x] || docExt[x]) && !slices.Contains(descNames, strings.ToLower(e.Name)), // 简介.txt 是详情页的简介，不是一章
+			t.kind == "comic" && (e.IsDir || pageArcExt[x] || docExt[x]):
+			out = append(out, part{ID: e.Name, Title: bookTitle(t.e.Name, e.Name)})
 		}
 	}
 	seasons := false
@@ -196,6 +195,9 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 	})
 	if seasons {
 		sortEpisodes(t.e.Name, out)
+	}
+	if t.kind != "video" {
+		sortBook(t.kind, t.e.Name, out)
 	}
 	if t.kind == "video" {
 		markVersions(out)
@@ -666,14 +668,16 @@ func fraction(p store.Progress) float64 {
 // partTitle 把一集的文件名去掉扩展名，当作“看到哪里”显示；整部就是一个文件时为空。
 // 并进系列的一集（name 是系列文件夹）去掉系列名，只留“第07话 The Wish”；季文件夹里的一集只留“S01E07”。
 func partTitle(name, id string) string {
+	stem, ext := splitExt(id)
+	if !videoExt[ext] {
+		return bookTitle(name, id)
+	}
 	if sib, ok := strings.CutPrefix(id, seriesMark); ok {
-		_, ext := splitExt(sib)
-		return seriesTitle(name, sib, !videoExt[ext] && !novelExt[ext] && !comicExt[ext])
+		return seriesTitle(name, sib, false)
 	}
 	if dir, _ := splitPart(id); dir != "" {
 		return episodeTitle(name, id)
 	}
-	stem, _ := splitExt(id)
 	return stem
 }
 
