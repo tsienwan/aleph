@@ -42,7 +42,7 @@ export function HostowerTools({ choices, pick, onPick, canWrite, write, onWrite,
               <Option
                 on={!pick.model}
                 title={t("默认模型")}
-                hint={now ? t("助手自己设好的，现在是 {model}", { model: now }) : t("用助手自己设好的模型")}
+                hint={now ? t("现在是 {model}", { model: now }) : t("用助手自己设好的模型")}
                 side={c ? range(c.follow) : undefined}
                 onPick={() => {
                   onPick({ effort: pick.effort });

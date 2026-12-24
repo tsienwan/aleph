@@ -1641,6 +1641,7 @@ button.steps-line {
   margin-left: 4px;
   color: var(--dim);
   font-weight: 400;
+/* 表单里和这一行一样宽，名字、强度都排得开 */
 }
 
 .nb .field input {
@@ -1739,7 +1740,9 @@ button.steps-line {
 
 .mpick-row .mpick-menu {
   right: 0;
-  left: auto;
+  left: 0;
+  width: auto;
+  max-width: none;
 }
 
 .nb-tip {

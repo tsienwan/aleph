@@ -865,32 +865,32 @@
   z-index: 20;
   width: max-content;
   min-width: 220px;
-  max-width: min(340px, 80vw);
-  max-height: min(440px, 55vh);
+  max-width: min(400px, 80vw);
+  max-height: min(480px, 60vh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px;
-  border-radius: 16px;
+  padding: 8px;
+  border-radius: 20px;
   background: var(--pop);
   box-shadow: var(--glass-rim), var(--glass-lift);
 }
 
 /* 分组只靠一行小标题和留白，不画线；标题和选项的名字从同一条线开始 */
 .mpick-group:not(:first-child) {
-  margin-top: 10px;
+  margin-top: 16px;
 }
 
 .mpick-label {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin: 4px 36px 4px 10px;
+  margin: 4px 41px 6px 12px;
   color: var(--dim);
   font-size: 12px;
 }
 
 .mpick-hint {
-  margin: 8px 10px;
+  margin: 10px 12px;
   color: var(--dim);
   font-size: 12px;
 }
@@ -898,12 +898,12 @@
 .mpick-opt {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  min-height: 40px;
-  padding: 6px 10px;
+  min-height: 44px;
+  padding: 9px 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 12px;
   background: none;
   color: var(--text);
   font: inherit;
@@ -965,7 +965,7 @@
 .mpick-opt-text {
   display: grid;
   flex: 1;
-  gap: 1px;
+  gap: 3px;
   min-width: 0;
   line-height: 1.35;
   overflow-wrap: anywhere;

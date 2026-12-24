@@ -598,7 +598,7 @@ const en: Record<string, string> = {
   "订阅登录": "Subscription",
   "免登录": "No sign-in",
   "强度不能调": "Fixed effort",
-  "助手自己设好的，现在是 {model}": "Whatever the agent is set to, now {model}",
+  "现在是 {model}": "Currently {model}",
   "用助手自己设好的模型": "Whatever model the agent is set to",
   "用助手自己设好的强度": "Whatever effort the agent is set to",
   "Hostower 还没读过它有哪些模型。在 Hostower 的会话里读一次，这里就能选。": "Hostower hasn't read which models it has yet. Load them once in the Hostower chat and you can choose here.",

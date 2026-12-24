@@ -539,7 +539,7 @@ const dict: Record<string, string> = {
   "订阅登录": "Abonnement",
   "免登录": "Sans connexion",
   "强度不能调": "Effort fixe",
-  "助手自己设好的，现在是 {model}": "Celui réglé sur l’agent, actuellement {model}",
+  "现在是 {model}": "Actuellement {model}",
   "用助手自己设好的模型": "Le modèle réglé sur l’agent",
   "用助手自己设好的强度": "L’effort réglé sur l’agent",
   "Hostower 还没读过它有哪些模型。在 Hostower 的会话里读一次，这里就能选。": "Hostower n’a pas encore lu ses modèles. Chargez-les une fois dans la discussion Hostower pour pouvoir choisir ici.",
