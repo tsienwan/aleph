@@ -262,10 +262,15 @@
 /* 剧集列表 */
 .eplist {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* 不写的话，这一列会按最长的集名撑开，手机上整页跟着变宽 */
   gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.eplist > li {
+  min-width: 0;
 }
 
 .ep {
