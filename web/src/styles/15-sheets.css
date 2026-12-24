@@ -100,6 +100,24 @@
   overflow-wrap: anywhere;
 }
 
+/* 做之前要留神的一件事：图标加一句话 */
+.sheet-warn {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--chip);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.sheet-warn > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn);
+}
+
 /* 弹窗里成列的选项（模型、目录、选集）：标题不动，只有这一列滚；一直铺到弹窗的边，选中块离边 8px */
 .sheet :is(.mpick-sheet, .toc, .eplist) {
   min-height: 0;

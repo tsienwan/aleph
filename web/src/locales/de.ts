@@ -794,7 +794,7 @@ const dict: Record<string, string> = {
   "配图地址": "Bild-URLs",
   "一行一个，发布时由 Agent 下载后上传。": "Eine pro Zeile. Der Agent lädt sie beim Veröffentlichen herunter und wieder hoch.",
   "已保存": "Gespeichert",
-  "确认发布": "Bestätigen und veröffentlichen",
+  "确认发布": "Veröffentlichen",
   "删掉这份草稿": "Diesen Entwurf löschen",
   "已经交给 Agent 的那一版不会跟着变；改完要重新确认，Agent 才会收到新的一版。": "Die bereits an den Agent übergebene Version ändert sich nicht. Bestätige erneut, damit der Agent die neue Version erhält.",
   "确认发布到{p}？": "Auf {p} veröffentlichen?",

@@ -1,13 +1,12 @@
-import { ArrowUpRight, ChevronRight, CircleCheck, FilePenLine, LoaderCircle, Send, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CircleCheck, FilePenLine, LoaderCircle, Send, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { get, send } from "../api";
 import { CopyButton } from "../components/Markdown";
-import { SheetHead, useSheet } from "../components/Reader";
 import { Empty, Segments } from "../components/ui";
 import { LIMITS, PLATFORMS, platformName, plainText, splitTags, type Draft, type DraftContent, type DraftStatus, type Platform } from "../draft";
 import { PageBack } from "../components/Back";
-import { ask, toast } from "../components/Sheet";
+import { Sheet, ask, toast } from "../components/Sheet";
 import { ago, t } from "../i18n";
 
 // 发布草稿页：列表和编辑。草稿由 Agent 写、你来改；点“确认发布”之后，Aleph 才把这一版原样交回给写它的 Agent，
@@ -307,23 +306,24 @@ function Count({ n, max }: { n: number; max?: number }) {
 }
 
 function ConfirmSheet({ platform, dirty, again, busy, onConfirm, onClose }: { platform: Platform; dirty: boolean; again: boolean; busy: boolean; onConfirm: () => void; onClose: () => void }) {
-  const ref = useSheet();
   return (
-    <dialog ref={ref} className="sheet confirm-sheet" onCancel={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <div className="sheet-body">
-        <SheetHead title={t("确认发布到{p}？", { p: platformName(platform) })} onClose={onClose} />
-        <p className="confirm-text">{t("确认之后，Aleph 会把这一版原样发给写它的 Agent，由它用自己的工具发布。发出去之后要撤回，得你自己到平台上删。")}</p>
-        {again && <p className="confirm-text">{t("这份草稿已经交给 Agent 一次了。先到平台上看看有没有发出去，免得发重。")}</p>}
-        {dirty && <p className="form-hint">{t("还有没保存的修改，会先保存再发。")}</p>}
-        <div className="sheet-actions">
-          <button type="button" className="btn btn-soft" onClick={onClose} disabled={busy}>
-            {t("再看看")}
-          </button>
-          <button type="button" className="btn btn-primary" onClick={onConfirm} disabled={busy}>
-            {busy ? <LoaderCircle size={16} className="spin" aria-hidden /> : <Send size={16} aria-hidden />} {t("确认发布")}
-          </button>
-        </div>
+    <Sheet title={t("确认发布到{p}？", { p: platformName(platform) })} narrow onClose={onClose}>
+      {again && (
+        <p className="sheet-warn">
+          <TriangleAlert size={17} strokeWidth={1.9} aria-hidden />
+          <span>{t("这份草稿已经交给 Agent 一次了。先到平台上看看有没有发出去，免得发重。")}</span>
+        </p>
+      )}
+      <p className="ask-text">{t("确认之后，Aleph 会把这一版原样发给写它的 Agent，由它用自己的工具发布。发出去之后要撤回，得你自己到平台上删。")}</p>
+      {dirty && <p className="form-hint">{t("还有没保存的修改，会先保存再发。")}</p>}
+      <div className="sheet-actions">
+        <button type="button" className="btn btn-soft" onClick={onClose} disabled={busy}>
+          {t("再看看")}
+        </button>
+        <button type="button" className="btn btn-primary" onClick={onConfirm} disabled={busy}>
+          {busy ? <LoaderCircle size={16} className="spin" aria-hidden /> : <Send size={16} aria-hidden />} {t("确认发布")}
+        </button>
       </div>
-    </dialog>
+    </Sheet>
   );
 }
