@@ -276,7 +276,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 		rc := &recall{o.Store, su.book}
 		api.HandleFunc("POST /api/v1/sunny/memory/agent", au.fresh(rc.open))
 		api.HandleFunc("DELETE /api/v1/sunny/memory/agent", rc.close)
-		mux.Handle("/agent-memory", rc) // 给 Agent 查记忆：只认单独的密钥（见 recall.go）
+		mux.Handle("/agent-memory", rc.serve()) // 给 Agent 查记忆：只认单独的密钥（见 mcp.go、recall.go）
 	}
 	api.HandleFunc("GET /api/v1/sunny/memory", su.memories)
 	api.HandleFunc("POST /api/v1/sunny/memory", su.memoryAdd)

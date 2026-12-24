@@ -1,0 +1,134 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"strings"
+)
+
+// 给 Agent（Hermes 等）用的 MCP 接口（Streamable HTTP）共用的部分：查小葵的记忆（recall.go）和找资源（agentres.go）。
+// 不在 /api/ 下，因为来的不是浏览器：只认请求头里单独的密钥，不认 Cookie；带 Origin 的（网页发来的）一律不理。
+// 默认都关着；各用各的密钥，互不通用。密钥只在打开那一次给你看，落盘的只有它的摘要。
+type mcp struct {
+	name  string        // 报给 Agent 的名字
+	hash  func() string // 现在认的密钥的 SHA-256；空着就是关着
+	tools []mcpTool
+}
+
+// mcpTool 是一个工具。spec 里是说明、参数和标注，写短：每次对话都带着它。
+type mcpTool struct {
+	name string
+	spec map[string]any
+	call func(mcpCall) (text string, ok bool) // 返回给 Agent 看的文字；ok 为 false 是没做成
+}
+
+type mcpCall struct {
+	ctx   context.Context
+	args  json.RawMessage
+	still func() bool // 这次用的密钥现在还认不认：做到一半时可能关掉了，或者换了一把
+}
+
+// newAgentKey 生成一把密钥和它的摘要。
+func newAgentKey(prefix string) (key, hash string) {
+	b := make([]byte, 32)
+	rand.Read(b)
+	key = prefix + base64.RawURLEncoding.EncodeToString(b)
+	return key, hashAgentKey(key)
+}
+
+func hashAgentKey(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	got := hashAgentKey(key)
+	still := func() bool {
+		want := m.hash()
+		return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	}
+	refuse := func() {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeErr(w, http.StatusUnauthorized, "unauthorized", "密钥不对，或者没有打开。")
+	}
+	if !ok || r.Header.Get("Origin") != "" || !still() {
+		refuse()
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeErr(w, http.StatusMethodNotAllowed, "bad_request", "只接受 POST。")
+		return
+	}
+	var in struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params struct {
+			Version   string          `json:"protocolVersion"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		} `json:"params"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "不是合法的 JSON"}})
+		return
+	}
+	if len(in.ID) == 0 { // 通知，不用回
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	reply := func(k string, v any) {
+		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": in.ID, k: v})
+	}
+	switch in.Method {
+	case "initialize":
+		v := in.Params.Version
+		if v != "2025-03-26" && v != "2025-06-18" {
+			v = "2025-06-18"
+		}
+		reply("result", map[string]any{"protocolVersion": v, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": m.name, "version": "1"}})
+	case "ping":
+		reply("result", map[string]any{})
+	case "tools/list":
+		list := []any{}
+		for _, t := range m.tools {
+			spec := map[string]any{"name": t.name}
+			for k, v := range t.spec {
+				spec[k] = v
+			}
+			list = append(list, spec)
+		}
+		reply("result", map[string]any{"tools": list})
+	case "tools/call":
+		for _, t := range m.tools {
+			if t.name != in.Params.Name {
+				continue
+			}
+			args := in.Params.Arguments
+			if len(args) == 0 || string(args) == "null" {
+				args = json.RawMessage("{}")
+			}
+			text, ok := t.call(mcpCall{r.Context(), args, still})
+			if !still() { // 做的时候关掉了或者换了密钥：结果也不给
+				refuse()
+				return
+			}
+			out := map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}}
+			if !ok {
+				out["isError"] = true
+			}
+			reply("result", out)
+			return
+		}
+		reply("error", map[string]any{"code": -32602, "message": "没有这个工具"})
+	default:
+		reply("error", map[string]any{"code": -32601, "message": "不支持的方法"})
+	}
+}
