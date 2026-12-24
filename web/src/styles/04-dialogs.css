@@ -434,6 +434,46 @@
   }
 }
 
+/* ---------- 问动态码（components/CodePrompt.tsx） ---------- */
+
+.pop-sheet .field .code-big {
+  height: 64px;
+  border-radius: 16px;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-align: center;
+  text-indent: 0.3em; /* 最后一位后面也有字距，左边补一样多才居中 */
+}
+
+.pop-sheet .field .code-spare {
+  padding: 0 8px;
+  font-size: 19px;
+  letter-spacing: 0;
+  text-indent: 0;
+}
+
+.pop-sheet .field .code-big::placeholder {
+  opacity: 0.4;
+}
+
+.code-form > .code-say {
+  min-height: 40px; /* 一直留两行：说明换成报错时，下面的不动 */
+  margin-top: -4px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.code-form > .code-say.alert-text {
+  color: var(--warn);
+}
+
+.code-form > .set-text-btn {
+  justify-self: start;
+  margin-top: -12px;
+}
+
 @media (min-width: 600px) {
   .dir {
     height: min(410px, 80dvh - 164px);

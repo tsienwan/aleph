@@ -1,92 +1,102 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
 import { send, setCodePrompt } from "../api";
 import { t } from "../i18n";
 import { SecondField, secondReady } from "./SecondField";
+import { Sheet } from "./Sheet";
 
-// CodePrompt 是改敏感设置之前问动态码的对话框。它把自己登记给 api.ts：
+// CodePrompt 是改敏感设置之前问动态码的弹窗。它把自己登记给 api.ts：
 // 后端说这一步要先输动态码时弹出来，验证通过后原来的操作接着做，取消就算了。
 export function CodePrompt() {
-  const ref = useRef<HTMLDialogElement>(null);
   const done = useRef<((ok: boolean) => void) | null>(null);
   const [open, setOpen] = useState(false);
-  const [code, setCode] = useState("");
-  const [spare, setSpare] = useState(false); // 用恢复码代替动态码
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setCodePrompt(
       () =>
         new Promise<boolean>((resolve) => {
           done.current = resolve;
-          setCode("");
-          setSpare(false);
-          setError(null);
           setOpen(true);
         }),
     );
     return () => setCodePrompt(null);
   }, []);
 
-  useEffect(() => {
-    const el = ref.current;
-    if (open && el && !el.open) el.showModal();
-    if (!open && el?.open) el.close();
-  }, [open]);
-
   const finish = (ok: boolean) => {
     setOpen(false);
     done.current?.(ok);
     done.current = null;
   };
+  return open ? <CodeSheet onDone={finish} /> : null;
+}
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+function CodeSheet({ onDone }: { onDone: (ok: boolean) => void }) {
+  const form = useRef<HTMLFormElement>(null);
+  const [code, setCode] = useState("");
+  const [spare, setSpare] = useState(false); // 用恢复码代替动态码
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const verify = async (value: string) => {
+    if (busy || !secondReady(spare, value)) return;
     setBusy(true);
     setError(null);
     try {
-      await send("POST", "/auth/verify", { code });
-      finish(true);
-    } catch (err) {
-      setError((err as Error).message);
-      setCode("");
-    } finally {
+      await send("POST", "/auth/verify", { code: value });
+      onDone(true);
+    } catch (e) {
+      const { code: why, message } = e as Error & { code?: string };
+      setError(why !== "bad_code" ? message : spare ? t("恢复码不对，或者已经用过了。看看有没有抄错，或者换一个。") : t("动态码不对。等验证器换出下一组数字，再输一次。"));
+      if (why !== "network") setCode(""); // 没发出去的不用重输，网好了点“确认”就行
       setBusy(false);
+      form.current?.querySelector("input")?.focus();
     }
+  };
+  const swap = () => {
+    setSpare(!spare);
+    setCode("");
+    setError(null);
   };
 
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby="code-prompt-title" onCancel={(e) => (e.preventDefault(), finish(false))}>
-      <form className="sheet-body form" onSubmit={submit}>
-        <h2 id="code-prompt-title">{spare ? t("输入恢复码") : t("输入动态码")}</h2>
-        <p className="form-hint">{t("改密码、改服务的地址和令牌、恢复备份这类操作之前，要再确认一次是你本人。输一次之后 5 分钟内不用再输。")}</p>
-        <SecondField spare={spare} value={code} onChange={setCode} autoFocus />
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <button
-          type="button"
-          className="set-text-btn"
-          onClick={() => {
-            setSpare(!spare);
-            setCode("");
-            setError(null);
+    <Sheet title={t("确认是你本人")} narrow keep cover onClose={() => onDone(false)}>
+      <form
+        ref={form}
+        className="set-form code-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void verify(code);
+        }}
+      >
+        <p className="set-note">{t("改密码、改服务、恢复备份之前要再确认一次，之后 5 分钟内不用再输。")}</p>
+        {/* 验证时不禁用输入框：一禁用手机键盘就收起来，输错了又要弹一次 */}
+        <SecondField
+          big
+          autoFocus
+          spare={spare}
+          readOnly={busy}
+          describedBy="code-say"
+          value={code}
+          onChange={(v) => {
+            setCode(v);
+            if (!spare && v.length === 6) void verify(v); // 填满就验，不用再点
           }}
-        >
+        />
+        {/* 说明、正在验证、输错了都写在这一处，弹窗不会忽高忽低 */}
+        <p id="code-say" className={error ? "code-say alert-text" : "code-say"} role={error ? "alert" : "status"}>
+          {error ?? (busy ? t("正在验证…") : spare ? t("填一个还没用过的恢复码，用掉就作废。") : t("打开验证器，输入现在显示的 6 位数字。"))}
+        </p>
+        <button type="button" className="set-text-btn" disabled={busy} onClick={swap}>
           {spare ? t("用动态码") : t("验证器不在身边？用恢复码")}
         </button>
         <div className="sheet-actions">
-          <button type="button" className="btn btn-soft" onClick={() => finish(false)}>
+          <button type="button" className="btn btn-soft" onClick={() => onDone(false)}>
             {t("取消")}
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || !secondReady(spare, code)}>
-            {busy ? t("正在验证…") : t("确认")}
+            {t("确认")}
           </button>
         </div>
       </form>
-    </dialog>
+    </Sheet>
   );
 }

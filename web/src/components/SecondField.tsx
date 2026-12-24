@@ -1,20 +1,22 @@
 import { t } from "../i18n";
 
 // SecondField 是登录的第二步：平时是 6 位动态码；spare 为真时是恢复码（16 位，四个一组，自动加横线）。
-export function SecondField({ spare, value, onChange, autoFocus }: { spare: boolean; value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+// big 是弹窗里只有这一格的时候：大号数字居中，两种码一样高，换来换去弹窗不变。label 是框上面那行字，默认是“动态码”。
+export function SecondField({ spare, value, onChange, autoFocus, big, label, readOnly, describedBy }: { spare: boolean; value: string; onChange: (v: string) => void; autoFocus?: boolean; big?: boolean; label?: string; readOnly?: boolean; describedBy?: string }) {
   if (spare)
     return (
       <label className="field" key="spare">
-        <span>{t("恢复码")}</span>
+        <span className={big ? "sr-only" : undefined}>{t("恢复码")}</span>
         <input
           required
           autoFocus
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
-          maxLength={19}
           placeholder="XXXX-XXXX-XXXX-XXXX"
-          className="mono-input"
+          className={big ? "mono-input code-big code-spare" : "mono-input"}
+          readOnly={readOnly}
+          aria-describedby={describedBy}
           value={value}
           onChange={(e) => onChange(group(e.target.value))}
         />
@@ -22,8 +24,21 @@ export function SecondField({ spare, value, onChange, autoFocus }: { spare: bool
     );
   return (
     <label className="field" key="code">
-      <span>{t("动态码")}</span>
-      <input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoFocus={autoFocus} autoComplete="one-time-code" placeholder="000000" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))} />
+      <span className={big ? "sr-only" : undefined}>{label ?? t("动态码")}</span>
+      {/* 不设 maxLength：验证器里抄来的是“123 456”，照字数截会丢掉最后一位 */}
+      <input
+        inputMode="numeric"
+        pattern="[0-9]{6}"
+        required
+        autoFocus={autoFocus}
+        autoComplete="one-time-code"
+        placeholder="000000"
+        className={big ? "mono-input code-big" : undefined}
+        readOnly={readOnly}
+        aria-describedby={describedBy}
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
+      />
     </label>
   );
 }
