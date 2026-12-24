@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { get } from "../api";
-import type { ChatSummary, Item } from "../api";
+import type { ChatSummary, Host, Item } from "../api";
 import { ago, t } from "../i18n";
-import { useHosts, useHostsAllowed } from "../hosts";
+import { hostLabel, useHosts, useHostsAllowed } from "../hosts";
 import { shownSections } from "../pages/settings/sections";
 import { setTheme } from "../theme";
 import { Cover, detailPath, sub } from "./Cover";
@@ -20,6 +20,7 @@ export interface QuickEntry {
   key: string;
   label: string;
   sub?: string;
+  whole?: boolean; // 名字长了折行写全，不省略
   icon: IconType;
   item?: Item; // 作品：前面显示封面
   run: () => void;
@@ -33,7 +34,7 @@ export interface QuickGroup {
 interface Jump {
   items: Item[];
   chats: ChatSummary[];
-  hosts: string[];
+  hosts: Pick<Host, "name" | "alias">[];
 }
 
 const NONE: Jump = { items: [], chats: [], hosts: [] };
@@ -113,7 +114,7 @@ export function useQuick(q: string, on = true): QuickGroup[] {
       { title: t("页面和设置"), entries: found },
       { title: t("作品"), entries: items.map((it) => ({ key: `i-${it.kind}-${it.dir}-${it.id}`, label: it.title, sub: [t(kindName[it.kind]), sub(it)].filter(Boolean).join(" · "), icon: Clapperboard, item: it, run: go(detailPath(it)) })) },
       { title: t("会话"), entries: chats.map((c) => ({ key: `c-${c.id}`, label: c.title || t("新对话"), sub: ago(c.updated), icon: MessageSquare, run: go(`/agent?c=${encodeURIComponent(c.id)}`) })) },
-      { title: t("主机"), entries: hosts.map((h) => ({ key: `h-${h}`, label: h, icon: Server, run: go("/hosts") })) },
+      { title: t("主机"), entries: hosts.map((h) => ({ key: `h-${h.name}`, label: hostLabel(h), whole: true, icon: Server, run: go("/hosts") })) },
     ].filter((g) => g.entries.length > 0);
   }, [low, hit, navigate, flips, shown, allowed]);
 }
@@ -132,12 +133,12 @@ export function QuickIcon({ e }: { e: QuickEntry }) {
   );
 }
 
-export function QuickRow({ icon, label, sub: line, tail }: { icon: ReactNode; label: string; sub?: string; tail?: ReactNode }) {
+export function QuickRow({ icon, label, sub: line, whole, tail }: { icon: ReactNode; label: string; sub?: string; whole?: boolean; tail?: ReactNode }) {
   return (
     <>
       {icon}
       <span className="quick-text">
-        <strong className="ellipsis">{label}</strong>
+        <strong className={whole ? undefined : "ellipsis"}>{label}</strong>
         {line && <span className="ellipsis">{line}</span>}
       </span>
       {tail}
@@ -166,7 +167,7 @@ export function QuickList({ q, onSearch }: { q: string; onSearch: () => void }) 
           <h2 className="quick-title">{g.title}</h2>
           {g.entries.map((e) => (
             <button key={e.key} type="button" className="quick-row" onClick={e.run}>
-              <QuickRow icon={<QuickIcon e={e} />} label={e.label} sub={e.sub} />
+              <QuickRow icon={<QuickIcon e={e} />} label={e.label} sub={e.sub} whole={e.whole} />
             </button>
           ))}
         </section>

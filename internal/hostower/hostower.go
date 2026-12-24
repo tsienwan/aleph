@@ -18,12 +18,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/tsienwan/aleph/internal/httpx"
 )
 
 const (
 	maxMetrics = 4 << 20 // /metrics 最多读多少字节
+	maxAlias   = 32      // 主机的别名最长多少个字，和 Hostower 那边一样
 )
 
 // Client 访问一个 Hostower。
@@ -60,8 +62,10 @@ type Disk struct {
 }
 
 // Host 是一台主机最近一次采样的状态。Known 为 false 时只知道在不在线。
+// Name 是真名，认主机、记东西都用它；Alias 是所有者在 Hostower 里给它起的别名，没起是空的，只用来显示。
 type Host struct {
 	Name         string  `json:"name"`
+	Alias        string  `json:"alias,omitempty"`
 	Up           bool    `json:"up"`
 	Known        bool    `json:"known"`
 	CPU          float64 `json:"cpu"`
@@ -84,6 +88,14 @@ type Host struct {
 	OS           string  `json:"os,omitempty"` // 系统版本，比如 Ubuntu 24.04.1 LTS
 	Kernel       string  `json:"kernel,omitempty"`
 	Arch         string  `json:"arch,omitempty"`
+}
+
+// Shown 是给人看的名字：有别名就是别名，没有就是真名。
+func (h Host) Shown() string {
+	if h.Alias != "" {
+		return h.Alias
+	}
+	return h.Name
 }
 
 // Metrics 读 /metrics，按主机名排好。
@@ -118,7 +130,7 @@ func statusError(res *http.Response, unauthorized string) error {
 }
 
 // ParseMetrics 解析 Hostower 输出的 Prometheus 文本格式，只取认识的指标。
-// 主机名、挂载点来自主机，是不可信内容：只按格式解析，原样当文字。
+// 主机名、别名、挂载点来自别处，是不可信内容：只按格式解析，原样当文字。
 func ParseMetrics(r io.Reader) ([]Host, error) {
 	hosts := map[string]*Host{}
 	get := func(name string) *Host {
@@ -147,6 +159,8 @@ func ParseMetrics(r io.Reader) ([]Host, error) {
 		}
 		h := get(host)
 		switch name {
+		case "hostower_host_alias":
+			h.Alias = cleanAlias(labels["alias"])
 		case "hostower_host_info":
 			// 来自主机的文字，限长后原样当文字。
 			h.OS, h.Kernel, h.Arch = clipLabel(labels["os"]), clipLabel(labels["kernel"]), clipLabel(labels["arch"])
@@ -276,6 +290,21 @@ func parseLine(line string) (name string, labels map[string]string, value float6
 
 // clipLabel 把主机报上来的文字限制在 80 个字以内。
 func clipLabel(s string) string { return clip(s, 80) }
+
+// cleanAlias 整理主机的别名：空白并成一个空格，去掉控制字符和看不见的字符（零宽、改方向、填充），再限长。
+// 整理完什么都不剩就当没有别名。
+func cleanAlias(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point):
+			return -1
+		}
+		return r
+	}, s)
+	return strings.TrimSpace(clip(strings.Join(strings.Fields(s), " "), maxAlias))
+}
 
 func clip(s string, n int) string {
 	if r := []rune(strings.TrimSpace(s)); len(r) > n {

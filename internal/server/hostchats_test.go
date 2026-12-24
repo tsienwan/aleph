@@ -28,7 +28,8 @@ type fakeChatlink struct {
 	bodies []string
 	fail   map[string]int // 路径 → 状态码
 	files  map[string]string
-	bots   []any // 不为 nil 时是能新建智能体的新版本，web-2 上是容器版的 Hermes，这些是里面的智能体
+	alias  map[string]string // 不为 nil 时是认得主机别名的新版本：真名 → 别名
+	bots   []any             // 不为 nil 时是能新建智能体的新版本，web-2 上是容器版的 Hermes，这些是里面的智能体
 }
 
 func (f *fakeChatlink) seen() int {
@@ -77,8 +78,12 @@ func newChatlink(t *testing.T) *fakeChatlink {
 		}
 		switch r.Method + " " + p {
 		case "GET /chats":
-			say(w, 200, map[string]any{"chats": []any{map[string]any{"id": "ch-1", "title": "看看磁盘", "peers": chat["peers"], "at": chat["at"], "open": []any{"rq_1"}, "waiting": true},
-				map[string]any{"id": "../x", "title": "怪编号", "at": chat["at"]}}, "groups": map[string]any{"web-1/claude+web-2/hermes": "巡检组"}})
+			out := map[string]any{"chats": []any{map[string]any{"id": "ch-1", "title": "看看磁盘", "peers": chat["peers"], "at": chat["at"], "open": []any{"rq_1"}, "waiting": true},
+				map[string]any{"id": "../x", "title": "怪编号", "at": chat["at"]}}, "groups": map[string]any{"web-1/claude+web-2/hermes": "巡检组"}}
+			if f.alias != nil {
+				out["aliases"] = f.alias
+			}
+			say(w, 200, out)
 		case "PUT /chats/ch-1/title":
 			say(w, 200, map[string]any{"title": "看看 磁盘"})
 		case "PUT /groups":
@@ -92,6 +97,9 @@ func newChatlink(t *testing.T) *fakeChatlink {
 			out := map[string]any{"agents": list, "newBots": f.bots != nil}
 			if f.bots != nil {
 				out["leadSet"] = true
+			}
+			if f.alias != nil {
+				out["aliases"] = f.alias
 			}
 			say(w, 200, out)
 		case "POST /bots":
@@ -269,6 +277,44 @@ func TestHostowerChats(t *testing.T) {
 	f.Close()
 	if rec := h.do("GET", "/api/v1/hostower/chats", ""); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "hostower_unreachable") || strings.Contains(rec.Body.String(), testChatToken) {
 		t.Fatalf("连不上时：%d %s", rec.Code, rec.Body)
+	}
+}
+
+// 主机的别名：名单、会话列表和铃铛里带着，只用来显示；认助手、发消息用的还是真名。
+func TestHostowerAliases(t *testing.T) {
+	f := newChatlink(t)
+	h := newHarness(t)
+	h.link(f)
+	read := func(path string) string { return h.do("GET", "/api/v1"+path, "").Body.String() }
+	if a, c := read("/hostower/agents"), read("/hostower/chats"); strings.Contains(a, `"alias"`) || strings.Contains(c, `"alias"`) {
+		t.Fatalf("那边没说就没有：%s %s", a, c)
+	}
+	name := func(s string) {
+		f.mu.Lock()
+		f.alias = map[string]string{"web-1": s, "没用到的": "x"}
+		f.mu.Unlock()
+	}
+	name(" 官网\u202e\n主站" + strings.Repeat("长", 40))
+	want := `"host":"web-1","alias":"官网 主站` + strings.Repeat("长", 27) + `","kind":"claude"`
+	if a := read("/hostower/agents"); strings.Count(a, `"alias"`) != 2 || !strings.Contains(a, want) || !strings.Contains(a, `"host":"web-2","kind":"hermes"`) || strings.Contains(a, "没用到的") {
+		t.Fatalf("名单：%s", a)
+	}
+	name("官网")
+	if c := read("/hostower/chats"); !strings.Contains(c, `"peers":[{"host":"web-1","alias":"官网","kind":"claude"}]`) || strings.Contains(c, "没用到的") {
+		t.Fatalf("会话列表：%s", c)
+	}
+	if a := getInbox(t, h).Inbox[0]; a.ID != "approval:rq_1" || a.Detail != "官网" {
+		t.Fatalf("铃铛：%+v", a)
+	}
+	// 页面交回来的带着别名，也只按真名说是谁。
+	h.do("POST", "/api/v1/hostower/chats", `{"agents":[{"host":"web-1","alias":"官网","kind":"claude"}],"text":"你好"}`)
+	if _, sent := f.last(); sent != `{"agents":["web-1/claude"],"text":"你好","write":false}` {
+		t.Fatalf("发出去的：%s", sent)
+	}
+	// 去掉别名：下次读就回到真名，不用重新连接。
+	name("")
+	if a := read("/hostower/agents"); strings.Contains(a, `"alias"`) {
+		t.Fatalf("去掉以后：%s", a)
 	}
 }
 

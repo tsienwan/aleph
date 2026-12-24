@@ -504,26 +504,37 @@ a.shelf-head:active {
 
 .hc-head {
   display: flex;
-  align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
+.hc-head .hdot {
+  margin-top: 8px;
+}
+
+/* 名字和系统、运行多久排一行；名字长到放不下时折行写全，后面那句换到下一行 */
+.hc-name {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  min-width: 0;
+}
+
 .hc-head strong {
-  flex: 0 1 auto;
-  min-width: 72px;
+  max-width: 100%;
   font-size: 17px;
   font-weight: 650;
   line-height: 24px;
+  overflow-wrap: anywhere;
 }
 
 .hc-sub {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: auto;
+  max-width: 100%;
   color: var(--dim);
   font-size: 13px;
-  text-align: right;
 }
 
 .hc-body {

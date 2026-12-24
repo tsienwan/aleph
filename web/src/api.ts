@@ -245,7 +245,8 @@ export interface HostDisk {
 }
 
 export interface Host {
-  name: string;
+  name: string; // 真名，认主机用它；给人看的见 hosts.ts 的 hostLabel
+  alias?: string; // 在 Hostower 里起的别名
   up: boolean;
   known: boolean;
   cpu: number;
@@ -333,7 +334,8 @@ export interface ModelOptions {
 // 会话只存在 Hostower，Aleph 每次现取（internal/server/hostchats.go），字段名和 Hostower 的一样。
 
 export interface Peer {
-  host: string;
+  host: string; // 主机的真名，认主机、发请求用它；给人看的见 hochat.ts 的 hostName
+  alias?: string; // 主机的别名；只有助手名单和会话列表里的带着
   kind: string; // claude、codex、agy、openclaw、hermes
   profile?: string; // Hermes 里的一个智能体
   name?: string;

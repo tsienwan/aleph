@@ -26,8 +26,10 @@ const (
 )
 
 // Peer 是会话里的一个助手：哪台主机上的哪一种。Profile 非空是那个 Hermes 里的一个智能体，Name、Face 是它的名字和头像。
+// Host 是主机的真名；Alias 是它的别名，只用来显示，只有会话列表里的带着。
 type Peer struct {
 	Host    string `json:"host"`
+	Alias   string `json:"alias,omitempty"`
 	Kind    string `json:"kind"`
 	Profile string `json:"profile,omitempty"`
 	Name    string `json:"name,omitempty"`
@@ -54,6 +56,7 @@ func (p Peer) query() url.Values {
 // ChatAgent 是可以选来聊天的一个助手。
 type ChatAgent struct {
 	Host      string `json:"host"`
+	Alias     string `json:"alias,omitempty"` // 主机的别名，只用来显示
 	Kind      string `json:"kind"`
 	Profile   string `json:"profile,omitempty"` // Hermes 里的智能体
 	Face      string `json:"face,omitempty"`
@@ -218,13 +221,18 @@ type LinkCan struct {
 	LeadSet *bool `json:"leadSet"`
 }
 
-// ChatAgents 列出能选来聊天的助手。
+// ChatAgents 列出能选来聊天的助手，写好各自主机的别名。
 func (c *Client) ChatAgents(ctx context.Context) ([]ChatAgent, LinkCan, error) {
 	var out struct {
-		Agents []ChatAgent `json:"agents"`
+		Agents  []ChatAgent       `json:"agents"`
+		Aliases map[string]string `json:"aliases"` // 主机的真名 → 别名，只有起过别名的
 		LinkCan
 	}
 	err := c.link(ctx, http.MethodGet, "/agents", url.Values{"bots": {"1"}}, nil, &out)
+	for i := range out.Agents {
+		a := &out.Agents[i]
+		a.Alias = cleanAlias(out.Aliases[a.Host])
+	}
 	return notNil(out.Agents), out.LinkCan, err
 }
 
@@ -339,11 +347,12 @@ func (c *Client) ChatModels(ctx context.Context, p Peer) (*ChatModels, error) {
 	return &out, nil
 }
 
-// Chats 列出会话，和给群起过的名字：成员的 Key 排好序用 + 连起来 → 名字。
+// Chats 列出会话（写好各自主机的别名），和给群起过的名字：成员的 Key 排好序用 + 连起来 → 名字。
 func (c *Client) Chats(ctx context.Context) ([]LinkBrief, map[string]string, error) {
 	var out struct {
-		Chats  []LinkBrief       `json:"chats"`
-		Groups map[string]string `json:"groups"`
+		Chats   []LinkBrief       `json:"chats"`
+		Groups  map[string]string `json:"groups"`
+		Aliases map[string]string `json:"aliases"` // 主机的真名 → 别名，只有起过别名的
 	}
 	if err := c.link(ctx, http.MethodGet, "/chats", nil, nil, &out); err != nil {
 		return nil, nil, err
@@ -351,6 +360,9 @@ func (c *Client) Chats(ctx context.Context) ([]LinkBrief, map[string]string, err
 	for i := range out.Chats {
 		b := &out.Chats[i]
 		b.Peers, b.Open = notNil(b.Peers), notNil(b.Open)
+		for j := range b.Peers {
+			b.Peers[j].Alias = cleanAlias(out.Aliases[b.Peers[j].Host])
+		}
 	}
 	if out.Groups == nil {
 		out.Groups = map[string]string{}

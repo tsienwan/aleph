@@ -1,6 +1,7 @@
 import { ServerOff } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { Host } from "../api";
+import { hostLabel } from "../hosts";
 import { humanSize } from "../files";
 import { t } from "../i18n";
 
@@ -66,7 +67,7 @@ export function alertCount(hosts: Host[]): number {
 // 有问题的排前面，离线的排最后，其余按名字。
 export function sortHosts(hosts: Host[]): Host[] {
   const rank = (h: Host) => (!h.up ? 2 : alertCount([h]) ? 0 : 1);
-  return [...hosts].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return [...hosts].sort((a, b) => rank(a) - rank(b) || hostLabel(a).localeCompare(hostLabel(b)));
 }
 
 function Meter({ value, className = "" }: { value: number; className?: string }) {
@@ -105,8 +106,10 @@ export function HostCard({ host }: { host: Host }) {
     <article className={`card hc ${live ? "" : "hc-idle"}`}>
       <header className="hc-head">
         <span className={`hdot ${host.up ? "hdot-ok" : "hdot-off"}`} aria-hidden />
-        <strong className="ellipsis">{host.name}</strong>
-        <span className="hc-sub ellipsis num">{live ? [host.os ? shortOS(host.os) : "", t("运行 {when}", { when: uptimeShort(host.uptime) })].filter(Boolean).join(" · ") : host.up ? t("在线") : t("离线")}</span>
+        <div className="hc-name">
+          <strong>{hostLabel(host)}</strong>
+          <span className="hc-sub ellipsis num">{live ? [host.os ? shortOS(host.os) : "", t("运行 {when}", { when: uptimeShort(host.uptime) })].filter(Boolean).join(" · ") : host.up ? t("在线") : t("离线")}</span>
+        </div>
       </header>
       {live ? (
         <div className="hc-body">

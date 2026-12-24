@@ -39,14 +39,21 @@ func rank(name, q string) int {
 	return 3
 }
 
-func best[T any](list []T, q string, name func(T) string) []T {
+// best 挑出对得上的，最好的在前。一样东西有几个名字时，哪个对得上都算，按最好的那个排。
+func best[T any](list []T, q string, names ...func(T) string) []T {
 	type hit struct {
 		v T
 		n int
 	}
 	hits := []hit{}
 	for _, v := range list {
-		if n := rank(name(v), q); n >= 0 {
+		n := -1
+		for _, name := range names {
+			if x := rank(name(v), q); x >= 0 && (n < 0 || x < n) {
+				n = x
+			}
+		}
+		if n >= 0 {
 			hits = append(hits, hit{v, n})
 		}
 	}
@@ -96,7 +103,7 @@ type jumper struct {
 
 func (j jumper) handle(w http.ResponseWriter, r *http.Request) {
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	out := map[string]any{"items": []Item{}, "chats": []chatSummary{}, "hosts": []string{}}
+	out := map[string]any{"items": []Item{}, "chats": []chatSummary{}, "hosts": []jumpHost{}}
 	if q == "" || len(q) > 200 {
 		writeJSON(w, http.StatusOK, out)
 		return
@@ -105,7 +112,7 @@ func (j jumper) handle(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	out["items"] = best(j.a.library(ctx, "video", "comic", "novel"), q, func(it Item) string { return it.Title })
 	out["chats"] = best(j.ch.summaries(), q, func(c chatSummary) string { return c.Title })
-	out["hosts"] = best(j.hw.names(), q, func(s string) string { return s })
+	out["hosts"] = best(j.hw.names(), q, func(h jumpHost) string { return h.Alias }, func(h jumpHost) string { return h.Name })
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -236,23 +243,26 @@ func (c *chat) summaries() []chatSummary {
 	return out
 }
 
+// jumpHost 是一台主机的真名和别名：打哪个都找得到，列出来的是别名（没有就是真名）。
+type jumpHost struct {
+	Name  string `json:"name"`
+	Alias string `json:"alias,omitempty"`
+}
+
 // names 是最近一次读到的主机名；还没读过时是空的，不为了找名字专门去问一次。
-func (h *ho) names() []string {
+func (h *ho) names() []jumpHost {
 	if !h.o.Store.Get().Hosts {
-		return []string{}
-	}
-	if h.demo() {
-		out := []string{}
-		for _, x := range demoHosts() {
-			out = append(out, x.Name)
-		}
-		return out
+		return []jumpHost{}
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	out := []string{}
-	for _, x := range h.hosts {
-		out = append(out, x.Name)
+	hosts := h.hosts
+	h.mu.Unlock()
+	if h.demo() {
+		hosts = demoHosts()
+	}
+	out := make([]jumpHost, len(hosts))
+	for i, x := range hosts {
+		out[i] = jumpHost{x.Name, x.Alias}
 	}
 	return out
 }

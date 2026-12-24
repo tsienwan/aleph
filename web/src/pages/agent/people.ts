@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentKind, Bot, ChatSummary, HoAgent, HoBrief, Peer } from "../../api";
 import { t } from "../../i18n";
-import { anyOnline, botKey, botState, firstSeen, groupKey, hoKey, houses, isGroup, keyOf, linkKey, peerKey, plainLine, samePeer, seeTopics } from "./hochat";
+import { anyOnline, botKey, botState, firstSeen, groupKey, hoKey, hostName, houses, isGroup, keyOf, linkKey, peerKey, plainLine, samePeer, seeTopics } from "./hochat";
 import type { Seen } from "./hochat";
 import { AGENT_NAMES, kindName, nthOf, ownBots, ownName, peerName, toBot, twinOf } from "./names";
 
@@ -131,7 +131,7 @@ export function intro(p: Person): string {
 // whereOf 只在名单里有重名的时候才有：在哪台主机，同一台上还重名的再写第几个。直接连着的那个不写，别的写了就分得清。
 export function whereOf(p: Person, people: Person[], agents: HoAgent[] | null): string {
   if (p.peers.length !== 1 || (p.agent && !p.bot) || !people.some((x) => x.key !== p.key && x.name === p.name)) return "";
-  return p.peers[0].host + nthOf(p.peers[0], agents ?? [], agents);
+  return hostName(p.peers[0], agents) + nthOf(p.peers[0], agents ?? [], agents);
 }
 
 // ---------- 时间 ----------

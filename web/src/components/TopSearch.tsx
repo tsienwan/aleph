@@ -148,7 +148,7 @@ export function TopSearch() {
               </div>
               {g.entries.map((e) => {
                 const i = n++;
-                return option(i, e.key, <QuickRow icon={<QuickIcon e={e} />} label={e.label} sub={e.sub} tail={i === cur && enter} />);
+                return option(i, e.key, <QuickRow icon={<QuickIcon e={e} />} label={e.label} sub={e.sub} whole={e.whole} tail={i === cur && enter} />);
               })}
             </div>
           ))}

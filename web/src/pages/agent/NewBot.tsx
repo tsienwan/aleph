@@ -10,7 +10,7 @@ import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { useHunch } from "../../keep";
 import { backForm, holdForm, jobKey, keepForm, pullForm, takeForm, tieForm } from "./botform";
-import { pickNow } from "./hochat";
+import { hostName, pickNow } from "./hochat";
 import { HostowerTools } from "./HostowerTools";
 import { Menu, Option } from "./Menu";
 import { useModels } from "./useHostower";
@@ -298,13 +298,13 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
         <div className="field">
           <div className="nb-set">
             {homes.length > 1 && host && (
-              <Menu label={t("放在哪个 Hermes 里")} row={t("放在哪里")} icon={<Server size={18} aria-hidden />} value={host.host}>
+              <Menu label={t("放在哪个 Hermes 里")} row={t("放在哪里")} icon={<Server size={18} aria-hidden />} value={hostName(host, homes)}>
                 {(close) =>
                   homes.map((a) => (
                     <Option
                       key={a.host}
                       on={a.host === host.host}
-                      title={a.host}
+                      title={hostName(a, homes)}
                       onPick={() => {
                         setHome(a.host);
                         close();

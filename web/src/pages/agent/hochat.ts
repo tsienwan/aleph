@@ -16,6 +16,9 @@ export function parsePeer(s: string | null): Peer | null {
   const [kind, profile] = s.slice(i + 1).split("#");
   return kind ? { host: s.slice(0, i), kind, ...(profile && { profile }) } : null;
 }
+// hostName 是一台主机给人看的名字：在 Hostower 起过别名就是别名，没有就是真名。认主机、发请求用的都是 p.host。
+// 回复、文件里的都没带别名，所以先照 known（助手名单）里同一台主机的写；那里没有这台时看它自己带着的。
+export const hostName = (p: Peer, known: Peer[] | null) => (known?.find((x) => x.host === p.host) ?? p).alias || p.host;
 // peerQuery 是地址里指明是哪个助手的几个参数。
 export const peerQuery = (p: Peer) => ({ host: p.host, kind: p.kind, ...(p.profile && { profile: p.profile }) });
 

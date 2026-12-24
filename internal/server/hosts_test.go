@@ -19,6 +19,7 @@ const sampleMetrics = `# HELP hostower_hosts Number of hosts in the inventory.
 # TYPE hostower_hosts gauge
 hostower_hosts 2
 hostower_host_up{host="web-1"} 1
+hostower_host_alias{host="web-1",alias="官网 \"主站\""} 1
 hostower_host_info{host="web-1",os="Ubuntu 24.04.1 LTS",kernel="6.8.0",arch=""} 1
 hostower_host_up{host="db \"2\""} 0
 hostower_host_cpu_percent{host="web-1"} 12.5
@@ -75,6 +76,7 @@ func TestHostower(t *testing.T) {
 	var hosts struct {
 		Hosts []struct {
 			Name       string
+			Alias      string
 			Up         bool
 			CPU        float64
 			Containers int
@@ -87,6 +89,15 @@ func TestHostower(t *testing.T) {
 	if len(hosts.Hosts) != 2 || hosts.Hosts[0].Name != `db "2"` || hosts.Hosts[0].Up || hosts.Hosts[1].CPU != 12.5 ||
 		hosts.Hosts[1].Containers != 1 || hosts.Hosts[1].OS != "Ubuntu 24.04.1 LTS" || hosts.Hosts[1].Arch != "" || len(hosts.Hosts[1].Disks) != 1 {
 		t.Fatalf("主机状态不对：%s", rec.Body)
+	}
+	if hosts.Hosts[0].Alias != "" || hosts.Hosts[1].Name != "web-1" || hosts.Hosts[1].Alias != `官网 "主站"` {
+		t.Fatalf("别名不对：%s", rec.Body)
+	}
+	// 快速打开里打真名、别名都找得到。
+	for _, q := range []string{"web", "%E4%B8%BB%E7%AB%99"} {
+		if got := h.do("GET", "/api/v1/jump?q="+q, "").Body.String(); !strings.Contains(got, `"hosts":[{"name":"web-1","alias":"官网 \"主站\""}]`) {
+			t.Fatalf("快速打开 %s：%s", q, got)
+		}
 	}
 	// 派任务的入口没有了：要做事就在会话里跟助手说。
 	for _, x := range [][2]string{{"GET", "/api/v1/hosts/tasks"}, {"POST", "/api/v1/hosts/tasks"}, {"POST", "/api/v1/hosts/classify"}} {

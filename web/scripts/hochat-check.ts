@@ -1,5 +1,5 @@
 // 会话页里那些纯函数的检查：构建时用 Node 直接跑。
-import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind, timed } from "../src/pages/agent/hochat.ts";
+import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind, timed } from "../src/pages/agent/hochat.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -38,6 +38,10 @@ eq("指定的那个不在名单里", [leadKey(names, ["hermes"], true), leadKey(
 eq("没指定、名单没读到时是直接连着的 Hermes", [leadKey(names, ["hermes"]), leadKey(null, ["hermes"]), leadKey(names, ["codex"]), leadKey(null, [])], ["hermes", "hermes", "", ""]);
 eq("建过智能体的 Hermes 自己", [at("a", "hermes"), at("a", "hermes", "x"), at("b", "hermes"), at("b", "codex")].map((x) => houses(x, names)), [true, false, false, false]);
 eq("群和先后无关", groupKey([at("b", "codex"), at("a", "hermes", "x")]), keyOf([at("a", "hermes", "x"), at("b", "codex")], names, ["hermes"]));
+const aka = [{ host: "a", kind: "hermes", alias: "官网" }, { host: "b", kind: "codex" }];
+eq("主机给人看的名字：有别名写别名，没有就写真名", [at("a", "hermes"), at("a", "claude"), at("b", "codex"), { ...at("c", "codex"), alias: "备份机" }, at("c", "codex")].map((p) => hostName(p, aka)), ["官网", "官网", "b", "备份机", "c"]);
+eq("别名去掉了，列表里还是旧的也以名单为准；名单没读到时用自己带着的", [hostName({ ...at("b", "codex"), alias: "旧的" }, aka), hostName({ ...at("b", "codex"), alias: "旧的" }, null)], ["b", "旧的"]);
+eq("别名不影响认助手和发请求", [samePeer(aka[0], at("a", "hermes")), peerKey(aka[0]), peerQuery(aka[0]), linkKey(aka[0]), groupKey(aka)], [true, "a/hermes", { host: "a", kind: "hermes" }, "a/hermes", "g:a/hermes+b/codex"]);
 eq("Hostower 的写法", [linkKey(at("a", "hermes", "x")), linkKey(at("a", "codex"))], ["a/hermes/x", "a/codex"]);
 
 const lit = [{ ...at("a", "codex"), online: true }, { ...at("b", "codex"), online: false }, { ...at("c", "codex"), online: false }] as never;

@@ -226,9 +226,9 @@ func hostItems(ctx context.Context, conf store.Hostower) ([]InboxItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		who := []string{} // 智能体写名字，别的写在哪台主机上
-		for _, p := range chat.Peers {
-			if name := cmp.Or(p.Name, p.Host); !slices.Contains(who, name) {
+		who := []string{} // 智能体写名字，别的写在哪台主机上；主机的别名只有列表里带着
+		for _, p := range x.Peers {
+			if name := cmp.Or(p.Name, p.Alias, p.Host); !slices.Contains(who, name) {
 				who = append(who, name)
 			}
 		}

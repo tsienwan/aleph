@@ -59,6 +59,26 @@ func TestAlarms(t *testing.T) {
 	step(host(true, 80, 97, 10), "mem")
 	conf.Mem = 0
 	step(host(true, 80, 97, 10), "") // 关掉就没了
+
+	// 有别名的写别名；改别名不换编号、不改时间，所以不会再提醒一次，离线时也跟着变
+	named := func(h []hostower.Host, alias string) []hostower.Host {
+		h[0].Alias = alias
+		return h
+	}
+	step(named(host(true, 91, 50, 10), "官网"), "disk")
+	was := m.items()[0]
+	if was.Title != "官网" || was.ID != "host:web-1:disk" {
+		t.Fatalf("告警里要写别名、按真名认：%+v", was)
+	}
+	now = now.Add(time.Minute)
+	step(named(host(false, 0, 0, 0), "主站"), "disk")
+	if it := m.items()[0]; it.Title != "主站" || it.ID != was.ID || it.At != was.At {
+		t.Fatalf("改了别名：%+v，原来是 %+v", it, was)
+	}
+	step(host(true, 91, 50, 10), "disk")
+	if it := m.items()[0]; it.Title != "web-1" || it.At != was.At {
+		t.Fatalf("去掉别名要回到真名：%+v", it)
+	}
 }
 
 func TestAlertSettings(t *testing.T) {

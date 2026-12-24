@@ -24,8 +24,8 @@ const (
 )
 
 type alarm struct {
-	host, what string
-	value      int // 百分比；离线时是 0
+	host, what string // host 是真名：认是不是同一个告警只看它，改了别名不会再提醒一次
+	value      int    // 百分比；离线时是 0
 	hits       int
 	since      int64 // 0 表示还没到该提醒的时候
 }
@@ -35,6 +35,8 @@ type alarms struct {
 	hw *ho
 	mu sync.Mutex
 	m  map[string]*alarm
+	// shown 是上次看的时候各台主机给人看的名字（有别名就是别名），按真名查
+	shown map[string]string
 	// calm 在一个告警恢复时叫一声，去掉“知道了”的标记，下次再出事照样提醒
 	calm func(key string)
 }
@@ -69,6 +71,7 @@ func (m *alarms) loop(ctx context.Context) {
 func (m *alarms) look(hosts []hostower.Host, c store.Alerts, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.shown = map[string]string{}
 	keep := map[string]bool{}
 	fine := func(host, what string) {
 		if m.calm != nil {
@@ -98,6 +101,7 @@ func (m *alarms) look(hosts []hostower.Host, c store.Alerts, now time.Time) {
 		}
 	}
 	for _, h := range hosts {
+		m.shown[h.Name] = h.Shown()
 		if !h.Up {
 			if c.Offline {
 				see(h.Name, "offline", 100, 1, alertDown)
@@ -138,7 +142,7 @@ func (m *alarms) items() []InboxItem {
 	out := []InboxItem{}
 	for _, a := range m.m {
 		if a.since > 0 {
-			out = append(out, InboxItem{ID: "host:" + a.host + ":" + a.what, Kind: "host", Title: a.host, What: a.what, Value: a.value, At: a.since, Link: "/hosts"})
+			out = append(out, InboxItem{ID: "host:" + a.host + ":" + a.what, Kind: "host", Title: m.shown[a.host], What: a.what, Value: a.value, At: a.since, Link: "/hosts"})
 		}
 	}
 	slices.SortFunc(out, func(x, y InboxItem) int { return strings.Compare(x.ID, y.ID) })

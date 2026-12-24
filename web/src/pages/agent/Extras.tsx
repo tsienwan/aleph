@@ -8,7 +8,7 @@ import { Loading } from "../../components/Loading";
 import { Sheet, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
-import { linkKey, samePeer } from "./hochat";
+import { hostName, linkKey, samePeer } from "./hochat";
 import { FarFiles } from "./HostowerThread";
 import { MadeFiles, MadeSlot } from "./Made";
 import { AGENT_NAMES, kindName, peerName, tellApart } from "./names";
@@ -125,7 +125,7 @@ export function LibrarySheet({ p, list, onOpen, onClose }: { p: Person; list: Sh
                 <ChevronRight size={16} strokeWidth={2.2} aria-hidden />
               </button>
               {s.mine.length > 0 && <Mine files={s.mine} />}
-              {s.far.length > 0 && <FarFiles list={s.far} when={(i) => dayTime(atOf(s.far[i]))} />}
+              {s.far.length > 0 && <FarFiles list={s.far} from={hostName(s.far[0], p.peers)} when={(i) => dayTime(atOf(s.far[i]))} />}
             </section>
           ))
         )}
@@ -143,7 +143,7 @@ export function ProfileSheet({ p, onName, onClose }: { p: Person; onName?: NameG
   const kind = p.agent && !p.bot ? AGENT_NAMES[p.agent] : bot ? t("智能体") : kindName(p.peers[0]?.kind ?? "");
   const facts: [string, string | undefined][] = [
     [t("种类"), p.lead ? `${kind} · ${t("主 Agent")}` : kind],
-    [t("主机"), p.peers[0]?.host],
+    [t("主机"), p.peers[0] && hostName(p.peers[0], p.cards)],
     [t("怎么连的"), p.agent ? t("直接连接") : t("经 Hostower")],
     [t("状态"), p.gone ? goneText(p) : p.online ? t("在线") : t("不在线")],
     [t("话题"), String(p.topics.length)],
@@ -206,7 +206,7 @@ function MembersSheet({ p, onName, onClose }: { p: Person; onName?: NameGroup; o
   const [busy, setBusy] = useState(false);
   const rows = p.peers.map((x) => {
     const card = p.cards.find((c) => samePeer(c, x));
-    return { x, name: peerName(x, p.cards), note: card ? [!card.online && t("不在线"), card.duty, tellApart(x, p.peers, p.cards) || x.host].filter(Boolean).join(" · ") : x.profile ? t("已删除") : x.host };
+    return { x, name: peerName(x, p.cards), note: card ? [!card.online && t("不在线"), card.duty, tellApart(x, p.peers, p.cards) || hostName(x, p.cards)].filter(Boolean).join(" · ") : x.profile ? t("已删除") : hostName(x, p.cards) };
   });
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -293,7 +293,7 @@ export function GroupSheet({ people, onName, onStart, onClose }: { people: Perso
               <PersonFace p={{ ...p, lead: false }} size={38} />
               <span className="p-text">
                 <b>{p.name}</b>
-                <small>{[tellApart(p.peers[0], all, cards), p.duty].filter(Boolean).join(" · ") || p.peers[0].host}</small>
+                <small>{[tellApart(p.peers[0], all, cards), p.duty].filter(Boolean).join(" · ") || hostName(p.peers[0], cards)}</small>
               </span>
               <i className="group-tick" aria-hidden>
                 {on && <Check size={14} strokeWidth={3} />}

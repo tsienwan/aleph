@@ -160,7 +160,7 @@ export function useModels(peers: Peer[], on = true): { choices: Choices | null |
 }
 
 // fresh 是正要开的新话题里有谁（空的是这个话题不经 Hostower）。
-export function useHoChat({ on, agents, load: loadList, list }: HoList, current: string | null, fresh: Peer[], open: (key: string) => void) {
+export function useHoChat({ on, agents, load: loadList, list, trouble }: HoList, current: string | null, fresh: Peer[], open: (key: string) => void) {
   const id = on ? hoID(current) : null;
   const spot = current === "new" ? `new ${fresh.map(peerKey).join("+")}` : current; // 和不同的人开新话题，出的错、正在发的那条各是各的
   const [got, setGot] = useState<HoChat | null>(null);
@@ -251,13 +251,15 @@ export function useHoChat({ on, agents, load: loadList, list }: HoList, current:
     last.current = null;
     setGot(null);
   }, [id, current]);
-  const chat = got && (got.id === id || (current === "new" && got.id === born.current)) ? got : null;
+  const patient = usePatient(spot);
+  const mine = got && (got.id === id || (current === "new" && got.id === born.current));
+  // 内容等助手名单到了再画：谁叫什么、在哪台主机要看名单，先画了过一会儿又得改。名单没读成、太慢就不等了
+  const chat = mine && (agents || trouble || !patient) ? got : null;
 
   // ---------- 模型、思考强度、改文件 ----------
-  const peers = chat ? chat.peers : id ? none : fresh;
   const brief = list?.find((x) => x.id === id) ?? null; // 内容还没取回来时，标题先用列表里的
-  const { choices, sure } = useModels(chat ? peers : (brief?.peers ?? peers), on); // 列表里写着和谁聊的，不用等会话读到再去问
-  const patient = usePatient(spot);
+  const peers = chat ? (brief?.peers ?? chat.peers) : id ? none : fresh; // 列表里的带着主机的别名，单独读的没有
+  const { choices, sure } = useModels(brief?.peers ?? peers, on); // 列表里写着和谁聊的，不用等会话读到再去问
   const key = chat ? chat.id : peers.map(peerKey).sort().join("+");
   const [picks, setPicks] = useState<Record<string, ModelPick>>({});
   const [writeFor, setWriteFor] = useState(""); // 放开了改文件的是哪个会话（或正要和谁开新话题）；换到别的就又是只读

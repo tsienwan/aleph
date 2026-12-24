@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { get } from "../../api";
 import type { HoAgent, HoChat, HoReply, HoTurn, Made, Peer } from "../../api";
 import { t } from "../../i18n";
-import { isBusy, isOpen, moving, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
+import { hostName, isBusy, isOpen, moving, peerKey, peerQuery, samePeer, stateKind } from "./hochat";
 import { MadeFiles } from "./Made";
 import { Bubbles, Fail, Live, Under, UserMsg } from "./Messages";
 import { Ticker } from "./Ticker";
@@ -44,13 +44,13 @@ function stateText(state: string): string {
 const inline = /\.(png|jpe?g|gif|webp)$/i; // 图片直接显示；别的点开才去取：Hostower 每读一次文件都要到主机上去，还要写审计
 
 // auto 为 false 时图片也先不取：资料库里一下子列出很多，点了哪个才取哪个。
-export function Files({ chat, turn, r }: { chat: string; turn: number; r: HoReply }) {
+export function Files({ chat, turn, r, from }: { chat: string; turn: number; r: HoReply; from: string }) {
   const list = useMemo(() => r.files.map((path) => ({ chat, turn, host: r.host, kind: r.kind, profile: r.profile, path })), [chat, turn, r]);
-  return <FarFiles list={list} />;
+  return <FarFiles list={list} from={from} />;
 }
 
-// FarFiles 是在 Hostower 那边的一组文件：可以来自几条回答，取的时候要说清是哪一条里的。when 见 MadeFiles。
-export function FarFiles({ list, when }: { list: (Peer & { chat: string; turn: number; path: string })[]; when?: (i: number) => string }) {
+// FarFiles 是在 Hostower 那边的一组文件：可以来自几条回答，取的时候要说清是哪一条里的。from（在哪台主机上）和 when 见 MadeFiles。
+export function FarFiles({ list, from, when }: { list: (Peer & { chat: string; turn: number; path: string })[]; from: string; when?: (i: number) => string }) {
   const [got, setGot] = useState<Record<string, Pick<Made, "file" | "state">>>({});
   const items = list.map((f) => ({ id: `${f.turn} ${f.host}/${f.kind}/${f.profile ?? ""} ${f.path}`, url: `/hostower/chats/${encodeURIComponent(f.chat)}/file?${new URLSearchParams({ turn: String(f.turn), ...peerQuery(f), path: f.path })}`, f }));
   const made = items.map(({ id, url, f }): Made => {
@@ -72,16 +72,16 @@ export function FarFiles({ list, when }: { list: (Peer & { chat: string; turn: n
       return null;
     }
   };
-  return <MadeFiles made={made} from={list[0].host} onFetch={take} when={when && ((id) => when(items.findIndex((x) => x.id === id)))} />;
+  return <MadeFiles made={made} from={from} onFetch={take} when={when && ((id) => when(items.findIndex((x) => x.id === id)))} />;
 }
 
-function Reply({ chat, turn, r, agents, group, onRetry }: { chat: HoChat; turn: number; r: HoReply; agents: HoAgent[] | null; group: boolean; onRetry?: () => void }) {
+function Reply({ chat, peers, turn, r, agents, group, onRetry }: { chat: HoChat; peers: Peer[]; turn: number; r: HoReply; agents: HoAgent[] | null; group: boolean; onRetry?: () => void }) {
   const kind = stateKind(r.state);
   // 回复里只有编号；它已经删掉时，名字和头像用会话里记着的
-  const who = chat.peers.find((p) => samePeer(p, r)) ?? r;
+  const who = peers.find((p) => samePeer(p, r)) ?? r;
   if (kind === "wait" && !group && chat.waiting.length > 0) return null; // 下面的卡片已经说了
   const face = (size: number, busy = false) => <PeerFace kind={who.kind} bot={faceOf(who, agents)} size={size} mood={busy ? "busy" : undefined} />;
-  const where = group && tellApart(who, chat.peers, agents);
+  const where = group && tellApart(who, peers, agents);
   const asked = r.asked?.map((id) => peerName({ host: r.host, kind: r.kind, profile: id }, agents)).join(t("、"));
   return (
     <div className={group ? "reply reply-named" : "reply"} data-mark={`t${turn}`}>
@@ -111,7 +111,7 @@ function Reply({ chat, turn, r, agents, group, onRetry }: { chat: HoChat; turn: 
       )}
       {kind === "ok" && (r.text ? <Bubbles text={r.text} /> : <p className="bub bub-end">{t("做完了，没有回复内容。")}</p>)}
       {(kind === "calm" || kind === "bad") && <Fail calm={kind === "calm"} text={stateText(r.state)} out={r.text} onRetry={onRetry} />}
-      {r.files.length > 0 && <Files chat={chat.id} turn={turn} r={r} />}
+      {r.files.length > 0 && <Files chat={chat.id} turn={turn} r={r} from={hostName(who, agents)} />}
       {kind === "ok" && r.text && !isOpen(r.state) && <Under text={r.text} took={r.elapsed} />}
     </div>
   );
@@ -145,11 +145,11 @@ function Said({ turn, at }: { turn: HoTurn; at: number }) {
 const clock = (at: string) => new Intl.DateTimeFormat(document.documentElement.lang || undefined, { timeStyle: "short" }).format(new Date(at));
 
 // WaitCard 在等批准时出现。Aleph 不能批准，只给一个去 Hostower 的链接；批准以后这里自己接着显示。
-function WaitCard({ chat, agents }: { chat: HoChat; agents: HoAgent[] | null }) {
+function WaitCard({ chat, peers, agents }: { chat: HoChat; peers: Peer[]; agents: HoAgent[] | null }) {
   const replies = chat.turns.at(-1)?.replies ?? [];
   const who = (id: string): Peer | undefined => {
     const r = replies.find((r) => r.request === id);
-    return r && (chat.peers.find((p) => samePeer(p, r)) ?? r);
+    return r && (peers.find((p) => samePeer(p, r)) ?? r);
   };
   return (
     <div className="approval" role="group" aria-label={t("在等你批准")} data-nofind>
@@ -167,7 +167,7 @@ function WaitCard({ chat, agents }: { chat: HoChat; agents: HoAgent[] | null }) 
             <li key={w.id}>
               <span className={`lv lv-${w.level}`}>{w.level}</span>
               <span className="ho-wait-text">
-                {p && <strong>{[peerName(p, agents), tellApart(p, chat.peers, agents) || p.host].join(" · ")}</strong>}
+                {p && <strong>{[peerName(p, agents), tellApart(p, peers, agents) || hostName(p, agents)].join(" · ")}</strong>}
                 {w.expiresAt && <small>{t("{time} 以前有效", { time: clock(w.expiresAt) })}</small>}
               </span>
               {w.approve_url && (
@@ -186,8 +186,8 @@ function WaitCard({ chat, agents }: { chat: HoChat; agents: HoAgent[] | null }) 
 
 // onRetry 把没做成的那条再发一次；群聊里只再问那一个。children 是正在发的和排着的，接在说过的后面。
 export function HostowerThread({ hs, onRetry, children }: { hs: Hostower; onRetry?: (turn: HoTurn, r: HoReply) => void; children?: ReactNode }) {
-  const { chat, agents } = hs;
-  const group = (chat?.peers.length ?? 0) > 1;
+  const { chat, peers, agents } = hs; // peers 是这个会话里的助手，带着主机的别名
+  const group = !!chat && peers.length > 1;
   const turns = useMemo(
     () =>
       chat?.turns.map((x, i) => {
@@ -198,18 +198,18 @@ export function HostowerThread({ hs, onRetry, children }: { hs: Hostower; onRetr
             {!x.auto && (i === 0 || sec - Date.parse(chat.turns[i - 1].at) / 1000 > 3600) && <time className="stamp">{stampOf(sec)}</time>}
             <Said turn={x} at={i} />
             {x.replies.map((r) => (
-              <Reply key={peerKey(r)} chat={chat} turn={i} r={r} agents={agents} group={group} onRetry={last && onRetry ? () => onRetry(x, r) : undefined} />
+              <Reply key={peerKey(r)} chat={chat} peers={peers} turn={i} r={r} agents={agents} group={group} onRetry={last && onRetry ? () => onRetry(x, r) : undefined} />
             ))}
           </div>
         );
       }),
-    [chat, agents, group, onRetry],
+    [chat, peers, agents, group, onRetry],
   );
   return (
     <>
       {turns}
       {children}
-      {chat && chat.waiting.length > 0 && <WaitCard chat={chat} agents={agents} />}
+      {chat && chat.waiting.length > 0 && <WaitCard chat={chat} peers={peers} agents={agents} />}
       {chat && hs.running && !chat.mine && (
         <p className="ho-elsewhere" data-nofind>
           {t("这一条不是从 Aleph 发的，要停下来得到 Hostower 里停。")}

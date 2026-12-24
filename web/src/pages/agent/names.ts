@@ -1,7 +1,7 @@
 import type { AgentKind, Bot, HoAgent, Peer } from "../../api";
 import { AntigravityLogo, ClaudeLogo, CodexLogo, HermesLogo, HostowerLogo, OpenClawLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
-import { peerKey, samePeer } from "./hochat";
+import { hostName, peerKey, samePeer } from "./hochat";
 
 // 直接连在 Aleph 上的几种 Agent。
 export const AGENT_NAMES: Record<AgentKind, string> = { hermes: "Hermes", openclaw: "OpenClaw", codex: "Codex" };
@@ -37,7 +37,7 @@ export function nthOf(p: Peer, all: Peer[], agents: HoAgent[] | null): string {
 // tellApart 是群里重名时用来分清的那几个字：主机名，同一台主机上还重名的再写第几个。不重名是空的。
 export function tellApart(p: Peer, peers: Peer[], agents: HoAgent[] | null): string {
   const name = peerName(p, agents);
-  return peers.some((x) => !samePeer(x, p) && peerName(x, agents) === name) ? p.host + nthOf(p, agents ?? peers, agents) : "";
+  return peers.some((x) => !samePeer(x, p) && peerName(x, agents) === name) ? hostName(p, agents) + nthOf(p, agents ?? peers, agents) : "";
 }
 
 // twinOf 是直接连着的这个 Agent 在 Hostower 里的那一个；没合并就没有。

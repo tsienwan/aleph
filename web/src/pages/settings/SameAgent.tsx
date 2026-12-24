@@ -5,7 +5,7 @@ import { toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { forget } from "../../keep";
-import { peerKey } from "../agent/hochat";
+import { hostName, peerKey } from "../agent/hochat";
 import { kindName } from "../agent/names";
 import { ErrorLine, Label, Switch } from "./parts";
 
@@ -39,10 +39,10 @@ export function SameAgent({ kind, name, agents, stale, error }: { kind: string; 
         {list.map((a) => (
           <div key={peerKey(a)} className="set-row">
             <span className="row-text">
-              <strong>{a.host}</strong>
+              <strong>{hostName(a, agents)}</strong>
               <span>{a.name || kindName(a.kind)}</span>
             </span>
-            <Switch on={on(a)} disabled={stale} label={a.host} onChange={(v) => change(a, v)} />
+            <Switch on={on(a)} disabled={stale} label={hostName(a, agents)} onChange={(v) => change(a, v)} />
           </div>
         ))}
       </div>
