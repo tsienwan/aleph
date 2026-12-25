@@ -4,10 +4,12 @@ import { send } from "../../api";
 import { Sheet, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
+import { Switch } from "../settings/parts";
+import { hermesDeleteOption } from "./hochat";
 
 // ChatSheet 是给一个话题改名，或者删掉它（要再点一次确认）。
 interface Props {
-  chat: { id: string; title: string };
+  chat: { id: string; title: string; agent?: string; hermes_target?: string };
   far?: boolean; // 存在 Hostower 的：只在这里改名，删除到那边
   what: "rename" | "remove";
   onRenamed: (title: string) => void;
@@ -19,6 +21,8 @@ export function ChatSheet({ chat, far, what, onRenamed, onRemoved, onClose }: Pr
   const [title, setTitle] = useState(chat.title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [target] = useState(() => hermesDeleteOption(chat, far));
+  const [sync, setSync] = useState(target !== null);
   const name = chat.title || t("新对话");
   const path = `${far ? "/hostower" : ""}/chats/${encodeURIComponent(chat.id)}`;
 
@@ -52,7 +56,7 @@ export function ChatSheet({ chat, far, what, onRenamed, onRemoved, onClose }: Pr
   };
   const remove = () =>
     run(async () => {
-      await send("DELETE", path);
+      await send("DELETE", sync && target ? path + target : path);
       onRemoved?.();
     });
   // 打开改名时全选，直接打字就能换掉
@@ -93,7 +97,15 @@ export function ChatSheet({ chat, far, what, onRenamed, onRemoved, onClose }: Pr
       {what === "remove" && (
         <>
           <p className="item-ask">{t("删除“{name}”？", { name })}</p>
-          <p className="form-hint">{t("只删 Aleph 里的记录，Agent 那边的会话不动。")}</p>
+          {target !== null ? (
+            <label className="chat-delete-sync">
+              <span>
+                <strong>{t("同时删除 Hermes 会话")}</strong>
+                <span className="form-hint">{sync ? t("当前 Hermes 中的对应会话和分支也会被删除，无法恢复。") : t("只删 Aleph 里的记录，Agent 那边的会话不动。")}</span>
+              </span>
+              <Switch label={t("同时删除 Hermes 会话")} on={sync} disabled={busy} onChange={(v) => { setSync(v); setError(null); }} />
+            </label>
+          ) : <p className="form-hint">{t("只删 Aleph 里的记录，Agent 那边的会话不动。")}</p>}
           {bad}
           <div className="sheet-actions">
             {cancel}

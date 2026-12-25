@@ -250,12 +250,13 @@ func (r *run) done() bool {
 }
 
 type chat struct {
-	o    Options
-	att  *attachments
-	mu   sync.Mutex
-	runs map[string]*run   // 按 Aleph 的回答编号
-	busy map[string]string // 正在回答的会话和它的回答编号
-	held map[string]string // 队伍停着的会话和原因，见 queue.go
+	o        Options
+	att      *attachments
+	mu       sync.Mutex
+	runs     map[string]*run   // 按 Aleph 的回答编号
+	busy     map[string]string // 正在回答的会话和它的回答编号
+	held     map[string]string // 队伍停着的会话和原因，见 queue.go
+	deleting map[string]bool   // 等 Hermes 确认删除时，只占住当前话题
 
 	telling map[string]bool      // 正在问 Hermes 收不收的那几条
 	back    lately[store.Queued] // 刚撤回的几条，按“会话/编号”
@@ -279,7 +280,7 @@ type modelCache struct {
 }
 
 func newChat(o Options) *chat {
-	c := &chat{o: o, models: map[string]modelCache{}, runs: map[string]*run{}, busy: map[string]string{}, held: map[string]string{}, telling: map[string]bool{}, fetching: map[madeKey]bool{}}
+	c := &chat{o: o, models: map[string]modelCache{}, runs: map[string]*run{}, busy: map[string]string{}, held: map[string]string{}, telling: map[string]bool{}, fetching: map[madeKey]bool{}, deleting: map[string]bool{}}
 	if o.Chats != nil {
 		c.foldTold()
 		c.att = newAttachments(o.Chats.Dir())
@@ -539,7 +540,16 @@ func (c *chat) get(w http.ResponseWriter, r *http.Request) {
 func (c *chat) remove(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	c.mu.Lock()
-	ch, _ := c.o.Chats.Get(id)
+	ch, ok := c.o.Chats.Get(id)
+	if !ok {
+		c.mu.Unlock()
+		writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
+		return
+	}
+	if c.blockDeleting(w, id) {
+		c.mu.Unlock()
+		return
+	}
 	if _, running := c.busy[id]; running {
 		c.mu.Unlock()
 		if len(ch.Waiting()) > 0 { // 只停下的话，下一条又开始了
@@ -549,11 +559,22 @@ func (c *chat) remove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "chat_running", "这个会话还在回答，先停下再删。")
 		return
 	}
-	err := c.o.Chats.Delete(id)
-	delete(c.held, id)
+	// 原来的页面承诺只删除本地记录。只有明确确认同步删除的请求才触达 Hermes。
+	if r.URL.Query().Has("hermes") && !c.removeHermes(w, r, ch) {
+		c.mu.Unlock()
+		return
+	}
+	err := c.o.Chats.DeleteSame(ch)
+	if err == nil {
+		delete(c.held, id)
+	}
 	c.mu.Unlock()
-	if err != nil {
+	if errors.Is(err, store.ErrNoChat) {
 		writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "本地记录删除失败，请重试。")
 		return
 	}
 	// 附件跟着会话一起删（别的会话还在用的除外），排着队没发的也一样。
@@ -666,9 +687,18 @@ func (c *chat) send(w http.ResponseWriter, r *http.Request) {
 	}
 	var ch store.Chat
 	if in.Chat != "" {
+		if c.blockDeleting(w, in.Chat) {
+			c.mu.Unlock()
+			return
+		}
 		if ch, ok = c.o.Chats.Get(in.Chat); !ok {
 			c.mu.Unlock()
 			writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
+			return
+		}
+		if c.changedHermes(ch) {
+			c.mu.Unlock()
+			chatTargetChanged(w)
 			return
 		}
 		if wait := len(ch.Waiting()); wait > 0 || c.busy[ch.ID] != "" {
@@ -695,6 +725,9 @@ func (c *chat) send(w http.ResponseWriter, r *http.Request) {
 			title = files[0].Name
 		}
 		ch = store.Chat{ID: id, Agent: in.Agent, Bot: in.Bot, Session: "aleph-" + id, Title: clip(strings.Join(strings.Fields(title), " "), 40), Created: now}
+		if ch.Agent == "hermes" {
+			ch.HermesTarget = hermesChatTarget(c.o.Store.Hermes(), ch)
+		}
 	}
 	ch.Model = in.Model
 	runID, ok := c.startTurn(w, ch, q.Said(now), turn)
@@ -758,7 +791,14 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
 	if c.team != nil {
 		turn.Guide += c.team(ch.Bot, ch.ID)
 	}
-	cl, _ := c.clientOf(ch.Bot)
+	h := c.o.Store.Hermes()
+	if ch.HermesTarget != "" && ch.HermesTarget != hermesChatTarget(h, ch) {
+		err := errors.New("这个话题使用的是另一台 Hermes。请连回原来的实例，或者新建话题。")
+		ru.fail(err.Error())
+		c.wrapUp(ru)
+		return err
+	}
+	cl := hermes.NewBot(h.URL, h.Key, ch.Bot.ID())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if ch.Remote != "" { // 上一轮没等到结果：它重启过的话，不说一声，这一条会一直被挡着

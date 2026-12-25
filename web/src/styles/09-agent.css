@@ -1271,3 +1271,24 @@
   }
 }
 
+.chat-delete-sync {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--chip);
+  cursor: pointer;
+}
+
+.chat-delete-sync > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+

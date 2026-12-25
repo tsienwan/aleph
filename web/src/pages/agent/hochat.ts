@@ -7,6 +7,12 @@ import type { AgentKind, HoAgent, HoChat, HoModels, HoSwitch, ModelPick, Peer } 
 export const hoID = (c: string | null): string | null => (c?.startsWith("h.") ? c.slice(2) : null);
 export const hoKey = (id: string) => `h.${id}`;
 
+// 只有直连 Hermes 才能请求同步删除。缺少核对标记时也要让后端拒绝，不能悄悄退成只删本地。
+export function hermesDeleteOption(chat: { agent?: string; hermes_target?: string }, far = false): string | null {
+  if (far || (chat.agent ?? "hermes") !== "hermes") return null;
+  return `?hermes=${encodeURIComponent(chat.hermes_target ?? "")}`;
+}
+
 // 选的助手记成“主机/种类”，智能体后面再接“#编号”；主机名里可能有 /，从最后一个分开。
 export const peerKey = (p: Peer) => `${p.host}/${p.kind}${p.profile ? `#${p.profile}` : ""}`;
 export const samePeer = (a: Peer, b: Peer) => a.host === b.host && a.kind === b.kind && (a.profile ?? "") === (b.profile ?? "");

@@ -811,7 +811,7 @@ export default function Agent() {
         />
       )}
       {sheet === "rename" && hs.chat && <ChatSheet chat={hs.chat} far what="rename" onRenamed={hs.renamed} onClose={() => setSheet(null)} />}
-      {(sheet === "rename" || sheet === "remove") && fixed && <ChatSheet key={sheet} chat={chat} what={sheet} onRenamed={(x) => renamed(chat.id, x)} onRemoved={() => removed(chat.id)} onClose={() => setSheet(null)} />}
+      {(sheet === "rename" || sheet === "remove") && fixed && <ChatSheet key={sheet + chat.id} chat={chat} what={sheet} onRenamed={(x) => renamed(chat.id, x)} onRemoved={() => removed(chat.id)} onClose={() => setSheet(null)} />}
     </div>
   );
 }

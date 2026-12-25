@@ -24,7 +24,16 @@ const (
 )
 
 // chatMigrations 和设置的 migrations 一样：只在末尾追加。
-var chatMigrations = []func(raw map[string]any){}
+var chatMigrations = []func(raw map[string]any){
+	// 1 → 2：原来的会话没有记下直连的 Hermes 地址。不能拿升级时的地址冒充原地址。
+	func(raw map[string]any) {
+		chats, _ := raw["chats"].([]any)
+		for _, row := range chats {
+			ch, _ := row.(map[string]any)
+			delete(ch, "hermes_target")
+		}
+	},
+}
 
 var chatVersion = len(chatMigrations) + 1
 
@@ -90,18 +99,19 @@ type Made struct {
 
 // Chat 是一个会话。Session 是 Agent 那边的会话编号，发消息时带上它，Agent 就记得前面说过什么。
 type Chat struct {
-	ID       string    `json:"id"`
-	Agent    string    `json:"agent"`         // 哪个 Agent：hermes、openclaw 或 codex
-	Bot      *Bot      `json:"bot,omitempty"` // 和 Hermes 里的哪个智能体聊；没有就是 Hermes 自己
-	Session  string    `json:"session"`
-	Title    string    `json:"title"`
-	TitleBy  string    `json:"title_by,omitempty"` // 标题是谁起的：空是取的第一条消息，auto 是 Agent 起的，user 是你改的
-	Created  int64     `json:"created"`
-	Updated  int64     `json:"updated"`
-	Model    Pick      `json:"model"` // 这个会话最近一次用的模型和思考强度
-	Messages []Message `json:"messages"`
-	Queue    []Queued  `json:"queue,omitempty"`  // 排着队、还没发的
-	Remote   string    `json:"remote,omitempty"` // Hermes 那边正在答的是哪一轮，知道它怎么结束的才清掉
+	ID           string    `json:"id"`
+	Agent        string    `json:"agent"`         // 哪个 Agent：hermes、openclaw 或 codex
+	Bot          *Bot      `json:"bot,omitempty"` // 和 Hermes 里的哪个智能体聊；没有就是 Hermes 自己
+	Session      string    `json:"session"`
+	Title        string    `json:"title"`
+	TitleBy      string    `json:"title_by,omitempty"` // 标题是谁起的：空是取的第一条消息，auto 是 Agent 起的，user 是你改的
+	Created      int64     `json:"created"`
+	Updated      int64     `json:"updated"`
+	Model        Pick      `json:"model"` // 这个会话最近一次用的模型和思考强度
+	Messages     []Message `json:"messages"`
+	Queue        []Queued  `json:"queue,omitempty"`         // 排着队、还没发的
+	Remote       string    `json:"remote,omitempty"`        // Hermes 那边正在答的是哪一轮，知道它怎么结束的才清掉
+	HermesTarget string    `json:"hermes_target,omitempty"` // 直连的地址、智能体和会话编号的摘要，防止切换实例后删错
 }
 
 // Waiting 是还要发出去的那几条，不算已经告诉它了的。
@@ -379,13 +389,28 @@ func keepMade(next, now []Message) {
 
 // Delete 删掉一个会话。
 func (c *Chats) Delete(id string) error {
+	return c.deleteChat(id, nil)
+}
+
+// DeleteSame 等待远端删除时可能恢复了备份，不能把后来换进来的话题也删掉。
+func (c *Chats) DeleteSame(ch Chat) error {
+	return c.deleteChat(ch.ID, &ch)
+}
+
+func (c *Chats) deleteChat(id string, want *Chat) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	next := slices.DeleteFunc(slices.Clone(c.f.Chats), func(x Chat) bool { return x.ID == id })
-	if len(next) == len(c.f.Chats) {
-		return ErrNoChat
+	for i, x := range c.f.Chats {
+		if x.ID != id {
+			continue
+		}
+		if want != nil && (x.Agent != want.Agent || x.Bot.ID() != want.Bot.ID() || x.Session != want.Session ||
+			x.HermesTarget != want.HermesTarget || x.Created != want.Created || x.Updated != want.Updated) {
+			return ErrNoChat
+		}
+		return c.save(slices.Delete(slices.Clone(c.f.Chats), i, i+1))
 	}
-	return c.save(next)
+	return ErrNoChat
 }
 
 func (c *Chats) save(list []Chat) error {

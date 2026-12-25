@@ -73,6 +73,12 @@ func (c *chat) look(id string) (chatView, bool) {
 		ch.Messages = []store.Message{}
 	}
 	c.dressUp(&ch)
+	// 没记下原地址的话题让用户明确确认当前 Hermes。只在页面副本上补，不能覆盖实际绑定。
+	if ch.HermesTarget == "" && ch.Agent == "hermes" && c.o.Store != nil {
+		if target := hermesChatTarget(c.o.Store.Hermes(), ch); target != "" {
+			ch.HermesTarget = unverifiedTarget + target
+		}
+	}
 	v := chatView{Chat: ch, Run: c.busy[id], Rev: c.o.Chats.Rev()} // 在哪一轮、为什么停着，变的时候都会跟着存一次
 	if ru := c.runs[v.Run]; ru != nil && ru.done() {
 		// 回答已经存进会话、这一轮还没收完尾：两样都给的话，页面上同一条回答会出现两遍，还一直写着“正在回答”。
@@ -159,7 +165,7 @@ func (c *chat) advance(id string, end func(*store.Chat) string) func() {
 			return nil
 		}
 		if why == "" {
-			if code, _ := c.offline(ch.Agent); code != "" {
+			if code, _ := c.offline(ch.Agent); code != "" || c.changedHermes(*ch) {
 				why = holdOff
 			} else if c.active() >= maxRuns {
 				why = holdBusy
@@ -217,7 +223,7 @@ func (c *chat) advance(id string, end func(*store.Chat) string) func() {
 func (c *chat) wake() func() {
 	var start []func()
 	for _, ch := range c.o.Chats.List() {
-		if c.held[ch.ID] == holdBusy && c.busy[ch.ID] == "" && c.active() < maxRuns {
+		if !c.deleting[ch.ID] && c.held[ch.ID] == holdBusy && c.busy[ch.ID] == "" && c.active() < maxRuns {
 			start = append(start, c.advance(ch.ID, nil))
 		}
 	}
@@ -352,6 +358,9 @@ func (c *chat) withdraw(w http.ResponseWriter, r *http.Request) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.blockDeleting(w, r.PathValue("id")) {
+		return
+	}
 	key := r.PathValue("id") + "/" + r.PathValue("q")
 	if q, ok := c.back.get(key); ok {
 		if v, ok := c.look(r.PathValue("id")); ok {
@@ -383,6 +392,10 @@ func (c *chat) withdraw(w http.ResponseWriter, r *http.Request) {
 func (c *chat) resume(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	c.mu.Lock()
+	if c.blockDeleting(w, id) {
+		c.mu.Unlock()
+		return
+	}
 	ch, ok := c.o.Chats.Get(id)
 	if !ok {
 		c.mu.Unlock()
@@ -392,6 +405,11 @@ func (c *chat) resume(w http.ResponseWriter, r *http.Request) {
 	if code, text := c.offline(ch.Agent); code != "" {
 		c.mu.Unlock()
 		writeErr(w, http.StatusConflict, code, text)
+		return
+	}
+	if c.changedHermes(ch) {
+		c.mu.Unlock()
+		chatTargetChanged(w)
 		return
 	}
 	start := func() {}

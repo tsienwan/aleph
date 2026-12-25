@@ -4,7 +4,7 @@
 // GET /v1/runs/{id} 查状态，POST /v1/runs/{id}/approval 应答 Hermes 自己的危险操作审批，
 // POST /v1/runs/{id}/clarify 回答它问你的问题，POST /v1/runs/{id}/steer 中途补一句，POST /v1/runs/{id}/stop 停下，
 // POST /v1/runs/{id}/resolve-unknown、/cancel 收拾它重启时没答完的（见 Release）；
-// 另外用 /api/sessions 在单独的会话里问一句（见 ask.go）、读一轮回答在会话里记成什么样（见 lines.go）。
+// 另外用 /api/sessions 在单独的会话里问一句（见 ask.go）、读一轮回答在会话里记成什么样（见 lines.go），或按用户确认删除对应会话。
 // 接口密钥等于“能让 Hermes 执行命令”，所以只在 Aleph 的后端保存和使用，浏览器拿不到。
 package hermes
 
@@ -149,6 +149,51 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(out); err != nil {
 		return errors.New("Hermes 的回应看不懂")
+	}
+	return nil
+}
+
+// DeleteSession 按会话根编号删除，压缩产生的分支由 Hermes 一并清理。只认它明确说这个
+// 会话已不存在；普通 404 也可能是智能体不存在、转发地址配错或接口不支持。
+func (c *Client) DeleteSession(ctx context.Context, id string, verifyFirst bool) error {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
+		return errors.New("无效的 Hermes 会话编号")
+	}
+	path := "/api/sessions/" + url.PathEscape(id)
+	// 老话题没记下实例，必须先在相同 profile 中读到这个根会话才能动手。
+	if verifyFirst {
+		var detail struct {
+			Object  string `json:"object"`
+			Session struct {
+				ID     string `json:"id"`
+				Child  bool   `json:"is_internal_child"`
+				Parent string `json:"parent_session_id"`
+				Root   string `json:"_lineage_root_id"`
+			} `json:"session"`
+		}
+		if err := c.do(ctx, http.MethodGet, path, nil, &detail); err != nil {
+			return err
+		}
+		s := detail.Session
+		if detail.Object != "hermes.session" || s.ID != id || s.Child || s.Parent != "" || s.Root != "" && s.Root != id {
+			return errors.New("没有核对到 Hermes 原会话")
+		}
+	}
+	var result struct {
+		Object  string `json:"object"`
+		ID      string `json:"id"`
+		Deleted bool   `json:"deleted"`
+	}
+	err := c.do(ctx, http.MethodDelete, path, nil, &result)
+	if err != nil {
+		var he *Error
+		if errors.As(err, &he) && he.Status == http.StatusNotFound && he.Code == "session_not_found" {
+			return nil
+		}
+		return err
+	}
+	if result.Object != "hermes.session.deleted" || result.ID != id || !result.Deleted {
+		return errors.New("Hermes 没有确认删除会话")
 	}
 	return nil
 }

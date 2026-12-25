@@ -265,6 +265,10 @@ func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 发布不排队：排着的时候草稿还可能再改，点了确认就该马上交出去
+	if c.blockDeleting(w, ch.ID) {
+		c.mu.Unlock()
+		return
+	}
 	if c.busy[ch.ID] != "" {
 		c.mu.Unlock()
 		writeErr(w, http.StatusConflict, "chat_running", "上一条还在回答，等它说完或者先停下。")
@@ -273,6 +277,11 @@ func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 	if code, text := c.offline(ch.Agent); code != "" {
 		c.mu.Unlock()
 		writeErr(w, http.StatusConflict, code, text)
+		return
+	}
+	if c.changedHermes(ch) {
+		c.mu.Unlock()
+		chatTargetChanged(w)
 		return
 	}
 	now := time.Now().Unix()

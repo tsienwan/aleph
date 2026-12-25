@@ -1,5 +1,5 @@
 // 会话页里那些纯函数的检查：构建时用 Node 直接跑。
-import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind, swapKey, timed } from "../src/pages/agent/hochat.ts";
+import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hermesDeleteOption, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind, swapKey, timed } from "../src/pages/agent/hochat.ts";
 
 let fail = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -8,6 +8,8 @@ const eq = (name: string, got: unknown, want: unknown) => {
 };
 
 eq("会话编号", [hoID("h.ch-1"), hoID("ch-1"), hoID("new"), hoID(null), hoID(hoKey("a.b"))], ["ch-1", null, null, null, "a.b"]);
+eq("删除直连助手会话要交回原目标", [hermesDeleteOption({ agent: "hermes", hermes_target: "unverified:a" }), hermesDeleteOption({ agent: "hermes" })], ["?hermes=unverified%3Aa", "?hermes="]);
+eq("其他会话不向 Hermes 发删除请求", [hermesDeleteOption({ agent: "hermes" }, true), hermesDeleteOption({ agent: "codex" }), hermesDeleteOption({ agent: "openclaw" })], [null, null, null]);
 eq("主机名里有斜杠", parsePeer(peerKey({ host: "a/b", kind: "claude" })), { host: "a/b", kind: "claude" });
 eq("智能体带着编号", parsePeer(peerKey({ host: "a/b", kind: "hermes", profile: "xhs-1", name: "不记" })), { host: "a/b", kind: "hermes", profile: "xhs-1" });
 eq("同一个 Hermes 里的两个智能体不是同一个", [samePeer({ host: "a", kind: "hermes", profile: "x" }, { host: "a", kind: "hermes" }), samePeer({ host: "a", kind: "hermes", profile: "x" }, { host: "a", kind: "hermes", profile: "x", name: "改了名" })], [false, true]);

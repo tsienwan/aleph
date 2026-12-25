@@ -635,6 +635,7 @@ export interface Footprints {
 export interface Chat {
   id: string;
   agent?: AgentKind;
+  hermes_target?: string; // 同步删除时带回，核对实例、智能体和原会话
   bot?: Bot;
   title: string;
   title_by?: "auto" | "user";
