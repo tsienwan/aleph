@@ -309,28 +309,10 @@
 }
 
 /* ---------- 列表 ---------- */
-.file-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.file-item > .file-row {
-  flex: 1;
-  min-width: 0;
-  padding-right: 4px;
-}
-
-.file-item .file-tail {
-  display: none;
-}
-
-.item-more {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  margin-right: 6px;
-  color: var(--dim);
+[data-file-index] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .file-list {
@@ -354,7 +336,8 @@
   border-top: 0;
 }
 
-.file-item.on {
+.file-row[aria-expanded="true"],
+.tile[aria-expanded="true"] {
   background: var(--chip);
 }
 
@@ -378,6 +361,7 @@
     padding-block: 8px;
   }
 
+  .file-list .file-tail,
   .file-list .file-sub {
     display: none;
   }
@@ -406,12 +390,6 @@
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 8px;
   margin-inline: -8px; /* 指着时的底色往外凸一点，图和标题还是对齐的 */
-}
-
-.tile-item {
-  position: relative;
-  display: grid;
-  min-width: 0;
 }
 
 .tile {
@@ -478,34 +456,22 @@
   font-variant-numeric: tabular-nums;
 }
 
-.tile-item > .item-more {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 30px;
-  height: 30px;
-  margin: 0;
-  border-radius: 50%;
-  background: var(--glass);
-  color: var(--text);
-  -webkit-backdrop-filter: blur(10px) saturate(1.6);
-  backdrop-filter: blur(10px) saturate(1.6);
-  box-shadow: var(--glass-rim);
-}
-
-.tile-item.on .tile {
-  background: var(--chip);
-}
-
 @media (hover: hover) {
-  .tile:hover,
-  .tile-item:hover .tile {
+  .tile:hover {
     background: var(--chip);
   }
+}
 
-  /* 有鼠标时指着哪一项才出现它的按钮 */
-  .tile-item:not(:hover, :focus-within, .on) > .item-more {
-    opacity: 0;
+@media (hover: none), (pointer: coarse), (max-width: 699px) {
+  .tile-name {
+    margin-top: 4px;
+    line-height: 1.4;
+    word-break: break-all;
+    text-wrap: pretty;
+  }
+
+  .tile-grid {
+    row-gap: 5px;
   }
 }
 

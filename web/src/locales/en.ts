@@ -388,6 +388,7 @@ const en: Record<string, string> = {
   "上一张": "Previous",
   "下一张": "Next",
   "列表显示": "List view",
+  "长按文件或文件夹可查看更多操作": "Touch and hold a file or folder for more actions",
   "网格显示": "Grid view",
   "error.bad_query":
     "The search term can't be empty or longer than 100 characters.",

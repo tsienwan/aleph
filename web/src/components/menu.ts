@@ -3,7 +3,7 @@
 // 贴着按钮弹出来的条件：电脑，和横着拿的手机（那么矮，从底部升起来的弹窗放不下几行）。lang-pop 的样式里也写着这一条
 export const POPS = "(min-width: 900px), (min-width: 600px) and (max-height: 480px)";
 
-const EDGE = 12; // 离屏幕边上至少留这么多
+export const EDGE = 12; // 离屏幕边上至少留这么多
 const GAP = 6; // 离按钮这么远
 
 /** 菜单（宽 w、高 h）贴着按钮 b 放在哪：下面放不下、上面又更宽敞才往上开；room 是最高能有多高，再多就在里面滚。

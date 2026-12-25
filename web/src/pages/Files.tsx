@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronRight, CloudDownload, Download, Ellipsis, Folder, FolderPlus, LayoutGrid, List, PencilLine, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import { ChevronRight, CloudDownload, Download, Eye, Folder, FolderPlus, LayoutGrid, List, PencilLine, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { noBox, send, useBoot, useGet } from "../api";
 import { DropMenu } from "../components/Drop";
 import { FileArt } from "../components/FileArt";
@@ -13,6 +13,7 @@ import { askText, toast } from "../components/Sheet";
 import { t, tError } from "../i18n";
 import { useHunch, useKept } from "../keep";
 import { ItemSheet } from "./files/ItemSheet";
+import { FileEntries } from "./files/FileEntries";
 import { Thumb } from "./files/Thumb";
 
 interface Entry {
@@ -67,9 +68,15 @@ function uploadOne(dir: string, file: File, onProgress: (f: number) => void): Pr
 
 // Item 是一项：文件夹点进去；能预览的打开预览；其余直接下载。
 // 列表里电脑上时间和大小各占一栏，手机上写在名字下面。
-function Item({ dir, entry, grid, onOpen }: { dir: string; entry: Entry; grid: boolean; onOpen: (name: string) => void }) {
+function Item({ dir, entry, grid, index, on, onOpen }: { dir: string; entry: Entry; grid: boolean; index: number; on: boolean; onOpen: (name: string) => void }) {
   const full = join(dir, entry.name);
-  const cls = grid ? "tile" : "file-row";
+  const attrs = {
+    className: grid ? "tile" : "file-row",
+    "data-file-index": index,
+    "aria-haspopup": "menu" as const,
+    "aria-expanded": on,
+    "aria-keyshortcuts": "Shift+F10",
+  };
   const size = entry.is_dir ? "" : humanSize(entry.size);
   const when = entry.mtime > 0 ? dateOf(entry.mtime) : "";
   const body = grid ? (
@@ -95,7 +102,7 @@ function Item({ dir, entry, grid, onOpen }: { dir: string; entry: Entry; grid: b
   );
   if (entry.is_dir) {
     return (
-      <Link to={filesLink(full)} className={cls} title={entry.name}>
+      <Link to={filesLink(full)} {...attrs} title={entry.name}>
         {body}
         {!grid && <ChevronRight className="file-tail" size={18} strokeWidth={1.8} aria-hidden />}
       </Link>
@@ -103,30 +110,16 @@ function Item({ dir, entry, grid, onOpen }: { dir: string; entry: Entry; grid: b
   }
   if (previewKind(entry.name)) {
     return (
-      <button type="button" className={cls} onClick={() => onOpen(entry.name)} title={entry.name}>
+      <button type="button" {...attrs} onClick={() => onOpen(entry.name)} title={entry.name}>
         {body}
       </button>
     );
   }
   return (
-    <a href={downloadURL(full)} download={entry.name} className={cls} title={t("下载 {name}", { name: entry.name })}>
+    <a href={downloadURL(full)} download={entry.name} {...attrs} title={t("下载 {name}", { name: entry.name })}>
       {body}
       {!grid && <Download className="file-tail" size={18} strokeWidth={1.8} aria-hidden />}
     </a>
-  );
-}
-
-// Row 是一项加上右边的“更多”按钮（能写的时候才有）。on 是它的菜单正开着。
-function Row({ onMore, on, ...p }: Parameters<typeof Item>[0] & { on: boolean; onMore?: (at: HTMLElement) => void }) {
-  if (!onMore) return <Item {...p} />;
-  const label = t("“{name}”的更多操作", { name: p.entry.name });
-  return (
-    <div className={`${p.grid ? "tile-item" : "file-item"}${on ? " on" : ""}`}>
-      <Item {...p} />
-      <button type="button" className="icon-btn item-more" onClick={(e) => onMore(e.currentTarget)} aria-label={label} title={t("更多")} aria-haspopup="menu" aria-expanded={on}>
-        <Ellipsis size={18} strokeWidth={2} aria-hidden />
-      </button>
-    </div>
   );
 }
 
@@ -139,7 +132,7 @@ export default function Files() {
   const { data, error } = useGet<FilesData>(asked ? `/files?path=${encodeURIComponent(asked)}` : "/files", rev);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [view, setView] = useState<View>(() => (localStorage.getItem(viewKey) as View) || "auto");
-  const [more, setMore] = useState<{ entry: Entry; at: HTMLElement } | null>(null); // 开着谁的菜单
+  const [more, setMore] = useState<{ entry: Entry; at: HTMLElement; point?: { x: number; y: number } } | null>(null); // 开着谁的菜单
   const [act, setAct] = useState<{ entry: Entry; what: "rename" | "remove" } | null>(null);
   const uploading = jobs.some((j) => !j.error && j.done < 1);
   const failed = jobs.filter((j) => j.error).length;
@@ -182,12 +175,22 @@ export default function Files() {
     setParams(n, { replace: true });
   }, [params, setParams]);
 
-  const toggleMore = (entry: Entry, at: HTMLElement) => setMore(more?.entry === entry ? null : { entry, at });
+  const showMenu = useCallback(
+    (index: number, at: HTMLElement, point?: { x: number; y: number }) => {
+      const entry = items[index];
+      if (entry) setMore({ entry, at, point });
+    },
+    [items],
+  );
 
   const toggleView = () => {
     const v: View = grid ? "list" : "grid";
     localStorage.setItem(viewKey, v);
     setView(v);
+    if (items.length && window.matchMedia("(any-pointer: coarse)").matches && !localStorage.getItem("aleph.files.holdHint")) {
+      toast.ok(t("长按文件或文件夹可查看更多操作"));
+      localStorage.setItem("aleph.files.holdHint", "1");
+    }
   };
 
   const pick = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -282,19 +285,12 @@ export default function Files() {
           {data.write ? <p>{t("点右上角的“上传”，放点东西进来。")}</p> : locked && <p>{locked}</p>}
         </div>
       )}
-      {data && items.length > 0 && grid && (
-        <div className="tile-grid">
-          {items.map((e) => (
-            <Row key={e.name} dir={dir} entry={e} grid on={more?.entry === e} onOpen={openFile} onMore={data.write ? (at) => toggleMore(e, at) : undefined} />
+      {data && items.length > 0 && (
+        <FileEntries key={dir} grid={grid} onMenu={showMenu}>
+          {items.map((e, i) => (
+            <Item key={e.name} dir={dir} entry={e} index={i} grid={grid} on={more?.entry === e} onOpen={openFile} />
           ))}
-        </div>
-      )}
-      {data && items.length > 0 && !grid && (
-        <div className="card list file-list">
-          {items.map((e) => (
-            <Row key={e.name} dir={dir} entry={e} grid={false} on={more?.entry === e} onOpen={openFile} onMore={data.write ? (at) => toggleMore(e, at) : undefined} />
-          ))}
-        </div>
+        </FileEntries>
       )}
       {data && !data.write && items.length > 0 && (
         <p className="note">
@@ -326,17 +322,26 @@ export default function Files() {
           ))}
         </div>
       )}
-      {more && (
+      {data && more && items.includes(more.entry) && (
         <DropMenu
           anchor={more.at}
+          point={more.point}
+          side="left"
           label={t("“{name}”的更多操作", { name: more.entry.name })}
           title={more.entry.name}
           sub={more.entry.is_dir ? t("文件夹") : [humanSize(more.entry.size), more.entry.mtime > 0 && dateOf(more.entry.mtime)].filter(Boolean).join(" · ")}
           icon={<Thumb entry={more.entry} />}
           items={[
+            ...(more.entry.is_dir || previewKind(more.entry.name)
+              ? [{ icon: more.entry.is_dir ? Folder : Eye, label: t("打开"), act: () => more.at.click() }]
+              : []),
             ...(more.entry.is_dir ? [] : [{ icon: Download, label: t("下载"), download: { url: downloadURL(join(dir, more.entry.name)), name: more.entry.name } }]),
-            { icon: PencilLine, label: t("改名"), act: () => setAct({ entry: more.entry, what: "rename" }) },
-            { icon: Trash2, label: t("删除"), danger: true, line: true, act: () => setAct({ entry: more.entry, what: "remove" }) },
+            ...(data.write
+              ? [
+                  { icon: PencilLine, label: t("改名"), act: () => setAct({ entry: more.entry, what: "rename" }) },
+                  { icon: Trash2, label: t("删除"), danger: true, line: true, act: () => setAct({ entry: more.entry, what: "remove" }) },
+                ]
+              : []),
           ]}
           onClose={() => setMore(null)}
         />

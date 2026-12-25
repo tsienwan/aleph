@@ -1,10 +1,10 @@
 import { Check } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Sheet } from "./Sheet";
-import { giveBack, popAt, POPS, walk } from "./menu";
+import { EDGE, giveBack, popAt, POPS, walk } from "./menu";
 import { useMedia } from "./ui";
 
 // 一个按钮和它打开的一列事（“更多”、换话题、新建）：电脑上是贴着按钮的小菜单，下面放不下就往上开；手机上是从底部升起的弹窗，分成几块。
@@ -25,6 +25,7 @@ export interface DropItem {
 }
 
 interface MenuProps {
+  point?: { x: number; y: number }; // 右键菜单跟着指针，其余菜单贴着按钮
   anchor: HTMLElement; // 是哪个按钮打开的
   near?: HTMLElement; // 贴着谁摆，默认就是那个按钮；按钮嵌在一个框里时给那个框，菜单才不压着框
   label: string; // 念给读屏听的
@@ -38,7 +39,7 @@ interface MenuProps {
   onClose: () => void;
 }
 
-export function DropMenu({ anchor, near = anchor, label, title, sub, icon, items, top, className = "", side = "right", onClose }: MenuProps) {
+export function DropMenu({ anchor, near = anchor, point, label, title, sub, icon, items, top, className = "", side = "right", onClose }: MenuProps) {
   const wide = useMedia(POPS);
   const pop = useRef<HTMLDivElement>(null);
   const shut = useRef(onClose);
@@ -47,12 +48,28 @@ export function DropMenu({ anchor, near = anchor, label, title, sub, icon, items
   useLayoutEffect(() => {
     const el = pop.current;
     if (!wide || !el) return;
-    const at = popAt(near.getBoundingClientRect(), el.offsetWidth, el.offsetHeight, side);
+    const rect = point ? new DOMRect(point.x, point.y, 0, 0) : near.getBoundingClientRect();
+    const edge = point ? (point.x + el.offsetWidth > document.documentElement.clientWidth - EDGE ? "right" : "left") : side;
+    const at = popAt(rect, el.offsetWidth, el.offsetHeight, edge);
     el.style.maxHeight = `${at.room}px`;
     el.style.left = `${at.left}px`;
     el.style.top = `${at.top}px`;
-    el.style.transformOrigin = `${side} ${at.up ? "bottom" : "top"}`;
-  }, [wide, near, side]);
+    el.style.transformOrigin = `${edge} ${at.up ? "bottom" : "top"}`;
+  }, [wide, near, point, side]);
+
+  // 小屏外接键盘也能直接走菜单项。底部弹窗卸载时浏览器可能把焦点留在页面上。
+  const byKey = useRef(false);
+  useLayoutEffect(() => {
+    byKey.current = !wide && !point && anchor.matches(":focus-visible");
+  }, [wide, anchor, point]);
+  useEffect(() => {
+    const el = pop.current;
+    if (wide || !el || !byKey.current) return;
+    el.querySelector<HTMLElement>("[role^=menuitem]")?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body && anchor.isConnected) giveBack(anchor, true);
+    };
+  }, [wide, anchor, point]);
 
   // 菜单从页面上拿掉之前就要还焦点，等拿掉以后就看不出焦点原来在里面了，所以不用 useEffect
   useLayoutEffect(() => {
@@ -63,7 +80,7 @@ export function DropMenu({ anchor, near = anchor, label, title, sub, icon, items
     if (keys) (el.querySelector<HTMLElement>("[aria-checked=true]") ?? el.querySelector<HTMLElement>("[role^=menuitem]"))?.focus({ preventScroll: true });
     const from = anchor.getBoundingClientRect();
     const close = () => shut.current();
-    const off = (e: PointerEvent) => !el.contains(e.target as Node) && !anchor.contains(e.target as Node) && close();
+    const off = (e: PointerEvent) => !el.contains(e.target as Node) && (point || !anchor.contains(e.target as Node)) && close();
     const moved = () => {
       const b = anchor.getBoundingClientRect();
       if (Math.abs(b.top - from.top) + Math.abs(b.left - from.left) > 4) close(); // 页面滚走了，菜单不再贴着按钮
@@ -87,7 +104,7 @@ export function DropMenu({ anchor, near = anchor, label, title, sub, icon, items
       window.removeEventListener("resize", close);
       if (el.contains(document.activeElement) || document.activeElement === anchor) giveBack(anchor, keys);
     };
-  }, [wide, anchor]);
+  }, [wide, anchor, point]);
 
   const row = (x: DropItem, i: number) => {
     const cls = `drop-item${x.on ? " on" : ""}${x.danger ? " danger" : ""}${x.line ? " line" : ""}`;
@@ -106,7 +123,19 @@ export function DropMenu({ anchor, near = anchor, label, title, sub, icon, items
     };
     const link = x.download ? { href: x.download.url, download: x.download.name } : x.href ? { href: x.href, target: "_blank", rel: "noopener noreferrer" } : null;
     return link ? (
-      <a key={x.key ?? i} role="menuitem" className={cls} {...link} onClick={act}>
+      <a
+        key={x.key ?? i}
+        role="menuitem"
+        className={cls}
+        {...link}
+        onClick={act}
+        onKeyDown={(e) => {
+          // 链接原生只响应回车。作为菜单项时也允许用空格执行，避免滚动页面。
+          if (e.key !== " ") return;
+          e.preventDefault();
+          if (!e.repeat) e.currentTarget.click();
+        }}
+      >
         {body}
       </a>
     ) : (
@@ -132,7 +161,7 @@ export function DropMenu({ anchor, near = anchor, label, title, sub, icon, items
   }
   return (
     <Sheet title={title} sub={sub} icon={icon} narrow onClose={onClose}>
-      <div className={`drop-sheet ${className}`} role="menu" aria-label={label} onKeyDown={(e) => walk(e, e.currentTarget)}>
+      <div ref={pop} className={`drop-sheet ${className}`} role="menu" aria-label={label} onKeyDown={(e) => walk(e, e.currentTarget)}>
         {top}
         {blocks.map((b, i) => (
           <div key={i} className="drop-block" role="none">

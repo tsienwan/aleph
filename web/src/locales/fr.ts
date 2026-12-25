@@ -336,6 +336,7 @@ const dict: Record<string, string> = {
   "上一张": "Précédente",
   "下一张": "Suivante",
   "列表显示": "Affichage en liste",
+  "长按文件或文件夹可查看更多操作": "Appuyez longuement sur un fichier ou un dossier pour afficher les actions",
   "网格显示": "Affichage en grille",
   "error.bad_query": "Le terme de recherche ne peut pas être vide ni dépasser 100 caractères.",
   "error.bad_link": "Seuls les liens http(s) et les liens magnet sont pris en charge.",
