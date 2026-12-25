@@ -10,11 +10,11 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.14.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.15.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
-Du kannst direkt in Aleph über Prowlarr suchen und Dateien in Lumibox speichern. Dafür brauchst du Hermes nicht. Ab Lumibox v0.7.0 prüft Aleph nach einem Verbindungsabbruch, ob der Auftrag angekommen ist, ohne ihn automatisch erneut zu senden. Ab Hostower v0.43.0 kannst du jeden Hermes-Assistenten einzeln verbinden.
+Du kannst direkt in Aleph über Prowlarr suchen und Dateien in Lumibox speichern. Dafür brauchst du Hermes nicht. Ab Lumibox v0.7.0 prüft Aleph nach einem Verbindungsabbruch, ob der Auftrag angekommen ist, ohne ihn automatisch erneut zu senden.
 
 ## Funktionen
 
@@ -58,6 +58,12 @@ Klicke mit der rechten Maustaste auf eine Datei oder einen Ordner oder halte den
 ![Kontextmenü einer Datei in der Rasteransicht](docs/images/en/files.png)
 
 **Assistentenzugriff**
+
+Mit einem Chat-Token von Hostower ab v0.46.0 kannst du unter **Zugriff gewähren** einen Hermes-Assistenten nach Host und Instanz auswählen oder über **Neuer Bot** einen anlegen. Gleichnamige Assistenten erhalten getrennte Berechtigungen. Erlaube Pop-ups und wähle **Zulassen und koppeln**. Erst wenn der Hostower-Eigentümer die Aleph-Adresse, den Assistenten und die Rechte im neuen Fenster bestätigt, stellt Aleph den Schlüssel aus. Anschließend muss der Eigentümer die Verbindungsanfrage freigeben.
+
+<p align="center"><img src="docs/images/en/assistants.png" alt="Hermes-Assistenten auswählen" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Assistenten auf der gewählten Instanz anlegen" width="310" /></p>
+
+Mit **Neu koppeln** ersetzt du den Schlüssel. Auch ein Wechsel des Zugriffsmodus erfordert eine neue Kopplung. Die manuelle Einrichtung ist ab Hostower v0.43.0 oder direkt in Hermes möglich. In den Einstellungen hat **Trennen** eine eigene Schaltfläche mit Rückfrage.
 
 Vergib unter **Download-Suche** für jeden Assistenten einen eigenen Schlüssel. Neue Schlüssel erlauben zunächst nur die Suche, auch ohne Lumibox. Für Downloads wählst du **Jedes Mal fragen** oder **Automatisch speichern** und legst Ordner und Stundenlimit fest. Du kannst jeden Schlüssel einzeln ersetzen oder widerrufen. Schlüssel aus v0.13.0 erlauben weiterhin direktes Speichern, bis du die Berechtigung änderst. Unter **Downloads → Speicheranfragen** kannst du Anfragen annehmen oder ablehnen. Meldet Aleph im selben Ordner einen ähnlichen Download, auch von einem anderen Assistenten, musst du zustimmen. Prüfe bei unklarem Ergebnis zuerst die Downloads.
 
@@ -119,7 +125,9 @@ Sichere das ganze Datenvolume. Darin liegen Einstellungen, Fortschritt, Chats un
 
 ## Updates
 
-Aleph sucht alle 6 Stunden auf GitHub nach einer neuen Version. Installiere sie unter **Einstellungen → Updates** oder schalte dort automatische Updates ein. Jede Version wird auf ihre Signatur geprüft; startet eine neue nicht, kehrt Aleph zur vorherigen zurück. Wurde Aleph über Hostower installiert, aktualisiere es dort.
+Aleph sucht alle 6 Stunden auf GitHub nach einer neuen Version. Installiere sie unter **Einstellungen → Updates** oder schalte dort automatische Updates ein. Aleph prüft jede Signatur und versucht bei einem fehlgeschlagenen Start, die vorige Programmversion zu laden. Wurde Aleph über Hostower installiert, aktualisiere es dort.
+
+**Vor dem Update von v0.14.0** solltest du Aleph stoppen, das gesamte Datenverzeichnis sichern und den bisherigen `ALEPH_KEY` aufbewahren, falls gesetzt. Beim ersten Öffnen der Einstellungen aktualisiert v0.15.0 das Format von 26 auf 27. Version 0.14.0 kann Format 27 nicht lesen. Stelle für eine Rückkehr die vollständige Sicherung vor dem Update und den ursprünglichen Schlüssel wieder her.
 
 ## Sicherheit
 

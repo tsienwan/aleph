@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.15.0
+
+**Before upgrading from v0.14.0, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set.** Aleph upgrades `config.json` from format 26 to 27 on first open and keeps existing connections and grants. Version 0.14.0 cannot read format 27. To roll back, restore the full pre-upgrade backup and the original key. Changes made after that backup will be missing.
+
+- Under **Settings → Download search → Assistant access**, find a Hermes assistant by host, container or name, or create a bot in the selected instance. This requires Hostower v0.46.0 or later. Aleph distinguishes assistants with the same name by Hostower address, host, instance and profile.
+- Allow pop-ups so the Hostower owner can check the Aleph address, destination and permissions. Aleph issues the key only after confirmation. The owner must then approve the connection request in Hostower. Existing grants still work, and manual setup remains available with older versions or without Hostower.
+- Changing the access mode of a paired assistant requires pairing again. The new key invalidates the old key and unused results while keeping submitted download records. If the window closes partway through, check the request in Hostower first.
+- Settings now has a separate **Disconnect** button with a confirmation step. On phones, the explanation sits below the button. Tapping the text has no effect.
+
 ## v0.14.0
 
 **Upgrading from v0.13.0** keeps the existing resource key and its automatic saving permission. To review downloads first, switch the old grant to **Ask each time**. If several assistants share that key, give each one a separate key before revoking the old one.

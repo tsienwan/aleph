@@ -10,11 +10,11 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.14.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.15.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
-Vous pouvez interroger Prowlarr et enregistrer les fichiers dans Lumibox sans passer par Hermes. À partir de Lumibox v0.7.0, Aleph peut vérifier si une demande a été acceptée après une coupure, sans la renvoyer automatiquement. À partir de Hostower v0.43.0, vous pouvez connecter chaque assistant Hermes séparément.
+Vous pouvez interroger Prowlarr et enregistrer les fichiers dans Lumibox sans passer par Hermes. À partir de Lumibox v0.7.0, Aleph peut vérifier si une demande a été acceptée après une coupure, sans la renvoyer automatiquement.
 
 ## Fonctionnalités
 
@@ -58,6 +58,12 @@ Faites un clic droit ou un appui long sur un fichier ou un dossier. Au clavier, 
 ![Menu contextuel d’un fichier dans la grille](docs/images/en/files.png)
 
 **Accès des assistants**
+
+Avec un jeton de conversation de Hostower v0.46.0 ou ultérieur, choisissez **Ajouter un accès** pour sélectionner un assistant Hermes par hôte et par instance, ou **Nouveau bot** pour en créer un. Les assistants homonymes ont des droits distincts. Autorisez les fenêtres contextuelles et cliquez sur **Autoriser et jumeler**. Aleph émet la clé après confirmation de l’adresse Aleph, de l’assistant et des droits par le propriétaire de Hostower dans la nouvelle fenêtre. Le propriétaire doit ensuite approuver la demande de connexion.
+
+<p align="center"><img src="docs/images/en/assistants.png" alt="Choisir un assistant Hermes" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Créer un agent sur une instance précise" width="310" /></p>
+
+Utilisez **Jumeler à nouveau** pour remplacer une clé. Un changement de mode exige également un nouveau jumelage. La configuration manuelle reste possible dans Hostower dès la v0.43.0 ou directement dans Hermes. Dans les réglages, le bouton **Déconnecter** demande confirmation.
 
 Dans **Recherche de téléchargements**, créez une clé par assistant. Par défaut, elle permet uniquement la recherche, même sans Lumibox. Pour les téléchargements, choisissez **Toujours demander** ou **Enregistrement automatique**, puis définissez les dossiers et la limite horaire. Chaque clé peut être remplacée ou révoquée séparément. Les clés de la v0.13.0 conservent le droit d’enregistrer directement tant que vous ne le modifiez pas. Dans **Téléchargements → Demandes d’enregistrement**, acceptez ou refusez chaque demande. Si Aleph signale un téléchargement similaire dans le même dossier, même pour un autre assistant, votre accord est requis. En cas de doute, vérifiez les téléchargements avant de réessayer.
 
@@ -119,7 +125,9 @@ Sauvegardez tout le volume de données : il contient les réglages, la progressi
 
 ## Mises à jour
 
-Aleph cherche une nouvelle version sur GitHub toutes les 6 heures. Installez-la depuis **Réglages → Mises à jour**, ou activez-y la mise à jour automatique. La signature de chaque version est vérifiée, et si la nouvelle ne démarre pas, Aleph revient à la précédente. Si Hostower a installé Aleph, mettez-le à jour dans Hostower.
+Aleph cherche une nouvelle version sur GitHub toutes les 6 heures. Installez-la depuis **Réglages → Mises à jour**, ou activez-y la mise à jour automatique. Aleph vérifie la signature de chaque version et tente de relancer le programme précédent en cas d’échec au démarrage. Si Hostower a installé Aleph, mettez-le à jour dans Hostower.
+
+**Avant la mise à jour depuis la v0.14.0**, arrêtez Aleph, sauvegardez tout le répertoire de données et conservez la valeur de `ALEPH_KEY` si elle est définie. À la première ouverture des réglages, la v0.15.0 convertit le format 26 en format 27. La v0.14.0 ne peut pas lire ce nouveau format. Pour revenir en arrière, restaurez la sauvegarde complète effectuée avant la mise à jour et la clé d’origine.
 
 ## Sécurité
 
