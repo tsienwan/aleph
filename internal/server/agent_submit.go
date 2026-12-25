@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
 	"time"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
+	"github.com/tsienwan/aleph/internal/names"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -31,6 +33,25 @@ var (
 	errAgentFetch    = errors.New("暂时取不到资源，请稍后再确认。")
 )
 
+func resourceFingerprint(connection, dst string, f found) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s", connection, dst, f.SameResourceKey()))))
+}
+
+// 换目录时不预占额度，也不清理别的任务。与真正提交共用相同的范围和时限。
+func (s *agentRes) similarLocked(id, fp string, now time.Time) bool {
+	for k, at := range s.sent {
+		if k != id && now.Sub(at) < agentWindow && s.fingerprints[k] == fp {
+			return true
+		}
+	}
+	for k, p := range s.approvals {
+		if k != id && p.fingerprint == fp {
+			return true
+		}
+	}
+	return false
+}
+
 // 同一次搜索的编号只能交一次。另一次搜索命中相同来源时仅提醒，交由所有者判断。
 func (s *agentRes) reserve(id string, now time.Time, g store.ResourceGrant, dst string, approval *approval) (found, bool, string, error) {
 	s.rs.mu.Lock()
@@ -40,7 +61,8 @@ func (s *agentRes) reserve(id string, now time.Time, g store.ResourceGrant, dst 
 	pending, waiting := s.approvals[id]
 	f, ok := s.rs.m[id]
 	if approval != nil {
-		if !waiting || pending.ID != approval.ID || pending.State != "pending" {
+		if !waiting || pending.ID != approval.ID || pending.State != "pending" || pending.deal.dst != dst ||
+			pending.connection != s.st.Lumibox().Connection {
 			return no("请求已失效。")
 		}
 		// 等待确认的候选有自己的短期快照，不受后续搜索缓存淘汰影响。
@@ -60,8 +82,14 @@ func (s *agentRes) reserve(id string, now time.Time, g store.ResourceGrant, dst 
 		return no("这一条已经交过了，不会重复下。进度用 list_downloads 看。")
 	}
 	owner := orElse(g.ID, "legacy")
-	fp := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s", s.st.Lumibox().Connection, dst, f.SameResourceKey()))))
-	count, first, personal, similar := 0, now, now, false
+	fp := resourceFingerprint(s.st.Lumibox().Connection, dst, f)
+	similar := dst != "" && s.similarLocked(id, fp, now)
+	if approval != nil && similar != pending.Similar {
+		// 其他相似任务可能刚提交或过期。重新提示，等所有者看过再确认。
+		s.refreshSimilarLocked(now, fp)
+		return no("有相似任务，请重新确认。")
+	}
+	count, first, personal := 0, now, now
 	for k, at := range s.sent {
 		if at.Before(first) {
 			first = at
@@ -71,12 +99,6 @@ func (s *agentRes) reserve(id string, now time.Time, g store.ResourceGrant, dst 
 			if at.Before(personal) {
 				personal = at
 			}
-		}
-		similar = similar || s.fingerprints[k] == fp
-	}
-	for k, p := range s.approvals {
-		if k != id && p.fingerprint == fp {
-			similar = true
 		}
 	}
 	limit := agentPerHour
@@ -105,8 +127,9 @@ func (s *agentRes) releaseLocked(id string) {
 func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text string, ok bool, result error) {
 	conf := s.st.Lumibox()
 	g := c.grant
+	choose := dst == "" && approved == nil && g.Mode == "confirm" && len(g.Dirs) > 1
 	stale := func() (string, bool, error) { return "设置刚刚改过，没有存。", true, errDownloadStale }
-	if conf.URL == "" || g.Mode == "search" || !c.still() {
+	if conf.URL == "" || g.Mode == "search" || dst == "" && !choose || !c.still() {
 		return stale()
 	}
 	f, similar, msg, err := s.reserve(id, time.Now(), g, dst, approved)
@@ -131,31 +154,68 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 			}
 		}
 	}()
+	// 只对待确认请求计算一次，保留最初的建议。无推荐时只排队，绝不拿第一项替代选择。
+	recommended := ""
+	if approved == nil && (g.Mode == "confirm" || similar) {
+		kind := saveKind(names.Parse(f.Title, f.Cats), f.Title, f.Cats)
+		recommended = safeRecommendation(kind, g, s.st.Get())
+		if choose {
+			dst = recommended
+		}
+	}
 	valid := func() bool {
 		now := s.st.Lumibox()
-		return c.still() && s.rs.valid(f, time.Now()) && slices.Contains(s.dirs(g), dst) &&
+		dirs := s.dirs(g)
+		return c.still() && s.rs.valid(f, time.Now()) && (slices.Contains(dirs, dst) || choose && dst == "" && slices.Equal(dirs, g.Dirs)) &&
 			now.Connection == conf.Connection && now.URL == conf.URL && now.Token == conf.Token
 	}
 	if !valid() {
 		return stale()
 	}
+	// 推荐仅用于预览。原本没有推荐，或推荐目录已不可用，仍可由所有者在页面上选其他目录。
+	waitForChoice := func() (string, bool, error) {
+		return s.enqueue(id, g, f, deal{}, conf.Connection, ""), true, nil
+	}
+	if dst == "" {
+		return waitForChoice()
+	}
+	label := func(folder string) string {
+		if len(displayFolders([]string{folder}, f.from.Key, conf.Token)) == 0 {
+			return "所选目录"
+		}
+		return folder
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), 90*time.Second)
 	defer cancel()
 	cl := lumibox.New(conf.URL, conf.Token)
 	l, err := cl.Dir(ctx, dst)
+	if !valid() {
+		return stale()
+	}
 	if err != nil {
 		var e *lumibox.Error
-		if errors.As(err, &e) && e.Status == 404 {
-			return "找不到 " + dst + "，可能改了名或者移走了。请用户在 Aleph 的“" + agentResPath + "”里重新选。", true, err
+		if errors.As(err, &e) {
+			if choose && (e.Status == http.StatusNotFound || e.Status == http.StatusForbidden) {
+				return waitForChoice()
+			}
+			if e.Status == http.StatusNotFound {
+				return "找不到 " + label(dst) + "，可能改了名或者移走了。请用户在 Aleph 的“" + agentResPath + "”里重新选。", true, err
+			}
 		}
 		return "没有存成：" + why(err), false, err
+	}
+	if choose && !l.Write && !conf.ReadOnly {
+		return waitForChoice()
+	}
+	if (approved != nil || g.Mode == "confirm") && (conf.ReadOnly || !l.Write) {
+		return "Lumibox 不允许写入这个目录。", true, &lumibox.Error{Status: http.StatusForbidden}
 	}
 	d, unavailable := s.dealFor(ctx, f, dst, l.Items)
 	if !valid() {
 		return stale()
 	}
 	if s.rs.a.renaming(d.folder()) {
-		return "没有存成：" + tidy(d.folder(), 300) + " 正在改名，等一会儿再存。", true, errAgentRenaming
+		return "没有存成：" + label(d.folder()) + " 正在改名，等一会儿再存。", true, errAgentRenaming
 	}
 	if approved != nil {
 		if approved.connection != conf.Connection {
@@ -168,7 +228,7 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 			return stale()
 		}
 	} else if g.Mode == "confirm" || similar {
-		return s.enqueue(id, g, f, d, conf.Connection, similar), true, nil
+		return s.enqueue(id, g, f, d, conf.Connection, recommended), true, nil
 	}
 	s.rs.mu.Lock()
 	owner := store.TaskOwner{Grant: s.owners[id], Fingerprint: s.fingerprints[id]}
@@ -194,5 +254,5 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 		return "没有存成：" + why(err), false, err
 	}
 	done = true
-	return fmt.Sprintf("已经交给 Lumibox，存到 %s：%s\n进度用 list_downloads 看。", tidy(p.folder(), 300), orElse(tidy(f.Title, 200), "没有名字")), true, nil
+	return fmt.Sprintf("已经交给 Lumibox，存到 %s：%s\n进度用 list_downloads 看。", label(p.folder()), orElse(resourceText(f.Title, 200, f.from.Key, conf.Token), "没有名字")), true, nil
 }

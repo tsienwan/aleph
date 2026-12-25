@@ -1,7 +1,10 @@
 package server
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,6 +15,13 @@ import (
 
 	"github.com/tsienwan/aleph/internal/store"
 )
+
+// 目录改名会同步改写授权和偏好，但不换内部版本。编辑标记也覆盖这些字段，不使用密钥或配对身份。
+func grantStamp(g store.ResourceGrant) string {
+	b, _ := json.Marshal([]any{g.ID, g.Revision, g.Name, g.Mode, g.Dirs, g.Preferred, g.Limit})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
 
 func (s *agentRes) authenticate(hash string) (store.ResourceGrant, bool) {
 	for _, g := range s.st.AgentRes().Active() {
@@ -28,12 +38,14 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 	create := r.Method == http.MethodPost && id == ""
 	edit := create || r.Method == http.MethodPut
 	var in struct {
-		Name   string                `json:"name"`
-		Mode   string                `json:"mode"`
-		Dirs   []string              `json:"dirs"`
-		Limit  int                   `json:"limit"`
-		Target *store.ResourceTarget `json:"target"`
-		Rekey  bool                  `json:"rekey"`
+		Name      string                `json:"name"`
+		Mode      string                `json:"mode"`
+		Dirs      []string              `json:"dirs"`
+		Preferred map[string]string     `json:"preferred"`
+		Limit     int                   `json:"limit"`
+		Target    *store.ResourceTarget `json:"target"`
+		Rekey     bool                  `json:"rekey"`
+		Stamp     json.RawMessage       `json:"stamp"`
 	}
 	dirs := []string{}
 	if edit {
@@ -69,6 +81,12 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 			}
 			if len(dirs) > agentDirsMax {
 				writeErr(w, 400, "agent_dirs_many", "最多选 10 个目录。")
+				return
+			}
+		}
+		for kind, dst := range in.Preferred {
+			if !store.ValidPreference(dirs, kind, dst) {
+				writeErr(w, 400, "bad_path", "请为支持的资源类型选择已授权的完整目录。")
 				return
 			}
 		}
@@ -118,6 +136,13 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 				return "bad_request", "这个授权名称已经使用。"
 			}
 		}
+		// 只有旧客户端会省略标记。和写入共用设置锁，避免旧页面把刚收紧的权限改回去。
+		if r.Method == http.MethodPut && in.Stamp != nil {
+			var stamp string
+			if g.ID == "" || json.Unmarshal(in.Stamp, &stamp) != nil || stamp != grantStamp(g) {
+				return "resource_grant_stale", "授权已变更，请刷新后重新编辑。"
+			}
+		}
 		if create {
 			if len(a.Active()) >= 32 {
 				return "bad_request", "最多保留 32 份授权。"
@@ -142,6 +167,10 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 		}
 		if edit {
 			g.Name, g.Mode, g.Dirs, g.Limit = in.Name, in.Mode, dirs, in.Limit
+			// 旧客户端不传这个字段。保留仍在授权范围内的偏好，显式传空对象则清空。
+			if in.Preferred != nil {
+				g.Preferred = in.Preferred
+			}
 		}
 		if g.Mode != "search" && st.Lumibox.URL == "" {
 			return "not_connected", "还没有连接 Lumibox。"

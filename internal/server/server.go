@@ -224,6 +224,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("DELETE /api/v1/settings/indexer/grants/{id}", au.fresh(ar.editGrant))
 	api.HandleFunc("POST /api/v1/settings/indexer/grants/{id}/rotate", au.fresh(ar.editGrant))
 	api.HandleFunc("GET /api/v1/resources/requests", ar.requests)
+	api.HandleFunc("POST /api/v1/resources/requests/{id}/folder", ar.requestFolder)
 	api.HandleFunc("POST /api/v1/resources/requests/{id}/approve", ar.approve)
 	api.HandleFunc("POST /api/v1/resources/requests/{id}/reject", ar.reject)
 	api.HandleFunc("POST /api/v1/settings/indexer/agent", au.fresh(ar.open))

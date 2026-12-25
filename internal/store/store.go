@@ -161,6 +161,16 @@ var migrations = []func(raw map[string]any){
 			delete(g, "target")
 		}
 	},
+	// 27 → 28：每份资源授权可指定分类推荐目录。旧授权保留原来的目录，不替用户指定偏好。
+	func(raw map[string]any) {
+		a, _ := raw["agent_res"].(map[string]any)
+		delete(a, "preferred")
+		grants, _ := a["grants"].([]any)
+		for _, item := range grants {
+			g, _ := item.(map[string]any)
+			delete(g, "preferred")
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -568,6 +578,7 @@ func Open(dir, secret string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.s.AgentRes.trimPreferred()
 	for _, f := range s.s.secrets() {
 		if *f, err = s.open(*f); err != nil {
 			break
@@ -637,6 +648,7 @@ func (s *Store) Update(fn func(*State)) error {
 	defer s.mu.Unlock()
 	next := clone(s.s)
 	fn(&next)
+	next.AgentRes.trimPreferred()
 	next.Version = formatVersion
 	if err := s.save(next); err != nil {
 		return err
@@ -839,14 +851,15 @@ func (s *Store) SetRecall(v Recall) error {
 type AgentRes struct {
 	Grants []ResourceGrant `json:"grants,omitempty"`
 	// 原有的一组授权保留原来的管理接口。换钥不改变任务归属。
-	PrimaryID string   `json:"primary_id,omitempty"`
-	Name      string   `json:"name,omitempty"`
-	Mode      string   `json:"mode,omitempty"`
-	Revision  string   `json:"revision,omitempty"`
-	Limit     int      `json:"limit,omitempty"`
-	Hash      string   `json:"hash"`
-	Created   int64    `json:"created"`
-	Dirs      []string `json:"dirs"`
+	PrimaryID string            `json:"primary_id,omitempty"`
+	Name      string            `json:"name,omitempty"`
+	Mode      string            `json:"mode,omitempty"`
+	Revision  string            `json:"revision,omitempty"`
+	Limit     int               `json:"limit,omitempty"`
+	Hash      string            `json:"hash"`
+	Created   int64             `json:"created"`
+	Dirs      []string          `json:"dirs"`
+	Preferred map[string]string `json:"preferred,omitempty"`
 }
 
 func (s *Store) AgentRes() AgentRes {

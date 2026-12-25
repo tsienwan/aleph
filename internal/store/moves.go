@@ -232,19 +232,17 @@ func (s *Store) Renamed(moves ...Move) error {
 				b := &st.Bookmarks[i]
 				fix(&b.Dir, &b.Name, &b.Part)
 			}
-			for i, g := range st.AgentRes.Grants {
-				for j, d := range g.Dirs {
-					if to, changed := m.under(d); changed {
-						st.AgentRes.Grants[i].Dirs[j] = to
-
-					}
+			moveDirs := func(dirs []string, preferred map[string]string) {
+				for i, d := range dirs {
+					dirs[i], _ = m.under(d)
+				}
+				for kind, d := range preferred {
+					preferred[kind], _ = m.under(d)
 				}
 			}
-			for i, d := range st.AgentRes.Dirs {
-				if to, changed := m.under(d); changed {
-					st.AgentRes.Dirs[i] = to
-
-				}
+			moveDirs(st.AgentRes.Dirs, st.AgentRes.Preferred)
+			for _, g := range st.AgentRes.Grants {
+				moveDirs(g.Dirs, g.Preferred)
 			}
 		}
 	})

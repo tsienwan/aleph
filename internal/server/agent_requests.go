@@ -15,18 +15,21 @@ import (
 
 // 页面使用单独的审批编号。候选及其所用的索引只在内存里，重启后需重新选择。
 type requestView struct {
-	ID       string `json:"id"`
-	GrantID  string `json:"grant_id"`
-	Name     string `json:"name"`
-	Title    string `json:"title"`
-	Source   string `json:"source"`
-	Size     int64  `json:"size"`
-	Folder   string `json:"folder"`
-	Filename string `json:"filename"`
-	Expires  int64  `json:"expires"`
-	State    string `json:"state"`
-	Similar  bool   `json:"similar"`
-	at       int64
+	ID          string   `json:"id"`
+	GrantID     string   `json:"grant_id"`
+	Name        string   `json:"name"`
+	Title       string   `json:"title"`
+	Source      string   `json:"source"`
+	Size        int64    `json:"size"`
+	Dst         string   `json:"dst,omitempty"`
+	Dirs        []string `json:"dirs,omitempty"`
+	Recommended string   `json:"recommended,omitempty"`
+	Folder      string   `json:"folder"`
+	Filename    string   `json:"filename"`
+	Expires     int64    `json:"expires"`
+	State       string   `json:"state"`
+	Similar     bool     `json:"similar"`
+	at          int64
 }
 
 type approval struct {
@@ -38,6 +41,30 @@ type approval struct {
 	fingerprint string
 }
 
+// 只有待确认的请求能换目录。可选的是这一份授权的根目录，不是整理名字后的最终路径。
+func (p approval) view() requestView {
+	v := p.requestView
+	if p.State == "pending" {
+		v.Dst, v.Dirs = p.deal.dst, slices.Clone(p.grant.Dirs)
+	} else {
+		v.Recommended = ""
+	}
+	return v
+}
+
+// 新增、改选、拒绝只会影响相同来源和目录的提示。每次提示变化，旧页面都要重新核对。
+func (s *agentRes) refreshSimilarLocked(now time.Time, fingerprints ...string) {
+	for id, p := range s.approvals {
+		if p.State != "pending" || p.fingerprint == "" || !slices.Contains(fingerprints, p.fingerprint) {
+			continue
+		}
+		if similar := s.similarLocked(id, p.fingerprint, now); similar != p.Similar {
+			p.ID, p.Similar = store.NewID()+store.NewID(), similar
+			s.approvals[id] = p
+		}
+	}
+}
+
 func (s *agentRes) purgeLocked(now time.Time) {
 	active := s.st.AgentRes().Active()
 	current := s.st.Lumibox().Connection
@@ -45,16 +72,20 @@ func (s *agentRes) purgeLocked(now time.Time) {
 		if v.State == "submitting" {
 			continue
 		}
-		if current != v.connection || !s.rs.valid(v.candidate, now) ||
+		f := v.candidate
+		if current != v.connection || !f.agent || f.grant != v.GrantID || f.revision != v.grant.Revision || !s.rs.valid(f, now) ||
 			!slices.ContainsFunc(active, func(g store.ResourceGrant) bool {
-				return g.ID == v.GrantID && g.Revision == v.grant.Revision && slices.Contains(g.Dirs, v.deal.dst)
+				return g.ID == v.GrantID && g.ID == v.grant.ID && g.Revision == v.grant.Revision && g.Hash != "" && g.Hash == v.grant.Hash &&
+					g.Mode == v.grant.Mode && (g.Mode == "confirm" || g.Mode == "auto") &&
+					slices.Equal(g.Dirs, v.grant.Dirs) && (slices.Contains(g.Dirs, v.deal.dst) ||
+					v.deal.dst == "" && g.Mode == "confirm" && len(g.Dirs) > 1)
 			}) {
 			delete(s.approvals, id)
 		}
 	}
 }
 
-func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, connection string, similar bool) string {
+func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, connection, recommended string) string {
 	s.rs.mu.Lock()
 	defer s.rs.mu.Unlock()
 	s.purgeLocked(time.Now())
@@ -71,16 +102,19 @@ func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, co
 		return "候选已失效，请重新选择。"
 	}
 	v := requestView{ID: store.NewID() + store.NewID(), GrantID: g.ID, Name: g.Name, Title: tidy(f.Title, 300), Source: tidy(f.Source, 80), Size: f.Size,
-		Folder: d.folder(), Filename: tidy(d.name, 300), Expires: f.exp.Unix(), State: "pending", Similar: similar, at: time.Now().Unix()}
-	fp := s.fingerprints[id]
-	for key, old := range s.approvals {
-		if old.fingerprint == fp {
-			old.Similar, v.Similar = true, true
-			s.approvals[key] = old
-		}
+		Recommended: recommended,
+		Folder:      d.folder(), Filename: tidy(d.name, 300), Expires: f.exp.Unix(), State: "pending", at: time.Now().Unix()}
+	// 没选目录时不作同目录去重。预览采用推荐目录时，按实际目录重新核对。
+	fp := ""
+	if d.dst != "" {
+		fp = resourceFingerprint(connection, d.dst, f)
 	}
 	s.approvals[id] = approval{requestView: v, deal: d, connection: connection, grant: g, candidate: f, fingerprint: fp}
+	s.refreshSimilarLocked(time.Now(), fp)
 	delete(s.rs.m, id)
+	if d.dst == "" {
+		return "等待所有者在 Aleph 的下载任务页选择保存目录并确认，尚未提交给 Lumibox。请勿重复提交。"
+	}
 	return "等待所有者在 Aleph 的下载任务页确认，尚未提交给 Lumibox。请勿重复提交。"
 }
 
@@ -89,7 +123,7 @@ func (s *agentRes) requestList() []requestView {
 	s.purgeLocked(time.Now())
 	out := make([]requestView, 0, len(s.approvals))
 	for _, p := range s.approvals {
-		out = append(out, p.requestView)
+		out = append(out, p.view())
 	}
 	s.rs.mu.Unlock()
 	if a := s.rs.a; a.news != nil {
@@ -122,6 +156,75 @@ func (s *agentRes) requests(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"items": s.requestList()})
 }
 
+// 只预览，不调用 reserve、fetch 或 hand。查目录和核对名字时不持锁，
+// 写回前再核对审批编号，期间发生的确认、拒绝或改选都不能被覆盖。
+func (s *agentRes) requestFolder(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Dst string `json:"dst"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	result, p := s.pending(r.PathValue("id"), false)
+	conf := s.st.Lumibox()
+	if result == "" || conf.URL == "" || conf.Connection != p.connection {
+		requestStale(w)
+		return
+	}
+	if in.Dst == "" || cleanDir(in.Dst) != in.Dst || !slices.Contains(p.grant.Dirs, in.Dst) {
+		writeErr(w, 400, "bad_path", "请选择这份授权允许的完整目录。")
+		return
+	}
+	cl := lumibox.New(conf.URL, conf.Token)
+	l, err := cl.Dir(r.Context(), in.Dst)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if !l.Write || conf.ReadOnly {
+		writeErr(w, 403, "lumibox_forbidden", "Lumibox 不允许写入这个目录。")
+		return
+	}
+	d, unavailable := s.dealFor(r.Context(), p.candidate, in.Dst, l.Items)
+	if unavailable && p.deal.plan != nil && d.plan == nil {
+		writeErr(w, 502, "agent_fetch", errAgentFetch.Error())
+		return
+	}
+	if s.rs.a.renaming(d.folder()) {
+		writeErr(w, 409, "rename_busy", errAgentRenaming.Error())
+		return
+	}
+	v, ok := s.replaceFolder(r.Context(), result, p.ID, cl, d)
+	if !ok {
+		requestStale(w)
+		return
+	}
+	writeJSON(w, 200, v)
+}
+
+func (s *agentRes) replaceFolder(ctx context.Context, result, id string, cl *lumibox.Client, d deal) (requestView, bool) {
+	s.rs.mu.Lock()
+	defer s.rs.mu.Unlock()
+	now := time.Now()
+	s.purgeLocked(now)
+	p, ok := s.approvals[result]
+	if !ok || p.ID != id || p.State != "pending" || ctx.Err() != nil ||
+		!s.rs.a.currentConnection(cl, p.connection) || s.st.Lumibox().ReadOnly || !slices.Contains(p.grant.Dirs, d.dst) {
+		return requestView{}, false
+	}
+	old := p.fingerprint
+	p.fingerprint = resourceFingerprint(p.connection, d.dst, p.candidate)
+	p.ID, p.deal = store.NewID()+store.NewID(), d
+	p.Folder, p.Filename = d.folder(), tidy(d.name, 300)
+	s.approvals[result] = p
+	s.refreshSimilarLocked(now, old, p.fingerprint)
+	return s.approvals[result].view(), true
+}
+
+func requestStale(w http.ResponseWriter) {
+	writeErr(w, 409, "agent_request_stale", "这项请求已失效，请重新选择。")
+}
+
 func (s *agentRes) pending(id string, reject bool) (string, approval) {
 	s.rs.mu.Lock()
 	defer s.rs.mu.Unlock()
@@ -131,6 +234,7 @@ func (s *agentRes) pending(id string, reject bool) (string, approval) {
 			if reject {
 				delete(s.approvals, result)
 				delete(s.rs.m, result)
+				s.refreshSimilarLocked(time.Now(), p.fingerprint)
 			}
 			return result, p
 		}
@@ -141,6 +245,10 @@ func (s *agentRes) pending(id string, reject bool) (string, approval) {
 func (s *agentRes) approve(w http.ResponseWriter, r *http.Request) {
 	result, p := s.pending(r.PathValue("id"), false)
 	if result != "" {
+		if p.deal.dst == "" {
+			writeErr(w, 400, "bad_path", "请先选择保存目录。")
+			return
+		}
 		c := mcpCall{ctx: r.Context(), grant: p.grant, still: func() bool {
 			now, ok := s.authenticate(p.grant.Hash)
 			return ok && now.ID == p.GrantID && now.Revision == p.grant.Revision
@@ -170,7 +278,7 @@ func (s *agentRes) approve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeErr(w, 409, "agent_request_stale", "这项请求已失效，请重新选择。")
+	requestStale(w)
 }
 
 func deliveryID(key string) string { return hashAgentKey("receipt/" + key)[:32] }

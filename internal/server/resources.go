@@ -63,16 +63,18 @@ func indexerView(st store.State) map[string]any {
 	c := st.Indexer
 	type grantView struct {
 		store.ResourceGrant
-		TargetHidden bool `json:"target_hidden,omitempty"`
+		Stamp        string `json:"stamp"`
+		TargetHidden bool   `json:"target_hidden,omitempty"`
 	}
 	grants := make([]grantView, 0, len(st.AgentRes.Grants)+1)
 	for _, g := range st.AgentRes.Active() {
+		stamp := grantStamp(g)
 		g.Hash, g.Revision = "", ""
 		hidden := g.Target != (store.ResourceTarget{}) && (!st.Hosts || st.Hostower.ChatToken == "" || st.Hostower.URL != g.Target.URL)
 		if hidden {
 			g.Target = store.ResourceTarget{}
 		}
-		grants = append(grants, grantView{ResourceGrant: g, TargetHidden: hidden})
+		grants = append(grants, grantView{ResourceGrant: g, Stamp: stamp, TargetHidden: hidden})
 	}
 	return map[string]any{"grants": grants, "connected": c.URL != "", "url": c.URL, "kind": c.Kind,
 		"agent": map[string]any{"on": st.AgentRes.Hash != "", "dirs": agentDirs(st)}}
@@ -143,6 +145,18 @@ type resourceView struct {
 	At      int64  `json:"at"`
 	// Guess 是从名字里认出来的：什么类型、片名、第几季第几集。只看名字，不联网
 	Guess names.Guess `json:"guess"`
+	// 仅网页搜索返回媒体库的建议。助手只能从自己的授权内推荐。
+	Recommended string `json:"recommended,omitempty"`
+	// 只用于展示建议，不参与授权、命名或下载。
+	saveKind string
+	advice   string
+}
+
+func resourceResult(id string, it indexer.Item, recommendations map[string]string) resourceView {
+	guess := names.Parse(it.Title, it.Cats)
+	kind := saveKind(guess, it.Title, it.Cats)
+	return resourceView{ID: id, Title: clip(it.Title, 300), Size: it.Size, Seeders: it.Seeders,
+		Source: clip(it.Source, 60), At: it.At, Guess: guess, saveKind: kind, Recommended: recommendations[kind]}
 }
 
 func (s *resources) search(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +187,8 @@ func (s *resources) look(ctx context.Context, q string, agent bool) ([]resourceV
 	return s.lookFor(ctx, q, agent, store.ResourceGrant{})
 }
 func (s *resources) lookFor(ctx context.Context, q string, agent bool, g store.ResourceGrant) ([]resourceView, error) {
-	conf := s.a.o.Store.Get().Indexer
+	start := s.a.o.Store.Get()
+	conf := start.Indexer
 	if conf.URL == "" {
 		return nil, errNoIndexer
 	}
@@ -204,6 +219,10 @@ func (s *resources) lookFor(ctx context.Context, q string, agent bool, g store.R
 		maps.DeleteFunc(s.m, func(_ string, f found) bool { return f.agent == agent && f.grant == g.ID })
 	}
 	lb := s.a.o.Store.Lumibox()
+	var recommendations map[string]string
+	if !agent && lb.URL != "" && !lb.ReadOnly && lb.Connection == start.Lumibox.Connection {
+		recommendations = libraryRecommendations(lb.Libraries)
+	}
 	for _, it := range items {
 		it.Title = resourceText(it.Title, 300, conf.Key, lb.Token)
 		it.Source = resourceText(it.Source, 60, conf.Key, lb.Token)
@@ -211,7 +230,7 @@ func (s *resources) lookFor(ctx context.Context, q string, agent bool, g store.R
 		if g.Mode != "search" {
 			s.m[id] = found{Item: it, from: conf, exp: now.Add(resourceTTL), agent: agent, grant: g.ID, revision: g.Revision}
 		}
-		out = append(out, resourceView{id, clip(it.Title, 300), it.Size, it.Seeders, clip(it.Source, 60), it.At, names.Parse(it.Title, it.Cats)})
+		out = append(out, resourceResult(id, it, recommendations))
 	}
 	return out, nil
 }

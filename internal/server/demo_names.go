@@ -64,6 +64,7 @@ var demoResources = []indexer.Item{
 	{Title: "离线地图工具 v2.3 x64", Size: 300 << 20, Seeders: 25, Cats: []int{4000}},                                            // 其他
 	{Title: "特别收藏 归潮记首次公开 蓝光重制 1080p", Size: 7 << 30, Seeders: 21, Cats: []int{2000}},                                      // 没对上，问了模型以后有一个候选
 	{Title: "在很远很远的海的那一边有一座从来没有人去过的灯塔和它的看守人留下的最后一封没有寄出的信.2018.1080p.WEB-DL", Size: 4 << 30, Seeders: 9, Cats: []int{2000}}, // 很长的片名
+	{Title: "[新番] 纸鸢来信 - 05 [1080p]", Size: 1 << 30, Seeders: 7, Cats: []int{5070}},                                        // 动漫，命名仍按剧集
 }
 
 type demoWork struct {
@@ -148,11 +149,12 @@ func (s *resources) demoSearch(w http.ResponseWriter, q string) {
 	if s.m == nil {
 		s.m = map[string]found{}
 	}
+	recommendations := libraryRecommendations(demoLibraries)
 	for i, it := range demoResources {
 		id := "demo-" + strconv.Itoa(i+1)
 		it.Source, it.At = "演示站", now.Add(-time.Duration(i*i)*time.Hour).Unix()
 		s.m[id] = found{Item: it, exp: now.Add(resourceTTL)}
-		out = append(out, resourceView{id, it.Title, it.Size, it.Seeders, it.Source, it.At, names.Parse(it.Title, it.Cats)})
+		out = append(out, resourceResult(id, it, recommendations))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "tidy": tidy, "items": out})
 }
