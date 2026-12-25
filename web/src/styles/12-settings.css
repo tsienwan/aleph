@@ -188,6 +188,14 @@
   }
 }
 
+/* 窄屏给较长的按钮文案留足空间，避免单个单词被拆行。 */
+@media (max-width: 359px) {
+  .set-disconnect button {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+}
+
 /* 媒体库：每一类一块，下面是选好的目录 */
 .set-block {
   position: relative;
