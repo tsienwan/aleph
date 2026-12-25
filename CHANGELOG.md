@@ -2,6 +2,16 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.14.0
+
+**Upgrading from v0.13.0** keeps the existing resource key and its automatic saving permission. To review downloads first, switch the old grant to **Ask each time**. If several assistants share that key, give each one a separate key before revoking the old one.
+
+- Search Prowlarr directly in Aleph and save to Lumibox, with or without Hermes. New assistant keys start with search only. For each assistant, choose whether to approve every download or allow automatic saving, set destination folders and an hourly limit, and rotate or revoke the key independently.
+- Review save requests in Downloads. Check the source, size, folder and proposed file name before approving. Similar downloads in the same folder require confirmation, even across assistants. Pending requests expire with their search results and are cleared on restart.
+- With Lumibox v0.7.0 or later, Aleph can recover a task and its naming plan after losing a response, including after a restart. Aleph checks the original receipt without resubmitting. If the outcome is still unclear, check Downloads before trying again.
+- Pair Hermes assistants through Hostower v0.43.0 or later, or configure them manually. Run `aleph -search-only` with Prowlarr to provide search without the web interface or download access.
+- Right-click a file or folder, press and hold on a touchscreen, or use Shift+F10 to open the same menu in both list and grid views. The menu shows only the actions available for that item. Press Esc to return to it.
+
 ## v0.13.0
 
 **Before upgrading from a development build**, finish any pending downloads, library imports and renames. Older builds did not record which Lumibox connection owned each task. Aleph keeps those download records but cannot safely resume automatic imports or unfinished renames. For automatic naming and bulk renames, update Lumibox to v0.6.0 first.

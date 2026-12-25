@@ -10,9 +10,11 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.13.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.14.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
-**Si vous utilisez une version de développement, terminez les téléchargements, les imports dans la bibliothèque et les changements de nom avant la mise à jour.** Les anciennes versions de développement n’enregistraient pas la connexion Lumibox utilisée pour chaque opération. Aleph ne peut donc pas les reprendre en toute sécurité. Pour nommer automatiquement les fichiers ou renommer en groupe ceux d’un dossier, mettez d’abord Lumibox à jour vers la v0.6.0.
+**Utiliser Aleph avec d’autres services**
+
+Vous pouvez interroger Prowlarr et enregistrer les fichiers dans Lumibox sans passer par Hermes. À partir de Lumibox v0.7.0, Aleph peut vérifier si une demande a été acceptée après une coupure, sans la renvoyer automatiquement. À partir de Hostower v0.43.0, vous pouvez connecter chaque assistant Hermes séparément.
 
 ## Fonctionnalités
 
@@ -48,6 +50,20 @@ Les œuvres, hôtes et conversations des captures sont fictifs.
 **Bibliothèque vidéo**
 
 ![Bibliothèque vidéo](docs/images/en/media.png)
+
+**Actions sur les fichiers**
+
+Faites un clic droit ou un appui long sur un fichier ou un dossier. Au clavier, utilisez Maj+F10. Le menu est le même en grille et en liste. Les options de renommage et de suppression apparaissent uniquement dans les dossiers accessibles en écriture. [Voir le menu sur téléphone](docs/images/en/files-phone.png)
+
+![Menu contextuel d’un fichier dans la grille](docs/images/en/files.png)
+
+**Accès des assistants**
+
+Dans **Recherche de téléchargements**, créez une clé par assistant. Par défaut, elle permet uniquement la recherche, même sans Lumibox. Pour les téléchargements, choisissez **Toujours demander** ou **Enregistrement automatique**, puis définissez les dossiers et la limite horaire. Chaque clé peut être remplacée ou révoquée séparément. Les clés de la v0.13.0 conservent le droit d’enregistrer directement tant que vous ne le modifiez pas. Dans **Téléchargements → Demandes d’enregistrement**, acceptez ou refusez chaque demande. Si Aleph signale un téléchargement similaire dans le même dossier, même pour un autre assistant, votre accord est requis. En cas de doute, vérifiez les téléchargements avant de réessayer.
+
+![Vérification d’un téléchargement similaire](docs/images/en/requests.png)
+
+Pour proposer uniquement la recherche, lancez `aleph -search-only` avec une clé dédiée. L’interface web ne démarre pas. Consultez le [guide de configuration en chinois](docs/guide.md).
 
 ## Démarrage rapide
 

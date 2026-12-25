@@ -10,9 +10,11 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.13.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.14.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
-**Wenn du eine Entwicklungsversion nutzt, schließe vor dem Update alle Downloads, Importe in die Mediathek und Umbenennungen ab.** Frühere Entwicklungsversionen haben die verwendete Lumibox-Verbindung nicht gespeichert. Aleph kann diese Aufgaben daher nicht sicher fortsetzen. Für die automatische Namensvergabe und das gemeinsame Umbenennen von Dateien im selben Werkordner empfehlen wir, zunächst Lumibox auf v0.6.0 zu aktualisieren.
+**Aleph mit anderen Diensten nutzen**
+
+Du kannst direkt in Aleph über Prowlarr suchen und Dateien in Lumibox speichern. Dafür brauchst du Hermes nicht. Ab Lumibox v0.7.0 prüft Aleph nach einem Verbindungsabbruch, ob der Auftrag angekommen ist, ohne ihn automatisch erneut zu senden. Ab Hostower v0.43.0 kannst du jeden Hermes-Assistenten einzeln verbinden.
 
 ## Funktionen
 
@@ -48,6 +50,20 @@ Alle Werke, Hosts und Gespräche in den Screenshots sind erfunden.
 **Videobibliothek**
 
 ![Videobibliothek](docs/images/en/media.png)
+
+**Dateiaktionen**
+
+Klicke mit der rechten Maustaste auf eine Datei oder einen Ordner oder halte den Eintrag auf dem Touchscreen gedrückt. Auf der Tastatur drückst du Umschalt+F10. In der Raster- und der Listenansicht erscheint dasselbe Menü. Umbenennen und Löschen stehen nur in Ordnern mit Schreibzugriff zur Verfügung. [Menü auf dem Smartphone ansehen](docs/images/en/files-phone.png)
+
+![Kontextmenü einer Datei in der Rasteransicht](docs/images/en/files.png)
+
+**Assistentenzugriff**
+
+Vergib unter **Download-Suche** für jeden Assistenten einen eigenen Schlüssel. Neue Schlüssel erlauben zunächst nur die Suche, auch ohne Lumibox. Für Downloads wählst du **Jedes Mal fragen** oder **Automatisch speichern** und legst Ordner und Stundenlimit fest. Du kannst jeden Schlüssel einzeln ersetzen oder widerrufen. Schlüssel aus v0.13.0 erlauben weiterhin direktes Speichern, bis du die Berechtigung änderst. Unter **Downloads → Speicheranfragen** kannst du Anfragen annehmen oder ablehnen. Meldet Aleph im selben Ordner einen ähnlichen Download, auch von einem anderen Assistenten, musst du zustimmen. Prüfe bei unklarem Ergebnis zuerst die Downloads.
+
+![Einen ähnlichen Download prüfen](docs/images/en/requests.png)
+
+Für die reine Suche kannst du `aleph -search-only` mit einem eigenen Schlüssel starten. Die Weboberfläche bleibt dabei aus. Details findest du in der [Anleitung auf Chinesisch](docs/guide.md).
 
 ## Schnellstart
 

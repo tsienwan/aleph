@@ -10,9 +10,11 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.13.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.14.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
-**Upgrading from a development build?** Finish pending downloads, library imports and renames first. Older builds did not record which Lumibox connection started the work, so Aleph cannot safely resume those steps. For automatic naming and renaming files inside a title folder, update Lumibox to v0.6.0 first.
+**Using Aleph with other services**
+
+Aleph can search Prowlarr and save to Lumibox without Hermes. With Lumibox v0.7.0 or later, Aleph can check whether a download was accepted after a connection drops. It never resends the request automatically. Hostower v0.43.0 or later can connect each Hermes assistant separately.
 
 ## Features
 
@@ -48,6 +50,20 @@ All titles, hosts and conversations in the screenshots are made up.
 **Video library**
 
 ![Video library](docs/images/en/media.png)
+
+**File actions**
+
+Right-click a file or folder, or press and hold on a touchscreen. The same menu works in list and grid views. With a keyboard, press Shift+F10. Rename and delete are available only in writable folders. [View the touch menu on a phone](docs/images/en/files-phone.png)
+
+![File actions in grid view](docs/images/en/files.png)
+
+**Assistant access**
+
+Under **Download search**, give each assistant its own key. New keys default to search only, even without Lumibox. To allow downloads, choose **Ask each time** or **Automatic saving**, then set folders and an hourly limit. You can rotate or revoke each key separately. Existing v0.13.0 keys keep direct access until you change it. Open **Downloads → Save requests** to approve or reject a request. If Aleph flags a similar download in the same folder, even from another assistant, you must approve it. If the outcome is unclear, check Downloads before trying again.
+
+![Reviewing a similar download](docs/images/en/requests.png)
+
+For a search-only service without the Aleph web interface, run `aleph -search-only` with a separate key. See the [setup guide in Chinese](docs/guide.md).
 
 ## Quick start
 
