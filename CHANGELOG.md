@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.18.0
+
+**Before upgrading from v0.17.0**, stop Aleph and back up the entire data directory. Keep the original `ALEPH_KEY` if set. Aleph updates `config.json` from format 29 to 30. To roll back, restore the pre-upgrade backup with the original key.
+
+- Link Aleph and Hermes from either container in Hostower v0.48.0 with the Hermes Docker template 1.1.1-3. Containers on the same host can use a private network without a domain. Separate hosts can use a verified tunnel or HTTPS.
+- Pairing checks the Hermes instance and callback before saving the connection. Existing manual connections are preserved. Resource permissions remain separate for each assistant.
+- Revoke related assistant grants before unlinking. If Hermes is offline, Aleph retries cleanup when the same gateway returns. Managed HTTP connections to Hermes bypass environment proxies.
+
 ## v0.17.0
 
 **Before upgrading from v0.16.0, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set.** Aleph upgrades `config.json` from format 28 to 29 and `chats.json` from 1 to 2. Existing grants keep their permissions and limits. To roll back, restore the full pre-upgrade backup and original key.

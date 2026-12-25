@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.17.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.18.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -61,7 +61,7 @@ Right-click a file or folder, or press and hold on a touchscreen. The same menu 
 
 In **Add access**, choose the assistant under the address of the connected Hermes instance, set its permissions and choose **Grant & connect**. You can stay in Aleph throughout. Wait a minute or two, then try a search in a new conversation.
 
-- **Hostower v0.47.0**. In Hermes Docker 1.1.1-2, set `aleph_url` to the trusted HTTPS origin of Aleph, without a path. This enables the bundled `aleph-link` plugin. Only give the Hermes API key to apps you trust to configure access for these assistants.
+- With Hostower v0.48.0 and Hermes Docker template 1.1.1-3, open **Installed** and link the two containers from either app. Hostower sets up the chat connection and callback on a dedicated Docker network, a verified tunnel or HTTPS. Grant resource access separately for each assistant. Existing manual HTTPS connections still work.
 - **Standalone Hermes**. Choose **Connect Hermes → Dashboard** and enter the Dashboard address, its dedicated `HERMES_DASHBOARD_SESSION_TOKEN` and the Aleph address reachable from Hermes. This token has administrative privileges. You can also use a gateway with `aleph-link` enabled.
 
 <p align="center"><img src="docs/images/en/assistants.png" alt="Select a directly connected Hermes assistant on a phone" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Create an assistant on a specific instance" width="310" /></p>
@@ -134,7 +134,7 @@ Back up the whole data volume. It holds your settings, progress, chats and Sunny
 
 Aleph checks GitHub for a new version every 6 hours. Install it from **Settings → Updates**, or turn on automatic updates there. Aleph verifies each release signature and tries the previous program if the new one fails to start. If Hostower installed Aleph, update it in Hostower instead.
 
-**Before upgrading from v0.16.0**, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set. In v0.17.0, `config.json` moves from format 28 to 29 and `chats.json` from 1 to 2. To roll back, restore the complete pre-upgrade backup and original key.
+**Before upgrading from v0.17.0**, stop Aleph and back up the entire data directory. Keep the original `ALEPH_KEY` if set. Aleph updates `config.json` from format 29 to 30. To roll back, restore the pre-upgrade backup with the original key.
 
 ## Security
 

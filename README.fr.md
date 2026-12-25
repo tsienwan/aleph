@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.17.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.18.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -61,7 +61,7 @@ Faites un clic droit ou un appui long sur un fichier ou un dossier. Au clavier, 
 
 Dans **Ajouter un accès**, sélectionnez un assistant sous l’adresse de l’instance Hermes connectée. Réglez les droits, puis cliquez sur **Autoriser et connecter**. Tout se fait dans Aleph. Attendez une à deux minutes avant de tester la recherche dans une nouvelle conversation.
 
-- **Hostower v0.47.0**. Dans Hermes Docker 1.1.1-2, renseignez `aleph_url` avec l’adresse HTTPS de confiance d’Aleph, sans chemin, pour activer le module intégré `aleph-link`. Ne confiez la clé API de Hermes qu’aux applications autorisées à configurer ces assistants.
+- Avec Hostower v0.48.0 et le modèle de conteneur Hermes 1.1.1-3, lancez l’association depuis l’une des deux applications installées. Hostower configure la discussion et le retour via un réseau Docker dédié sur le même hôte, un tunnel vérifié ou HTTPS. Autorisez chaque assistant séparément pour les ressources. Les connexions HTTPS manuelles restent disponibles.
 - **Hermes autonome**. Dans **Connecter Hermes → Tableau de bord**, indiquez l’adresse du tableau de bord, son jeton dédié `HERMES_DASHBOARD_SESSION_TOKEN` et l’adresse d’Aleph accessible depuis Hermes. Ce jeton donne des droits d’administration. Vous pouvez aussi utiliser une passerelle où `aleph-link` est activé.
 
 <p align="center"><img src="docs/images/en/assistants.png" alt="Choisir sur mobile un assistant directement connecté à Hermes" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Créer un agent sur une instance précise" width="310" /></p>
@@ -134,7 +134,7 @@ Sauvegardez tout le volume de données : il contient les réglages, la progressi
 
 Aleph cherche une nouvelle version sur GitHub toutes les 6 heures. Installez-la depuis **Réglages → Mises à jour**, ou activez-y la mise à jour automatique. Aleph vérifie la signature de chaque version et tente de relancer le programme précédent en cas d’échec au démarrage. Si Hostower a installé Aleph, mettez-le à jour dans Hostower.
 
-**Avant la mise à jour depuis la v0.16.0**, arrêtez Aleph, sauvegardez tout le répertoire de données et conservez la valeur de `ALEPH_KEY` si elle est définie. La v0.17.0 fait passer `config.json` du format 28 au format 29 et `chats.json` du format 1 au format 2. Pour revenir en arrière, restaurez la sauvegarde complète et la clé d’origine.
+**Avant la mise à jour depuis la v0.17.0**, arrêtez Aleph et sauvegardez tout le répertoire de données. Conservez la valeur de `ALEPH_KEY` si elle est définie. Le format de `config.json` passe de 29 à 30. Pour revenir en arrière, restaurez la sauvegarde complète et la clé d’origine.
 
 ## Sécurité
 

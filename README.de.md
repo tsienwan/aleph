@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.17.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.18.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -61,7 +61,7 @@ Klicke mit der rechten Maustaste auf eine Datei oder einen Ordner oder halte den
 
 Wähle unter **Zugriff gewähren** einen Assistenten unter der Adresse der verbundenen Hermes-Instanz aus. Lege die Rechte fest und klicke auf **Freigeben und verbinden**. Du bleibst dabei in Aleph. Warte ein bis zwei Minuten und teste die Suche in einem neuen Chat.
 
-- **Hostower v0.47.0**. Trage in Hermes Docker 1.1.1-2 die vertrauenswürdige HTTPS-Adresse von Aleph ohne Pfad unter `aleph_url` ein. Damit aktivierst du das integrierte Plugin `aleph-link`. Gib den Hermes-API-Schlüssel nur Anwendungen, die den Zugriff für diese Assistenten einrichten dürfen.
+- Mit Hostower v0.48.0 und der Hermes-Containervorlage 1.1.1-3 kannst du die Verknüpfung unter „Installiert“ bei beiden Apps starten. Hostower richtet Chat und Rückverbindung über ein eigenes Docker-Netz auf demselben Host, einen geprüften Tunnel oder HTTPS ein. Gib den Ressourcenzugriff für jeden Assistenten einzeln frei. Manuelle HTTPS-Verbindungen bleiben erhalten.
 - **Eigenständiges Hermes**. Gib unter **Hermes verbinden → Dashboard** die Dashboard-Adresse, das separate Token `HERMES_DASHBOARD_SESSION_TOKEN` und die von Hermes aus erreichbare Aleph-Adresse ein. Das Token gewährt Verwaltungsrechte. Auch ein Gateway mit aktiviertem `aleph-link` lässt sich verbinden.
 
 <p align="center"><img src="docs/images/en/assistants.png" alt="Direkt verbundenen Hermes-Assistenten auf dem Smartphone wählen" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Assistenten auf der gewählten Instanz anlegen" width="310" /></p>
@@ -134,7 +134,7 @@ Sichere das ganze Datenvolume. Darin liegen Einstellungen, Fortschritt, Chats un
 
 Aleph sucht alle 6 Stunden auf GitHub nach einer neuen Version. Installiere sie unter **Einstellungen → Updates** oder schalte dort automatische Updates ein. Aleph prüft jede Signatur und versucht bei einem fehlgeschlagenen Start, die vorige Programmversion zu laden. Wurde Aleph über Hostower installiert, aktualisiere es dort.
 
-**Vor dem Update von v0.16.0** solltest du Aleph stoppen, das gesamte Datenverzeichnis sichern und den bisherigen `ALEPH_KEY` aufbewahren, falls gesetzt. In v0.17.0 wechselt `config.json` von Format 28 auf 29 und `chats.json` von Format 1 auf 2. Stelle für eine Rückkehr die vollständige Sicherung vor dem Update und den ursprünglichen Schlüssel wieder her.
+**Vor dem Update von v0.17.0** solltest du Aleph stoppen, das gesamte Datenverzeichnis sichern und den bisherigen `ALEPH_KEY` aufbewahren, falls gesetzt. Das Format von `config.json` wechselt von 29 auf 30. Stelle für eine Rückkehr die vollständige Sicherung vor dem Update und den ursprünglichen Schlüssel wieder her.
 
 ## Sicherheit
 

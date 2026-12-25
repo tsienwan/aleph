@@ -10,7 +10,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 
 名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
 
-目前版本：**v0.17.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
+目前版本：**v0.18.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
 
 **搭配其他服務使用**
 
@@ -61,7 +61,7 @@ Aleph 可直接搜尋 Prowlarr 並儲存至 Lumibox，無須執行 Hermes。使�
 
 點選 **新增授權**，在已連線的 Hermes 位址下選擇助手，設定權限後按 **授權並接入**，全程留在 Aleph。等一兩分鐘，再開新對話試搜。
 
-- **Hostower v0.47.0**。在 Hermes Docker 1.1.1-2 的 `aleph_url` 填入信任的 Aleph HTTPS 位址，不含路徑，即可啟用內建的 `aleph-link` 外掛。持有 Hermes API 金鑰的應用程式可為這些助手連接該位址，請妥善保管金鑰。
+- 使用 Hostower v0.48.0 和 Hermes 容器範本 1.1.1-3 時，從「已安裝」中任一端發起綁定。Hostower 透過同機 Docker 專用網路、經驗證的跨主機通道或 HTTPS 設定聊天連線與回連。資源權限仍須為每位助手分別授予。原有手動 HTTPS 連線可繼續使用。
 - **獨立部署**。點選 **連接 Hermes → 控制台**，填入控制台位址、專用的 `HERMES_DASHBOARD_SESSION_TOKEN` 和 Hermes 能存取的 Aleph 位址。控制台權杖有管理權限，請只連接可信任的執行個體。也可以選擇已啟用 `aleph-link` 的閘道。
 
 <p align="center"><img src="docs/images/zh-CN/assistants.png" alt="在手機上選擇直接連線的 Hermes 助手" width="310" /> <img src="docs/images/zh-CN/create-assistant.png" alt="在指定執行個體建立智慧體" width="310" /></p>
@@ -134,7 +134,7 @@ Passkey、安裝到主畫面、離線內容和推播通知都需要 HTTPS。
 
 Aleph 每 6 小時去 GitHub 看一次有沒有新版本。在**設定 → 更新**裡點一下就升級，也可以打開自動升級。每個版本都會驗證簽章。新程式啟動失敗時，Aleph 會嘗試切回舊程式。用 Hostower 安裝的，在 Hostower 裡更新。
 
-**從 v0.16.0 升級前**，請停止服務並備份整個資料目錄，保留原本的 `ALEPH_KEY`（如有）。v0.17.0 會將 `config.json` 從格式 28 升至 29，`chats.json` 從格式 1 升至 2。降版時請還原升級前的完整資料和原金鑰。
+**從 v0.17.0 升級前**，請停止服務並備份整個資料目錄，保留原本的 `ALEPH_KEY`（如有）。新版將 `config.json` 從格式 29 升至 30。降版時請還原升級前的完整資料和原金鑰。
 
 ## 安全
 
