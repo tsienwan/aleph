@@ -28,10 +28,12 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 	create := r.Method == http.MethodPost && id == ""
 	edit := create || r.Method == http.MethodPut
 	var in struct {
-		Name  string   `json:"name"`
-		Mode  string   `json:"mode"`
-		Dirs  []string `json:"dirs"`
-		Limit int      `json:"limit"`
+		Name   string                `json:"name"`
+		Mode   string                `json:"mode"`
+		Dirs   []string              `json:"dirs"`
+		Limit  int                   `json:"limit"`
+		Target *store.ResourceTarget `json:"target"`
+		Rekey  bool                  `json:"rekey"`
 	}
 	dirs := []string{}
 	if edit {
@@ -71,6 +73,38 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// 校验目标时不持有设置锁。换钥必须用已绑定的目标，不能借修改授权把它转给另一个助手。
+	rekey := r.Method == http.MethodPost || in.Rekey
+	var target store.ResourceTarget
+	var revision string
+	if create {
+		if in.Target != nil {
+			target = *in.Target
+			if !validResourceTarget(target) {
+				targetInvalid(w)
+				return
+			}
+		}
+	} else if rekey || in.Target != nil {
+		for _, g := range s.st.AgentRes().Active() {
+			if g.ID == id {
+				target, revision = g.Target, g.Revision
+				break
+			}
+		}
+		if in.Target != nil && *in.Target != target {
+			targetInvalid(w)
+			return
+		}
+	}
+	var checked store.Hostower
+	if rekey && target != (store.ResourceTarget{}) {
+		checked = s.st.Watched()
+		if !verifyResourceTarget(r.Context(), s.st, checked, target) {
+			targetInvalid(w)
+			return
+		}
+	}
 	var key string
 	if !s.change(w, func(st *store.State) (string, string) {
 		a := &st.AgentRes
@@ -78,6 +112,8 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 		for _, x := range a.Active() {
 			if x.ID == id {
 				g = x
+			} else if create && target != (store.ResourceTarget{}) && x.Target == target {
+				return "resource_target_taken", "这个助手已经有一份资源授权。"
 			} else if edit && strings.EqualFold(x.Name, in.Name) {
 				return "bad_request", "这个授权名称已经使用。"
 			}
@@ -87,7 +123,7 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 				return "bad_request", "最多保留 32 份授权。"
 			}
 			id = store.NewID()
-			g.ID = id
+			g.ID, g.Target = id, target
 		} else if g.ID == "" {
 			return "bad_request", "授权已失效。"
 		}
@@ -98,13 +134,19 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 		if st.Indexer.URL == "" {
 			return "indexer_off", "还没有接资源搜索。"
 		}
+		if rekey && g.Target != (store.ResourceTarget{}) && (g.Target != target || g.Revision != revision || !st.Hosts || st.Hostower != checked) {
+			return "resource_target_invalid", "助手或连接已变更，请刷新后重新选择。"
+		}
+		if !create && g.Target != (store.ResourceTarget{}) && edit && in.Mode != g.Mode && !rekey {
+			return "bad_request", "更改已配对助手的权限时，请同时更换密钥并重新配对。"
+		}
 		if edit {
 			g.Name, g.Mode, g.Dirs, g.Limit = in.Name, in.Mode, dirs, in.Limit
 		}
 		if g.Mode != "search" && st.Lumibox.URL == "" {
 			return "not_connected", "还没有连接 Lumibox。"
 		}
-		if r.Method == http.MethodPost {
+		if rekey {
 			key, g.Hash = newAgentKey("aleph_res_")
 			g.Created = time.Now().Unix()
 		}

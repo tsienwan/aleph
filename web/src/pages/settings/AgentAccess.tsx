@@ -1,13 +1,16 @@
-import { Bot, Check, ChevronRight, CloudDownload, Inbox, KeyRound, Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Bot, Check, ChevronRight, CloudDownload, Inbox, KeyRound, Link2, Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { noBox, send, useBoot } from "../../api";
+import { get, noBox, send, useBoot } from "../../api";
+import { BotFace } from "../../components/BotFace";
 import { DirPicker } from "../../components/DirPicker";
 import { Sheet, ask, toast } from "../../components/Sheet";
-import { day, k, t } from "../../i18n";
+import { day, k, t, tError } from "../../i18n";
 import { grantInput, maxDirs, maxSaves, reviewChanged, reviewPath } from "../../resourceAccess";
 import type { Grant, GrantInput, GrantMode } from "../../resourceAccess";
 import type { IndexerConf } from "./IndexerPane";
+import { pairResource, sameTarget, type ResourceTarget } from "../../resourcePair";
+import { GrantPicker, type Choice } from "./GrantPicker";
 import { KeySheet } from "./KeySheet";
 import { DirList, ErrorLine, FormActions, Label, RadioCards, Tile } from "./parts";
 
@@ -20,12 +23,17 @@ const modes = [
 const describe = (mode: GrantMode) => modes.find((x) => x.key === mode)!;
 const grantName = (g: Grant) => g.id === "legacy" && g.name === "原有授权" ? t("原有授权") : g.name || t("原有授权");
 
-type Editor = { grant?: Grant };
+type Editor = { grant?: Grant; choice?: Choice };
 type Action = "POST" | "PUT" | "DELETE" | "rotate";
 
 // 一位助手一份授权。密钥只传给一次性的配对窗口，不放进设置或浏览器缓存。
 export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (c: IndexerConf) => void }) {
   const grants = conf.grants ?? [];
+  const { boot } = useBoot();
+  const linked = !!boot?.services?.hostower_chats && !boot.no_hosts;
+  const [selecting, setSelecting] = useState(false);
+  const pairing = useRef<AbortController | null>(null);
+  useEffect(() => () => pairing.current?.abort(), []);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [secret, setSecret] = useState<{ key: string; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,9 +41,10 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
   const lock = useRef(false);
   const open = (grant?: Grant) => {
     setError(null);
-    setEditor({ grant });
+    if (!grant && linked) setSelecting(true);
+    else setEditor({ grant });
   };
-  const run = async (action: Action, grant?: Grant, input?: GrantInput) => {
+  const run = async (action: Action, grant?: Grant, input?: GrantInput, target?: ResourceTarget) => {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -43,18 +52,48 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
     try {
       const endpoint = grant ? path + "/" + encodeURIComponent(grant.id) : path;
       const rotate = action === "rotate";
-      const { key, grant_id, ...next } = await send<IndexerConf & { key?: string; grant_id?: string }>(rotate ? "POST" : action, rotate ? endpoint + "/rotate" : endpoint, input);
-      onChange(next);
-      setEditor(null);
-      window.dispatchEvent(new Event(reviewChanged));
-      if (key) {
+      const update = async (signal?: AbortSignal) => {
+        const body = target && action === "POST" ? { ...input, target } : target && action === "PUT" ? { ...input, rekey: true } : input;
+        const { key, grant_id, ...next } = await send<IndexerConf & { key?: string; grant_id?: string }>(rotate ? "POST" : action, rotate ? endpoint + "/rotate" : endpoint, body, signal);
+        onChange(next);
+        window.dispatchEvent(new Event(reviewChanged));
         const g = next.grants.find((x) => x.id === grant_id);
-        setSecret({ key, title: g ? grantName(g) : t("助手授权") });
-      }
+        if (target && (!g || !sameTarget(g.target, target) || g.mode !== (input?.mode ?? grant?.mode))) throw new Error(tError("resource_target_invalid", "这个助手不可用或连接已变更，请刷新后重新选择。"));
+        if (!target && key) setSecret({ key, title: g ? grantName(g) : t("助手授权") });
+        return key ?? "";
+      };
+      if (target) {
+        const ctl = new AbortController();
+        pairing.current = ctl;
+        let issuing = false, issued = false;
+        const ok = await pairResource(target, input?.mode ?? grant!.mode, async (signal) => {
+          issuing = true;
+          const key = await update(signal);
+          issued = true;
+          return key;
+        }, ctl.signal);
+        // 取消发生在签发请求途中时，服务器可能已完成写入。重新读列表，不再尝试发送密钥。
+        if (issuing && !issued) {
+          setEditor(null);
+          toast.error(t("配对中断，旧权限可能仍有效。请核对当前授权，必要时重新配对。"));
+          const fresh = await get<IndexerConf>("/settings/indexer").catch(() => null);
+          if (fresh) onChange(fresh);
+          return;
+        }
+        if (ctl.signal.aborted && !issued) return;
+        if (!ok && !issued) {
+          setError(t("未配对。请允许弹窗，在 Hostower 登录后重试。"));
+          return;
+        }
+        if (ok) toast.ok(t("配对成功。请在新的会话里试搜。"));
+        else toast.error(t("授权已保存，配对尚未确认。请在 Hostower 检查请求，必要时重新配对。"));
+      } else await update();
+      setEditor(null);
     } catch (e) {
       if (editor) setError((e as Error).message);
       else toast.error((e as Error).message);
     } finally {
+      pairing.current = null;
       lock.current = false;
       setBusy(false);
     }
@@ -73,6 +112,7 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
               <Tile icon={Bot} />
               <span className="row-text">
                 <strong>{grantName(grant)}</strong>
+                {linked && grant.target && <span>{grant.target.host} / {grant.target.instance} · {grant.target.profile || t("默认助手")}</span>}
                 <span>{t(describe(grant.mode).label)}{grant.mode !== "search" && " · " + t("{n} 个目录 · 每小时最多 {limit} 次", { n: grant.dirs.length, limit: grant.limit })}</span>
               </span>
               <ChevronRight className="set-chev" size={18} aria-hidden />
@@ -92,21 +132,27 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
         </button>
       </div>
       <p className="set-foot">{t("每位助手单独授权。只能在你的索引里搜索，只能查看自己提交的下载。所有助手合计每小时最多保存 10 次。")}</p>
-      {editor && <GrantEditor {...editor} busy={busy} error={error} onClose={() => !lock.current && setEditor(null)} run={run} />}
+      {selecting && linked && <GrantPicker grants={grants} onClose={() => setSelecting(false)} onPick={(choice) => {
+        setSelecting(false);
+        setEditor({ choice });
+      }} />}
+      {editor && <GrantEditor {...editor} busy={busy} error={error} onClose={() => { if (!lock.current || pairing.current) { pairing.current?.abort(); setEditor(null); } }} run={run}
+        onBack={linked && !editor.grant ? () => { setEditor(null); setError(null); setSelecting(true); } : undefined} />}
       {secret && <KeySheet pairing title={secret.title} name="aleph_resources" path="/agent-resources" secret={secret.key} onClose={() => setSecret(null)} />}
     </>
   );
 }
 
-function GrantEditor({ grant, busy, error, onClose, run }: Editor & {
+function GrantEditor({ grant, choice, busy, error, onClose, onBack, run }: Editor & {
+  onBack?: () => void;
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  run: (action: Action, grant?: Grant, input?: GrantInput) => Promise<void>;
+  run: (action: Action, grant?: Grant, input?: GrantInput, target?: ResourceTarget) => Promise<void>;
 }) {
   const { boot } = useBoot();
   const [picking, setPicking] = useState(false);
-  const [name, setName] = useState(grant ? grantName(grant) : "");
+  const [name, setName] = useState(grant ? grantName(grant) : choice?.name ?? "");
   const [mode, setMode] = useState<GrantMode>(grant?.mode ?? "search");
   const [limit, setLimit] = useState(grant?.limit ?? maxSaves);
   const [dirs, setDirs] = useState(grant?.dirs ?? []);
@@ -117,22 +163,32 @@ function GrantEditor({ grant, busy, error, onClose, run }: Editor & {
   const dirty = grant && (name !== grantName(grant) || mode !== grant.mode || (mode !== "search" &&
     (limit !== grant.limit || dirs.length !== initial.length || dirs.some((dir, i) => dir !== initial[i]))));
 
+  const target = choice?.target ?? grant?.target;
+  const changing = !!grant && !!target && grant.mode !== mode;
+  const pair = !!target && (!grant || changing);
   const save = async () => {
     if (busy || needsBox) return;
     if (!input) return setInvalid(true);
     if (mode === "auto" && grant?.mode !== mode && !(await ask(t("允许“{name}”无需你确认就保存到选好的目录？", { name: input.name }), t("自动保存")))) return;
-    await run(grant ? "PUT" : "POST", grant, input);
+    if (changing && !(await ask(t("旧密钥和未使用的结果将失效，已提交的任务记录保留。"), t("重新配对")))) return;
+    await run(grant ? "PUT" : "POST", grant, input, pair ? target : undefined);
   };
 
   return (
     <Sheet title={grant ? t("助手授权") : t("添加授权")} sub={grant && day(grant.created)} keep quiet onClose={onClose}>
       <form className="set-form grant-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <fieldset disabled={busy}>
+          {target && <div className="grant-dest">
+            {choice?.face ? <BotFace size={36} face={choice.face} /> : <Bot size={24} />}
+            <span><b>{choice?.name || grant?.name || t("默认助手")}</b><small>{target.host} / {target.instance} · {target.profile || t("默认助手")}</small></span>
+            {onBack && <button type="button" onClick={onBack}>{t("更改")}</button>}
+          </div>}
+          {grant?.target_hidden && <p className="set-note">{tError("resource_target_invalid", "这个助手不可用或连接已变更，请刷新后重新选择。")}</p>}
           <label className="field">
             <span>{t("助手名称")}</span>
             <input required pattern=".*\S.*" maxLength={40} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
           </label>
-          <RadioCards<GrantMode> label={t("助手授权")} className="grant-modes" item="grant-mode" items={[...modes]} value={mode} onPick={setMode}>
+          {!grant?.target_hidden && <RadioCards<GrantMode> label={t("助手授权")} className="grant-modes" item="grant-mode" items={[...modes]} value={mode} onPick={setMode}>
             {(key, on, label) => {
               const { icon: Icon, hint } = describe(key);
               return (
@@ -143,7 +199,7 @@ function GrantEditor({ grant, busy, error, onClose, run }: Editor & {
                 </>
               );
             }}
-          </RadioCards>
+          </RadioCards>}
           {needsBox ? (
             <Link className="link" to="/settings/lumibox">{t("还没有连接 Lumibox")}</Link>
           ) : mode !== "search" && (
@@ -164,16 +220,17 @@ function GrantEditor({ grant, busy, error, onClose, run }: Editor & {
           <ErrorLine error={error} />
           {grant && (
             <div className="grant-tools">
-              <button type="button" disabled={dirty} onClick={async () => (await ask(t("旧密钥和未使用的结果将失效，已提交的任务记录保留。"), t("换一把"))) && run("rotate", grant)}>
-                <KeyRound size={16} aria-hidden />{t("换一把密钥")}
-              </button>
+              {!grant.target_hidden && <button type="button" disabled={dirty} onClick={async () => (await ask(t("旧密钥和未使用的结果将失效，已提交的任务记录保留。"), t("换一把"))) && run("rotate", grant, undefined, target)}>
+                {target ? <><Link2 size={16} aria-hidden />{t("重新配对")}</> : <><KeyRound size={16} aria-hidden />{t("换一把密钥")}</>}
+              </button>}
               <button type="button" className="grant-revoke" onClick={async () => (await ask(t("撤销“{name}”的授权？已提交的下载不会取消。", { name: grantName(grant) }), t("撤销授权"), { danger: true })) && run("DELETE", grant)}>
                 <Trash2 size={16} aria-hidden />{t("撤销授权")}
               </button>
             </div>
           )}
         </fieldset>
-        <FormActions busy={busy || needsBox} busyLabel={busy ? t("正在保存…") : t("保存")} label={grant ? t("保存") : t("添加授权")} onCancel={onClose} />
+        <FormActions busy={busy || needsBox} busyLabel={busy ? (target ? t("等待 Hostower 确认…") : t("正在保存…")) : t("保存")} label={pair ? t("授权并配对") : grant ? t("保存") : t("添加授权")} onCancel={onClose}
+          extra={onBack && !target && <button className="link" type="button" disabled={busy} onClick={onBack}>{t("选择助手")}</button>} />
       </form>
       {picking && <DirPicker title={t("选 Agent 可以存到的目录")} initial="/" onClose={() => setPicking(false)} onPick={(dir) => {
         setPicking(false);

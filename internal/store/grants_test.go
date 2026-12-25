@@ -54,6 +54,30 @@ func TestGrantMigration(t *testing.T) {
 	}
 }
 
+func TestGrantTargetMigration(t *testing.T) {
+	dir := t.TempDir()
+	g := ResourceGrant{ID: NewID(), Name: "旅行", Mode: "search", Limit: 3, Hash: NewID(), Revision: NewID()}
+	// 未经目标校验的旧文件即使多写了字段，也不能让旧密钥得到绑定身份。
+	g.Target = ResourceTarget{URL: "https://hostower.example.com", Host: "web-2", Instance: "first"}
+	raw, err := json.Marshal(State{Version: 26, AgentRes: AgentRes{Grants: []ResourceGrant{g}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "config.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s, err := Open(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := s.AgentRes().Active()
+		if len(list) != 1 || list[0].Target != (ResourceTarget{}) || list[0].ID != g.ID || list[0].Hash != g.Hash || list[0].Revision != g.Revision || list[0].Mode != g.Mode || list[0].Limit != g.Limit {
+			t.Fatal("旧密钥和权限应保留，不能继承任何目标")
+		}
+	}
+}
+
 func TestGrantUnknownUsage(t *testing.T) {
 	dir := t.TempDir()
 	n, err := OpenNews(dir)

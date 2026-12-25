@@ -1,6 +1,20 @@
 // 法语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "搜索主机、实例或助手": "Hôte, instance ou assistant",
+  "升级 Hostower 后即可选择助手，也可以手动添加。": "Mettez Hostower à jour pour choisir un assistant ou ajoutez-le manuellement.",
+  "没有匹配的 Hermes 助手": "Aucun assistant Hermes correspondant",
+  "已授权": "Autorisé",
+  "手动添加": "Ajout manuel",
+  "error.resource_target_invalid": "Assistant indisponible ou connexion modifiée. Actualisez puis choisissez à nouveau.",
+  "error.resource_target_taken": "Cet assistant dispose déjà d’un accès aux ressources.",
+  "配对中断，旧权限可能仍有效。请核对当前授权，必要时重新配对。": "L’association a été interrompue. Les anciens droits peuvent rester actifs. Vérifiez les autorisations et réessayez si nécessaire.",
+  "未配对。请允许弹窗，在 Hostower 登录后重试。": "Autorisez les fenêtres contextuelles et connectez-vous à Hostower avant de réessayer le jumelage.",
+  "授权已保存，配对尚未确认。请在 Hostower 检查请求，必要时重新配对。": "Accès enregistré, jumelage non confirmé. Vérifiez la demande dans Hostower avant de recommencer.",
+  "重新配对": "Jumeler à nouveau",
+  "等待 Hostower 确认…": "En attente de Hostower…",
+  "授权并配对": "Autoriser et jumeler",
+  "配对成功。请在新的会话里试搜。": "Jumelage réussi. Essayez une recherche dans une nouvelle conversation.",
   "首页": "Accueil",
   "媒体": "Médias",
   "文件": "Fichiers",

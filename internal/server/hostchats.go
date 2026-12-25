@@ -35,19 +35,27 @@ const (
 
 // link 返回会话接口用的客户端和 Hostower 的地址；没连、没填会话令牌、主机收起来时写好错误，返回 nil。
 func (h *ho) link(w http.ResponseWriter) (*hostower.Client, string) {
-	if h.locked(w) {
+	c, ok := h.linkConfig(w)
+	if !ok {
 		return nil, ""
+	}
+	return hostower.New(c.URL, "", c.ChatToken), c.URL
+}
+
+func (h *ho) linkConfig(w http.ResponseWriter) (store.Hostower, bool) {
+	if h.locked(w) {
+		return store.Hostower{}, false
 	}
 	c := h.o.Store.Watched()
 	switch {
 	case c.URL == "":
 		writeErr(w, http.StatusConflict, "hostower_not_connected", "还没有连接 Hostower。")
-		return nil, ""
 	case c.ChatToken == "":
 		writeErr(w, http.StatusConflict, "hostower_no_token", "还没有填这个功能需要的 Hostower 令牌。")
-		return nil, ""
+	default:
+		return c, true
 	}
-	return hostower.New(c.URL, "", c.ChatToken), c.URL
+	return store.Hostower{}, false
 }
 
 // linkFail 把会话接口的错误变成接口错误。

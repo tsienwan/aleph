@@ -290,3 +290,74 @@
     max-height: min(84dvh, var(--room, 100dvh));
   }
 }
+
+/* 助手目录按实际部署分组，列表单独滚动，常用操作一直可见。 */
+.grant-picker, .grant-results, .grant-results section, .grant-options { display: grid; grid-template-columns: minmax(0, 1fr); }
+.grant-picker { gap: 14px; min-width: 0; }
+.grant-picker > p { color: var(--dim); font-size: 14px; line-height: 1.6; margin: 2px; }
+.grant-filter, .grant-filter label, .grant-results h3, .grant-results button, .grant-options button, .grant-dest, .grant-name {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+}
+.grant-filter label { flex: 1; background: var(--chip); border-radius: 14px; color: var(--dim); padding-inline: 13px; }
+.grant-filter label:focus-within { outline: 2px solid var(--acc); }
+.grant-filter input { min-width: 0; width: 100%; height: 42px; font-size: 16px; color: var(--text); background: transparent; outline: none; border: 0; }
+.grant-results { gap: 17px; max-height: min(48dvh, 410px); overflow-y: auto; overscroll-behavior: contain; }
+.grant-results:empty { display: none; }
+.grant-results h3 { margin: 0 4px 6px; font-size: 13px; font-weight: 550; color: var(--dim); overflow-wrap: anywhere; }
+.grant-results button, .grant-dest { width: 100%; padding: 10px 12px; border-radius: 14px; text-align: start; line-height: 1.45; }
+.grant-picker button, .grant-dest button, .grant-name button { cursor: pointer; }
+.grant-results button:not(:disabled):is(:hover, :focus-visible), .grant-dest { background: var(--chip); }
+.grant-results button:disabled { opacity: .62; cursor: default; }
+.grant-results button > svg:not(.bot-face), .grant-dest > svg { color: var(--dim); }
+.grant-results svg, .grant-dest svg { flex: none; }
+.grant-results button > svg:first-child:not(.bot-face) { margin-inline: 3.5px; }
+.grant-results button > span, .grant-dest > span, .grant-name .field { flex: 1; min-width: 0; }
+.grant-results b, .grant-dest b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.grant-results small, .grant-dest small { display: flex; gap: 4px; align-items: center; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+.grant-options { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.grant-options button, .grant-dest button { justify-content: center; min-height: 42px; border-radius: 14px; font-size: 14px; color: var(--acc-text); font-weight: 600; }
+.grant-options button { padding: 7px 8px; background: var(--acc-soft); }
+.grant-options button:last-child { background: var(--chip); color: var(--text); }
+.grant-name { gap: 18px; align-items: center; }
+.grant-name button {
+  display: grid; place-items: center; position: relative; width: 72px; height: 72px;
+  flex: none; border-radius: 24px; background: var(--chip);
+}
+.grant-name button span {
+  position: absolute; inset: auto -3px -3px auto; display: grid; place-items: center;
+  width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--pop);
+  background: var(--acc); color: var(--on-acc);
+}
+.grant-create fieldset { gap: 20px; }
+.grant-create .field { gap: 8px; }
+.grant-create .field > span { font-size: 14px; line-height: 20px; }
+.grant-create .field small { margin-inline-start: 4px; font-size: 12px; font-weight: 400; color: var(--dim); }
+.grant-create .field :is(input, textarea), .grant-create .grant-home {
+  min-width: 0; width: 100%; border-radius: 14px; color: var(--text); border: 1px solid var(--line);
+  background: var(--chip); padding: 11px 14px; font: inherit; font-size: 16px; line-height: 24px;
+}
+.grant-create .field input { height: 46px; }
+.grant-create .field textarea { min-height: 136px; max-height: 40dvh; resize: none; field-sizing: content; }
+.grant-create .field .nb-line { min-height: 48px; }
+.grant-create .field :is(input, textarea)::placeholder { color: var(--dim); font-size: 14px; }
+.grant-create .field :is(input, textarea):focus, .grant-create .grant-home:focus-within {
+  outline: none; border-color: var(--acc-fill); box-shadow: 0 0 0 3px var(--acc-soft);
+}
+.grant-create .grant-home {
+  display: flex; align-items: center; position: relative; gap: 10px;
+  padding-block: 12px; font-size: 14px; line-height: 22px;
+}
+.grant-home select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; font-size: 16px; }
+.grant-home svg { flex: none; color: var(--dim); }
+.grant-home b { flex: 1; font-weight: 500; overflow-wrap: anywhere; text-align: end; color: var(--dim); }
+.grant-create .nb-outline { margin-block: -8px; min-height: 40px; }
+.grant-create .set-actions { padding-top: 16px; border-top: 1px solid var(--line); }
+.grant-create .set-actions .btn { height: auto; min-height: 42px; }
+@media (min-width: 900px) {
+  .pop-sheet:has(> .sheet-body > .grant-create) {
+    margin: auto; width: min(520px, 94vw);
+  }
+}
+.grant-form .field select { width: 100%; min-width: 0; }
+.grant-form fieldset { grid-template-columns: minmax(0, 1fr); }
+.grant-group .row-text span { overflow-wrap: anywhere; }

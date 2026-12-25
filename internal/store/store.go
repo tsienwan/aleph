@@ -152,6 +152,15 @@ var migrations = []func(raw map[string]any){
 			a["primary_id"], a["mode"], a["limit"], a["revision"], a["name"] = "legacy", "auto", 10, NewID(), "原有授权"
 		}
 	},
+	// 26 → 27：可以把新授权固定到 Hostower 的某个助手。旧授权都手动管理，不能按名字猜目标。
+	func(raw map[string]any) {
+		a, _ := raw["agent_res"].(map[string]any)
+		grants, _ := a["grants"].([]any)
+		for _, item := range grants {
+			g, _ := item.(map[string]any)
+			delete(g, "target")
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1

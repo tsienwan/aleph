@@ -2,16 +2,26 @@ package store
 
 import "slices"
 
+// ResourceTarget 只记配对时的身份，别名、在线状态和名字由 Hostower 现查。
+// Profile 为空表示这个实例的默认助手。整个结构为空表示手动授权。
+type ResourceTarget struct {
+	URL      string `json:"url"`
+	Host     string `json:"host"`
+	Instance string `json:"instance"`
+	Profile  string `json:"profile"`
+}
+
 // ResourceGrant 的 ID 跟随任务，Revision 跟随本次权限。换钥、改权限后旧候选立即失效。
 type ResourceGrant struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Mode     string   `json:"mode"`
-	Limit    int      `json:"limit"`
-	Created  int64    `json:"created"`
-	Dirs     []string `json:"dirs"`
-	Hash     string   `json:"hash,omitempty"`
-	Revision string   `json:"revision,omitempty"`
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Mode     string         `json:"mode"`
+	Limit    int            `json:"limit"`
+	Created  int64          `json:"created"`
+	Dirs     []string       `json:"dirs"`
+	Hash     string         `json:"hash,omitempty"`
+	Revision string         `json:"revision,omitempty"`
+	Target   ResourceTarget `json:"target,omitzero"`
 }
 
 func (a AgentRes) clone() AgentRes {

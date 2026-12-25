@@ -1,6 +1,20 @@
 // 英文词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
+  "搜索主机、实例或助手": "Host, instance or assistant",
+  "升级 Hostower 后即可选择助手，也可以手动添加。": "Update Hostower to choose an assistant, or add one manually.",
+  "没有匹配的 Hermes 助手": "No matching Hermes assistants",
+  "已授权": "Authorized",
+  "手动添加": "Add manually",
+  "error.resource_target_invalid": "The assistant is unavailable or the connection changed. Refresh and choose again.",
+  "error.resource_target_taken": "This assistant already has resource access.",
+  "配对中断，旧权限可能仍有效。请核对当前授权，必要时重新配对。": "Pairing was interrupted. Previous permissions may still apply. Check access and pair again if needed.",
+  "未配对。请允许弹窗，在 Hostower 登录后重试。": "Not paired. Allow pop-ups, sign in to Hostower and try again.",
+  "授权已保存，配对尚未确认。请在 Hostower 检查请求，必要时重新配对。": "Access saved. Pairing is unconfirmed. Check the request in Hostower before pairing again.",
+  "重新配对": "Pair again",
+  "等待 Hostower 确认…": "Waiting for Hostower…",
+  "授权并配对": "Authorize and pair",
+  "配对成功。请在新的会话里试搜。": "Paired. Try searching in a new chat.",
   // 导航
   "首页": "Home",
   "媒体": "Media",

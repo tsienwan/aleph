@@ -1,6 +1,20 @@
 // 德语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "搜索主机、实例或助手": "Host, Instanz oder Assistent",
+  "升级 Hostower 后即可选择助手，也可以手动添加。": "Hostower aktualisieren, um einen Assistenten auszuwählen, oder manuell hinzufügen.",
+  "没有匹配的 Hermes 助手": "Keine passenden Hermes-Assistenten",
+  "已授权": "Autorisiert",
+  "手动添加": "Manuell hinzufügen",
+  "error.resource_target_invalid": "Assistent nicht verfügbar oder Verbindung geändert. Bitte aktualisieren und erneut auswählen.",
+  "error.resource_target_taken": "Dieser Assistent hat schon Zugriff auf Ressourcen.",
+  "配对中断，旧权限可能仍有效。请核对当前授权，必要时重新配对。": "Die Kopplung wurde unterbrochen. Bisherige Rechte gelten möglicherweise weiterhin. Prüfe den Zugriff und kopple bei Bedarf erneut.",
+  "未配对。请允许弹窗，在 Hostower 登录后重试。": "Nicht gekoppelt. Pop-ups erlauben, bei Hostower anmelden und erneut versuchen.",
+  "授权已保存，配对尚未确认。请在 Hostower 检查请求，必要时重新配对。": "Zugriff gespeichert, Kopplung noch nicht bestätigt. Anfrage in Hostower prüfen und bei Bedarf neu koppeln.",
+  "重新配对": "Neu koppeln",
+  "等待 Hostower 确认…": "Warten auf Hostower…",
+  "授权并配对": "Zulassen und koppeln",
+  "配对成功。请在新的会话里试搜。": "Gekoppelt. In einem neuen Chat eine Suche ausprobieren.",
   "首页": "Start",
   "媒体": "Medien",
   "文件": "Dateien",

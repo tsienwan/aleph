@@ -61,10 +61,18 @@ func indexerFail(w http.ResponseWriter, err error) {
 
 func indexerView(st store.State) map[string]any {
 	c := st.Indexer
-	grants := st.AgentRes.Active()
-	for i := range grants {
-		grants[i].Hash = ""
-		grants[i].Revision = ""
+	type grantView struct {
+		store.ResourceGrant
+		TargetHidden bool `json:"target_hidden,omitempty"`
+	}
+	grants := make([]grantView, 0, len(st.AgentRes.Grants)+1)
+	for _, g := range st.AgentRes.Active() {
+		g.Hash, g.Revision = "", ""
+		hidden := g.Target != (store.ResourceTarget{}) && (!st.Hosts || st.Hostower.ChatToken == "" || st.Hostower.URL != g.Target.URL)
+		if hidden {
+			g.Target = store.ResourceTarget{}
+		}
+		grants = append(grants, grantView{ResourceGrant: g, TargetHidden: hidden})
 	}
 	return map[string]any{"grants": grants, "connected": c.URL != "", "url": c.URL, "kind": c.Kind,
 		"agent": map[string]any{"on": st.AgentRes.Hash != "", "dirs": agentDirs(st)}}

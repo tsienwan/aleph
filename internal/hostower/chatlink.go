@@ -248,9 +248,33 @@ func (c *Client) ChatAgents(ctx context.Context) ([]ChatAgent, LinkCan, error) {
 	return notNil(out.Agents), out.LinkCan, err
 }
 
+// ResourceTarget 是可接资源的容器版 Hermes 或其中已经建好的智能体。
+type ResourceTarget struct {
+	Host     string `json:"host"`
+	Alias    string `json:"alias,omitempty"`
+	Instance string `json:"instance"`
+	Profile  string `json:"profile"`
+	Name     string `json:"name"`
+	Face     string `json:"face,omitempty"`
+	Online   bool   `json:"online"`
+}
+
+// ResourceTargets 保留 nil 和空数组的区别：老版本没有这份清单，新版本可能暂时没有实例。
+func (c *Client) ResourceTargets(ctx context.Context) ([]ResourceTarget, error) {
+	var out struct {
+		Targets []ResourceTarget `json:"resourceTargets"`
+	}
+	err := c.link(ctx, http.MethodGet, "/agents", url.Values{"bots": {"1"}, "resources": {"1"}}, nil, &out)
+	for i := range out.Targets {
+		out.Targets[i].Alias = cleanAlias(out.Targets[i].Alias)
+	}
+	return out.Targets, err
+}
+
 // NewBot 是要新建的智能体，放进 Host 那台主机的容器版 Hermes 里。Retry 是上次没建成的那个的编号。
 type NewBot struct {
 	Host     string `json:"host"`
+	Instance string `json:"instance,omitempty"`
 	Name     string `json:"name"`
 	Duty     string `json:"duty"`
 	Persona  string `json:"persona"`
@@ -264,15 +288,16 @@ type NewBot struct {
 // BotJob 是一个智能体建得怎么样了。State：pending 等批准、running 正在做、ready 建好了、denied 没有批准、failed 没做成。
 // Edit 只有建好了的才有，旧一点的 Hostower 也没有。
 type BotJob struct {
-	Host    string    `json:"host"`
-	Kind    string    `json:"kind"`
-	Profile string    `json:"profile"`
-	Name    string    `json:"name"`
-	Face    string    `json:"face"`
-	State   string    `json:"state"`
-	Error   string    `json:"error,omitempty"`
-	Wait    *LinkWait `json:"wait,omitempty"`
-	Edit    *BotEdit  `json:"edit,omitempty"`
+	Host     string    `json:"host"`
+	Instance string    `json:"instance,omitempty"`
+	Kind     string    `json:"kind"`
+	Profile  string    `json:"profile"`
+	Name     string    `json:"name"`
+	Face     string    `json:"face"`
+	State    string    `json:"state"`
+	Error    string    `json:"error,omitempty"`
+	Wait     *LinkWait `json:"wait,omitempty"`
+	Edit     *BotEdit  `json:"edit,omitempty"`
 }
 
 // ModelRef 是一个模型：哪个供应商的哪一个。

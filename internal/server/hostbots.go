@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -85,7 +87,12 @@ func botLinkFail(w http.ResponseWriter, err error) {
 }
 
 func (h *ho) linkBotCreate(w http.ResponseWriter, r *http.Request) {
-	var in hostower.NewBot
+	var in struct {
+		hostower.NewBot
+		URL string `json:"url"`
+		// 只有省略 instance 才能走原有的聊天入口，空串或 null 不能退回默认容器。
+		Instance json.RawMessage `json:"instance"`
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
@@ -103,19 +110,37 @@ func (h *ho) linkBotCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_model", "选的模型或思考强度不对。")
 		return
 	}
-	c, base := h.link(w)
-	if c == nil {
+	conf, ok := h.linkConfig(w)
+	if !ok {
 		return
+	}
+	// 指定实例的页面必须仍连接着同一面板。旧面板没有实例清单，不能退回按主机选第一个容器。
+	explicit := in.Instance != nil || in.URL != ""
+	if explicit {
+		if json.Unmarshal(in.Instance, &in.NewBot.Instance) != nil ||
+			!verifyResourceTarget(r.Context(), h.o.Store, conf, store.ResourceTarget{URL: in.URL, Host: in.Host, Instance: in.NewBot.Instance}) {
+			targetInvalid(w)
+			return
+		}
 	}
 	// 页面断开了也要等到结果：这时候多半已经提交了。
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 40*time.Second)
 	defer cancel()
-	b2, err := c.CreateBot(ctx, in)
+	c := hostower.New(conf.URL, "", conf.ChatToken)
+	b2, err := c.CreateBot(ctx, in.NewBot)
+	if explicit && conf != h.o.Store.Watched() {
+		targetInvalid(w)
+		return
+	}
 	if err != nil {
 		botLinkFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bot": botJobOf(base, b2)})
+	if explicit && (b2.Host != in.Host || b2.Kind != "hermes" || b2.Instance != in.NewBot.Instance || !store.OkProfile(b2.Profile) || in.Retry != "" && in.Retry != b2.Profile) {
+		targetInvalid(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bot": botJobOf(conf.URL, b2)})
 }
 
 // botEditFail：修改时的 400、403、409、429 各说清是什么事、接下来怎么办。
@@ -223,16 +248,32 @@ func (h *ho) linkBot(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, base := h.link(w)
-	if c == nil {
+	conf, ok := h.linkConfig(w)
+	if !ok {
 		return
 	}
+	// 资源配对跨页面等批准。等候期间连接可能已更换，不能把原主机名和智能体编号交给另一个面板。
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	bound := q.Has("url")
+	if err != nil || bound && (len(q["url"]) != 1 || q.Get("url") != conf.URL) {
+		targetInvalid(w)
+		return
+	}
+	c := hostower.New(conf.URL, "", conf.ChatToken)
 	b, err := c.BotJob(r.Context(), p.Host, p.Profile)
+	if bound && conf != h.o.Store.Watched() {
+		targetInvalid(w)
+		return
+	}
 	if err != nil {
 		botLinkFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bot": botJobOf(base, b)})
+	if bound && (b.Host != p.Host || b.Kind != p.Kind || b.Profile != p.Profile) {
+		targetInvalid(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"bot": botJobOf(conf.URL, b)})
 }
 
 func (h *ho) linkFind(w http.ResponseWriter, r *http.Request) {

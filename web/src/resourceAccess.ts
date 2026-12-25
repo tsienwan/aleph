@@ -1,4 +1,6 @@
 // 资源授权、单次保存请求的接口约定。密钥只在新建和换钥的响应里出现，不属于授权列表。
+import type { ResourceTarget } from "./resourcePair";
+
 export type GrantMode = "search" | "confirm" | "auto";
 export interface GrantInput {
   name: string;
@@ -8,6 +10,8 @@ export interface GrantInput {
 }
 
 export interface Grant extends GrantInput {
+  target?: ResourceTarget;
+  target_hidden?: boolean;
   id: string;
   created: number;
 }
