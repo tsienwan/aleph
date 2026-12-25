@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.16.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.17.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -59,11 +59,16 @@ Faites un clic droit ou un appui long sur un fichier ou un dossier. Au clavier, 
 
 **Accès des assistants**
 
-Avec un jeton de conversation de Hostower v0.46.0 ou ultérieur, choisissez **Ajouter un accès** pour sélectionner un assistant Hermes par hôte et par instance, ou **Nouveau bot** pour en créer un. Les assistants homonymes ont des droits distincts. Par défaut, Aleph crée une clé pour configurer Hermes manuellement. Pour configurer aussi l’assistant, cochez **Associer aussi dans Hostower**, autorisez les fenêtres contextuelles et cliquez sur **Autoriser et jumeler**. Aleph émet la clé après confirmation de l’adresse Aleph, de l’assistant et des droits par le propriétaire de Hostower dans la nouvelle fenêtre. Le propriétaire doit ensuite approuver la demande de connexion.
+Dans **Ajouter un accès**, sélectionnez un assistant sous l’adresse de l’instance Hermes connectée. Réglez les droits, puis cliquez sur **Autoriser et connecter**. Tout se fait dans Aleph. Attendez une à deux minutes avant de tester la recherche dans une nouvelle conversation.
 
-<p align="center"><img src="docs/images/en/assistants.png" alt="Choisir un assistant Hermes" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Créer un agent sur une instance précise" width="310" /></p>
+- **Hostower v0.47.0**. Dans Hermes Docker 1.1.1-2, renseignez `aleph_url` avec l’adresse HTTPS de confiance d’Aleph, sans chemin, pour activer le module intégré `aleph-link`. Ne confiez la clé API de Hermes qu’aux applications autorisées à configurer ces assistants.
+- **Hermes autonome**. Dans **Connecter Hermes → Tableau de bord**, indiquez l’adresse du tableau de bord, son jeton dédié `HERMES_DASHBOARD_SESSION_TOKEN` et l’adresse d’Aleph accessible depuis Hermes. Ce jeton donne des droits d’administration. Vous pouvez aussi utiliser une passerelle où `aleph-link` est activé.
 
-Utilisez **Jumeler à nouveau** pour remplacer une clé. Un changement de mode exige également un nouveau jumelage. La configuration manuelle reste possible dans Hostower dès la v0.43.0 ou directement dans Hermes. Dans les réglages, le bouton **Déconnecter** demande confirmation.
+<p align="center"><img src="docs/images/en/assistants.png" alt="Choisir sur mobile un assistant directement connecté à Hermes" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Créer un agent sur une instance précise" width="310" /></p>
+
+La configuration manuelle reste disponible. Avec un jeton de conversation de Hostower v0.46.0 ou ultérieur, vous pouvez aussi choisir un hôte et une instance, créer un bot ou utiliser **Associer dans Hostower** avec l’accord du propriétaire dans une autre fenêtre. Les droits et limites existants sont conservés. Chaque accès autorise jusqu’à 20 dossiers et de 1 à 20 enregistrements par heure (10 par défaut), avec un plafond de 20 par heure pour l’ensemble des assistants.
+
+Par défaut, supprimer une conversation directe avec Hermes supprime aussi la session distante et ses branches. Décochez **Supprimer aussi la session Hermes** pour les conserver. Aleph vérifie l’identifiant exact des anciennes sessions. Si Hermes ne confirme pas la suppression, la conversation locale est conservée pour un nouvel essai.
 
 Dans **Recherche de téléchargements**, créez une clé par assistant. Par défaut, elle permet uniquement la recherche, même sans Lumibox. Pour les téléchargements, choisissez **Toujours demander** ou **Enregistrement automatique**, puis définissez les dossiers et la limite horaire. Chaque clé peut être remplacée ou révoquée séparément. Les clés de la v0.13.0 conservent le droit d’enregistrer directement tant que vous ne le modifiez pas. Dans **Téléchargements → Demandes d’enregistrement**, acceptez ou refusez chaque demande. Si Aleph signale un téléchargement similaire dans le même dossier, même pour un autre assistant, votre accord est requis. En cas de doute, vérifiez les téléchargements avant de réessayer.
 
@@ -129,7 +134,7 @@ Sauvegardez tout le volume de données : il contient les réglages, la progressi
 
 Aleph cherche une nouvelle version sur GitHub toutes les 6 heures. Installez-la depuis **Réglages → Mises à jour**, ou activez-y la mise à jour automatique. Aleph vérifie la signature de chaque version et tente de relancer le programme précédent en cas d’échec au démarrage. Si Hostower a installé Aleph, mettez-le à jour dans Hostower.
 
-**Avant la mise à jour depuis la v0.15.0**, arrêtez Aleph, sauvegardez tout le répertoire de données et conservez la valeur de `ALEPH_KEY` si elle est définie. À la première ouverture des réglages, la v0.16.0 convertit le format 27 en format 28. La v0.15.0 ne peut pas lire ce nouveau format. Pour revenir en arrière, restaurez la sauvegarde complète effectuée avant la mise à jour et la clé d’origine.
+**Avant la mise à jour depuis la v0.16.0**, arrêtez Aleph, sauvegardez tout le répertoire de données et conservez la valeur de `ALEPH_KEY` si elle est définie. La v0.17.0 fait passer `config.json` du format 28 au format 29 et `chats.json` du format 1 au format 2. Pour revenir en arrière, restaurez la sauvegarde complète et la clé d’origine.
 
 ## Sécurité
 

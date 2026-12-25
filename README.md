@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.16.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.17.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -59,11 +59,16 @@ Right-click a file or folder, or press and hold on a touchscreen. The same menu 
 
 **Assistant access**
 
-With a chat token from Hostower v0.46.0 or later, choose **Add access** to select a Hermes assistant by host and instance, or use **New bot**. Assistants with the same name have separate grants. By default Aleph generates a key for manual setup in Hermes. To set up the assistant at the same time, select **Also pair in Hostower**, allow pop-ups and choose **Authorize and pair**. Aleph issues the key only after the Hostower owner checks the Aleph address, assistant and permissions in the new window and confirms. The owner must then approve the connection request.
+In **Add access**, choose the assistant under the address of the connected Hermes instance, set its permissions and choose **Grant & connect**. You can stay in Aleph throughout. Wait a minute or two, then try a search in a new conversation.
 
-<p align="center"><img src="docs/images/en/assistants.png" alt="Choose a Hermes assistant" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Create an assistant on a specific instance" width="310" /></p>
+- **Hostower v0.47.0**. In Hermes Docker 1.1.1-2, set `aleph_url` to the trusted HTTPS origin of Aleph, without a path. This enables the bundled `aleph-link` plugin. Only give the Hermes API key to apps you trust to configure access for these assistants.
+- **Standalone Hermes**. Choose **Connect Hermes → Dashboard** and enter the Dashboard address, its dedicated `HERMES_DASHBOARD_SESSION_TOKEN` and the Aleph address reachable from Hermes. This token has administrative privileges. You can also use a gateway with `aleph-link` enabled.
 
-Use **Pair again** to replace a key. Changing the access mode also requires pairing again. Manual setup works with Hostower v0.43.0 or later and directly in Hermes. In Settings, **Disconnect** has a dedicated button and asks for confirmation.
+<p align="center"><img src="docs/images/en/assistants.png" alt="Select a directly connected Hermes assistant on a phone" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Create an assistant on a specific instance" width="310" /></p>
+
+Manual setup remains available. A Hostower chat token (v0.46.0 or later) also lets you choose a host and instance, create a bot, or use **Pair in Hostower** with owner approval in a separate window. Existing grants keep their permissions and limits. Each grant allows up to 20 folders and 1–20 saves per hour (default 10). All assistants together can save up to 20 times per hour.
+
+Deleting a direct Hermes chat also deletes its session and branches by default. Clear **Also delete the Hermes session** to keep them. For older chats, Aleph checks the exact session ID first. If Hermes does not confirm deletion, the local chat stays available for retry.
 
 Under **Download search**, give each assistant its own key. New keys default to search only, even without Lumibox. To allow downloads, choose **Ask each time** or **Automatic saving**, then set folders and an hourly limit. You can rotate or revoke each key separately. Existing v0.13.0 keys keep direct access until you change it. Open **Downloads → Save requests** to approve or reject a request. If Aleph flags a similar download in the same folder, even from another assistant, you must approve it. If the outcome is unclear, check Downloads before trying again.
 
@@ -129,7 +134,7 @@ Back up the whole data volume. It holds your settings, progress, chats and Sunny
 
 Aleph checks GitHub for a new version every 6 hours. Install it from **Settings → Updates**, or turn on automatic updates there. Aleph verifies each release signature and tries the previous program if the new one fails to start. If Hostower installed Aleph, update it in Hostower instead.
 
-**Before upgrading from v0.15.0**, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set. When v0.16.0 first opens your settings, it upgrades the format from 27 to 28. Version 0.15.0 cannot read format 28. To roll back, restore the full pre-upgrade backup and original key.
+**Before upgrading from v0.16.0**, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set. In v0.17.0, `config.json` moves from format 28 to 29 and `chats.json` from 1 to 2. To roll back, restore the complete pre-upgrade backup and original key.
 
 ## Security
 

@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.17.0
+
+**Before upgrading from v0.16.0, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set.** Aleph upgrades `config.json` from format 28 to 29 and `chats.json` from 1 to 2. Existing grants keep their permissions and limits. To roll back, restore the full pre-upgrade backup and original key.
+
+- Choose a directly connected Hermes assistant and select **Grant & connect** on desktop or mobile. In Hostower v0.47.0, set `aleph_url` to the trusted HTTPS origin of Aleph in Hermes Docker 1.1.1-2 to enable the bundled `aleph-link` plugin. Pairing then stays in Aleph.
+- Standalone Hermes installations can use a trusted Dashboard with its own administrative token or a gateway with the plugin enabled. Aleph checks the instance, assistant and available tools. Manual setup and the Hostower pairing window remain available.
+- Allow up to 20 folders per grant and set an hourly limit of 1–20 saves. The default stays at 10. All assistants together can save up to 20 times per hour.
+- Deleting a direct Hermes chat now deletes the corresponding remote session and its branches by default. You can keep them by clearing **Also delete the Hermes session**. Aleph verifies the exact session ID for older chats and keeps the local copy if Hermes cannot confirm deletion.
+
 ## v0.16.0
 
 **Before upgrading from v0.15.0, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set.** Aleph upgrades `config.json` from format 27 to 28. Existing keys, permissions and folders are preserved. To roll back to v0.15.0, restore the complete pre-upgrade backup and original key.
