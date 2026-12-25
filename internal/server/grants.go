@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -57,7 +59,7 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 			in.Mode = "search"
 		}
 		if in.Limit == 0 && in.Mode == "search" {
-			in.Limit = agentPerHour
+			in.Limit = 10
 		}
 		if in.Name == "" || utf8.RuneCountInString(in.Name) > 40 || strings.IndexFunc(in.Name, unicode.IsControl) >= 0 ||
 			in.Limit < 1 || in.Limit > agentPerHour || (in.Mode != "auto" && in.Mode != "confirm" && in.Mode != "search") {
@@ -80,7 +82,7 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if len(dirs) > agentDirsMax {
-				writeErr(w, 400, "agent_dirs_many", "最多选 10 个目录。")
+				writeErr(w, 400, "agent_dirs_many", "最多选 20 个目录。")
 				return
 			}
 		}
@@ -98,12 +100,12 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 	if create {
 		if in.Target != nil {
 			target = *in.Target
-			if !validResourceTarget(target) {
+			if target.Kind == "" && !validResourceTarget(target) {
 				targetInvalid(w)
 				return
 			}
 		}
-	} else if rekey || in.Target != nil {
+	} else {
 		for _, g := range s.st.AgentRes().Active() {
 			if g.ID == id {
 				target, revision = g.Target, g.Revision
@@ -116,7 +118,8 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var checked store.Hostower
-	if rekey && target != (store.ResourceTarget{}) {
+	direct := target.Kind != ""
+	if !direct && rekey && target != (store.ResourceTarget{}) {
 		checked = s.st.Watched()
 		if !verifyResourceTarget(r.Context(), s.st, checked, target) {
 			targetInvalid(w)
@@ -124,13 +127,14 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var key string
-	if !s.change(w, func(st *store.State) (string, string) {
+	var previous, next store.ResourceGrant
+	apply := func(st *store.State) (string, string) {
 		a := &st.AgentRes
 		var g store.ResourceGrant
 		for _, x := range a.Active() {
 			if x.ID == id {
 				g = x
-			} else if create && target != (store.ResourceTarget{}) && x.Target == target {
+			} else if create && target != (store.ResourceTarget{}) && sameAssistant(x.Target, target) {
 				return "resource_target_taken", "这个助手已经有一份资源授权。"
 			} else if edit && strings.EqualFold(x.Name, in.Name) {
 				return "bad_request", "这个授权名称已经使用。"
@@ -147,10 +151,15 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 			if len(a.Active()) >= 32 {
 				return "bad_request", "最多保留 32 份授权。"
 			}
-			id = store.NewID()
+			if id == "" {
+				id = store.NewID()
+			}
 			g.ID, g.Target = id, target
 		} else if g.ID == "" {
 			return "bad_request", "授权已失效。"
+		}
+		if !create {
+			previous = g
 		}
 		if r.Method == http.MethodDelete {
 			a.Revoke(id)
@@ -159,7 +168,7 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 		if st.Indexer.URL == "" {
 			return "indexer_off", "还没有接资源搜索。"
 		}
-		if rekey && g.Target != (store.ResourceTarget{}) && (g.Target != target || g.Revision != revision || !st.Hosts || st.Hostower != checked) {
+		if rekey && g.Target != (store.ResourceTarget{}) && (g.Target != target || g.Revision != revision || !direct && (!st.Hosts || st.Hostower != checked)) {
 			return "resource_target_invalid", "助手或连接已变更，请刷新后重新选择。"
 		}
 		if !create && g.Target != (store.ResourceTarget{}) && edit && in.Mode != g.Mode && !rekey {
@@ -176,19 +185,127 @@ func (s *agentRes) editGrant(w http.ResponseWriter, r *http.Request) {
 			return "not_connected", "还没有连接 Lumibox。"
 		}
 		if rekey {
-			key, g.Hash = newAgentKey("aleph_res_")
-			g.Created = time.Now().Unix()
+			if key == "" {
+				key, g.Hash = newAgentKey("aleph_res_")
+				g.Created = time.Now().Unix()
+			} else {
+				g.Hash, g.Created = next.Hash, next.Created
+			}
 		}
 		g.Revision = store.NewID()
+		next = g
 		a.PutGrant(g)
 		return "", ""
-	}) {
+	}
+	var reload, cleanup bool
+	if direct && (rekey || r.Method == http.MethodDelete) {
+		if !s.linking.TryLock() {
+			writeErr(w, 409, "link_busy", "正在配置 Hermes，请稍后再试。")
+			return
+		}
+		defer s.linking.Unlock()
+		if !rekey {
+			// 无论对方是否在线，撤销先在本机生效。离线清理按原身份保留，重连后再试。
+			if !s.change(w, apply) {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+			defer cancel()
+			cleanup = !s.finishTarget(ctx, target)
+		} else {
+			base := s.st.Get()
+			l, ok := s.connection(base, target)
+			if !ok {
+				targetInvalid(w)
+				return
+			}
+			if code, msg := apply(&base); code != "" {
+				writeErr(w, 409, code, msg)
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 35*time.Second)
+			defer cancel()
+			if !s.finishTarget(ctx, target) {
+				writeErr(w, 409, "link_failed", "接入失败，请检查上一次的 Hermes 连接。")
+				return
+			}
+			group := readLink(ctx, l, []store.ResourceGrant{previous})
+			if group.Problem != "" || !slices.ContainsFunc(group.Bots, func(b linkBot) bool { return b.Target == target && b.Online && !b.Conflict }) {
+				writeErr(w, 409, "link_failed", "请核对助手身份和已有的工具配置。")
+				return
+			}
+			op := operation(next, "rollback")
+			unchanged := func(st *store.State) bool {
+				current, ok := s.connection(*st, target)
+				if !ok || current != l || base.Indexer != st.Indexer || base.Lumibox.Connection != st.Lumibox.Connection {
+					return false
+				}
+				for _, g := range st.AgentRes.Active() {
+					if g.ID == id {
+						return !create && reflect.DeepEqual(g, previous)
+					}
+				}
+				return create
+			}
+			stale := func() (string, string) {
+				return "resource_grant_stale", "授权或连接已变化，请刷新后重试。"
+			}
+			if !s.change(w, func(st *store.State) (string, string) {
+				if !unchanged(st) {
+					return stale()
+				}
+				st.LinkPending = append(st.LinkPending, op)
+				return "", ""
+			}) {
+				return
+			}
+			probe := &linkProbe{grant: next}
+			s.staged.Store(next.Hash, probe)
+			defer s.staged.Delete(next.Hash)
+			// 网络或本地写盘失败时保留旧授权，收尾使用独立超时，不沿用已经取消的请求。
+			finish := func() {
+				c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				s.finishTarget(c, target)
+			}
+			var err error
+			reload, err = s.prepare(ctx, l, op, previous, key)
+			if err != nil || !probe.listed.Load() {
+				finish()
+				writeErr(w, 409, "link_failed", "接入失败，请核对 Hermes 凭据、工具配置和 Aleph 地址。")
+				return
+			}
+			if !s.change(w, func(st *store.State) (string, string) {
+				if !unchanged(st) || !slices.Contains(st.LinkPending, op) {
+					return stale()
+				}
+				// 只合并本助手，仍在锁内重新检查授权名、目标及数量，不覆盖并发更新。
+				if code, msg := apply(st); code != "" {
+					return code, msg
+				}
+				completeLink(st, op, previous)
+				return "", ""
+			}) {
+				finish()
+				return
+			}
+			finish()
+		}
+	} else if !s.change(w, apply) {
 		return
 	}
 	out := indexerView(s.st.Get())
 	if key != "" {
-		out["key"] = key
+		if !direct {
+			out["key"] = key
+		}
 		out["grant_id"] = id
+	}
+	if reload {
+		out["reload"] = true
+	}
+	if cleanup {
+		out["cleanup"] = true
 	}
 	writeJSON(w, 200, out)
 }

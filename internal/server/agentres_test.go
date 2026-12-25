@@ -294,11 +294,11 @@ func TestAgentResourcesSettings(t *testing.T) {
 		t.Fatalf("开着时至少留一个：%s", s)
 	}
 	many := []string{}
-	for i := range 11 {
+	for i := range agentDirsMax + 1 {
 		many = append(many, fmt.Sprintf(`"/d%d"`, i))
 	}
 	if s := put(`{"dirs":[` + strings.Join(many, ",") + `]}`); !strings.Contains(s, "agent_dirs_many") {
-		t.Fatalf("最多 10 个：%s", s)
+		t.Fatalf("最多 20 个：%s", s)
 	}
 	if s := put(`{"dirs":["电影"]}`); !strings.Contains(s, "bad_path") {
 		t.Fatalf("要写完整路径：%s", s)
@@ -448,9 +448,23 @@ func (e *agentEnv) again() *agentRes {
 	return newAgentRes(&resources{a: newLB(Options{Store: e.st})})
 }
 
-// 每小时最多 10 次：一起来也不会多放，没存成的不算；重启不重新算，过了时间又能用。
+// 即使从旧版入口新建，也要由所有者明确提高额度。
+func (e *agentEnv) raiseLimit() {
+	e.t.Helper()
+	a := e.st.Get().AgentRes
+	if a.Limit != 10 {
+		e.t.Fatal("未主动修改的额度应为 10 次")
+	}
+	b, _ := json.Marshal(map[string]any{"name": "测试助手", "mode": a.Mode, "dirs": a.Dirs, "limit": agentPerHour})
+	if rec := e.do("PUT", grantsPath+"/"+a.PrimaryID, string(b)); rec.Code != 200 || e.st.Get().AgentRes.Limit != agentPerHour {
+		e.t.Fatal("无法提高保存额度")
+	}
+}
+
+// 每小时最多 20 次：一起来也不会多放，没存成的不算；重启不重新算，过了时间又能用。
 func TestAgentHourly(t *testing.T) {
 	e := newAgentEnv(t, "")
+	e.raiseLimit()
 	e.seed(20)
 	id := e.find("片子")
 	save := func(id string) (string, bool) { return e.tool("save_resource", map[string]any{"id": id}) }
@@ -469,7 +483,7 @@ func TestAgentHourly(t *testing.T) {
 			switch {
 			case strings.HasPrefix(s, "已经交给 Lumibox"):
 				ok.Add(1)
-			case strings.Contains(s, "一小时最多存 10 次"):
+			case strings.Contains(s, "一小时最多存 20 次"):
 				limited.Add(1)
 			case strings.Contains(s, "已经交过了"):
 				twice.Add(1)
@@ -477,8 +491,8 @@ func TestAgentHourly(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if ok.Load() != 10 || e.sent() != 10 || limited.Load()+twice.Load() != 50 {
-		t.Fatalf("应该正好放过 10 次：成了 %d，Lumibox 收到 %d，超了 %d，重复 %d", ok.Load(), e.sent(), limited.Load(), twice.Load())
+	if ok.Load() != 20 || e.sent() != 20 || limited.Load()+twice.Load() != 40 {
+		t.Fatalf("应该正好放过 20 次：成了 %d，Lumibox 收到 %d，超了 %d，重复 %d", ok.Load(), e.sent(), limited.Load(), twice.Load())
 	}
 	e.seed(1)
 	more := e.find("片子")[0]
@@ -490,7 +504,7 @@ func TestAgentHourly(t *testing.T) {
 	for _, x := range []struct {
 		after time.Duration
 		want  string
-	}{{0, "一小时最多存 10 次"}, {59 * time.Minute, "约 1 分钟后"}, {61 * time.Minute, ""}} { // 按时间先后：最后一次会清掉过了时间的
+	}{{0, "一小时最多存 20 次"}, {59 * time.Minute, "约 1 分钟后"}, {61 * time.Minute, ""}} { // 按时间先后：最后一次会清掉过了时间的
 		after, want := x.after, x.want
 		_, msg := again.take("新的", time.Now().Add(after))
 		if want == "" != (msg == "") || !strings.Contains(msg, want) {
@@ -649,7 +663,8 @@ func TestAgentDirMoved(t *testing.T) {
 // Lumibox 收下了但没来得及回话：不知道成没成，不能当成没交过，否则同一条会反复下、也不算次数。
 func TestAgentSaveUnsure(t *testing.T) {
 	e := newAgentEnv(t, "")
-	e.seed(12)
+	e.raiseLimit()
+	e.seed(agentPerHour)
 	id := e.find("片子")
 	e.mute.Store(true)
 	for range 3 {
@@ -683,6 +698,7 @@ func TestAgentSaveUnsure(t *testing.T) {
 // 换密钥、重接资源搜索、重新搜一遍换个编号，都不会多出次数。
 func TestAgentHourlyStays(t *testing.T) {
 	e := newAgentEnv(t, "")
+	e.raiseLimit()
 	e.seed(20)
 	for _, x := range e.find("片子")[:agentPerHour] {
 		if s, ok := e.tool("save_resource", map[string]any{"id": x}); !ok {
@@ -691,7 +707,7 @@ func TestAgentHourlyStays(t *testing.T) {
 	}
 	over := func(when string) {
 		t.Helper()
-		if s, ok := e.tool("save_resource", map[string]any{"id": e.find("片子")[0]}); !ok || !strings.Contains(s, "一小时最多存 10 次") || e.sent() != agentPerHour {
+		if s, ok := e.tool("save_resource", map[string]any{"id": e.find("片子")[0]}); !ok || !strings.Contains(s, "一小时最多存 20 次") || e.sent() != agentPerHour {
 			t.Fatalf("%s以后还是用完了的：%s", when, s)
 		}
 	}

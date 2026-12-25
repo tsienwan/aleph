@@ -8,8 +8,8 @@ assert.deepEqual(grantInput({ ...draft, dirs: ["/视频", "/视频", "/图书"] 
 for (const name of [" ", "啊".repeat(41)]) assert.equal(grantInput({ ...draft, name }), null);
 assert.equal(grantInput({ ...draft, mode: "unknown" }), null);
 for (const mode of ["confirm", "auto"]) {
-  for (const limit of [0, 2.5, 11]) assert.equal(grantInput({ ...draft, mode, limit }), null);
-  for (const dirs of [[], Array.from({ length: 11 }, (_, i) => "/" + i)]) assert.equal(grantInput({ ...draft, mode, dirs }), null);
+  for (const limit of [0, 2.5, 21]) assert.equal(grantInput({ ...draft, mode, limit }), null);
+  for (const dirs of [[], Array.from({ length: 21 }, (_, i) => "/" + i)]) assert.equal(grantInput({ ...draft, mode, dirs }), null);
 }
 
 // 只允许配置确实已勾选的完整路径。重名、无推荐或外部建议都不能扩大范围。
@@ -25,7 +25,8 @@ assert.deepEqual(folderChoices(dirs, dirs[1]), { top: dirs[1], paths: [dirs[1], 
 assert.deepEqual(folderChoices(dirs, "/未选"), { top: "", paths: dirs });
 assert.deepEqual(folderChoices(dirs), { top: "", paths: dirs });
 assert.deepEqual(toggleFolder(dirs, dirs[1]), [dirs[0], dirs[2]]);
-const full = Array.from({ length: 10 }, (_, i) => "/" + i);
+const full = Array.from({ length: 20 }, (_, i) => "/" + i);
+assert.equal(grantInput({ ...draft, dirs: full, limit: 20 }).dirs.length, 20);
 assert.deepEqual(toggleFolder(full, "/手选"), full);
 assert.deepEqual(toggleFolder([], "/手选"), ["/手选"]);
 
@@ -55,6 +56,11 @@ const target = { url: panel, host: "web-1", instance: "hermes-a", profile: "" };
 for (const bad of ["http://panel.example.com", panel + "/wrong", panel + "?x=1", "https://u@panel.example.com"]) assert.equal(pairOrigin(bad), "");
 for (const change of [{ url: "https://test.example.com" }, { host: "web-2" }, { instance: "hermes-b" }, { profile: "writer" }]) {
   assert.equal(sameTarget(target, { ...target, ...change }), false);
+}
+const direct = { ...target, kind: "plugin", endpoint: "https://media.example.com/agent-resources", identity: "writer" };
+assert.equal(sameTarget(direct, { ...direct }), true);
+for (const field of ["url", "host", "instance", "profile", "kind", "identity", "endpoint"]) {
+  assert.equal(sameTarget(direct, { ...direct, [field]: "elsewhere" }), false);
 }
 for (const stop of ["success", "cancel", "timeout", "closed", "abort"]) {
   let receive, tick, proof, complete, signal, sent = 0, issued = 0;

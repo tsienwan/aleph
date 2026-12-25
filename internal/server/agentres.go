@@ -30,9 +30,9 @@ import (
 
 const (
 	agentShown    = 20        // 一次最多给它看多少条
-	agentPerHour  = 10        // 每小时最多交出去几次
+	agentPerHour  = 20        // 每小时最多交出去几次
 	agentWindow   = time.Hour // 上面那个上限按多长时间算；不能比 resourceTTL 短，否则交过的编号还能再交一次
-	agentDirsMax  = 10        // 最多选几个目录
+	agentDirsMax  = 20        // 最多选几个目录
 	agentResPath  = "设置 → 资源搜索"
 	agentLumiPath = "设置 → Lumibox"
 )
@@ -47,6 +47,8 @@ type agentRes struct {
 	searches     searchLimiter
 	approvals    map[string]approval
 	resolving    sync.Mutex
+	linking      sync.Mutex
+	staged       sync.Map             // 待验证的新密钥只允许列工具，不允许搜索和下载
 	nextReceipt  map[string]time.Time // 只由回执核对循环读写
 }
 
@@ -71,7 +73,7 @@ func findTool(call func(mcpCall) (string, bool)) mcpTool {
 
 func (s *agentRes) serve() *mcp {
 	str := func(about string) map[string]string { return map[string]string{"type": "string", "description": about} }
-	return &mcp{name: "aleph-resources", grant: s.authenticate, tools: []mcpTool{
+	return &mcp{name: "aleph-resources", grant: s.authenticate, staged: s.preview, tools: []mcpTool{
 		findTool(s.hide(s.find)),
 		{name: "save_resource", call: s.hide(s.save), spec: map[string]any{
 			"description": "Download one result into the user's drive. First show the user the results and let them choose; call this only after they have picked one.",
@@ -482,7 +484,8 @@ func (s *agentRes) open(w http.ResponseWriter, r *http.Request) {
 		}
 		a := &st.AgentRes
 		if a.Hash == "" {
-			a.PrimaryID, a.Mode, a.Limit = store.NewID(), "auto", agentPerHour
+			// 旧版入口不能选择额度，沿用 10 次，扩大写入范围要由用户明确选择。
+			a.PrimaryID, a.Mode, a.Limit = store.NewID(), "auto", 10
 		}
 		a.Hash, a.Created, a.Dirs, a.Revision = hash, time.Now().Unix(), dirs, store.NewID()
 		return "", ""

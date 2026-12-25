@@ -117,6 +117,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	st := d.Store.Get()
 	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
 	st.Auth, st.Recall, st.AgentRes = Auth{}, Recall{}, AgentRes{}
+	st.ResourceLinks, st.LinkPending = nil, nil
 	st.Push = Push{Events: st.Push.Events}
 	st.Backup = CloudBackup{Dir: st.Backup.Dir, Password: st.Backup.Password}
 	js("config.json", st)
@@ -298,6 +299,7 @@ func (d Data) Restore(p *Packed) error {
 		was := *st
 		*st = clone(p.config)
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
+		st.ResourceLinks, st.LinkPending = was.ResourceLinks, was.LinkPending
 		if st.Indexer.URL == "" || st.Indexer != was.Indexer {
 			st.AgentRes = AgentRes{}
 		} else if st.Lumibox.URL != was.Lumibox.URL || st.Lumibox.Token != was.Lumibox.Token {

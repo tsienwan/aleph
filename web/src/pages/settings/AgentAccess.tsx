@@ -6,10 +6,10 @@ import { BotFace } from "../../components/BotFace";
 import { FolderRules, FolderSummary, SaveFolders } from "../../components/SaveFolders";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { day, k, t, tError } from "../../i18n";
-import { destinationTypes, grantInput, maxDirs, maxSaves, reviewChanged, reviewPath } from "../../resourceAccess";
+import { defaultSaves, destinationTypes, grantInput, maxDirs, maxSaves, reviewChanged, reviewPath } from "../../resourceAccess";
 import type { Grant, GrantInput, GrantMode, PreferredDirs } from "../../resourceAccess";
 import type { IndexerConf } from "./IndexerPane";
-import { pairResource, sameTarget, type ResourceTarget } from "../../resourcePair";
+import { pairResource, placeOf, sameTarget, type ResourceTarget } from "../../resourcePair";
 import { GrantPicker, type Choice } from "./GrantPicker";
 import { KeySheet } from "./KeySheet";
 import { ErrorLine, FormActions, Label, RadioCards, Tile } from "./parts";
@@ -29,8 +29,6 @@ type Action = "POST" | "PUT" | "DELETE" | "rotate";
 // 一位助手一份授权。密钥只传给一次性的配对窗口，不放进设置或浏览器缓存。
 export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (c: IndexerConf) => void }) {
   const grants = conf.grants ?? [];
-  const { boot } = useBoot();
-  const linked = !!boot?.services?.hostower_chats && !boot.no_hosts;
   const [selecting, setSelecting] = useState(false);
   const pairing = useRef<AbortController | null>(null);
   useEffect(() => () => pairing.current?.abort(), []);
@@ -41,7 +39,7 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
   const lock = useRef(false);
   const open = (grant?: Grant) => {
     setError(null);
-    if (!grant && linked) setSelecting(true);
+    if (!grant) setSelecting(true);
     else setEditor({ grant });
   };
   const run = async (action: Action, grant?: Grant, input?: GrantInput, target?: ResourceTarget, pair = false) => {
@@ -55,15 +53,17 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
       const update = async (signal?: AbortSignal) => {
         const body = action === "PUT" ? { ...input, stamp: grant?.stamp, ...(target && { rekey: true }) }
           : action === "POST" && target ? { ...input, target } : input;
-        const { key, grant_id, ...next } = await send<IndexerConf & { key?: string; grant_id?: string }>(rotate ? "POST" : action, rotate ? endpoint + "/rotate" : endpoint, body, signal);
+        const { key, grant_id, reload, cleanup, ...next } = await send<IndexerConf & { key?: string; grant_id?: string; reload?: boolean; cleanup?: boolean }>(rotate ? "POST" : action, rotate ? endpoint + "/rotate" : endpoint, body, signal);
         onChange(next);
         window.dispatchEvent(new Event(reviewChanged));
         const g = next.grants.find((x) => x.id === grant_id);
         if (target && (!g || !sameTarget(g.target, target) || g.mode !== (input?.mode ?? grant?.mode))) throw new Error(tError("resource_target_invalid", "这个助手不可用或连接已变更，请刷新后重新选择。"));
-        if (!pair && key) setSecret({ key, title: g ? grantName(g) : t("助手授权") });
+        if (cleanup) toast.error(t("授权已撤销，Hermes 中的旧配置未移除。"));
+        else if (target?.kind) toast.ok(reload ? t("已接入。请等待一两分钟后新建会话，若工具未出现，请重启 Hermes。") : t("配对成功。请在新的会话里试搜。"));
+        else if (!pair && key) setSecret({ key, title: g ? grantName(g) : t("助手授权") });
         return key ?? "";
       };
-      if (target && pair) {
+      if (target && !target.kind && pair) {
         const ctl = new AbortController();
         pairing.current = ctl;
         let issuing = false, issued = false;
@@ -118,7 +118,7 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
               <Tile icon={Bot} />
               <span className="row-text">
                 <strong>{grantName(grant)}</strong>
-                {linked && grant.target && <span>{grant.target.host} / {grant.target.instance} · {grant.target.profile || t("默认助手")}</span>}
+                {grant.target && <span>{placeOf(grant.target)} · {grant.target.profile || t("默认助手")}</span>}
                 <span>{t(describe(grant.mode).label)}{grant.mode !== "search" && " · " + t("{n} 个目录 · 每小时最多 {limit} 次", { n: grant.dirs.length, limit: grant.limit })}</span>
               </span>
               <ChevronRight className="set-chev" size={18} aria-hidden />
@@ -137,13 +137,13 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
           <Plus size={20} aria-hidden />{t("添加授权")}
         </button>
       </div>
-      <p className="set-foot">{t("每位助手单独授权。只能在你的索引里搜索，只能查看自己提交的下载。所有助手合计每小时最多保存 10 次。")}</p>
-      {selecting && linked && <GrantPicker grants={grants} onClose={() => setSelecting(false)} onPick={(choice) => {
+      <p className="set-foot">{t("每位助手单独授权。只能在你的索引里搜索，只能查看自己提交的下载。所有助手合计每小时最多保存 20 次。")}</p>
+      {selecting && <GrantPicker grants={grants} onClose={() => setSelecting(false)} onPick={(choice) => {
         setSelecting(false);
         setEditor({ choice });
       }} />}
       {editor && <GrantEditor {...editor} busy={busy} error={error} onClose={() => { if (!lock.current || pairing.current) { pairing.current?.abort(); setEditor(null); } }} run={run}
-        onBack={linked && !editor.grant ? () => { setEditor(null); setError(null); setSelecting(true); } : undefined} />}
+        onBack={!editor.grant ? () => { setEditor(null); setError(null); setSelecting(true); } : undefined} />}
       {secret && <KeySheet pairing title={secret.title} name="aleph_resources" path="/agent-resources" secret={secret.key} onClose={() => setSecret(null)} />}
     </>
   );
@@ -160,10 +160,9 @@ function GrantEditor({ grant, choice, busy, error, onClose, onBack, run }: Edito
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState(grant ? grantName(grant) : choice?.name ?? "");
   const [mode, setMode] = useState<GrantMode>(grant?.mode ?? "search");
-  const [limit, setLimit] = useState(grant?.limit ?? maxSaves);
+  const [limit, setLimit] = useState(grant?.limit ?? defaultSaves);
   const [dirs, setDirs] = useState(grant?.dirs ?? []);
   const [preferred, setPreferred] = useState<PreferredDirs>(grant?.preferred ?? {});
-  const [connect, setConnect] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const needsBox = mode !== "search" && noBox(boot);
   const input = grantInput({ name, mode, dirs, limit, preferred });
@@ -174,22 +173,22 @@ function GrantEditor({ grant, choice, busy, error, onClose, onBack, run }: Edito
 
   const target = choice?.target ?? grant?.target;
   const changing = !!grant && !!target && grant.mode !== mode;
-  const pair = !!target && ((!grant && connect) || changing);
-  const save = async () => {
+  const direct = !!target?.kind;
+  const save = async (pair = false) => {
     if (busy || needsBox) return;
     if (!input) return setInvalid(true);
     if (mode === "auto" && grant?.mode !== mode && !(await ask(t("允许“{name}”无需你确认就保存到选好的目录？", { name: input.name }), t("自动保存")))) return;
     if (changing && !(await ask(t("旧密钥和未使用的结果将失效，已提交的任务记录保留。"), t("重新配对")))) return;
-    await run(grant ? "PUT" : "POST", grant, input, !grant || changing ? target : undefined, pair);
+    await run(grant ? "PUT" : "POST", grant, input, !grant || changing ? target : undefined, pair || (changing && !direct));
   };
 
   return (
     <Sheet title={grant ? t("助手授权") : t("添加授权")} sub={grant && day(grant.created)} keep quiet onClose={onClose}>
-      <form className="set-form grant-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form className="set-form grant-form grant-access" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <fieldset disabled={busy}>
           {target && <div className="grant-dest">
             {choice?.face ? <BotFace size={36} face={choice.face} /> : <Bot size={24} />}
-            <span><b>{choice?.name || grant?.name || t("默认助手")}</b><small>{target.host} / {target.instance} · {target.profile || t("默认助手")}</small></span>
+            <span><b>{choice?.name || grant?.name || t("默认助手")}</b><small>{placeOf(target)} · {target.profile || t("默认助手")}</small></span>
             {onBack && <button type="button" onClick={onBack}>{t("更改")}</button>}
           </div>}
           {grant?.target_hidden && <p className="set-note">{tError("resource_target_invalid", "这个助手不可用或连接已变更，请刷新后重新选择。")}</p>}
@@ -226,12 +225,7 @@ function GrantEditor({ grant, choice, busy, error, onClose, onBack, run }: Edito
               </div>
             </>
           )}
-          {!grant && target && <label className="grant-connect">
-            <input type="checkbox" checked={connect} onChange={(e) => setConnect(e.target.checked)} />
-            <span><strong>{t("同时在 Hostower 配对")}</strong>
-              <small>{t("不勾选时只生成密钥，需手动接入 Hermes。")}</small>
-            </span>
-          </label>}
+          {!grant && target && !direct && <p className="set-note">{t("这位助手仅在 Hostower 中可见。可以手动接入，或使用原有配对方式。")}</p>}
           {invalid && !input && <ErrorLine error={!name.trim() ? t("助手名称") : t("至少选一个目录")} />}
           <ErrorLine error={error} />
           {grant && (
@@ -245,8 +239,10 @@ function GrantEditor({ grant, choice, busy, error, onClose, onBack, run }: Edito
             </div>
           )}
         </fieldset>
-        <FormActions busy={busy || needsBox} busyLabel={busy ? (pair ? t("等待 Hostower 确认…") : t("正在保存…")) : t("保存")} label={pair ? t("授权并配对") : grant ? t("保存") : t("添加授权")} onCancel={onClose}
-          extra={onBack && !target && <button className="link" type="button" disabled={busy} onClick={onBack}>{t("选择助手")}</button>} />
+        <FormActions busy={busy || needsBox} busyLabel={busy ? (direct ? t("正在接入…") : t("正在保存…")) : t("保存")}
+          label={direct && (!grant || changing) ? t("授权并接入") : changing ? t("授权并配对") : grant ? t("保存") : t("生成密钥")} onCancel={onClose}
+          extra={!grant && target && !direct ? <button className="link" type="button" disabled={busy} onClick={() => void save(true)}>{t("在 Hostower 配对")}</button>
+            : onBack && !target && <button className="link" type="button" disabled={busy} onClick={onBack}>{t("选择助手")}</button>} />
       </form>
       {picking && <SaveFolders selected={dirs} onClose={() => setPicking(false)} onPick={(next) => {
         setPicking(false);

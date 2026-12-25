@@ -219,6 +219,9 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	ar := newAgentRes(rs)
 	ib.resources = ar
 	o.loop(ar.reconcile)
+	api.HandleFunc("GET /api/v1/settings/indexer/links", ar.links)
+	api.HandleFunc("POST /api/v1/settings/indexer/links", au.fresh(ar.addLink))
+	api.HandleFunc("DELETE /api/v1/settings/indexer/links/{id}", au.fresh(ar.removeLink))
 	api.HandleFunc("POST /api/v1/settings/indexer/grants", au.fresh(ar.editGrant))
 	api.HandleFunc("PUT /api/v1/settings/indexer/grants/{id}", au.fresh(ar.editGrant))
 	api.HandleFunc("DELETE /api/v1/settings/indexer/grants/{id}", au.fresh(ar.editGrant))

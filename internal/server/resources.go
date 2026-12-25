@@ -70,7 +70,7 @@ func indexerView(st store.State) map[string]any {
 	for _, g := range st.AgentRes.Active() {
 		stamp := grantStamp(g)
 		g.Hash, g.Revision = "", ""
-		hidden := g.Target != (store.ResourceTarget{}) && (!st.Hosts || st.Hostower.ChatToken == "" || st.Hostower.URL != g.Target.URL)
+		hidden := g.Target.Kind == "" && g.Target != (store.ResourceTarget{}) && (!st.Hosts || st.Hostower.ChatToken == "" || st.Hostower.URL != g.Target.URL)
 		if hidden {
 			g.Target = store.ResourceTarget{}
 		}

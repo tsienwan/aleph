@@ -19,7 +19,7 @@ var (
 )
 
 func validResourceTarget(t store.ResourceTarget) bool {
-	return t.URL != "" && resourceHost.MatchString(t.Host) && resourceInstance.MatchString(t.Instance) &&
+	return t.Kind == "" && t.Endpoint == "" && t.Identity == "" && t.URL != "" && resourceHost.MatchString(t.Host) && resourceInstance.MatchString(t.Instance) &&
 		(t.Profile == "" || t.Profile != "default" && resourceProfile.MatchString(t.Profile))
 }
 

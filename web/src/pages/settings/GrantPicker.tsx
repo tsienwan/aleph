@@ -1,11 +1,12 @@
 import { Bot, Check, ChevronDown, ChevronRight, Pencil, SquarePen, Plus, RefreshCw, Search, Server } from "lucide-react";
 import { useEffect, useState } from "react";
-import { get, send, useGet, type BotJob } from "../../api";
+import { get, send, useBoot, useGet, type BotJob } from "../../api";
 import { BotFace, randomFace } from "../../components/BotFace";
 import { Sheet } from "../../components/Sheet";
 import { t, tError } from "../../i18n";
 import type { Grant } from "../../resourceAccess";
-import { sameTarget, type Assistant, type Directory, type ResourceTarget } from "../../resourcePair";
+import { directPath, sameTarget, type Assistant, type Directory, type DirectDirectory, type ResourceTarget } from "../../resourcePair";
+import { AddHermesLink, DirectHermes } from "./DirectHermes";
 import { DressSheet, DutyField, Making, NameField, PersonaField } from "../agent/BotParts";
 import { ErrorLine, FormActions } from "./parts";
 
@@ -21,7 +22,14 @@ export function GrantPicker({ grants, onPick, onClose }: { grants: Grant[]; onPi
   const [query, setQuery] = useState("");
   const [rev, setRev] = useState(0);
   const [create, setCreate] = useState<Directory | null>(null);
-  const { data, error, read } = useGet<Directory>(base, rev);
+  const { boot } = useBoot();
+  const linked = !!boot?.services?.hostower_chats && !boot.no_hosts;
+  const direct = useGet<DirectDirectory>(directPath, rev);
+  const [adding, setAdding] = useState(false);
+  const [source, setSource] = useState<"direct" | "panel" | null>(null);
+  const fromPanel = linked && (source === "panel" || (!source && direct.read && !direct.data?.groups.some((g) => g.bots.length)));
+  const { data, error, read } = useGet<Directory>(fromPanel ? base : null, rev);
+  const refresh = () => { if (adding) setSource("direct"); setAdding(false); setRev((n) => n + 1); };
   const groups = new Map<string, Assistant[]>();
   const list = read && !error && data?.targets;
   const choose: Pick = (choice) => {
@@ -38,17 +46,22 @@ export function GrantPicker({ grants, onPick, onClose }: { grants: Grant[]; onPi
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id)!.push(a);
   }
+  if (adding) return <AddHermesLink base={direct.data?.base} onClose={() => setAdding(false)} onAdded={refresh} />;
   if (create) return <CreateAssistant directory={create} onPick={choose} onClose={() => { setCreate(null); setRev(rev + 1); }} />;
   return <Sheet title={t("选择助手")} keep quiet onClose={onClose}>
     <div className="grant-picker">
+      {linked && <div className="link-kind">
+        <button type="button" aria-pressed={!fromPanel} onClick={() => setSource("direct")}>{t("直连 Hermes")}</button>
+        <button type="button" aria-pressed={fromPanel} onClick={() => setSource("panel")}>Hostower</button>
+      </div>}
       <div className="grant-filter">
         <label><Search size={17} /><input type="search" placeholder={t("搜索主机、实例或助手")} aria-label={t("搜索主机、实例或助手")} value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-        <button type="button" className="icon-btn" aria-label={t("刷新")} disabled={!read && !error} onClick={() => setRev(rev + 1)}><RefreshCw size={17} /></button>
+        <button type="button" className="icon-btn" aria-label={t("刷新")} disabled={fromPanel ? !read && !error : !direct.read && !direct.error} onClick={refresh}><RefreshCw size={17} /></button>
       </div>
-      {error ? <ErrorLine error={error} /> : !read ? <p>{t("正在读取…")}</p> : !list ? <p>{t("升级 Hostower 后即可选择助手，也可以手动添加。")}</p>
-        : !groups.size ? <p>{t("没有匹配的 Hermes 助手")}</p> : null}
+      {!fromPanel && (direct.error ? <ErrorLine error={direct.error} /> : !direct.read ? <p>{t("正在读取…")}</p> : null)}
       <div className="grant-results">
-        {Array.from(groups, ([id, rows]) => <section key={id}>
+        {!fromPanel && direct.read && direct.data && <DirectHermes directory={direct.data} grants={grants} query={query} choose={choose} refresh={refresh} />}
+        {fromPanel && Array.from(groups, ([id, rows]) => <section key={id}>
           <h3><Server size={15} />{place(rows[0])}</h3>
           {rows.map((a) => {
             const target = targetOf(data!.url, a);
@@ -56,14 +69,17 @@ export function GrantPicker({ grants, onPick, onClose }: { grants: Grant[]; onPi
             const name = a.name || t("默认助手");
             return <button type="button" key={identity(a)} disabled={!a.online || exists} onClick={() => choose({ name, target, face: a.face })}>
               {a.face ? <BotFace face={a.face} size={34} /> : <Bot size={27} />}
-              <span><b>{name}</b><small>{a.profile || t("默认助手")}</small></span>
+              <span><b>{name}</b>{a.profile && <small>{a.profile}</small>}</span>
               {exists ? <small><Check size={14} />{t("已授权")}</small> : a.online ? <ChevronRight size={17} /> : <small>{t("离线")}</small>}
             </button>;
           })}
         </section>)}
       </div>
+      {fromPanel && (error ? <ErrorLine error={error} /> : !read ? <p>{t("正在读取…")}</p> : !list ? <p>{t("升级 Hostower 后即可选择助手，也可以手动添加。")}</p> : null)}
+      {(fromPanel ? read && !!list : direct.read) && <p className="grant-empty">{t("没有匹配的 Hermes 助手")}</p>}
       <div className="grant-options">
-        {list && list.some((a) => !a.profile && a.online) && <button type="button" onClick={() => setCreate(data)}><Plus size={18} />{t("新建智能体")}</button>}
+        <button type="button" onClick={() => setAdding(true)}><Server size={18} />{t("连接 Hermes")}</button>
+        {fromPanel && list && list.some((a) => !a.profile && a.online) && <button type="button" onClick={() => setCreate(data)}><Plus size={18} />{t("新建智能体")}</button>}
         <button type="button" onClick={() => onPick({ name: "" })}><SquarePen size={17} />{t("手动添加")}</button>
       </div>
     </div>

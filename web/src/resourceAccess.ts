@@ -40,8 +40,9 @@ export interface ResourceRequest {
 
 export const reviewPath = "/downloads?review=1";
 export const reviewChanged = "aleph:resource-requests";
-export const maxDirs = 10;
-export const maxSaves = 10;
+export const maxDirs = 20;
+export const maxSaves = 20;
+export const defaultSaves = 10;
 
 // 只有手动下载和编辑权限时才用媒体库作候选。审批时只从本次授权中选择。
 export function folderGroups(libraries: Partial<Record<"video" | "comic" | "novel", string[]>>, extra: string[]) {
@@ -72,7 +73,7 @@ export function grantInput(value: GrantInput): GrantInput | null {
   const { mode, limit } = value;
   const name = value.name.trim();
   if (!name || Array.from(name).length > 40) return null;
-  if (mode === "search") return { name, mode, dirs: [], limit: maxSaves };
+  if (mode === "search") return { name, mode, dirs: [], limit: defaultSaves };
   if (mode !== "confirm" && mode !== "auto") return null;
   const dirs = [...new Set(value.dirs)];
   if (!dirs.length || dirs.length > maxDirs || !Number.isInteger(limit) || limit < 1 || limit > maxSaves) return null;

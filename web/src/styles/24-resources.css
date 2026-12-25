@@ -282,12 +282,12 @@
 @media (min-width: 900px) {
   /* 切换模式时表单会展开。固定顶部，让权限选项留在原位。 */
   .pop-sheet:has(> .sheet-body > .grant-form) {
-    margin-top: 8dvh;
+    margin-top: clamp(28px, 12dvh, 120px);
     translate: none;
   }
 
   .pop-sheet > .sheet-body:has(> .grant-form) {
-    max-height: min(84dvh, var(--room, 100dvh));
+    max-height: min(82dvh, var(--room, 100dvh));
   }
 }
 
@@ -363,7 +363,7 @@
 .grant-group .row-text span { overflow-wrap: anywhere; }
 
 /* 授权和保存共用路径排版。主行显示目录名，次行保留上级路径，避免同名目录混淆。 */
-.folder-choice, .folder-browse, .grant-folders, .review-change, .grant-connect {
+.folder-choice, .folder-browse, .grant-folders, .review-change {
   display: flex;
   align-items: center;
   width: 100%;
@@ -377,18 +377,18 @@
   font-size: 14px;
   color: var(--text);
 }
-.folder-path, .grant-folders span, .grant-connect span {
+.folder-path, .grant-folders span {
   flex: 1;
   display: grid;
   min-width: 0;
   overflow-wrap: anywhere;
   gap: 2px;
 }
-.folder-path strong, .grant-folders strong, .grant-connect strong {
+.folder-path strong, .grant-folders strong {
   font-size: 15px;
   font-weight: 600;
 }
-.folder-path small, .grant-folders small, .grant-connect small, .folder-actions > span, .folder-explain {
+.folder-path small, .grant-folders small, .folder-actions > span, .folder-explain {
   color: var(--dim);
   font-size: 13px;
   line-height: 1.5;
@@ -431,28 +431,6 @@
 .grant-folders, .review-change, .folder-choices .folder-browse {
   background: var(--chip);
   border-radius: 14px;
-}
-.grant-connect { padding: 2px; }
-.grant-connect input {
-  appearance: none;
-  width: 21px;
-  height: 21px;
-  border-radius: 7px;
-  border: 1.5px solid var(--line-2);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  margin: 0;
-  flex: none;
-}
-.grant-connect input:checked { background: var(--acc); color: var(--on-acc); }
-.grant-connect input:checked::after {
-  content: "";
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  width: 5px;
-  height: 10px;
-  transform: translateY(-1px) rotate(45deg);
 }
 .grant-folders { margin-top: 8px; }
 .grant-folders svg, .review-change svg, .folder-rules svg { flex: none; color: var(--dim); }
@@ -523,4 +501,48 @@
 @media (hover: hover) {
   .destination-list button:not(:disabled):hover, .grant-folders:hover, .review-change:not(:disabled):hover { background: var(--card-press); }
   .folder-choices .folder-choice:not(:disabled):hover strong { color: var(--acc-text); }
+}
+
+/* 直连按实例分组，长地址与助手名称可以独立换行。 */
+.grant-results:has(section) ~ .grant-empty { display: none; }
+.grant-source, .link-kind { display: flex; align-items: center; gap: 8px; }
+.grant-source { min-height: 34px; justify-content: space-between; }
+.grant-source h3 { margin-bottom: 0; min-width: 0; }
+.grant-source h3 span { min-width: 0; overflow-wrap: anywhere; }
+.grant-source button { width: 38px; min-height: 38px; padding: 0; flex: none; justify-content: center; }
+.grant-source button > svg:first-child:not(.bot-face) { margin: 0; }
+.grant-direct p { font-size: 13px; color: var(--dim); line-height: 1.6; margin: 0 4px; }
+.grant-direct > button > svg:first-child { color: var(--acc-text); }
+.grant-results button > small { max-width: 38%; }
+.grant-direct > button:not(:disabled) { background: var(--chip); }
+.grant-direct > button:not(:disabled):is(:hover,:focus-visible) { background: var(--acc-soft); }
+.grant-direct { gap: 5px; }
+.grant-options > button:only-child, .grant-options > button:nth-child(3):last-child { grid-column: 1 / -1; }
+.link-kind { padding: 4px; border-radius: 16px; background: var(--chip); gap: 4px; }
+.link-kind button {
+  flex: 1; text-align: center; min-width: 0; padding: 9px; min-height: 40px; border-radius: 12px;
+  font-size: 14px; line-height: 1.4; color: var(--dim); cursor: pointer; overflow-wrap: anywhere;
+}
+.link-kind button[aria-pressed="true"] { color: var(--text); background: var(--pop); font-weight: 600; box-shadow: 0 1px 4px #0001; }
+.grant-access .grant-dest { gap: 12px; padding: 12px 14px; }
+.grant-access .grant-dest small { margin-top: 3px; }
+.grant-access .grant-dest > button { flex: none; max-width: 30%; }
+.grant-access .grant-mode { min-height: 66px; padding: 11px 12px; gap: 14px; }
+.grant-access .grant-mode small { margin-top: 3px; }
+.grant-access :is(.set-note, .grant-mode small), .grant-create .set-note { line-height: 1.55; overflow-wrap: anywhere; }
+.grant-access .set-actions { margin-top: 2px; }
+.grant-access .grant-limit { min-height: 36px; gap: 12px; }
+.grant-access .grant-limit select { text-align: center; font-variant-numeric: tabular-nums; }
+@media (min-width: 780px) {
+  .pop-sheet:has(> .sheet-body > .grant-picker) { width: min(94vw, 520px); }
+  .grant-access fieldset { gap: 18px; }
+}
+
+.grant-access .set-actions .btn { min-height: 42px; height: auto; white-space: normal; line-height: 1.4; padding-block: 9px; }
+.grant-access .set-actions { padding-top: 12px; border-top: 1px solid var(--line); }
+.grant-access .grant-dest > svg { color: var(--acc-text); }
+.grant-access .grant-mode[aria-checked=true] > svg { color: var(--acc-text); }
+@media (max-width: 899px) {
+  .sheet:has(> .sheet-body > .grant-access),
+  .sheet-body:has(> .grant-access) { max-height: min(92dvh, var(--room, 100dvh)); }
 }

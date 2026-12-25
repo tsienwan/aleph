@@ -171,6 +171,20 @@ var migrations = []func(raw map[string]any){
 			delete(g, "preferred")
 		}
 	},
+	// 28 → 29：旧授权保留手动或面板身份，绝不按名称自动变成直连授权。
+	func(raw map[string]any) {
+		delete(raw, "resource_links")
+		delete(raw, "link_pending")
+		a, _ := raw["agent_res"].(map[string]any)
+		grants, _ := a["grants"].([]any)
+		for _, item := range grants {
+			g, _ := item.(map[string]any)
+			t, _ := g["target"].(map[string]any)
+			delete(t, "kind")
+			delete(t, "endpoint")
+			delete(t, "identity")
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -439,29 +453,31 @@ type PushSub struct {
 
 // State 是全部设置。Progress 按最近看的排在前面，Favorites 按收藏的先后、新的在前。
 type State struct {
-	Version   int             `json:"version"`
-	Lumibox   Lumibox         `json:"lumibox"`
-	Hostower  Hostower        `json:"hostower"`
-	Hosts     bool            `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
-	Hermes    Hermes          `json:"hermes"`
-	Providers map[string]bool `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
-	OpenClaw  AgentConn       `json:"openclaw"`         // 到 OpenClaw 网关的连接，Key 是网关令牌
-	Codex     AgentConn       `json:"codex"`            // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
-	Sunny     Sunny           `json:"sunny"`            // 小葵聊天用的模型
-	Recall    Recall          `json:"recall"`           // 让 Agent 查小葵的记忆
-	Auth      Auth            `json:"auth"`
-	Progress  []Progress      `json:"progress"`
-	Favorites []Favorite      `json:"favorites"`
-	Meta      MetaConf        `json:"meta"`
-	Bookmarks []Bookmark      `json:"bookmarks"` // 新加的在前
-	Push      Push            `json:"push"`
-	Indexer   Indexer         `json:"indexer"`   // 找外部资源用的索引
-	AgentRes  AgentRes        `json:"agent_res"` // 让 Agent 找资源、存进网盘
-	Weather   Weather         `json:"weather"`   // 小葵看哪里的天气
-	Update    Upgrade         `json:"update"`
-	Tweaks    []Tweak         `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
-	Alerts    Alerts          `json:"alerts"` // 主机告警
-	Backup    CloudBackup     `json:"backup"` // 自动备份到 Lumibox
+	Version       int             `json:"version"`
+	Lumibox       Lumibox         `json:"lumibox"`
+	Hostower      Hostower        `json:"hostower"`
+	Hosts         bool            `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
+	Hermes        Hermes          `json:"hermes"`
+	ResourceLinks []ResourceLink  `json:"resource_links,omitempty"`
+	LinkPending   []LinkOperation `json:"link_pending,omitempty"`
+	Providers     map[string]bool `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
+	OpenClaw      AgentConn       `json:"openclaw"`         // 到 OpenClaw 网关的连接，Key 是网关令牌
+	Codex         AgentConn       `json:"codex"`            // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
+	Sunny         Sunny           `json:"sunny"`            // 小葵聊天用的模型
+	Recall        Recall          `json:"recall"`           // 让 Agent 查小葵的记忆
+	Auth          Auth            `json:"auth"`
+	Progress      []Progress      `json:"progress"`
+	Favorites     []Favorite      `json:"favorites"`
+	Meta          MetaConf        `json:"meta"`
+	Bookmarks     []Bookmark      `json:"bookmarks"` // 新加的在前
+	Push          Push            `json:"push"`
+	Indexer       Indexer         `json:"indexer"`   // 找外部资源用的索引
+	AgentRes      AgentRes        `json:"agent_res"` // 让 Agent 找资源、存进网盘
+	Weather       Weather         `json:"weather"`   // 小葵看哪里的天气
+	Update        Upgrade         `json:"update"`
+	Tweaks        []Tweak         `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
+	Alerts        Alerts          `json:"alerts"` // 主机告警
+	Backup        CloudBackup     `json:"backup"` // 自动备份到 Lumibox
 }
 
 // fresh 是新装的设置：推送默认每类事都推，主机告警都开着（和迁移里给旧设置补的一样）。
@@ -475,8 +491,12 @@ func fresh() State {
 
 // secrets 是设置里落盘时要加密的那几项。
 func (s *State) secrets() []*string {
-	return []*string{&s.Lumibox.Token, &s.Auth.TOTPSecret, &s.Hostower.MetricsToken, &s.Hostower.ChatToken, &s.Hermes.Key, &s.OpenClaw.Key,
+	all := []*string{&s.Lumibox.Token, &s.Auth.TOTPSecret, &s.Hostower.MetricsToken, &s.Hostower.ChatToken, &s.Hermes.Key, &s.OpenClaw.Key,
 		&s.Meta.TMDBKey, &s.Push.Key, &s.Codex.Key, &s.Sunny.Key, &s.Sunny.Eye.Key, &s.Indexer.Key, &s.Backup.Password}
+	for i := range s.ResourceLinks {
+		all = append(all, &s.ResourceLinks[i].Key)
+	}
+	return all
 }
 
 // upgrade 读一份带版本号的 JSON：旧格式按 steps 一步步改成当前格式，再解到 into 里。what 是它叫什么，写在出错的说明里。
@@ -607,6 +627,8 @@ func clone(s State) State {
 	s.Push.Events = slices.Clone(s.Push.Events)
 	s.Push.Subs = slices.Clone(s.Push.Subs)
 	s.Providers = maps.Clone(s.Providers)
+	s.ResourceLinks = slices.Clone(s.ResourceLinks)
+	s.LinkPending = slices.Clone(s.LinkPending)
 	s.AgentRes = s.AgentRes.clone()
 	s.Lumibox.Scopes = slices.Clone(s.Lumibox.Scopes)
 	s.Lumibox.Libraries = Libraries{slices.Clone(s.Lumibox.Libraries.Video), slices.Clone(s.Lumibox.Libraries.Comic), slices.Clone(s.Lumibox.Libraries.Novel)}
@@ -648,6 +670,12 @@ func (s *Store) Update(fn func(*State)) error {
 	defer s.mu.Unlock()
 	next := clone(s.s)
 	fn(&next)
+	// 撤销、断开资源搜索、换网盘等路径都要记下待清理的工具，不能留下无法再配对的助手。
+	for _, old := range s.s.AgentRes.Grants {
+		if old.Target.Kind != "" && !slices.ContainsFunc(next.AgentRes.Grants, func(x ResourceGrant) bool { return x.ID == old.ID }) {
+			next.LinkPending = append(next.LinkPending, LinkOperation{Target: old.Target, Transaction: NewID() + NewID(), Action: "disconnect", Grant: old.ID, Mode: old.Mode, Hash: old.Hash})
+		}
+	}
 	next.AgentRes.trimPreferred()
 	next.Version = formatVersion
 	if err := s.save(next); err != nil {
@@ -870,6 +898,7 @@ func (s *Store) AgentRes() AgentRes {
 
 // save 把设置写到盘上（见 writeAtomic），断电也不会留下半个文件。
 func (s *Store) save(st State) error {
+	st.ResourceLinks = slices.Clone(st.ResourceLinks)
 	for _, f := range st.secrets() {
 		*f = s.seal(*f)
 	}

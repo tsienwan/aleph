@@ -5,13 +5,36 @@ import (
 	"slices"
 )
 
-// ResourceTarget 只记配对时的身份，别名、在线状态和名字由 Hostower 现查。
+// ResourceLink 是另行连接的 Hermes 网关或控制台。和对话接口不共用凭据。
+type ResourceLink struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	URL      string `json:"url"`
+	Key      string `json:"key"`
+	Endpoint string `json:"endpoint"`
+}
+
+// ResourceTarget 只记配对时的身份。直连时 Host 是本地连接编号，Instance 是网关或控制台的实例标识。
 // Profile 为空表示这个实例的默认助手。整个结构为空表示手动授权。
 type ResourceTarget struct {
+	Kind     string `json:"kind,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Identity string `json:"identity,omitempty"`
 	URL      string `json:"url"`
 	Host     string `json:"host"`
 	Instance string `json:"instance"`
 	Profile  string `json:"profile"`
+}
+
+// LinkOperation 只保存待完成的直连操作及授权摘要，不记录明文密钥或目录。
+// 与授权一起原子更新，断电后可以按原实例、助手和事务恢复。
+type LinkOperation struct {
+	Target      ResourceTarget `json:"target"`
+	Transaction string         `json:"transaction"`
+	Action      string         `json:"action"`
+	Grant       string         `json:"grant"`
+	Mode        string         `json:"mode"`
+	Hash        string         `json:"hash"`
 }
 
 // ResourceGrant 的 ID 跟随任务，Revision 跟随本次权限。换钥、改权限后旧候选立即失效。

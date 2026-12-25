@@ -18,10 +18,11 @@ import (
 // 不在 /api/ 下，因为来的不是浏览器：只认请求头里单独的密钥，不认 Cookie；带 Origin 的（网页发来的）一律不理。
 // 默认都关着；各用各的密钥，互不通用。密钥只在打开那一次给你看，落盘的只有它的摘要。
 type mcp struct {
-	name  string        // 报给 Agent 的名字
-	hash  func() string // 现在认的密钥的 SHA-256；空着就是关着
-	grant func(string) (store.ResourceGrant, bool)
-	tools []mcpTool
+	name   string        // 报给 Agent 的名字
+	hash   func() string // 现在认的密钥的 SHA-256；空着就是关着
+	grant  func(string) (store.ResourceGrant, bool)
+	staged func(string) *linkProbe
+	tools  []mcpTool
 }
 
 // mcpTool 是一个工具。spec 里是说明、参数和标注，写短：每次对话都带着它。
@@ -56,11 +57,28 @@ func hashAgentKey(key string) string {
 func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	got := hashAgentKey(key)
+	var preview *linkProbe
 	var g store.ResourceGrant
 	if m.grant != nil {
 		g, _ = m.grant(got)
+		if g.ID == "" && m.staged != nil {
+			preview = m.staged(got)
+			if preview != nil {
+				g = preview.grant
+			} else {
+				// 首次查询与探测记录移除之间可能刚好完成提交。
+				g, _ = m.grant(got)
+			}
+		}
 	}
 	still := func() bool {
+		if preview != nil {
+			if m.staged(got) == preview {
+				return true
+			}
+			now, valid := m.grant(got)
+			return valid && now.ID == g.ID
+		}
 		if m.grant != nil {
 			now, valid := m.grant(got)
 			return valid && now.ID == g.ID && now.Revision == g.Revision
@@ -114,6 +132,9 @@ func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		reply("result", map[string]any{})
 	case "tools/list":
+		if preview != nil {
+			preview.listed.Store(true)
+		}
 		list := []any{}
 		for _, t := range m.tools {
 			if !available(t) {
@@ -134,6 +155,10 @@ func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply("result", result)
 	case "tools/call":
+		if preview != nil {
+			refuse()
+			return
+		}
 		for _, t := range m.tools {
 			if !available(t) || t.name != in.Params.Name {
 				continue

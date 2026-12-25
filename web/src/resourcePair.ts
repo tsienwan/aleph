@@ -1,11 +1,22 @@
 import type { GrantMode } from "./resourceAccess";
 
-export interface ResourceTarget { url: string; host: string; instance: string; profile: string }
+export interface ResourceTarget {
+  url: string; host: string; instance: string; profile: string;
+  kind?: "plugin" | "dashboard"; endpoint?: string; identity?: string;
+}
+export interface DirectGroup {
+  id: string; kind: "plugin" | "dashboard"; url: string; problem?: "endpoint" | "unavailable";
+  bots: { target: ResourceTarget; name: string; online: boolean; conflict?: boolean }[];
+}
+export interface DirectDirectory { groups: DirectGroup[]; base: string }
+export const directPath = "/settings/indexer/links";
+export const placeOf = (a: ResourceTarget) => a.kind ? a.url.replace(/^https?:\/\//, "") : a.host + " / " + a.instance;
 export interface Assistant extends Omit<ResourceTarget, "url"> { alias?: string; name: string; face?: string; online: boolean }
 export interface Directory { url: string; targets: Assistant[] | null }
 
 export function sameTarget(a: ResourceTarget | undefined, b: ResourceTarget) {
-  return a?.url === b.url && a.host === b.host && a.instance === b.instance && (a.profile || "") === b.profile;
+  return a?.url === b.url && a.kind === b.kind && a.endpoint === b.endpoint && a.identity === b.identity &&
+    a.host === b.host && a.instance === b.instance && (a.profile || "") === b.profile;
 }
 
 export function pairOrigin(address: string) {
