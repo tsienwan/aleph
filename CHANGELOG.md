@@ -2,6 +2,16 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.16.0
+
+**Before upgrading from v0.15.0, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set.** Aleph upgrades `config.json` from format 27 to 28. Existing keys, permissions and folders are preserved. To roll back to v0.15.0, restore the complete pre-upgrade backup and original key.
+
+- Select library folders or browse for other folders when granting access. Each assistant can have a preferred folder for movies, series, anime, comics and novels. Suggestions stay within the folders you allowed.
+- Review each save request in Aleph. The folder menu shows the recommendation first. Changing the folder refreshes the name preview and duplicate warning before you confirm. With several folders and no clear choice, the request waits for a selection. Automatic saving still requires an explicit destination when several folders are available.
+- Choose a different folder for a direct download from search, including a folder outside your libraries. Manual choices take priority.
+- Adding access now generates a key in Aleph by default. Select **Also pair in Hostower** to open the pairing window. Connecting Hermes this way still requires the Hostower owner’s approval.
+- An outdated editor can no longer overwrite changes made on another device when using the updated interface. Improved folder and download notification layouts on narrow screens.
+
 ## v0.15.0
 
 **Before upgrading from v0.14.0, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set.** Aleph upgrades `config.json` from format 26 to 27 on first open and keeps existing connections and grants. Version 0.14.0 cannot read format 27. To roll back, restore the full pre-upgrade backup and the original key. Changes made after that backup will be missing.

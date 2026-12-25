@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.15.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.16.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -59,13 +59,15 @@ Right-click a file or folder, or press and hold on a touchscreen. The same menu 
 
 **Assistant access**
 
-With a chat token from Hostower v0.46.0 or later, choose **Add access** to select a Hermes assistant by host and instance, or use **New bot**. Assistants with the same name have separate grants. Allow pop-ups and choose **Authorize and pair**. Aleph issues the key only after the Hostower owner checks the Aleph address, assistant and permissions in the new window and confirms. The owner must then approve the connection request.
+With a chat token from Hostower v0.46.0 or later, choose **Add access** to select a Hermes assistant by host and instance, or use **New bot**. Assistants with the same name have separate grants. By default Aleph generates a key for manual setup in Hermes. To set up the assistant at the same time, select **Also pair in Hostower**, allow pop-ups and choose **Authorize and pair**. Aleph issues the key only after the Hostower owner checks the Aleph address, assistant and permissions in the new window and confirms. The owner must then approve the connection request.
 
 <p align="center"><img src="docs/images/en/assistants.png" alt="Choose a Hermes assistant" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Create an assistant on a specific instance" width="310" /></p>
 
 Use **Pair again** to replace a key. Changing the access mode also requires pairing again. Manual setup works with Hostower v0.43.0 or later and directly in Hermes. In Settings, **Disconnect** has a dedicated button and asks for confirmation.
 
 Under **Download search**, give each assistant its own key. New keys default to search only, even without Lumibox. To allow downloads, choose **Ask each time** or **Automatic saving**, then set folders and an hourly limit. You can rotate or revoke each key separately. Existing v0.13.0 keys keep direct access until you change it. Open **Downloads → Save requests** to approve or reject a request. If Aleph flags a similar download in the same folder, even from another assistant, you must approve it. If the outcome is unclear, check Downloads before trying again.
+
+Set a preferred folder for movies, series, anime, comics and novels. When reviewing a request, open the folder menu to see all allowed folders, with the recommendation first. Each resource can go to a different folder. If several folders are available and none is suggested or selected, pick one before confirming.
 
 ![Reviewing a similar download](docs/images/en/requests.png)
 
@@ -127,7 +129,7 @@ Back up the whole data volume. It holds your settings, progress, chats and Sunny
 
 Aleph checks GitHub for a new version every 6 hours. Install it from **Settings → Updates**, or turn on automatic updates there. Aleph verifies each release signature and tries the previous program if the new one fails to start. If Hostower installed Aleph, update it in Hostower instead.
 
-**Before upgrading from v0.14.0**, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set. When v0.15.0 first opens your settings, it upgrades the format from 26 to 27. Version 0.14.0 cannot read format 27. To roll back, restore the full pre-upgrade backup and original key.
+**Before upgrading from v0.15.0**, stop Aleph, back up the entire data directory and keep the original `ALEPH_KEY` if set. When v0.16.0 first opens your settings, it upgrades the format from 27 to 28. Version 0.15.0 cannot read format 28. To roll back, restore the full pre-upgrade backup and original key.
 
 ## Security
 
