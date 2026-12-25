@@ -4,10 +4,21 @@
   animation: sheet-up 0.24s var(--ease);
 }
 
-/* 电脑上弹窗的顶边固定：里面多出几行时往下长，不往上顶。确认框没有会变的内容，照旧居中 */
 @media (min-width: 900px) {
+  /* 下半部常有海报或操作按钮。按离最大高度 80dvh 的余量稍微上提，长窗和确认框保持居中。 */
   .pop-sheet:not(.ask-sheet) {
-    margin-top: 10vh;
+    translate: 0 clamp(max(-3dvh, -32px), (100% - 80dvh) * 0.15, 0px);
+  }
+
+  /* 查找书中内容、搜索城市和加载资料库时，结果向下展开，输入框和标题不跟着移。 */
+  .pop-sheet:has(> .sheet-body > :is(form[role="search"], .sky-found, .library)) {
+    margin-top: 18dvh;
+    translate: none;
+  }
+
+  /* 最多展开到屏高的九成，下方留出一成。 */
+  .pop-sheet > .sheet-body:has(> :is(form[role="search"], .sky-found, .library)) {
+    max-height: min(72dvh, var(--room, 100dvh));
   }
 }
 

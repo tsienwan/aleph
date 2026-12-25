@@ -670,7 +670,6 @@ const dict: Record<string, string> = {
   "保存": "Speichern",
   "已收藏": "Favorisiert",
   "换封面和简介": "Cover und Beschreibung ändern",
-  "简介 · 来自 {source}": "Beschreibung · von {source}",
   "error.too_many_favorites": "Du kannst bis zu 1000 Favoriten haben. Entferne zuerst einige.",
   "error.tmdb_key_required": "Noch kein TMDB-API-Schlüssel. Trage in den Einstellungen einen ein, um TMDB zu durchsuchen.",
   "error.meta_failed": "Online-Suche fehlgeschlagen.",
@@ -1694,6 +1693,9 @@ const dict: Record<string, string> = {
   "error.rename_both": "Das Umbenennen wurde nicht fertig: Alter und neuer Name sind jetzt beide da, und in beiden können Dateien liegen. Sieh auf der Dateiseite nach und behalte einen.",
   "error.rename_gone": "Nicht mehr da: weder unter dem alten noch unter dem neuen Namen. Vielleicht wurde es woanders umbenannt oder gelöscht.",
   "error.rename_unread": "Lumibox lässt sich nicht lesen, daher ist unklar, ob das Umbenennen geklappt hat.",
+  "error.rename_changed": "Die Lumibox-Verbindung hat sich geändert. Prüfe die aktuelle Verbindung und den Dateinamen.",
+  "error.download_stale": "Die Lumibox-Verbindung hat sich geändert. Prüfe den Download-Ordner erneut.",
+  "error.download_changed": "Die Download-Anfrage wurde gesendet, aber die Lumibox-Verbindung hat sich geändert. Prüfe vor einem erneuten Versuch die Downloads der vorherigen Verbindung.",
   "error.bad_work_title": "Gib einen Namen ein, höchstens etwa 90 Buchstaben.",
   "error.bad_year": "Gib das Jahr vierstellig ein oder lass es leer.",
   "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} ist gedrosselt oder das Kontingent ist aufgebraucht. Geantwortet hat das Ersatzmodell {model}.",
@@ -1834,6 +1836,15 @@ const dict: Record<string, string> = {
   "只有{lang}的": "Nur auf {lang}",
   "这一集讲什么": "Worum es in der Folge geht",
   "版本": "Versionen",
+  "饰演 {role}": "Spielt {role}",
+  "在你的库里": "In deiner Mediathek",
+  "介绍": "Über",
+  "没联网，介绍看不了。": "Du bist offline, daher lässt sich das nicht laden.",
+  "现在取不到，过会儿再点开看看。": "Gerade nicht abrufbar. Öffne es später noch einmal.",
+  "没查到介绍。": "Keine Beschreibung gefunden.",
+  "删除并清理": "Entfernen und bereinigen",
+  "会从列表里删除这条任务，再尝试清理下载工具里的任务和临时文件。已经存好的不动。": "Der Auftrag wird aus der Liste entfernt. Aleph versucht erneut, ihn im Downloadprogramm zu löschen und temporäre Dateien zu entfernen. Gespeicherte Dateien bleiben erhalten.",
+  "手动下载时，只有规则和资料库都没找到候选作品，Aleph 才会把资源名（最多 300 字）发给看片、看书用的模型，没另设时用聊天模型。同名同类型每小时最多问一次，计入聊天的每日用量。Agent 下载时不会发送。": "Nur wenn Regeln und Datenbanken bei einem manuellen Download keine Treffer liefern, sendet Aleph den Ressourcennamen (bis zu 300 Zeichen) an das Modell fürs Ansehen und Lesen, ersatzweise ans Chatmodell. Pro Name und Typ gibt es höchstens eine Anfrage je Stunde. Sie zählt zum Tageslimit des Chats. Bei Agent-Downloads wird nichts gesendet.",
 };
 
 export default dict;

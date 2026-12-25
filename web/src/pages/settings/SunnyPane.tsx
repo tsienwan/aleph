@@ -9,7 +9,7 @@ import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { SunnyEye } from "./SunnyEye";
 import { SunnySky } from "./SunnySky";
-import { Danger, ErrorLine, Fact, FormActions, Label, Prices, RadioCards, ServiceHead, Status, Switch, Tile } from "./parts";
+import { Danger, ErrorLine, Fact, FormActions, Label, Prices, RadioCards, ResourceNameNote, ServiceHead, Status, Switch, Tile } from "./parts";
 import { bailianURL, otherTip, priced, regions, vendors } from "./vendors";
 import type { Region, Vendor } from "./vendors";
 
@@ -158,6 +158,7 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
               </>
             }
           />
+          <ResourceNameNote />
           <div className="set-group set-gap">
             <Row p="react" title={t("主动找话说")} hint={t("看剧时放到没台词的空档、看书看到一半，或者很久没说话时，偶尔自己说一句；最多花掉每天上限的两成")} disabled={!show} />
             <Row p="context" title={t("一起看正在看的内容")} hint={t("聊天时把刚放过的字幕、刚读过的正文发给这个模型。后面的情节不会发")} disabled={!show} />
@@ -234,6 +235,7 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
               <Prices input={f.lin} output={f.lout} onInput={(v) => setF({ ...f, lin: v })} onOutput={(v) => setF({ ...f, lout: v })} />
             </div>
           )}
+          <ResourceNameNote form />
           <ErrorLine error={error} />
           <FormActions
             busy={busy}

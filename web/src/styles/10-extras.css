@@ -531,7 +531,7 @@
 
 .pick .meta-list {
   flex: none;
-  height: 272px;
+  height: clamp(134px, 21dvh, 220px);
   margin-bottom: 0;
   padding-bottom: 8px;
 }
@@ -699,6 +699,186 @@ div.rename-note > p {
   line-height: 24px;
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+
+/* ---------- 点开一个人 ----------
+   给介绍留位置，避免弹窗在资料到达时跳动。角色介绍已经有了，按内容撑开。 */
+.pop-sheet .sheet-body:has(> .person-sheet:not(.person-character)) {
+  min-height: min(64dvh, 288px);
+}
+
+.pop-sheet .sheet-body:has(> .person-sheet .person-works) {
+  min-height: min(72dvh, 474px);
+}
+
+.person-sheet,
+.person-sheet > section {
+  display: flex;
+  flex-direction: column;
+}
+
+.person-sheet {
+  container-type: inline-size;
+  gap: 20px;
+}
+
+.person-sheet > section {
+  gap: 10px;
+}
+
+.person-sheet h4 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.person-sheet h4 small {
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* 头像、姓名和基本资料放在同一行，读长介绍时仍能看见名字和关闭按钮。 */
+.dispatch-head .head-icon:has(> .person-photo),
+.dispatch-head .head-icon > .person-photo {
+  width: 76px;
+  height: 88px;
+  margin: 0;
+  border-radius: 16px;
+}
+
+.dispatch-head:has(.person-photo) .head-text > span {
+  display: block;
+  margin-top: 4px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
+
+.person-sheet .ep-story {
+  line-height: 1.7;
+}
+
+/* 列宽只看弹窗，不随作品数量或长介绍的滚动条变化。 */
+.pop-sheet:has(> .sheet-body > .person-sheet) {
+  container-type: inline-size;
+}
+
+.pop-sheet .sheet-body:has(> .person-sheet) {
+  padding-inline: 0;
+  overflow-x: hidden;
+}
+
+.pop-sheet .sheet-body:has(> .person-sheet) > * {
+  width: min(100%, 100cqi - 2 * var(--sheet-pad));
+  margin-inline: auto;
+}
+
+.pop-sheet .sheet-body:has(> .person-sheet) > .dispatch-head::before {
+  inset-inline: 0;
+}
+
+/* 两端和正文对齐。扣掉列间距，留三张完整海报和下一张的三分之一。 */
+.person-works {
+  --cols: 3;
+  --gutter: 12px;
+  display: flex;
+  gap: var(--gutter);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  user-select: none;
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 0px)), transparent);
+}
+
+/* 只在还有作品的那一端淡出，完整海报不蒙遮罩。 */
+.person-works:has(> li:first-child:not([data-visible])) {
+  --fade-left: 12px;
+}
+
+.person-works:has(> li:last-child:not([data-visible])) {
+  --fade-right: 12px;
+}
+
+.person-works::-webkit-scrollbar {
+  display: none;
+}
+
+.person-works[data-dragging] {
+  scroll-snap-type: none;
+}
+
+.person-works[data-dragging],
+.person-works[data-dragging] a {
+  cursor: grabbing;
+}
+
+.person-works li {
+  flex: none;
+  width: calc((100% - var(--cols) * var(--gutter)) / (var(--cols) + 1 / 3));
+  scroll-snap-align: start;
+}
+
+.person-works a:focus-visible {
+  outline-offset: -2px;
+}
+
+@container (max-width: 254px) {
+  .person-works {
+    --cols: 2;
+  }
+}
+
+.person-works a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  color: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.person-works a > span {
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+}
+
+.person-works li[data-visible] a > span {
+  opacity: 1;
+}
+
+/* 占位图下面已有片名，只在图中保留类型图标。 */
+.person-works .cover-fallback {
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.person-works .cover-fallback svg {
+  width: 28px;
+  height: 28px;
+}
+
+.person-works .cover-fallback span {
+  display: none;
+}
+
+.person-wait {
+  display: grid;
+  gap: 12px;
+  padding: 5px 0;
 }
 
 /* 侧栏“媒体”下的三项：比上一级缩进一点，图标小一号 */

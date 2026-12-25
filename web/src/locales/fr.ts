@@ -670,7 +670,6 @@ const dict: Record<string, string> = {
   "保存": "Enregistrer",
   "已收藏": "Ajouté aux favoris",
   "换封面和简介": "Changer la jaquette et le résumé",
-  "简介 · 来自 {source}": "Résumé · source : {source}",
   "error.too_many_favorites": "Vous pouvez avoir 1000 favoris au maximum. Retirez-en quelques-uns d'abord.",
   "error.tmdb_key_required": "Aucune clé d'API TMDB pour l'instant. Ajoutez-en une dans les réglages pour rechercher sur TMDB.",
   "error.meta_failed": "Impossible de rechercher cela en ligne.",
@@ -1694,6 +1693,9 @@ const dict: Record<string, string> = {
   "error.rename_both": "Le renommage ne s'est pas terminé : l'ancien et le nouveau nom existent tous les deux, et chacun peut contenir des fichiers. Vérifiez dans la page Fichiers et gardez-en un.",
   "error.rename_gone": "Introuvable : ni l'ancien ni le nouveau nom n'existe. Il a peut-être été renommé ou supprimé ailleurs.",
   "error.rename_unread": "Impossible de lire Lumibox : on ne sait pas si le renommage a réussi.",
+  "error.rename_changed": "La connexion à Lumibox a changé. Vérifiez la connexion actuelle et le nom du fichier.",
+  "error.download_stale": "La connexion à Lumibox a changé. Vérifiez à nouveau le dossier de téléchargement.",
+  "error.download_changed": "La demande a été envoyée, mais la connexion à Lumibox a changé. Consultez les téléchargements sur la connexion précédente avant de réessayer.",
   "error.bad_work_title": "Saisissez un nom, 90 lettres environ au maximum.",
   "error.bad_year": "Saisissez une année à quatre chiffres, ou laissez vide.",
   "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} a atteint une limite ou n’a plus de quota. Le modèle de secours {model} a répondu.",
@@ -1834,6 +1836,15 @@ const dict: Record<string, string> = {
   "只有{lang}的": "En {lang} seulement",
   "这一集讲什么": "Résumé de l’épisode",
   "版本": "Versions",
+  "饰演 {role}": "Rôle : {role}",
+  "在你的库里": "Dans votre médiathèque",
+  "介绍": "Présentation",
+  "没联网，介绍看不了。": "Vous êtes hors ligne : la présentation ne peut pas s’afficher.",
+  "现在取不到，过会儿再点开看看。": "Impossible à charger pour l’instant. Rouvrez-la dans un moment.",
+  "没查到介绍。": "Aucune présentation trouvée.",
+  "删除并清理": "Retirer et nettoyer",
+  "会从列表里删除这条任务，再尝试清理下载工具里的任务和临时文件。已经存好的不动。": "La tâche sera retirée de la liste. Aleph réessaiera de supprimer la tâche de l’outil de téléchargement et les fichiers temporaires. Les fichiers enregistrés seront conservés.",
+  "手动下载时，只有规则和资料库都没找到候选作品，Aleph 才会把资源名（最多 300 字）发给看片、看书用的模型，没另设时用聊天模型。同名同类型每小时最多问一次，计入聊天的每日用量。Agent 下载时不会发送。": "Pour un téléchargement manuel, si les règles et les bases de données ne trouvent aucune œuvre, Aleph envoie le nom de la ressource (300 caractères maximum) au modèle de visionnage et de lecture ou, à défaut, au modèle de discussion. Un même nom et type ne font l’objet que d’une demande par heure, décomptée du quota quotidien de discussion. Les téléchargements de l’Agent sont exclus.",
 };
 
 export default dict;

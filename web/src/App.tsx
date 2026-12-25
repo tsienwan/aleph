@@ -138,7 +138,7 @@ function PlayPage() {
 // 页面脚本还没下载完时导航栏照常显示，内容区先转圈。Suspense 按页面分 key：不分的话 React 会一直留着旧页面，
 // 等新页面的脚本下完才换，网慢的时候看起来就像点了没反应。
 function Pages() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const hosts = useHosts();
   return (
     <Shell>
@@ -157,7 +157,7 @@ function Pages() {
             <Route path="/drafts" element={<Drafts />} />
             <Route path="/drafts/:id" element={<Drafts />} />
             <Route path="/history" element={<History />} />
-            <Route path="/title/:kind/:name" element={<Title />} />
+            <Route path="/title/:kind/:name" element={<Title key={pathname + search} />} />
             <Route path="*" element={<Home />} />
           </Routes>
         </Suspense>

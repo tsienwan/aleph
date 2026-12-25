@@ -49,13 +49,14 @@ export function RenameSheet({ data, onDone, onClose }: { data: ItemData; onDone:
   const player = usePlayer();
   const book = data.kind !== "video";
   const [f, setF] = useState(() => first(data));
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, setPreview] = useState<(Preview & { input: string }) | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { kind, dir, name } = data;
   const title = f.title.trim();
   const year = book ? "" : f.year.trim();
   const author = book ? f.author.trim() : "";
+  const input = JSON.stringify([title, year, author]);
   const saved = !!findSaved(kind as MediaKind, dir, name);
 
   // 停下来不打字了再去问会改成什么；问回来之前先留着上一次的
@@ -65,10 +66,12 @@ export function RenameSheet({ data, onDone, onClose }: { data: ItemData; onDone:
     const timer = window.setTimeout(
       async () => {
         try {
-          setPreview(await send<Preview>("POST", "/title/rename/preview", { kind, dir, name, title, year, author }, stop.signal));
+          const next = await send<Preview>("POST", "/title/rename/preview", { kind, dir, name, title, year, author }, stop.signal);
+          if (stop.signal.aborted) return;
+          setPreview({ ...next, input });
           setError("");
         } catch (err) {
-          if ((err as Error).name !== "AbortError") setError((err as Error).message);
+          if (!stop.signal.aborted) setError((err as Error).message);
         }
       },
       preview ? 400 : 0,
@@ -79,11 +82,14 @@ export function RenameSheet({ data, onDone, onClose }: { data: ItemData; onDone:
     };
   }, [title, year, author]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const taken = preview?.state === "exists";
-  const same = preview?.state === "same" && title === data.title;
+  // 刚打完字就按回车，也要先看到这次的预览，不能照着上一个名字提交。
+  const current = preview?.input === input;
+  const taken = current && preview.state === "exists";
+  const same = current && preview.state === "same" && title === data.title;
+  const disabled = busy || !title || !current || taken || same;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title || taken || same) return;
+    if (disabled) return;
     setBusy(true);
     // 正在放的就是这一部：名字一换，原来的地址就读不到了，先停下
     if (player.now?.dir === dir && player.now.name === name) player.close();
@@ -121,7 +127,7 @@ export function RenameSheet({ data, onDone, onClose }: { data: ItemData; onDone:
         </div>
         <p className="rename-to" aria-live="polite">
           <span>{t("会改成")}</span>
-          {preview ? <strong className={error ? "rename-old" : undefined}>{breakable(preview.to)}</strong> : <strong className="skel skel-text">{breakable(name)}</strong>}
+          {preview ? <strong className={!current || error ? "rename-old" : undefined}>{breakable(preview.to)}</strong> : <strong className="skel skel-text">{breakable(name)}</strong>}
         </p>
         {/* 平时的说明一直占着地方，换成别的话时下面的按钮不挪 */}
         <div className="rename-note">
@@ -133,7 +139,7 @@ export function RenameSheet({ data, onDone, onClose }: { data: ItemData; onDone:
           )}
         </div>
         {saved && <p className="rename-note">{t("存在这台设备上的那份还是旧名字，照样能看；想跟着换，删掉再存一次。")}</p>}
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy || !title || taken || same} aria-busy={busy}>
+        <button type="submit" className="btn btn-primary btn-block" disabled={disabled} aria-busy={busy}>
           {busy ? t("正在改…") : t("改名")}
         </button>
       </form>

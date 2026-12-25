@@ -2,11 +2,12 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CircleCheck, ImageUp, PencilLine, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
 import { get, send, useGet } from "../api";
-import type { Item, ItemData, MediaKind, Person } from "../api";
+import type { Item, ItemData, MediaKind } from "../api";
 import { PageBack } from "../components/Back";
 import { Cover, detailPath, playPath } from "../components/Cover";
 import { sourceName } from "../components/MetaPick";
 import { MetaSheet, guessQuery } from "../components/MetaSheet";
+import { People } from "../components/People";
 import { RenameSheet, tell } from "../components/RenameSheet";
 import type { Renamed } from "../components/RenameSheet";
 import { SaveButton } from "../components/SaveButton";
@@ -28,34 +29,6 @@ const listTitle = { video: k("分集"), comic: k("目录"), novel: k("目录") }
 const startAction = { video: k("播放"), comic: k("开始看"), novel: k("开始读") } as const;
 const resumeAction = { video: k("继续播放"), comic: k("接着看"), novel: k("接着读") } as const;
 const peopleTitle = { video: k("演职人员"), comic: k("作者和角色"), novel: k("作者和角色") } as const;
-const jobName: Record<string, string> = {
-  director: k("导演"),
-  creator: k("主创"),
-  original: k("原作"),
-  author: k("作者"),
-  art: k("作画"),
-  script: k("编剧"),
-  character_design: k("人物设定"),
-  illustration: k("插图"),
-  music: k("音乐"),
-  character: k("角色"),
-};
-
-// People 是演职人员一行：圆形照片、名字、角色或职务，横着滑。没有照片的用名字的第一个字。
-function People({ list }: { list: Person[] }) {
-  return (
-    <ul className="people">
-      {list.map((p, i) => (
-        <li key={i} className="person">
-          <span className="person-photo">{p.photo ? <img src={p.photo} alt="" loading="lazy" /> : <span aria-hidden>{Array.from(p.name)[0]}</span>}</span>
-          <strong>{p.name}</strong>
-          <small>{p.role ? p.role : p.job ? t(jobName[p.job] ?? p.job) : ""}</small>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 // EpisodeSheet 是点开一集的小按钮以后：标题、播出日期、片长和整段简介。
 function EpisodeSheet({ title, ep, onClose }: { title: string; ep: Episode; onClose: () => void }) {
   const [y, m, d] = ep.date.split("-").map(Number);
@@ -103,14 +76,28 @@ export default function Title() {
   settle.current = renamed;
   useEffect(() => {
     if (!moving) return;
-    const timer = window.setInterval(async () => {
-      const r = await get<Renamed>(`/title/rename/${encodeURIComponent(moving)}`).catch(() => null); // 这次没问到，过会儿再问
-      if (r && r.state !== "running") {
-        window.clearInterval(timer);
-        settle.current(r);
+    // 点开人物的其他作品后不能被旧任务带回来。一次只问一遍，慢请求不叠加。
+    const stop = new AbortController();
+    const poll = async () => {
+      try {
+        const r = await get<Renamed>(`/title/rename/${encodeURIComponent(moving)}`, stop.signal);
+        if (stop.signal.aborted) return;
+        if (r.state !== "running") return settle.current(r);
+      } catch (err) {
+        if (stop.signal.aborted) return;
+        if ((err as { code?: string }).code === "not_found") {
+          setMoving(null);
+          toast.error((err as Error).message);
+          return;
+        }
       }
-    }, 3000);
-    return () => window.clearInterval(timer);
+      timer = window.setTimeout(poll, 3000);
+    };
+    let timer = window.setTimeout(poll, 3000);
+    return () => {
+      stop.abort();
+      window.clearTimeout(timer);
+    };
   }, [moving]);
 
   if (error)
@@ -260,7 +247,7 @@ export default function Title() {
         </div>
       </section>
       {data.description && (
-        <Section title={data.description_source ? t("简介 · 来自 {source}", { source: sourceName[data.description_source] }) : t("简介")} aside={onlyIn(info?.overview_lang ?? "")}>
+        <Section title={t("简介")} aside={onlyIn(info?.overview_lang ?? "")}>
           <Desc text={data.description} />
         </Section>
       )}
@@ -275,7 +262,7 @@ export default function Title() {
       )}
       {!!data.info?.people.length && (
         <Section title={t(peopleTitle[k2])}>
-          <People list={data.info.people} />
+          <People list={data.info.people} data={data} />
         </Section>
       )}
       {parts.length > 1 && (

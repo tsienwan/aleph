@@ -19,8 +19,13 @@ const stateLabel: Record<Task["state"], string> = {
   canceled: k("已取消"),
 };
 
+// 取消后本地文件可能已经清空，下载工具里的任务却还在。
+const cleanupWarning = (x: Task) => x.state === "canceled" && !!x.error;
+const dropLabel = (x: Task) => (cleanupWarning(x) ? t("删除并清理") : t("不要了"));
+
 // detail 是一个任务的小字：下了多少、多快；没存完的写存好了几个、还差几个，全没存成的写 Lumibox 给的原因。
 function detail(x: Task): string {
+  if (cleanupWarning(x)) return x.error;
   if (x.state === "failed") return x.done_items > 0 && x.total_items > x.done_items ? t("存好了 {n} 个，还有 {m} 个没存进去。", { n: x.done_items, m: x.total_items - x.done_items }) : x.error;
   if (x.state === "running" && x.total_bytes > 0) return `${humanSize(x.done_bytes)} / ${humanSize(x.total_bytes)}${x.speed > 0 ? ` · ${humanSize(x.speed)}/s` : ""}`;
   return x.done_bytes > 0 ? humanSize(x.done_bytes) : "";
@@ -28,8 +33,8 @@ function detail(x: Task): string {
 
 const placeOf = (x: Task) => (x.saved ? (x.saved.folder ? join(x.saved.dst, x.saved.folder) : x.saved.dst) : "");
 
-// 没做完又占着地方的，或者失败了的，点开能重试、能不要
-const stuck = (x: Task) => x.state === "failed" || (x.state === "canceled" && !!x.kept);
+// 失败、还有文件或还没清理干净的，点开能重试或删除。
+const stuck = (x: Task) => x.state === "failed" || (x.state === "canceled" && !!x.kept) || cleanupWarning(x);
 
 // TaskRow 是一个下载任务。下完的整行能点：媒体库里打得开的到它的详情页，别的到文件页那个目录。
 function TaskRow({ x, busy, onCancel, onRetry, onOpen }: { x: Task; busy: boolean; onCancel: () => void; onRetry: () => void; onOpen: () => void }) {
@@ -42,7 +47,7 @@ function TaskRow({ x, busy, onCancel, onRetry, onOpen }: { x: Task; busy: boolea
       <strong>{breakable(x.title)}</strong>
       <span className="task-sub">
         {x.agent && <span className="task-by">{t("Agent 加的")}</span>}
-        <span className={x.state === "failed" ? "task-info upload-error" : "task-info"}>{info}</span>
+        <span className={x.state === "failed" || cleanupWarning(x) ? "task-info upload-error" : "task-info"}>{info}</span>
       </span>
       {place && <span>{x.state === "succeeded" ? t("存在 {path}", { path: breakable(place) }) : t("存到 {path}", { path: breakable(place) })}</span>}
       {!!x.kept && <span>{t("没存进去的还占着 Lumibox {size}", { size: humanSize(x.kept) })}</span>}
@@ -65,6 +70,7 @@ function TaskRow({ x, busy, onCancel, onRetry, onOpen }: { x: Task; busy: boolea
       {stuck(x) ? (
         <button type="button" className="task-tap" aria-haspopup="dialog" onClick={onOpen}>
           {text}
+          {cleanupWarning(x) && <ChevronRight className="file-tail" size={18} strokeWidth={1.8} aria-hidden />}
         </button>
       ) : (
         text
@@ -87,7 +93,7 @@ function TaskRow({ x, busy, onCancel, onRetry, onOpen }: { x: Task; busy: boolea
 
 // TaskSheet 是没存成的任务点开以后：为什么、下好的还在不在，重试还是不要了。
 function TaskSheet({ x, busy, onRetry, onDrop, onClose }: { x: Task; busy: boolean; onRetry: () => void; onDrop: () => void; onClose: () => void }) {
-  const some = x.done_items > 0 && x.total_items > x.done_items;
+  const some = x.state === "failed" && x.done_items > 0 && x.total_items > x.done_items;
   return (
     <Sheet title={x.title} narrow onClose={onClose}>
       <div className="task-why">
@@ -102,7 +108,7 @@ function TaskSheet({ x, busy, onRetry, onDrop, onClose }: { x: Task; busy: boole
       </div>
       <div className="sheet-actions task-acts">
         <button type="button" className="btn btn-soft" disabled={busy} onClick={onDrop}>
-          {t("不要了")}
+          {dropLabel(x)}
         </button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={onRetry}>
           {t("重试")}
@@ -187,7 +193,10 @@ export default function Downloads() {
     setRev((n) => n + 1);
   };
   const drop = async (x: Task) => {
-    if (await ask(x.kept ? t("会删掉还没存进去的那些，已经存好的不动。") : t("从列表里去掉这一条，已经存好的不动。"), t("不要了"), { danger: true })) await act("DELETE", `/offline/${x.id}`);
+    const message = cleanupWarning(x)
+      ? t("会从列表里删除这条任务，再尝试清理下载工具里的任务和临时文件。已经存好的不动。")
+      : x.kept ? t("会删掉还没存进去的那些，已经存好的不动。") : t("从列表里去掉这一条，已经存好的不动。");
+    if (await ask(message, dropLabel(x), { danger: true })) await act("DELETE", `/offline/${x.id}`);
   };
 
   const tasks = (

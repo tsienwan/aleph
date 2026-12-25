@@ -1036,6 +1036,13 @@
   margin: 0 4px;
 }
 
+/* 电脑上最后一行的下载、重试和取消在右下角，留出滚到小葵上面的余地。 */
+@media (min-width: 900px) {
+  body:has(.sunny-layer:not(.sunny-gone)) :is(.search-body:has(.res-get), .page:has(.task-text)) {
+    padding-bottom: 144px;
+  }
+}
+
 /* 搜索页：网上的资源。名字往往很长，要能看全，所以换行显示 */
 .res-row .file-text strong {
   overflow-wrap: anywhere;

@@ -4,7 +4,7 @@ import { send, useGet } from "../../api";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { AgentAccess } from "./AgentAccess";
-import { Danger, ErrorLine, Fact, FormActions, Label, ServiceHead, Status, Tile } from "./parts";
+import { Danger, ErrorLine, Fact, FormActions, Label, ResourceNameNote, ServiceHead, Status, Tile } from "./parts";
 
 export interface IndexerConf {
   connected: boolean;
@@ -86,6 +86,7 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
           </button>
         </div>
         <p className="set-foot">{t("Aleph 自己不带任何资源站。找哪些站由你在 Prowlarr 或 Jackett 里加；没有的话，先在自己的服务器上装一个。")}</p>
+        <ResourceNameNote />
         {sheet}
       </>
     );
@@ -103,6 +104,7 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
           </>
         }
       />
+      <ResourceNameNote />
       <AgentAccess conf={conf} onChange={setSaved} />
       <div className="set-gap">
         <Danger

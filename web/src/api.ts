@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { t, tError } from "./i18n";
+import { itemData } from "./itemData";
 import { forget, keep, last } from "./keep";
 import { suspect, useNetRev } from "./net";
 
@@ -232,7 +233,9 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return (res.status === 204 ? undefined : res.json()) as Promise<T>;
+  if (res.status === 204) return undefined as T;
+  if (method === "GET" && path.startsWith("/item?")) return itemData(await res.json()) as T;
+  return res.json() as Promise<T>;
 }
 
 // fetchFile 用 POST 取一份文件（导出备份）。
@@ -298,7 +301,15 @@ export interface HostsData {
 // ---------- 联网查封面和简介 ----------
 
 // Person 是演职人员里的一位：演员有 role（角色名），主创有 job（职务代号）；photo 为空表示没有照片。
-export type Person = { name: string; role: string; job: string; photo: string };
+export interface Person {
+  ref: string; // 在资料网站上的编号；角色和以前存的没有
+  name: string;
+  role: string;
+  job: string;
+  photo: string;
+  about: string; // 角色的介绍
+  works: Item[]; // 库里有他的别的作品
+}
 
 export type MetaSource = "tmdb" | "bangumi" | "openlibrary";
 

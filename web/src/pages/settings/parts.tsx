@@ -227,6 +227,11 @@ export function FormActions({
   );
 }
 
+// 连接模型前和设置资源搜索时都能看到资源名的用途。
+export function ResourceNameNote({ form = false }: { form?: boolean }) {
+  return <p className={form ? "set-note" : "set-foot"}>{t("手动下载时，只有规则和资料库都没找到候选作品，Aleph 才会把资源名（最多 300 字）发给看片、看书用的模型，没另设时用聊天模型。同名同类型每小时最多问一次，计入聊天的每日用量。Agent 下载时不会发送。")}</p>;
+}
+
 // Prices 是一个模型的输入、输出两格价格：总是一起填，所以共用一行名字，手机上也并排。
 export function Prices({ input, output, onInput, onOutput }: { input: string; output: string; onInput: (v: string) => void; onOutput: (v: string) => void }) {
   const box = (label: string, value: string, onChange: (v: string) => void) => (

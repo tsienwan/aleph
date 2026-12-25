@@ -725,7 +725,6 @@ const en: Record<string, string> = {
   "保存": "Save",
   "已收藏": "Favorited",
   "换封面和简介": "Change cover and description",
-  "简介 · 来自 {source}": "Description · from {source}",
   "error.too_many_favorites": "You can have up to 1000 favorites. Remove some first.",
   "error.tmdb_key_required": "No TMDB API key yet. Add one in Settings to search TMDB.",
   "error.meta_failed": "Couldn't look this up online.",
@@ -1749,6 +1748,9 @@ const en: Record<string, string> = {
   "error.rename_both": "The rename didn't finish: both the old and the new name exist now, and either may have files in it. Check the Files page and keep one.",
   "error.rename_gone": "It's gone: neither the old nor the new name is there. It may have been renamed or deleted somewhere else.",
   "error.rename_unread": "Lumibox can't be read, so it's unclear whether the rename worked.",
+  "error.rename_changed": "The Lumibox connection changed. Check the current connection and file name.",
+  "error.download_stale": "The Lumibox connection changed. Check the download folder again.",
+  "error.download_changed": "The download request was sent, but the Lumibox connection changed. Check downloads on the previous connection before retrying.",
   "error.bad_work_title": "Enter a name, up to about 90 letters.",
   "error.bad_year": "Enter a four-digit year, or leave it empty.",
   "{from} 限流或额度用完了，这条由备用模型 {model} 回答。": "{from} hit a rate limit or ran out of quota. The backup model {model} answered this.",
@@ -1889,6 +1891,15 @@ const en: Record<string, string> = {
   "只有{lang}的": "{lang} only",
   "这一集讲什么": "What this episode is about",
   "版本": "Versions",
+  "饰演 {role}": "Plays {role}",
+  "在你的库里": "In your library",
+  "介绍": "About",
+  "没联网，介绍看不了。": "You’re offline, so this can’t be loaded.",
+  "现在取不到，过会儿再点开看看。": "Can’t load this right now. Open it again in a while.",
+  "没查到介绍。": "Nothing found about them.",
+  "删除并清理": "Remove and clean up",
+  "会从列表里删除这条任务，再尝试清理下载工具里的任务和临时文件。已经存好的不动。": "This removes the task from the list and tries again to clear the downloader’s task and temporary files. Saved files stay where they are.",
+  "手动下载时，只有规则和资料库都没找到候选作品，Aleph 才会把资源名（最多 300 字）发给看片、看书用的模型，没另设时用聊天模型。同名同类型每小时最多问一次，计入聊天的每日用量。Agent 下载时不会发送。": "For manual downloads, Aleph sends the resource name (up to 300 characters) to the model for watching and reading, or the chat model if none is set, only when the rules and metadata sources find no matches. Each name and type is checked at most once an hour. This counts toward your daily chat limit. Agent downloads skip this step.",
 };
 
 export default en;
