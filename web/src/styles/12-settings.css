@@ -30,8 +30,10 @@
 .set-fact {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 9px;
+  min-height: 24px;
+  padding: 3px 9px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
   border-radius: 12px;
   background: var(--chip);
   color: var(--text);
@@ -106,6 +108,84 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
+}
+
+/* 断开连接：操作和影响分开，窄屏下说明独占一行。 */
+.set-disconnect {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(52%);
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+
+.set-disconnect > strong {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.set-disconnect > span {
+  grid-column: 1;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.set-disconnect button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 24px;
+  color: color-mix(in srgb, var(--red) 64%, var(--text));
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.set-disconnect > strong + button {
+  grid-row: 1;
+}
+
+.set-disconnect button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .set-disconnect button:enabled:hover {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+}
+
+.set-disconnect button:enabled:active {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+@media (max-width: 520px) {
+  .set-disconnect {
+    gap: 8px 12px;
+    padding-top: 12px;
+  }
+
+  .set-disconnect > span {
+    grid-column: 1 / -1;
+  }
+
+  .set-disconnect button {
+    grid-row: 1;
+  }
 }
 
 /* 媒体库：每一类一块，下面是选好的目录 */
@@ -1083,4 +1163,3 @@
   font: inherit;
   font-size: 16px;
 }
-

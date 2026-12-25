@@ -1,9 +1,11 @@
-import { BookOpen, FileText, Film, FolderOpen, Plus, X } from "lucide-react";
+import { BookOpen, FileText, Film, FolderOpen, Plus, Unplug, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useId } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { MediaKind } from "../../api";
 import { Tile } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
+import { ask } from "../../components/Sheet";
 import { k, t } from "../../i18n";
 import type { ThemeChoice } from "../../theme";
 
@@ -142,7 +144,42 @@ export function ServiceHead({
   );
 }
 
-// Danger 是一组里唯一一行的危险操作（断开、退出登录）：红字，点了先确认。
+// 只让按钮发起断开，说明可以选中、滚动。读屏时一并读出操作对象和影响。
+export function Disconnect({
+  service,
+  hint,
+  question,
+  disabled,
+  onDisconnect,
+}: {
+  service: string;
+  hint?: string;
+  question: string;
+  disabled?: boolean;
+  onDisconnect: () => void;
+}) {
+  const id = useId();
+  return (
+    <div className="set-disconnect">
+      <strong id={id}>{service}</strong>
+      {hint && <span id={id + "-hint"}>{hint}</span>}
+      <button
+        type="button"
+        disabled={disabled}
+        aria-labelledby={id + "-action " + id}
+        aria-describedby={hint ? id + "-hint" : undefined}
+        onClick={async () => {
+          if (await ask(question, t("断开"), { danger: true })) onDisconnect();
+        }}
+      >
+        <Unplug size={16} aria-hidden />
+        <span id={id + "-action"}>{t("断开连接")}</span>
+      </button>
+    </div>
+  );
+}
+
+// Danger 是一组里唯一一行的危险操作：红字，点了先确认。
 export function Danger({
   title,
   hint,

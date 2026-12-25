@@ -4,12 +4,12 @@ import { authChanged, send, useGet } from "../../api";
 import { setPref, usePref } from "../../companion/prefs";
 import type { Pref } from "../../companion/prefs";
 import { Loading } from "../../components/Loading";
-import { Sheet, ask, toast } from "../../components/Sheet";
+import { Sheet, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { SunnyEye } from "./SunnyEye";
 import { SunnySky } from "./SunnySky";
-import { Danger, ErrorLine, Fact, FormActions, Label, Prices, RadioCards, ResourceNameNote, ServiceHead, Status, Switch, Tile } from "./parts";
+import { Disconnect, ErrorLine, Fact, FormActions, Label, Prices, RadioCards, ResourceNameNote, ServiceHead, Status, Switch, Tile } from "./parts";
 import { bailianURL, otherTip, priced, regions, vendors } from "./vendors";
 import type { Region, Vendor } from "./vendors";
 
@@ -163,9 +163,13 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
             <Row p="react" title={t("主动找话说")} hint={t("看剧时放到没台词的空档、看书看到一半，或者很久没说话时，偶尔自己说一句；最多花掉每天上限的两成")} disabled={!show} />
             <Row p="context" title={t("一起看正在看的内容")} hint={t("聊天时把刚放过的字幕、刚读过的正文发给这个模型。后面的情节不会发")} disabled={!show} />
           </div>
-          <div className="set-gap">
-            <Danger title={t("断开")} hint={t("Aleph 会删掉保存的密钥。角色还会说固定的那些话，只是不能聊天了")} disabled={busy || stale} onClick={async () => (await ask(t("断开聊天用的模型？"), t("断开"), { danger: true })) && run(send<SunnyConf>("DELETE", "/settings/sunny"), toast.error)} />
-          </div>
+          <Disconnect
+            service={t("聊天用的模型")}
+            hint={t("Aleph 会删掉保存的密钥。角色还会说固定的那些话，只是不能聊天了")}
+            disabled={busy || stale}
+            question={t("断开聊天用的模型？")}
+            onDisconnect={() => run(send<SunnyConf>("DELETE", "/settings/sunny"), toast.error)}
+          />
           <SunnyEye conf={conf} stale={stale} onChange={done}>
             <Row p="pages" title={t("一起看正在看的漫画")} hint={t("聊天和主动找话说时，把你翻到的这一页发给上面这个模型。后面的页不会发")} disabled={!show} />
           </SunnyEye>

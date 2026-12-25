@@ -2,9 +2,9 @@ import { ChevronRight, Eye, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { send } from "../../api";
 import type { IconType } from "../../components/Logos";
-import { Sheet, ask, toast } from "../../components/Sheet";
+import { Sheet, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { ErrorLine, Fact, FormActions, Label, Prices, ServiceHead, Status, Tile } from "./parts";
+import { Disconnect, ErrorLine, Fact, FormActions, Label, Prices, ServiceHead, Status, Tile } from "./parts";
 import type { SunnyConf } from "./SunnyPane";
 import { otherTip, priced, vendors } from "./vendors";
 import type { Vendor } from "./vendors";
@@ -81,14 +81,13 @@ export function SunnyEye({ conf, stale, onChange, children }: { conf: SunnyConf;
               </>
             }
           />
-          <div className="set-group set-gap">
-            {children}
-            <button type="button" className="set-row set-row-btn set-danger" disabled={busy || stale} onClick={async () => (await ask(t("断开看图的模型？"), t("断开"), { danger: true })) && run(send<SunnyConf>("DELETE", "/settings/sunny/eye"), toast.error)}>
-              <span className="row-text">
-                <strong>{t("断开看图的模型")}</strong>
-              </span>
-            </button>
-          </div>
+          <div className="set-group set-gap">{children}</div>
+          <Disconnect
+            service={t("能看图的模型")}
+            disabled={busy || stale}
+            question={t("断开看图的模型？")}
+            onDisconnect={() => run(send<SunnyConf>("DELETE", "/settings/sunny/eye"), toast.error)}
+          />
         </>
       ) : (
         <div className="set-group">

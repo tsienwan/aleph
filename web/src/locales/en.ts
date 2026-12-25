@@ -1249,7 +1249,6 @@ const en: Record<string, string> = {
   "和聊天用同一个接口": "Same API as chat",
   "单独的接口": "Separate API",
   "断开看图的模型？": "Disconnect the vision model?",
-  "断开看图的模型": "Disconnect the vision model",
   "接一个能看图的模型": "Connect a vision model",
   "让角色看懂漫画的画面，和你聊正在看的这一页": "Lets the character read comic pages and talk about the one you're on",
   "沿用聊天的地址和密钥，再填模型名": "Uses the chat address and key. Add a model name",

@@ -1194,7 +1194,6 @@ const dict: Record<string, string> = {
   "和聊天用同一个接口": "Même API que la discussion",
   "单独的接口": "API distincte",
   "断开看图的模型？": "Déconnecter le modèle de vision ?",
-  "断开看图的模型": "Déconnecter le modèle de vision",
   "接一个能看图的模型": "Connecter un modèle de vision",
   "让角色看懂漫画的画面，和你聊正在看的这一页": "Pour que le personnage comprenne la page de BD et en parle avec vous",
   "沿用聊天的地址和密钥，再填模型名": "Adresse et clé de la discussion, ajoutez le nom du modèle",

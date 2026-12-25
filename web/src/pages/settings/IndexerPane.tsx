@@ -1,11 +1,11 @@
 import { ChevronRight, KeyRound, PackageSearch } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
-import { Sheet, ask, toast } from "../../components/Sheet";
+import { Sheet, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import type { Grant } from "../../resourceAccess";
 import { AgentAccess } from "./AgentAccess";
-import { Danger, ErrorLine, Fact, FormActions, Label, ResourceNameNote, ServiceHead, Status, Tile } from "./parts";
+import { Disconnect, ErrorLine, Fact, FormActions, Label, ResourceNameNote, ServiceHead, Status, Tile } from "./parts";
 
 export interface IndexerConf {
   connected: boolean;
@@ -107,14 +107,13 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
       />
       <ResourceNameNote />
       <AgentAccess conf={conf} onChange={setSaved} />
-      <div className="set-gap">
-        <Danger
-          title={t("断开连接")}
-          hint={t("删掉 Aleph 里保存的地址和密钥")}
-          disabled={busy}
-          onClick={async () => (await ask(conf.grants?.length ? t("断开资源搜索？Agent 也不能再帮你找和存了。") : t("断开资源搜索？"), t("断开"), { danger: true })) && run(send<IndexerConf>("DELETE", "/settings/indexer"), toast.error)}
-        />
-      </div>
+      <Disconnect
+        service={t("资源搜索")}
+        hint={t("删掉 Aleph 里保存的地址和密钥")}
+        disabled={busy}
+        question={conf.grants?.length ? t("断开资源搜索？Agent 也不能再帮你找和存了。") : t("断开资源搜索？")}
+        onDisconnect={() => run(send<IndexerConf>("DELETE", "/settings/indexer"), toast.error)}
+      />
       {sheet}
     </>
   );

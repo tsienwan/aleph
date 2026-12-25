@@ -7,14 +7,14 @@ import { Loading } from "../../components/Loading";
 import { CodexLogo, HermesLogo, OpenClawLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { CopyButton } from "../../components/Markdown";
-import { Sheet, ask, toast } from "../../components/Sheet";
+import { Sheet, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { usePatient } from "../../keep";
 import { HermesModels } from "./HermesModels";
 import { HostowerRow } from "./HostowerPane";
 import { SameAgent } from "./SameAgent";
 import type { LinkResult } from "./HostowerPane";
-import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
+import { Disconnect, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
 
 export interface AgentConf {
   connected: boolean;
@@ -497,14 +497,12 @@ export function AgentPane({ spec, onSaved }: { spec: AgentSpec; onSaved: () => v
         <>
           {models.data && <HermesModels list={models.data.providers} stale={!models.read} error={models.error} />}
           {hosts.data && <SameAgent kind={spec.kind} name={spec.name} agents={hosts.data.agents} stale={!hosts.read} error={hosts.error} />}
-          <Danger
-            title={t("断开连接")}
+          <Disconnect
+            service={spec.name}
             hint={t("聊天记录留着，重新连上还能看")}
             disabled={busy}
-            onClick={async () =>
-              (await ask(spec.disconnectAsk, t("断开"), { danger: true })) &&
-              run(send<Record<string, AgentConf>>("DELETE", path).then((r) => r[spec.kind]), toast.error)
-            }
+            question={spec.disconnectAsk}
+            onDisconnect={() => run(send<Record<string, AgentConf>>("DELETE", path).then((r) => r[spec.kind]), toast.error)}
           />
         </>
       )}

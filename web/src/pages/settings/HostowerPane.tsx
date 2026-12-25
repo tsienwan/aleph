@@ -4,13 +4,13 @@ import { send, useGet } from "../../api";
 import type { HostowerSettings } from "../../api";
 import { Loading } from "../../components/Loading";
 import { HostowerLogo } from "../../components/Logos";
-import { Sheet, ask, toast } from "../../components/Sheet";
+import { Sheet, toast } from "../../components/Sheet";
 import { Pill } from "../../components/ui";
 import { t } from "../../i18n";
 import { usePatient } from "../../keep";
 import { Alerts } from "./Alerts";
 import type { AlertsData } from "./Alerts";
-import { Danger, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
+import { Disconnect, ErrorLine, FormActions, Label, ServiceHead, Status, Tile, randomKey } from "./parts";
 
 type HostowerConf = HostowerSettings["hostower"];
 
@@ -171,14 +171,12 @@ export function HostowerPane({ onSaved }: { onSaved: () => void }) {
       ) : (
         <>
           {alerts.data && <Alerts data={alerts.data} stale={!alerts.read} error={alerts.error} />}
-          <Danger
-            title={t("断开连接")}
+          <Disconnect
+            service="Hostower"
             hint={t("删掉 Aleph 里保存的 Hostower 令牌")}
             disabled={busy}
-            onClick={async () =>
-              (await ask(t("断开后，Aleph 会删掉保存的 Hostower 令牌。Hostower 里的令牌要你自己去停用或吊销。"), t("断开"), { danger: true })) &&
-              run(send<HostowerSettings>("DELETE", "/settings/hostower"), toast.error)
-            }
+            question={t("断开后，Aleph 会删掉保存的 Hostower 令牌。Hostower 里的令牌要你自己去停用或吊销。")}
+            onDisconnect={() => run(send<HostowerSettings>("DELETE", "/settings/hostower"), toast.error)}
           />
         </>
       )}
