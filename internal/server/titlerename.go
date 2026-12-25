@@ -3,12 +3,12 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -240,7 +240,11 @@ func sendRename(ctx context.Context, c *lumibox.Client, r store.Rename) (int64, 
 }
 
 // renameView 是给页面看的一次改名。name 是这部作品现在叫什么。
-func renameView(r store.Rename) map[string]any {
+func (a *lb) renameView(r store.Rename) map[string]any {
+	// 任务结束到页面来问之间也可能切换连接。保留原记录，但不让旧结果引导页面打开另一台上的同名文件。
+	if cfg := a.o.Store.Lumibox(); r.URL != cfg.URL || r.Connection == "" || r.Connection != cfg.Connection {
+		r.State, r.Error, r.Detail, r.Kept = "failed", "rename_changed", "", nil
+	}
 	name := r.Old
 	if r.State == "done" || r.State == "partial" {
 		name = r.New
@@ -257,10 +261,20 @@ func renameView(r store.Rename) map[string]any {
 }
 
 var renameErrors = map[string]string{
-	"rename_failed": "没改成，名字还是原来的。",
-	"rename_both":   "没改完：新旧两个名字现在都在，里面都可能有东西。到文件页看看，留一个。",
-	"rename_gone":   "找不到了：新旧两个名字都不在，可能在别处改过或删掉了。",
-	"rename_unread": "Lumibox 一直读不到，不知道改成了没有。",
+	"rename_failed":  "没改成，名字还是原来的。",
+	"rename_both":    "没改完：新旧两个名字现在都在，里面都可能有东西。到文件页看看，留一个。",
+	"rename_gone":    "找不到了：新旧两个名字都不在，可能在别处改过或删掉了。",
+	"rename_unread":  "Lumibox 一直读不到，不知道改成了没有。",
+	"rename_changed": "Lumibox 连接已更换，请确认当前连接和文件名。",
+}
+
+// renameConnection 在查完目录和准备提交时都要核实一次；改名不能沿用另一个连接查到的文件。
+func (a *lb) renameConnection(w http.ResponseWriter, c *lumibox.Client, connection string) bool {
+	if a.currentConnection(c, connection) {
+		return true
+	}
+	writeErr(w, http.StatusConflict, "rename_changed", renameErrors["rename_changed"])
+	return false
 }
 
 // renameJob 读一次改名的请求，算出要改哪些名字；busy 是新名字已经有别的作品在用。不对时已经写好响应。
@@ -277,8 +291,9 @@ func (a *lb) renameJob(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c := a.client(w)
-	if c == nil {
+	cfg := a.o.Store.Lumibox()
+	if cfg.URL == "" {
+		writeErr(w, http.StatusConflict, "not_connected", "还没有连接 Lumibox。")
 		return
 	}
 	title, year := names.Clean(in.Title), strings.TrimSpace(in.Year)
@@ -290,7 +305,7 @@ func (a *lb) renameJob(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusBadRequest, "bad_year", "年份写四位数，不知道就空着。")
 		return
 	}
-	t, err := a.lookup(ctx, in.Kind, in.Dir, in.Name)
+	t, err := a.lookupIn(ctx, cfg, in.Kind, in.Dir, in.Name)
 	if err != nil {
 		a.notFoundOrFail(w, err)
 		return
@@ -298,13 +313,16 @@ func (a *lb) renameJob(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	if a.editable(w, t.full) == "" {
 		return
 	}
-	siblings, err := a.list(ctx, c, t.dir)
+	siblings, err := a.list(ctx, t.c, t.dir)
 	inside := map[string][]lumibox.Entry{}
 	if err == nil && t.e.IsDir {
 		inside, err = a.insideOf(ctx, t)
 	}
 	if err != nil {
 		fail(w, err)
+		return
+	}
+	if !a.renameConnection(w, t.c, cfg.Connection) {
 		return
 	}
 	was := ""
@@ -314,6 +332,7 @@ func (a *lb) renameJob(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	}
 	author := names.Author(in.Author)
 	job = renamePlan(t, title, year, author, was, siblings, inside)
+	job.Connection = cfg.Connection
 	if len(job.New) > 255 {
 		writeErr(w, http.StatusBadRequest, "bad_work_title", "写个名字，最多三十个字左右。")
 		return
@@ -361,13 +380,18 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := t.c
-	job.ID, job.URL, job.Started, job.State = store.NewID(), a.o.Store.Lumibox().URL, time.Now().Unix(), "running"
+	job.ID, job.URL, job.Started, job.State = store.NewID(), c.URL(), time.Now().Unix(), "running"
 	if job.Old == job.New && len(job.Inside)+len(job.Beside) == 0 {
+		a.linkMu.Lock()
+		defer a.linkMu.Unlock()
+		if !a.renameConnection(w, c, job.Connection) {
+			return
+		}
 		a.retitle(job)
 		if job.State = "done"; len(job.Kept) > 0 {
 			job.State = "partial"
 		}
-		writeJSON(w, http.StatusOK, renameView(job))
+		writeJSON(w, http.StatusOK, a.renameView(job))
 		return
 	}
 	if len(job.Inside) > 0 {
@@ -402,14 +426,14 @@ func (a *lb) titleRename(w http.ResponseWriter, r *http.Request) {
 	done := make(chan store.Rename, 1)
 	go func(r store.Rename) {
 		defer a.jobs.free(r.ID)
-		done <- a.watchRename(context.Background(), r)
+		done <- a.trackRename(context.Background(), c, r)
 	}(job)
 	select {
 	case job = <-done:
 	case <-time.After(renameWait):
 	case <-r.Context().Done():
 	}
-	writeJSON(w, http.StatusOK, renameView(job))
+	writeJSON(w, http.StatusOK, a.renameView(job))
 }
 
 // bookRename 查一遍能不能改，能就在交出去之前先记下来：交出去以后断电也知道有这回事。不能改时已经写好响应。
@@ -417,6 +441,11 @@ func (a *lb) bookRename(ctx context.Context, w http.ResponseWriter, t target, jo
 	a.jobs.start.Lock()
 	defer a.jobs.start.Unlock()
 	if !a.canRename(ctx, w, t.c, t.full) {
+		return false
+	}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if !a.renameConnection(w, t.c, job.Connection) || a.editable(w, t.full) == "" {
 		return false
 	}
 	a.jobs.claim(job.ID) // 先占住再记，后台循环不会抢先去跟
@@ -433,7 +462,7 @@ func (a *lb) titleRenameState(w http.ResponseWriter, r *http.Request) {
 	if a.news != nil {
 		for _, x := range a.news.Renames() {
 			if x.ID == r.PathValue("id") {
-				writeJSON(w, http.StatusOK, renameView(x))
+				writeJSON(w, http.StatusOK, a.renameView(x))
 				return
 			}
 		}
@@ -477,8 +506,9 @@ func (a *lb) renaming(full string) bool {
 	if a.news == nil {
 		return false
 	}
+	cfg := a.o.Store.Lumibox()
 	return slices.ContainsFunc(a.news.Renames(), func(r store.Rename) bool {
-		if r.Ended > 0 {
+		if r.Ended > 0 || r.URL != cfg.URL || r.Connection == "" || r.Connection != cfg.Connection {
 			return false
 		}
 		names := []string{r.Old, r.New}
@@ -497,9 +527,9 @@ func (a *lb) incoming(ctx context.Context, c *lumibox.Client, full string) bool 
 	if a.news == nil {
 		return false
 	}
-	plans := a.news.Plans()
+	plans := a.plansFor(c.URL())
 	for id, p := range plans {
-		if p.Done || !within(p.Path(), full) {
+		if p.Done && !p.Watch || !within(p.Path(), full) {
 			delete(plans, id)
 		}
 	}
@@ -510,25 +540,41 @@ func (a *lb) incoming(ctx context.Context, c *lumibox.Client, full string) bool 
 	if err != nil {
 		return true
 	}
-	return slices.ContainsFunc(ts, func(t lumibox.Task) bool {
-		p, ok := plans[fmt.Sprint(t.ID)]
-		return ok && (p.Created == t.CreatedAt || p.Created == 0) && taskAlive(t)
-	})
+	// 列表只含最近的一批任务。慢下载可能还在跑，必须像整理资料时一样按编号再查。
+	for key, p := range plans {
+		id, err := strconv.ParseInt(key, 10, 64)
+		if err != nil {
+			continue
+		}
+		t, state := findTask(ctx, c, ts, id, p)
+		if state == taskUnknown || state == taskThere && taskAlive(t) {
+			return true
+		}
+	}
+	return false
 }
 
 func taskAlive(t lumibox.Task) bool { return t.State == "waiting" || t.State == "running" }
 
-// watchRename 跟着一次改名直到有结果，记下来并返回。ctx 结束时没做完的留着，下次启动接着跟。
+// watchRename 重启后按记录里的地址恢复，绝不把旧任务编号拿到另一个 Lumibox 上问。
 func (a *lb) watchRename(ctx context.Context, r store.Rename) store.Rename {
+	cfg := a.o.Store.Lumibox()
+	return a.trackRename(ctx, lumibox.New(cfg.URL, cfg.Token), r)
+}
+
+// trackRename 始终跟着交出任务的连接。ctx 结束时没做完的留着，下次启动接着跟。
+func (a *lb) trackRename(ctx context.Context, c *lumibox.Client, r store.Rename) store.Rename {
 	wait := renamePoll
 	for {
-		cfg := a.o.Store.Lumibox()
-		if cfg.URL != r.URL { // 换了一个 Lumibox，以前那个的结果问不到了
-			return a.endRename(r, "failed", "rename_unread", "")
+		if r.URL == "" || r.URL != c.URL() || !a.currentConnection(c, r.Connection) {
+			return a.endRename(r, "failed", "rename_changed", "")
 		}
-		c := lumibox.New(cfg.URL, cfg.Token)
 		step, cancel := context.WithTimeout(ctx, time.Minute)
 		t, over := a.renameTask(step, c, &r)
+		if !a.currentConnection(c, r.Connection) {
+			cancel()
+			return a.endRename(r, "failed", "rename_changed", "")
+		}
 		if over {
 			if out, ok := a.settleRename(step, c, r, t); ok {
 				cancel()
@@ -639,7 +685,14 @@ func (a *lb) settleRename(ctx context.Context, c *lumibox.Client, r store.Rename
 	if moved && r.Old != r.New {
 		moves = append(moves, store.Move{Dir: r.Dir, Old: r.Old, New: r.New}) // 最后换作品自己的：前面几条里写的都是旧名字
 	}
-	a.renamed(moves)
+	// 列目录时可能已经换了连接。核实之后到进度、资料、下载计划全记好之前，不让设置切到另一边。
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	cfg := a.o.Store.Lumibox()
+	if r.URL != c.URL() || r.Connection == "" || r.Connection != cfg.Connection || !c.Matches(cfg.URL, cfg.Token) {
+		return a.endRename(r, "failed", "rename_changed", ""), true
+	}
+	a.renamed(cfg, moves)
 	if moved {
 		a.retitle(r)
 	}

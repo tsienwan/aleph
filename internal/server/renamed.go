@@ -14,8 +14,8 @@ func within(p, dir string) bool {
 }
 
 // renamed 在改名以后把所有按名字记着的东西换到新名字上：进度、收藏、书签、片头片尾、资料和封面、足迹、追更、下载计划、小葵的记忆。
-// 详情页和文件页的改名都走这里。
-func (a *lb) renamed(moves []store.Move) {
+// 详情页和文件页的改名都走这里。调用者持有 linkMu，并已核实 cfg 是执行此次改名的连接。
+func (a *lb) renamed(cfg store.Lumibox, moves []store.Move) {
 	a.cache.reset()
 	if len(moves) == 0 {
 		return
@@ -36,12 +36,12 @@ func (a *lb) renamed(moves []store.Move) {
 		}
 	}
 	if a.news != nil {
-		if err := a.news.Renamed(moves...); err != nil {
+		if err := a.news.Renamed(cfg.Connection, moves...); err != nil {
 			log.Printf("改名后更新追更记录：%v", err)
 		}
 	}
 	if a.onRename != nil {
-		if err := a.onRename(workMoves(a.o.Store.Lumibox().Libraries, moves)); err != nil {
+		if err := a.onRename(workMoves(cfg.Libraries, moves)); err != nil {
 			log.Printf("改名后更新小葵的记忆：%v", err)
 		}
 	}

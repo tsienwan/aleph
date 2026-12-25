@@ -27,6 +27,7 @@ type drive struct {
 	over    []string // 带着 overwrite 写的
 	noWrite bool     // 目录不能写
 	noDel   bool     // 令牌的主人不能删改
+	failPut bool     // 上传时网盘暂不可用
 	token   string   // 查令牌的回话里另外带的几项，以逗号开头
 	asked   int      // 查过几次令牌
 	mux     *http.ServeMux
@@ -54,9 +55,17 @@ func newDrive(t *testing.T, dirs map[string][]lumibox.Entry) *drive {
 			return
 		}
 		b, _ := json.Marshal(items)
-		fmt.Fprintf(w, `{"path":"","write":%v,"items":%s}`, !d.noWrite, b)
+		perms := `["write","delete"]`
+		if d.noDel {
+			perms = `["write"]`
+		}
+		fmt.Fprintf(w, `{"path":"","write":%v,"perms":%s,"items":%s}`, !d.noWrite, perms, b)
 	})
 	mux.HandleFunc("PUT /api/v1/fs/upload", func(w http.ResponseWriter, r *http.Request) {
+		if d.failPut {
+			deny(w, 503, "down")
+			return
+		}
 		q := r.URL.Query()
 		dir, name := q.Get("dir"), q.Get("name")
 		b := new(strings.Builder)

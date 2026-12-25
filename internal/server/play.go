@@ -100,7 +100,10 @@ func (a *lb) locate(w http.ResponseWriter, r *http.Request, ctx context.Context)
 
 // lookup 按类型、目录和名字找出库里的一项；不在选定的库目录里的一律当作没有。
 func (a *lb) lookup(ctx context.Context, kind, dir, name string) (target, error) {
-	cfg := a.o.Store.Lumibox()
+	return a.lookupIn(ctx, a.o.Store.Lumibox(), kind, dir, name)
+}
+
+func (a *lb) lookupIn(ctx context.Context, cfg store.Lumibox, kind, dir, name string) (target, error) {
 	dir = libDir(cfg.Libraries, kind, dir)
 	if cfg.URL == "" || dir == "" || !validName(name) {
 		return target{}, errNotFound

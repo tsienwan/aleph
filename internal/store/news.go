@@ -25,6 +25,18 @@ var newsMigrations = []func(raw map[string]any){
 	func(raw map[string]any) { raw["known"] = map[string]any{} },
 	// 3 → 4：加上下载要存成什么、正在改的名字（见 moves.go）。
 	func(raw map[string]any) { raw["plans"], raw["renames"] = map[string]any{}, []any{} },
+	// 4 → 5：下载记录跟随提交时的地址。旧记录保留，但没有可靠来源，不能拿去操作某一台 Lumibox。
+	func(raw map[string]any) { raw["origins"] = map[string]any{} },
+	// 5 → 6：同一地址也可能换过账号。旧下载留档，不替它补连接编号；未完成的改名无法再可靠核对。
+	func(raw map[string]any) {
+		raw["origins"] = map[string]any{}
+		jobs, _ := raw["renames"].([]any)
+		for _, job := range jobs {
+			if r, _ := job.(map[string]any); r != nil && r["state"] == "running" {
+				r["state"], r["error"], r["ended"] = "failed", "rename_changed", time.Now().Unix()
+			}
+		}
+	},
 }
 
 var newsVersion = len(newsMigrations) + 1
@@ -55,7 +67,8 @@ type newsState struct {
 	// DownloadsSeen 是上次看下载任务页的时间：之后才完成的下载才算新的
 	DownloadsSeen int64 `json:"downloads_seen"`
 	// Names 是从资源搜索里加的下载任务叫什么（Lumibox 那边只有一串磁力链）
-	Names map[string]string `json:"names"`
+	Names   map[string]string `json:"names"`
+	Origins map[string]string `json:"origins"` // 任务名字和 Agent 记号只对提交时的 Lumibox 有效
 	// Agent 是 Agent 交出去的下载任务，和各是什么时候交的
 	Agent map[string]int64 `json:"agent"`
 	// Gone 是点过“知道了”的铃铛条目和什么时候点的
@@ -91,6 +104,9 @@ func OpenNews(dir string) (*News, error) {
 func (s *newsState) fill() {
 	if s.Known == nil {
 		s.Known = map[string][]string{}
+	}
+	if s.Origins == nil {
+		s.Origins = map[string]string{}
 	}
 	if s.Names == nil {
 		s.Names = map[string]string{}
@@ -284,11 +300,12 @@ func (n *News) DownloadsSeen() int64 {
 
 // NameTasks 记下这几个刚交出去的下载任务叫什么（空着是没有名字），是不是 Agent 交的。
 // 没有名字的也要来说一声：Lumibox 清空任务以后编号从头来，以前那个的名字和记号不能留给它。
-func (n *News) NameTasks(ids []int64, name string, agent bool) error {
+func (n *News) NameTasks(connection string, ids []int64, name string, agent bool) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, id := range ids {
 		k := strconv.FormatInt(id, 10)
+		n.s.Origins[k] = connection
 		if n.s.Names[k] = name; name == "" {
 			delete(n.s.Names, k)
 		}
@@ -298,6 +315,7 @@ func (n *News) NameTasks(ids []int64, name string, agent bool) error {
 	}
 	keepNewest(n.s.Names, func(_, _ string) int { return 0 }) // 名字没有记时间，只能看编号
 	keepNewest(n.s.Agent, cmp.Compare[int64])
+	maps.DeleteFunc(n.s.Origins, func(k, _ string) bool { _, ok := n.s.Agent[k]; return !ok && n.s.Names[k] == "" })
 	return n.save()
 }
 
@@ -314,10 +332,17 @@ func keepNewest[T any](m map[string]T, older func(a, b T) int) {
 }
 
 // FromAgent 报告这个下载任务是不是 Agent 交出去的；created 是 Lumibox 说它什么时候建的。
-func (n *News) FromAgent(id, created int64) bool {
+func (n *News) FromAgent(connection string, id, created int64) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	at, ok := n.s.Agent[strconv.FormatInt(id, 10)]
+	k := strconv.FormatInt(id, 10)
+	if n.s.Origins[k] != connection {
+		return false
+	}
+	at, ok := n.s.Agent[k]
+	if p, found := n.s.Plans[k]; found && p.Created != 0 {
+		return ok && p.Agent && p.Connection == connection && p.Created == created
+	}
 	return ok && max(at-created, created-at) <= int64(newsDrift/time.Second)
 }
 
@@ -329,8 +354,12 @@ func (n *News) AgentTasks() map[string]int64 {
 }
 
 // TaskName 返回一个下载任务记下的名字，没有时是空的。
-func (n *News) TaskName(id int64) string {
+func (n *News) TaskName(connection string, id int64) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.s.Names[strconv.FormatInt(id, 10)]
+	k := strconv.FormatInt(id, 10)
+	if n.s.Origins[k] != connection {
+		return ""
+	}
+	return n.s.Names[k]
 }

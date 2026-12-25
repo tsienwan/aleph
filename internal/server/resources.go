@@ -204,8 +204,9 @@ func (s *resources) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var c *lumibox.Client
+	var connection string
 	if !s.demo() {
-		if c = s.a.client(w); c == nil {
+		if connection, c = s.a.connection(w); c == nil {
 			return
 		}
 	}
@@ -235,7 +236,7 @@ func (s *resources) download(w http.ResponseWriter, r *http.Request) {
 		indexerFail(w, err)
 		return
 	}
-	ids, err := s.a.hand(ctx, c, p)
+	ids, err := s.a.hand(ctx, c, connection, p)
 	if err != nil {
 		handFail(w, err)
 		return

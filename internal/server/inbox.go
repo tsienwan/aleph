@@ -257,7 +257,7 @@ func (b *inbox) lumiItems(ctx context.Context, conf store.Lumibox) ([]InboxItem,
 		}
 		count[kind]++
 		items = append(items, InboxItem{ID: kind + ":" + strconv.FormatInt(t.ID, 10), Kind: kind,
-			Title: clipInbox(b.lb.taskTitle(t)), Detail: clipInbox(t.Error), At: t.FinishedAt, Link: "/downloads"})
+			Title: clipInbox(b.lb.taskTitle(conf.Connection, t)), Detail: clipInbox(t.Error), At: t.FinishedAt, Link: "/downloads"})
 	}
 	return items, nil
 }

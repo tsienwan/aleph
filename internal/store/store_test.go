@@ -1,6 +1,7 @@
 package store
 
 import (
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -8,6 +9,61 @@ import (
 	"testing"
 	"time"
 )
+
+func TestLumiboxConnectionMigration(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"version":24,"lumibox":{"url":"https://files.example.com"},"progress":[{"kind":"video","name":"雾港来信"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := st.Lumibox()
+	if first.Connection == "" || st.Get().Progress[0].Name != "雾港来信" {
+		t.Fatal("旧连接要有编号，保留旧进度")
+	}
+	first.Libraries.Video = []string{"/影视"}
+	if err = st.SetLumibox(first); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(dir, "")
+	if err != nil || st.Lumibox().Connection != first.Connection {
+		t.Fatal("只换媒体目录或重启不能换连接编号")
+	}
+	other := first
+	other.Token = rand.Text()
+	for _, next := range []Lumibox{other, first, {}, first} {
+		was := st.Lumibox()
+		if err = st.SetLumibox(next); err != nil {
+			t.Fatal(err)
+		}
+		if id := st.Lumibox().Connection; id == first.Connection || id == was.Connection || (id == "") != (next.URL == "") {
+			t.Fatal("换令牌或断开重连不能复用旧编号")
+		}
+	}
+}
+
+func TestNewsConnectionMigration(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"version":5,"origins":{"1":"https://files.example.com"},"names":{"1":"旧任务"},
+	"plans":{"1":{"url":"https://files.example.com","folder":"旧计划"}},
+	"renames":[{"id":"1","url":"https://files.example.com","state":"running"},{"id":"2","state":"done","ended":42}]}`
+	if err := os.WriteFile(filepath.Join(dir, "news.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n, err := OpenNews(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jobs := n.Renames(); len(jobs) != 2 || jobs[0].Error != "rename_changed" || jobs[0].Ended == 0 || jobs[1].State != "done" {
+		t.Fatalf("只停止无法核对的未完成改名：%+v", jobs)
+	}
+	if p := n.Plans()["1"]; p.Connection != "" || p.Folder != "旧计划" || n.TaskName("https://files.example.com", 1) != "" {
+		t.Fatal("旧计划应该留档，不能根据网址归给当前连接")
+	}
+}
 
 // TestRoundTrip 存一次再重新打开：令牌加密落盘、读回来是原文，写盘不留下临时文件。
 func TestRoundTrip(t *testing.T) {
@@ -183,21 +239,21 @@ func TestMigrateAgentResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()
-	if n.TaskName(7) != "片子" || n.DownloadsSeen() != 5 || n.FromAgent(7, now) {
+	if n.TaskName("", 7) != "片子" || n.DownloadsSeen() != 5 || n.FromAgent("", 7, now) {
 		t.Fatal("以前的记录不对")
 	}
 	ids := []int64{}
 	for id := range int64(newsNames + 5) {
 		ids = append(ids, id)
 	}
-	if err := n.NameTasks(ids, "它交的", true); err != nil {
+	if err := n.NameTasks("", ids, "它交的", true); err != nil {
 		t.Fatal(err)
 	}
-	n.NameTasks([]int64{50}, "你交的", false) // 编号重用了
+	n.NameTasks("", []int64{50}, "你交的", false) // 编号重用了
 	if n, err = OpenNews(dir); err != nil {
 		t.Fatal(err)
 	}
-	if n.FromAgent(4, now) || !n.FromAgent(newsNames+4, now) || n.FromAgent(50, now) || n.FromAgent(60, now-3600) || len(n.AgentTasks()) != newsNames-1 {
+	if n.FromAgent("", 4, now) || !n.FromAgent("", newsNames+4, now) || n.FromAgent("", 50, now) || n.FromAgent("", 60, now-3600) || len(n.AgentTasks()) != newsNames-1 {
 		t.Fatalf("只留最新的，编号重用了不算：%d", len(n.AgentTasks()))
 	}
 }
@@ -210,21 +266,21 @@ func TestAgentTasksRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id := range int64(newsNames) {
-		n.NameTasks([]int64{1000 + id}, "以前交的", true)
+		n.NameTasks("", []int64{1000 + id}, "以前交的", true)
 	}
 	n.mu.Lock()
 	for id := range int64(newsNames) {
 		n.s.Agent[strconv.FormatInt(1000+id, 10)] = time.Now().Unix() - 5000 + id
 	}
 	n.mu.Unlock()
-	if err := n.NameTasks([]int64{1}, "刚交的", true); err != nil {
+	if err := n.NameTasks("", []int64{1}, "刚交的", true); err != nil {
 		t.Fatal(err)
 	}
 	if n, err = OpenNews(dir); err != nil {
 		t.Fatal(err)
 	}
 	tasks := n.AgentTasks()
-	if _, old := tasks["1000"]; !n.FromAgent(1, time.Now().Unix()) || old || len(tasks) != newsNames {
+	if _, old := tasks["1000"]; !n.FromAgent("", 1, time.Now().Unix()) || old || len(tasks) != newsNames {
 		t.Fatalf("刚交的要记得住，挤掉最早的：%d 个，最早的还在：%v", len(tasks), old)
 	}
 }

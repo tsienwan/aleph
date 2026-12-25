@@ -1,9 +1,11 @@
 package server
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"path"
 	"slices"
 	"strconv"
@@ -175,11 +177,68 @@ func TestTidyAfterRestart(t *testing.T) {
 
 	// 任务清掉了：照文件夹里有的来
 	v.l.with(func() { v.l.tasks = nil })
-	again.SetPlan(5, store.Plan{Created: 3, Dst: "/影视", Folder: "群星", Kind: "movie", Title: "群星"})
+	again.SetPlan(5, store.Plan{URL: v.a.o.Store.Lumibox().URL, Connection: v.a.o.Store.Lumibox().Connection, Created: 3, Dst: "/影视", Folder: "群星", Kind: "movie", Title: "群星"})
 	v.l.landed("/影视/群星", "a.mkv")
 	b.tidyAll(t.Context())
 	if p := again.Plans()["5"]; !p.Done || !p.Ready {
 		t.Fatalf("任务清掉了：%+v", p)
+	}
+}
+
+func TestTidySwitchedServer(t *testing.T) {
+	v, _ := fogSaving(t)
+	id := v.order(fogTitle, "/影视")
+	v.l.landed(fogDir, "同名电影.mkv")
+	v.l.end(id, "succeeded", 1, 1)
+	cfg := v.a.o.Store.Lumibox()
+	// 用同一套夹具另开一个地址，连任务时间、编号和目录都一样。
+	other := httptest.NewServer(v.d.mux)
+	defer other.Close()
+	cfg.URL = other.URL
+	if err := v.a.o.Store.SetLumibox(cfg); err != nil {
+		t.Fatal(err)
+	}
+	v.a.tidyAll(t.Context())
+	if len(v.d.wrote()) != 0 || v.plan(id).Done || len(v.a.plansFor(other.URL)) != 0 {
+		t.Fatal("换地址后不能沿用原来的计划")
+	}
+}
+
+func TestTidySwitchedToken(t *testing.T) {
+	v, _ := fogSaving(t)
+	id := v.order(fogTitle, "/影视")
+	v.l.landed(fogDir, "同名电影.mkv")
+	v.l.end(id, "succeeded", 1, 1)
+	first := v.a.o.Store.Lumibox()
+	next := first
+	next.Token = rand.Text()
+	for _, cfg := range []store.Lumibox{next, first} {
+		if err := v.a.o.Store.SetLumibox(cfg); err != nil {
+			t.Fatal(err)
+		}
+		v.a.tidyAll(t.Context())
+		now := v.a.o.Store.Lumibox()
+		if len(v.d.wrote()) != 0 || v.plan(id).Done || len(v.a.plansFor(now.URL)) != 0 || v.a.news.TaskName(now.Connection, id) != "" {
+			t.Fatal("换令牌或换回原令牌后不能再按旧计划入库")
+		}
+	}
+}
+
+func TestTidyLumiboxRetry(t *testing.T) {
+	v, _ := fogSaving(t)
+	id := v.order(fogTitle, "/影视")
+	v.l.end(id, "canceled", 0, 0)
+	v.a.tidyAll(t.Context())
+	v.l.landed(fogDir, "雾港来信 (2021).mkv")
+	v.a.tidyAll(t.Context())
+	if len(v.d.wrote()) != 0 {
+		t.Fatal("取消后不写资料")
+	}
+	v.l.with(func() { v.l.tasks[0].Retries++ })
+	v.l.end(id, "succeeded", 1, 1)
+	v.a.tidyAll(t.Context())
+	if p := v.plan(id); !p.Done || p.Watch || !p.Ready || p.Retries != 1 || len(v.d.wrote()) != 2 {
+		t.Fatalf("从 Lumibox 重试后需要整理：%+v", p)
 	}
 }
 
@@ -207,7 +266,12 @@ func TestTidyStates(t *testing.T) {
 			v.l.landed("/影视/改了名", "雾港来信 (2021).mkv")
 			v.l.end(id, "succeeded", 1, 1)
 		}, 0, true},
+		{"空目录不写资料", func(v *saving, id int64) {
+			v.l.landed(fogDir)
+			v.l.end(id, "succeeded", 1, 1)
+		}, 0, true},
 		{"编号已经是别的任务", func(v *saving, id int64) {
+			v.l.landed(fogDir, "同名电影.mkv")
 			v.l.with(func() { v.l.tasks[0].CreatedAt++; v.l.tasks[0].State = "running" })
 		}, 0, true},
 		{"不能写", func(v *saving, id int64) {

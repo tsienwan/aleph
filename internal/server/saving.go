@@ -25,6 +25,9 @@ const handWait = 40 * time.Second // 交给 Lumibox 最多等多久
 // errSilent 是整个请求都发出去了，却没有等到回话：可能已经收下了，当成没交过会反复下。
 var errSilent = errors.New("Lumibox 没有回话，不知道收下了没有。到“下载任务”里看看，别急着再点一次。")
 
+var errDownloadStale = errors.New("Lumibox 连接已更换。请重新确认下载目录。")
+var errDownloadChanged = errors.New("下载请求已发出，但 Lumibox 连接已更换。重试前请先检查原连接的下载任务。")
+
 // sendOnce 做一次不能重复的请求；请求发完了却没有回话时返回 errSilent。
 func sendOnce(ctx context.Context, fn func(context.Context) error) error {
 	var sent atomic.Bool
@@ -142,7 +145,10 @@ func (a *lb) agree(ctx context.Context, w http.ResponseWriter, c *lumibox.Client
 
 // hand 把一个下载交给 Lumibox，记下它叫什么、是不是 Agent 交的、要存成什么。
 // 不跟着 ctx 取消：交到一半页面关了，Lumibox 那边可能已经收下，不能丢了记号。
-func (a *lb) hand(ctx context.Context, c *lumibox.Client, p parcel) (ids []int64, err error) {
+func (a *lb) hand(ctx context.Context, c *lumibox.Client, connection string, p parcel) (ids []int64, err error) {
+	if !a.currentConnection(c, connection) {
+		return nil, errDownloadStale
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handWait)
 	defer cancel()
 	dst := p.folder()
@@ -157,10 +163,33 @@ func (a *lb) hand(ctx context.Context, c *lumibox.Client, p parcel) (ids []int64
 		ids = []int64{id}
 		return err
 	})
-	if err != nil || a.news == nil {
+	if err != nil {
 		return ids, err
 	}
-	if err := a.news.NameTasks(ids, clip(orElse(p.name, p.title), 300), p.agent); err != nil {
+	if !a.currentConnection(c, connection) {
+		return nil, errDownloadChanged
+	}
+	if a.news == nil {
+		return ids, nil
+	}
+	var plan store.Plan
+	if p.plan != nil && len(ids) == 1 {
+		plan = *p.plan
+		plan.Agent, plan.URL, plan.Connection = p.agent, c.URL(), connection
+		for range 2 { // 问不到就先空着，下完以前会再问（见 tidy.go）
+			if t, err := c.Task(ctx, ids[0]); err == nil {
+				plan.Created = t.CreatedAt
+				break
+			}
+		}
+	}
+	// 只有本地回写与切换连接互斥。旧请求迟到的响应不能清掉或覆盖另一边同编号的计划。
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if !a.currentConnection(c, connection) {
+		return nil, errDownloadChanged
+	}
+	if err := a.news.NameTasks(connection, ids, clip(orElse(p.name, p.title), 300), p.agent); err != nil {
 		log.Printf("记下载任务的名字：%v", err)
 	}
 	if p.plan == nil || len(ids) != 1 { // 编号会重用，以前那个任务的计划不能留给它
@@ -168,14 +197,6 @@ func (a *lb) hand(ctx context.Context, c *lumibox.Client, p parcel) (ids []int64
 			log.Printf("清掉旧的下载计划：%v", err)
 		}
 		return ids, nil
-	}
-	plan := *p.plan
-	plan.Agent = p.agent
-	for range 2 { // 问不到就先空着，下完以前会再问（见 tidy.go）
-		if t, err := c.Task(ctx, ids[0]); err == nil {
-			plan.Created = t.CreatedAt
-			break
-		}
 	}
 	if err := a.news.SetPlan(ids[0], plan); err != nil {
 		log.Printf("记下载计划：%v", err)
@@ -186,6 +207,14 @@ func (a *lb) hand(ctx context.Context, c *lumibox.Client, p parcel) (ids []int64
 
 // handFail 把交给 Lumibox 时的失败写成响应。
 func handFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, errDownloadStale) {
+		writeErr(w, http.StatusConflict, "download_stale", err.Error())
+		return
+	}
+	if errors.Is(err, errDownloadChanged) {
+		writeErr(w, http.StatusConflict, "download_changed", err.Error())
+		return
+	}
 	if errors.Is(err, errSilent) {
 		writeErr(w, http.StatusBadGateway, "lumibox_silent", err.Error())
 		return
@@ -215,6 +244,18 @@ type workRef struct {
 	Name string `json:"name"`
 }
 
+// plansFor 只认提交给这个地址的计划。
+func (a *lb) plansFor(url string) map[string]store.Plan {
+	cfg := a.o.Store.Lumibox()
+	plans := a.news.Plans()
+	for k, p := range plans {
+		if url == "" || p.URL != url || cfg.URL != url || p.Connection == "" || p.Connection != cfg.Connection {
+			delete(plans, k)
+		}
+	}
+	return plans
+}
+
 // planOf 找出一个任务的计划；编号一样、不是同一个时间建的，是以前那个任务的，不算。
 func planOf(t lumibox.Task, plans map[string]store.Plan) (store.Plan, bool) {
 	p, ok := plans[strconv.FormatInt(t.ID, 10)]
@@ -234,7 +275,7 @@ func (a *lb) savedOf(t lumibox.Task, plans map[string]store.Plan) *savedAt {
 }
 
 // taskAct 是对一个离线下载任务做一件事。Lumibox 的别的后台任务不让从这里动。
-func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (warning string, err error)) http.HandlerFunc {
+func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (warning string, err error), update func(lumibox.Task, store.Plan)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
@@ -245,7 +286,7 @@ func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, 
 			a.demoAct(w, id, r.Method+path.Base(r.URL.Path))
 			return
 		}
-		c := a.client(w)
+		connection, c := a.connection(w)
 		if c == nil {
 			return
 		}
@@ -260,7 +301,7 @@ func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, 
 		case err != nil:
 			fail(w, err)
 			return
-		case !can(t):
+		case !can(t) || !a.currentConnection(c, connection):
 			writeErr(w, http.StatusConflict, "task_changed", "这个下载刚刚变了样子，看一眼再点。")
 			return
 		}
@@ -268,6 +309,17 @@ func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, 
 		if err != nil {
 			fail(w, err)
 			return
+		}
+		a.linkMu.Lock()
+		defer a.linkMu.Unlock()
+		if !a.currentConnection(c, connection) {
+			writeErr(w, http.StatusConflict, "task_changed", "这个下载刚刚变了样子，看一眼再点。")
+			return
+		}
+		if update != nil && a.news != nil {
+			if p, ok := planOf(t, a.plansFor(c.URL())); ok {
+				update(t, p)
+			}
 		}
 		out := map[string]any{"ok": true}
 		if warning != "" {
@@ -281,37 +333,32 @@ func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, 
 func (a *lb) cancelDownload() http.HandlerFunc {
 	return a.taskAct(taskAlive, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
 		return c.CancelTask(ctx, t.ID)
-	})
+	}, nil)
 }
 
 // retryDownload 重试没下成、取消了的。下好的那部分不用重新下，只把没存进网盘的接着存；存好以后资料和海报重新来一遍。
 func (a *lb) retryDownload() http.HandlerFunc {
 	return a.taskAct(func(t lumibox.Task) bool { return t.State == "failed" || t.State == "canceled" }, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
-		if err := c.RetryTask(ctx, t.ID); err != nil {
-			return "", err
+		return "", c.RetryTask(ctx, t.ID)
+	}, func(t lumibox.Task, p store.Plan) {
+		if p.Folder != "" {
+			was := p
+			p.Done, p.Watch, p.Tries = false, false, 0
+			a.setPlan(t.ID, was, p)
+			a.wake()
 		}
-		if a.news != nil {
-			if p, ok := planOf(t, a.news.Plans()); ok && p.Folder != "" {
-				p.Done, p.Tries = false, 0
-				a.setPlan(t.ID, p)
-				a.wake()
-			}
-		}
-		return "", nil
 	})
 }
 
 // dropDownload 是“不要了”：删掉已经结束的任务，它还占着的磁盘一起清掉。存进网盘的不动。
 func (a *lb) dropDownload() http.HandlerFunc {
 	return a.taskAct(func(t lumibox.Task) bool { return !taskAlive(t) }, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
-		warning, err := c.DeleteTask(ctx, t.ID)
-		if err == nil && a.news != nil && t.DoneItems == 0 { // 一个都没存进去的，没有什么要整理了
-			if _, ok := planOf(t, a.news.Plans()); ok {
-				if err := a.news.DropPlan(t.ID); err != nil {
-					log.Printf("清掉下载计划：%v", err)
-				}
+		return c.DeleteTask(ctx, t.ID)
+	}, func(t lumibox.Task, _ store.Plan) {
+		if t.DoneItems == 0 { // 一个都没存进去的，没有什么要整理了
+			if err := a.news.DropPlan(t.ID); err != nil {
+				log.Printf("清掉下载计划：%v", err)
 			}
 		}
-		return warning, err
 	})
 }

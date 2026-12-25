@@ -32,12 +32,23 @@ type fileEntry struct {
 
 // client 返回到 Lumibox 的客户端；还没连接时写好响应并返回 nil。
 func (a *lb) client(w http.ResponseWriter) *lumibox.Client {
+	_, c := a.connection(w)
+	return c
+}
+
+// connection 从同一份设置取得客户端和连接编号，耗时操作用编号识别中途切走又切回的情况。
+func (a *lb) connection(w http.ResponseWriter) (string, *lumibox.Client) {
 	cfg := a.o.Store.Lumibox()
 	if cfg.URL == "" {
 		writeErr(w, http.StatusConflict, "not_connected", "还没有连接 Lumibox。")
-		return nil
+		return "", nil
 	}
-	return lumibox.New(cfg.URL, cfg.Token)
+	return cfg.Connection, lumibox.New(cfg.URL, cfg.Token)
+}
+
+func (a *lb) currentConnection(c *lumibox.Client, id string) bool {
+	cfg := a.o.Store.Lumibox()
+	return id != "" && id == cfg.Connection && c.Matches(cfg.URL, cfg.Token)
 }
 
 // files 列出一个目录。不给路径时从令牌限定的目录开始。
@@ -338,7 +349,7 @@ func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c := a.client(w)
+	connection, c := a.connection(w)
 	if c == nil {
 		return
 	}
@@ -354,14 +365,19 @@ func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 	if name != path.Base(p) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
-		if !a.canRename(ctx, w, c, p) {
+		if !a.canRename(ctx, w, c, p) || !a.renameConnection(w, c, connection) {
 			return
 		}
 		if err := c.Rename(ctx, p, name); err != nil {
 			fail(w, err)
 			return
 		}
-		a.renamed([]store.Move{{Dir: path.Dir(p), Old: path.Base(p), New: name}})
+		a.linkMu.Lock()
+		defer a.linkMu.Unlock()
+		if !a.renameConnection(w, c, connection) {
+			return
+		}
+		a.renamed(a.o.Store.Lumibox(), []store.Move{{Dir: path.Dir(p), Old: path.Base(p), New: name}})
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }

@@ -640,7 +640,7 @@ func (a *lb) shelfOf(dst string, entries []lumibox.Entry) shelfView {
 		return v
 	}
 	if a.news != nil {
-		for _, p := range a.news.Plans() {
+		for _, p := range a.plansFor(a.o.Store.Lumibox().URL) {
 			if p.Dst != dst || p.Folder == "" {
 				continue
 			}

@@ -295,7 +295,7 @@ func (d Data) Restore(p *Packed) error {
 		was := *st
 		*st = clone(p.config)
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
-		if st.Indexer.URL == "" || st.Lumibox.URL != was.Lumibox.URL { // 没有资源搜索了，或者目录是照另一个 Lumibox 选的
+		if st.Indexer.URL == "" || st.Lumibox.URL != was.Lumibox.URL || st.Lumibox.Token != was.Lumibox.Token { // 没有资源搜索了，或者目录是照另一个连接选的
 			st.AgentRes = AgentRes{}
 		}
 		st.Push.Key, st.Push.Subs = was.Push.Key, was.Push.Subs

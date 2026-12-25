@@ -40,14 +40,15 @@ type Kept struct {
 
 // Rename 是从详情页发起的一次改名。改名由 Lumibox 在后台做，对象存储上要很久，所以记下来，重启以后接着等它的结果。
 type Rename struct {
-	ID     string `json:"id"`
-	URL    string `json:"url"` // 是哪个 Lumibox 的
-	Kind   string `json:"kind"`
-	Dir    string `json:"dir"`
-	Old    string `json:"old"`
-	New    string `json:"new"`
-	Inside []Pair `json:"inside,omitempty"` // 文件夹里面跟着改的
-	Beside []Pair `json:"beside,omitempty"` // 旁边跟着改的：同系列的“第几话”、字幕、封面
+	Connection string `json:"connection,omitempty"` // 提交时的连接编号，重启后也要核对
+	ID         string `json:"id"`
+	URL        string `json:"url"` // 是哪个 Lumibox 的
+	Kind       string `json:"kind"`
+	Dir        string `json:"dir"`
+	Old        string `json:"old"`
+	New        string `json:"new"`
+	Inside     []Pair `json:"inside,omitempty"` // 文件夹里面跟着改的
+	Beside     []Pair `json:"beside,omitempty"` // 旁边跟着改的：同系列的“第几话”、字幕、封面
 	// 所有者写的名字，改成以后资料里的也换成它
 	Title  string `json:"title,omitempty"`
 	Year   string `json:"year,omitempty"`
@@ -65,22 +66,26 @@ type Rename struct {
 
 // Plan 是一个交给 Lumibox 的下载要存成什么。Dst 是选的目录，Folder 是在它里面建的那一层，不建的时候是空的。
 type Plan struct {
-	Created int64  `json:"created"` // Lumibox 说这个任务什么时候建的：编号会重用，要两样都对得上。0 是刚交出去、还没问到
-	Dst     string `json:"dst"`
-	Folder  string `json:"folder"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title"`
-	Author  string `json:"author,omitempty"` // 漫画、小说的作者
-	Year    int    `json:"year,omitempty"`
-	Season  *int   `json:"season,omitempty"` // 没有季是 nil，和第 0 季分得开
-	Episode *int   `json:"episode,omitempty"`
-	Source  string `json:"source,omitempty"`
-	ID      string `json:"id,omitempty"`
-	Lang    string `json:"lang,omitempty"`
-	Agent   bool   `json:"agent,omitempty"`
-	Tries   int    `json:"tries,omitempty"`
-	Done    bool   `json:"done,omitempty"`  // 下完以后要做的都做了，或者不用做了
-	Ready   bool   `json:"ready,omitempty"` // 下好了，文件夹里认得出是哪一集、哪一卷
+	Connection string `json:"connection,omitempty"` // 同一地址换了令牌也不能沿用
+	URL        string `json:"url"`                  // 提交时连接的 Lumibox。换了地址，即使编号和目录都一样也不动
+	Retries    int    `json:"retries,omitempty"`    // Lumibox 已经重试了几次
+	Watch      bool   `json:"watch,omitempty"`      // 取消或只存进了一部分，留意用户从 Lumibox 直接重试
+	Created    int64  `json:"created"`              // Lumibox 说这个任务什么时候建的：编号会重用，要两样都对得上。0 是刚交出去、还没问到
+	Dst        string `json:"dst"`
+	Folder     string `json:"folder"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title"`
+	Author     string `json:"author,omitempty"` // 漫画、小说的作者
+	Year       int    `json:"year,omitempty"`
+	Season     *int   `json:"season,omitempty"` // 没有季是 nil，和第 0 季分得开
+	Episode    *int   `json:"episode,omitempty"`
+	Source     string `json:"source,omitempty"`
+	ID         string `json:"id,omitempty"`
+	Lang       string `json:"lang,omitempty"`
+	Agent      bool   `json:"agent,omitempty"`
+	Tries      int    `json:"tries,omitempty"`
+	Done       bool   `json:"done,omitempty"`  // 下完以后要做的都做了，或者不用做了
+	Ready      bool   `json:"ready,omitempty"` // 下好了，文件夹里认得出是哪一集、哪一卷
 }
 
 // Path 是这个下载存到哪个文件夹。
@@ -128,6 +133,21 @@ func (n *News) SetPlan(task int64, p Plan) error {
 	return n.save()
 }
 
+// UpdatePlan 只改刚才读到的那份。等网络时可能发生了改名、重试或删除，旧结果不能盖过新计划。
+func (n *News) UpdatePlan(task int64, was, next Plan) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	k := strconv.FormatInt(task, 10)
+	if p, ok := n.s.Plans[k]; !ok || p != was {
+		return nil
+	}
+	if next != was {
+		n.s.Plans[k] = next
+		return n.save()
+	}
+	return nil
+}
+
 // DropPlan 去掉一个下载计划：新来的任务用了以前的编号，或者这个任务删掉了。
 func (n *News) DropPlan(tasks ...int64) error {
 	n.mu.Lock()
@@ -151,7 +171,7 @@ func (n *News) Plans() map[string]Plan {
 
 // Renamed 在改名以后把追更记录、没看的更新、下载计划换到新名字上，一次写盘。
 // 改的是里面的某一集时追更不用管：总数没变，不会提醒。
-func (n *News) Renamed(moves ...Move) error {
+func (n *News) Renamed(connection string, moves ...Move) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	hit := false
@@ -169,6 +189,9 @@ func (n *News) Renamed(moves ...Move) error {
 			}
 		}
 		for k, p := range n.s.Plans {
+			if p.Connection != connection {
+				continue
+			}
 			was := p
 			if p.Folder == m.Old && p.Dst == m.Dir {
 				p.Folder = m.New

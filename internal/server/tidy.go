@@ -60,13 +60,13 @@ func (a *lb) tidyLoop(ctx context.Context) {
 
 // tidyAll 把记着的计划看一遍，返回要不要很快再看：有还在下的，或者有做到一半的。
 func (a *lb) tidyAll(ctx context.Context) (soon bool) {
-	plans := a.news.Plans()
+	cfg := a.o.Store.Lumibox()
+	plans := a.plansFor(cfg.URL)
 	for id, p := range plans {
-		if p.Done {
+		if p.Done && !p.Watch {
 			delete(plans, id)
 		}
 	}
-	cfg := a.o.Store.Lumibox()
 	if len(plans) == 0 || cfg.URL == "" {
 		return false
 	}
@@ -90,19 +90,30 @@ func (a *lb) tidyAll(ctx context.Context) (soon bool) {
 		}
 		p := plans[strconv.FormatInt(id, 10)]
 		t, state := findTask(ctx, c, ts, id, p)
-		if state == taskThere && p.Created == 0 {
+		was := p
+		if state == taskThere {
 			p.Created = t.CreatedAt
-			a.setPlan(id, p)
+			if t.Retries > p.Retries { // 从 Lumibox 直接点重试，之前取消或部分完成的也要重新看
+				p.Retries, p.Tries, p.Done, p.Watch = t.Retries, 0, false, false
+			}
 		}
 		switch {
+		case state == taskOther || state == taskGone && (p.Watch || p.Created == 0):
+			p.Done, p.Watch = true, false
+		case p.Done: // 已经整理过或取消，仍在等重试
 		case state == taskUnknown || state == taskThere && taskAlive(t):
 			soon = true
 		case state == taskThere && t.State == "canceled":
-			p.Done = true
-			a.setPlan(id, p)
-		case state == taskThere && t.State == "failed" && t.DoneItems == 0: // 一个都没存进去：留着，重试成功了再做
-		default: // 下好了，存进去了一部分，或者任务已经清掉、只能看文件夹
-			soon = a.tidyOne(ctx, c, id, p) || soon
+			p.Done, p.Watch = true, true
+		case state == taskThere && t.State == "failed" && t.DoneItems == 0:
+			p.Watch = true
+		default: // 已有文件，或原任务清理掉了，只看同一个地址上的目录
+			p.Watch = state == taskThere && t.State == "failed"
+			soon = a.tidyOne(ctx, c, id, was, p) || soon
+			continue
+		}
+		if was != p {
+			a.setPlan(id, was, p)
 		}
 	}
 	return soon
@@ -112,7 +123,8 @@ type taskState int
 
 const (
 	taskThere   taskState = iota
-	taskGone              // 清掉了，或者编号已经是别的任务
+	taskGone              // 清掉了
+	taskOther             // 编号已经是别的任务，不能按同名目录猜
 	taskUnknown           // 没问到
 )
 
@@ -134,31 +146,26 @@ func findTask(ctx context.Context, c *lumibox.Client, ts []lumibox.Task, id int6
 		}
 	}
 	if t.Kind != "offline" || p.Created != 0 && p.Created != t.CreatedAt {
-		return t, taskGone
+		return t, taskOther
 	}
 	return t, taskThere
 }
 
-func (a *lb) setPlan(id int64, p store.Plan) {
-	if err := a.news.SetPlan(id, p); err != nil {
+func (a *lb) setPlan(id int64, was, p store.Plan) {
+	if err := a.news.UpdatePlan(id, was, p); err != nil {
 		log.Printf("更新下载计划：%v", err)
 	}
 }
 
 // tidyOne 整理下好的一个，返回要不要再来。没做成的记一次，隔一会儿再试，满了三次就算了。
-func (a *lb) tidyOne(ctx context.Context, c *lumibox.Client, id int64, p store.Plan) (again bool) {
-	key := strconv.FormatInt(id, 10) + "-" + strconv.FormatInt(p.Created, 10)
+func (a *lb) tidyOne(ctx context.Context, c *lumibox.Client, id int64, was, p store.Plan) (again bool) {
+	key := p.Connection + "\x00" + strconv.FormatInt(id, 10) + "-" + strconv.FormatInt(p.Created, 10) + "-" + strconv.Itoa(p.Retries)
 	if a.tidied.resting(key) {
 		return true
 	}
 	ctx, cancel := context.WithTimeout(ctx, tidyWait)
 	defer cancel()
 	ready, err := a.finish(ctx, c, p)
-	if now, ok := a.news.Plans()[strconv.FormatInt(id, 10)]; !ok || now.Created != p.Created {
-		return true // 做的时候编号换了主人
-	} else { // 做的时候可能改了名
-		p.Dst, p.Folder = now.Dst, now.Folder
-	}
 	p.Ready = p.Ready || ready
 	var down *offLumibox
 	switch {
@@ -172,7 +179,7 @@ func (a *lb) tidyOne(ctx context.Context, c *lumibox.Client, id int64, p store.P
 		a.tidied.until(key, time.Duration(p.Tries)*tidyRest)
 	}
 	p.Done = !again
-	a.setPlan(id, p)
+	a.setPlan(id, was, p)
 	return again
 }
 
@@ -183,6 +190,9 @@ type offLumibox struct{ error }
 
 // finish 给下好的一部作品配资料和海报。ready 说文件夹里认得出能打开的东西了。
 func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready bool, err error) {
+	if !a.currentConnection(c, p.Connection) {
+		return false, &offLumibox{errDownloadStale}
+	}
 	kind := mediaOf(names.Kind(p.Kind))
 	if kind == "" || p.Folder == "" {
 		return false, nil
@@ -205,7 +215,10 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 	if err != nil {
 		return false, &offLumibox{err}
 	}
-	ready = len(list) > 0
+	if len(list) == 0 { // 空目录、只有字幕或图片，不能证明已经存进目标作品
+		return false, errors.New("文件夹里还没有能打开的作品")
+	}
+	ready = true
 
 	source, id := p.Source, p.ID
 	if a.o.Infos != nil {
@@ -223,6 +236,9 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 		}
 	}
 	cover := false
+	if !a.currentConnection(c, p.Connection) {
+		return false, &offLumibox{errDownloadStale}
+	}
 	if id != "" {
 		var files []fileState
 		var got applied

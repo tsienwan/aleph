@@ -193,7 +193,7 @@ func TestSaveAs(t *testing.T) {
 		if p.Created != v.l.at || p.Path() != c.dst+"/"+view.Save.Folder || p.Kind != string(view.Save.Kind) || p.ID != view.Save.ID || p.Done {
 			t.Errorf("%s 的计划：%+v", c.title, p)
 		}
-		if n := v.a.news.TaskName(id); n != c.name {
+		if n := v.a.news.TaskName(v.a.o.Store.Lumibox().Connection, id); n != c.name {
 			t.Errorf("%s 的任务名：%q", c.title, n)
 		}
 	}
@@ -301,7 +301,7 @@ func TestSaveRefused(t *testing.T) {
 	try("名字被占着", "title_taken", view.Save, "/影视")
 
 	v.l.with(func() { v.d.dirs["/影视"] = nil; v.d.dirs["/影视"] = []lumibox.Entry{} })
-	v.a.news.PutRename(store.Rename{ID: "r", Dir: "/影视", Old: "雾港来信 (2021)", New: "雾港", Started: time.Now().Unix()})
+	v.a.news.PutRename(store.Rename{ID: "r", URL: v.a.o.Store.Lumibox().URL, Connection: v.a.o.Store.Lumibox().Connection, Dir: "/影视", Old: "雾港来信 (2021)", New: "雾港", Started: time.Now().Unix()})
 	try("正在改名", "rename_busy", view.Save, "/影视")
 }
 

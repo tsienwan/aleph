@@ -460,11 +460,11 @@ func TestMatchShelf(t *testing.T) {
 	if v := m.ask(name, "/影视", nil); v.Joined || v.Save.Folder != "群星渡口 (2023)" {
 		t.Fatalf("不该用单个文件或者删掉的：%+v", v)
 	}
-	m.a.news.SetPlan(3, store.Plan{Created: 1, Dst: "/影视", Folder: "Ferry of Stars (2023)", Kind: "series", Source: "tmdb", ID: "tv:5"})
+	m.a.news.SetPlan(3, store.Plan{URL: m.a.o.Store.Lumibox().URL, Connection: m.a.o.Store.Lumibox().Connection, Created: 1, Dst: "/影视", Folder: "Ferry of Stars (2023)", Kind: "series", Source: "tmdb", ID: "tv:5"})
 	if v := m.ask(name, "/影视", nil); !v.Joined || v.Save.Folder != "Ferry of Stars (2023)" || v.State != matchOK {
 		t.Fatalf("应该进还没下完的那个文件夹：%+v", v)
 	}
-	m.a.news.SetPlan(3, store.Plan{Created: 1, Dst: "/影视", Folder: "Ferry of Stars (2023)", Kind: "series", Source: "tmdb", ID: "tv:5", Done: true})
+	m.a.news.SetPlan(3, store.Plan{URL: m.a.o.Store.Lumibox().URL, Connection: m.a.o.Store.Lumibox().Connection, Created: 1, Dst: "/影视", Folder: "Ferry of Stars (2023)", Kind: "series", Source: "tmdb", ID: "tv:5", Done: true})
 	if v := m.ask(name, "/影视", nil); v.Joined {
 		t.Fatalf("做完了、文件夹又不在了的不用：%+v", v)
 	}

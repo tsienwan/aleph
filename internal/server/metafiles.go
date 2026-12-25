@@ -222,10 +222,9 @@ func (b *beside) put(ctx context.Context, kind, name string, body []byte, rival 
 		if mine.Name == name && bytes.Equal(now, body) {
 			return fileSaved
 		}
-		if overwrite = mine.Name == name; !overwrite { // 名字不一样（poster.jpg 换成 poster.png）：先拿掉旧的，免得留着两张
-			if err := b.do(ctx, func() error { return b.c.Remove(ctx, path.Join(b.into, mine.Name)) }); err != nil {
-				return refused(err, fileDenied)
-			}
+		overwrite = mine.Name == name
+		if !overwrite && !slices.Contains(b.list.Perms, "delete") {
+			return fileDenied
 		}
 	}
 	err := b.do(ctx, func() error {
@@ -240,6 +239,19 @@ func (b *beside) put(ctx context.Context, kind, name string, body []byte, rival 
 			return refused(err, fileDenied)
 		}
 		return refused(err, fileReadOnly)
+	}
+	if mine.Name != "" && !overwrite {
+		// 例如 poster.jpg 换成 poster.png。新文件写成了才清理旧的，再核对一次，上传期间改过的保留。
+		now, err := b.read(ctx, mine.Name, maxMetaImage)
+		if err != nil {
+			return fileFailed
+		}
+		if sum(now) != mine.Sum {
+			return fileEdited
+		}
+		if err := b.do(ctx, func() error { return b.c.Remove(ctx, path.Join(b.into, mine.Name)) }); err != nil {
+			return refused(err, fileDenied)
+		}
 	}
 	return fileSaved
 }

@@ -119,8 +119,9 @@ func (a *lb) offline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var c *lumibox.Client
+	var connection string
 	if !a.demo() {
-		if c = a.client(w); c == nil {
+		if connection, c = a.connection(w); c == nil {
 			return
 		}
 	}
@@ -157,7 +158,7 @@ func (a *lb) offline(w http.ResponseWriter, r *http.Request) {
 		demoHand(w, p)
 		return
 	}
-	ids, err := a.hand(ctx, c, p)
+	ids, err := a.hand(ctx, c, connection, p)
 	if err != nil {
 		handFail(w, err)
 		return
@@ -178,7 +179,8 @@ func (a *lb) downloads(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	ts, err := lumibox.New(cfg.URL, cfg.Token).Tasks(ctx)
+	c := lumibox.New(cfg.URL, cfg.Token)
+	ts, err := c.Tasks(ctx)
 	if err != nil {
 		fail(w, err)
 		return
@@ -186,16 +188,20 @@ func (a *lb) downloads(w http.ResponseWriter, r *http.Request) {
 	out := []taskRow{}
 	plans := map[string]store.Plan{}
 	if a.news != nil {
-		plans = a.news.Plans()
+		plans = a.plansFor(cfg.URL)
 	}
 	for _, t := range ts {
 		if t.Kind == "offline" {
-			t.Title = a.taskTitle(t)
-			out = append(out, taskRow{t, a.byAgent(t), a.savedOf(t, plans)})
+			t.Title = a.taskTitle(cfg.Connection, t)
+			out = append(out, taskRow{t, a.byAgent(cfg.Connection, t), a.savedOf(t, plans)})
 		}
 	}
 	if len(out) > 100 {
 		out = out[:100]
+	}
+	if !a.currentConnection(c, cfg.Connection) {
+		writeErr(w, http.StatusConflict, "task_changed", "这个下载刚刚变了样子，看一眼再点。")
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "tasks": out})
 }

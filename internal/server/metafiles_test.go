@@ -296,6 +296,12 @@ func TestReplaceFiles(t *testing.T) {
 	if got := choose("movie:900003"); got != "cover=saved info=saved" || !strings.Contains(d.files["/影视/甲/movie.nfo"], "第三部") || !strings.Contains(d.files["/影视/甲/poster.png"], "third") || len(d.over) != 2 {
 		t.Fatalf("没改过的应该换成新的：%s %v", got, d.over)
 	}
+	d.failPut = true
+	if got := choose("tv:900002"); got != "cover=failed info=failed" {
+		t.Fatalf("上传失败：%s", got)
+	}
+	same(t, "新文件没写成，旧的不能丢", d.wrote(), []string{"/影视/甲/movie.nfo", "/影视/甲/poster.png"})
+	d.failPut = false
 	if got := choose("tv:900002"); got != "cover=saved info=saved" {
 		t.Fatalf("换成剧集：%s", got)
 	}
@@ -309,6 +315,7 @@ func TestReplaceFiles(t *testing.T) {
 	if got := choose("movie:900003"); got != "cover=denied info=edited" || a.openItem(t, "video", "/影视", "甲").Title != "第三部" {
 		t.Fatalf("没有删除权限：%s", got)
 	}
+	same(t, "没有删除权限，不多写一张海报", d.wrote(), []string{"/影视/甲/poster.jpg", "/影视/甲/tvshow.nfo"})
 	if !strings.HasSuffix(d.files["/影视/甲/tvshow.nfo"], "我加的") || !strings.Contains(d.files["/影视/甲/poster.jpg"], "jpg") {
 		t.Fatal("不该动网盘里的文件")
 	}

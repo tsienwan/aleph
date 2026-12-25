@@ -58,6 +58,12 @@ type Client struct {
 // New 返回客户端。base 是已经校验过的地址（见 CleanURL）。
 func New(base, token string) *Client { return &Client{base: base, token: token} }
 
+// URL 是发出请求时用的地址。记任务来源时取这里，免得把请求途中换上的新地址记进去。
+func (c *Client) URL() string { return c.base }
+
+// Matches 判断请求用的连接是不是仍在使用，不把客户端持有的令牌交出去。
+func (c *Client) Matches(base, token string) bool { return c.base == base && c.token == token }
+
 // CleanURL 校验并整理用户填的地址：只接受 https，或者本机回环地址上的 http（Lumibox 自己也只在这两种连接上认令牌）。
 func CleanURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -253,8 +259,9 @@ func (c *Client) getJSON(ctx context.Context, path string, q url.Values, out any
 
 // Listing 是一个目录的内容，和当前身份能不能往里写。
 type Listing struct {
-	Items []Entry `json:"items"`
-	Write bool    `json:"write"`
+	Items []Entry  `json:"items"`
+	Write bool     `json:"write"`
+	Perms []string `json:"perms"` // 目录允许的操作；换一个文件名写回资料时要能删除旧文件
 }
 
 // Dir 列出一个目录，连同能不能写。
@@ -434,7 +441,8 @@ type Task struct {
 	TotalBytes int64  `json:"total_bytes"`
 	DoneItems  int64  `json:"done_items"`  // 存进网盘的有几个
 	TotalItems int64  `json:"total_items"` // 一共几个；还没下完时是 0
-	Kept       int64  `json:"kept"`        // 结束了还占着多少字节的磁盘
+	Retries    int    `json:"retries"`
+	Kept       int64  `json:"kept"` // 结束了还占着多少字节的磁盘
 	Speed      int64  `json:"speed"`
 	Error      string `json:"error"`
 	CreatedAt  int64  `json:"created_at"`

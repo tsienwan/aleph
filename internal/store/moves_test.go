@@ -56,7 +56,7 @@ func TestNewsPlans(t *testing.T) {
 	n.PutRename(Rename{ID: "a", State: "running"})
 	n.PutRename(Rename{ID: "b", State: "done", Ended: time.Now().Add(-25 * time.Hour).Unix()})
 	n.PutRename(Rename{ID: "a", State: "running", Task: 7})
-	if err := n.Renamed(Move{"/影视", "雾港", "归航"}); err != nil {
+	if err := n.Renamed("", Move{"/影视", "雾港", "归航"}); err != nil {
 		t.Fatal(err)
 	}
 	if n, err = OpenNews(dir); err != nil {
@@ -74,5 +74,49 @@ func TestNewsPlans(t *testing.T) {
 	}
 	if ps = n.Plans(); len(ps) != newsNames || ps["1"].Created != 0 {
 		t.Fatalf("只留最新的：%d", len(ps))
+	}
+}
+
+// 不同地址返回相同编号、时间的任务时，名字、Agent 权限和后台整理结果都不能串过去。
+func TestPlanOrigin(t *testing.T) {
+	const one, two = "https://one.example.com", "https://two.example.com"
+	dir := t.TempDir()
+	n, err := OpenNews(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	when := time.Now().Unix()
+	was := Plan{URL: one, Connection: one, Created: when, Agent: true, Dst: "/", Folder: "甲"}
+	if err := n.NameTasks(one, []int64{8}, "旧任务", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.SetPlan(8, was); err != nil {
+		t.Fatal(err)
+	}
+	n, err = OpenNews(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !n.FromAgent(one, 8, when) || n.FromAgent(two, 8, when) || n.FromAgent(one, 8, when+1) || n.TaskName(two, 8) != "" {
+		t.Fatal("来源或创建时间没有隔离")
+	}
+	if err := n.Renamed(two, Move{"/", "甲", "乙"}); err != nil {
+		t.Fatal(err)
+	}
+	if n.Plans()["8"] != was {
+		t.Fatal("错改了别处的计划")
+	}
+	next := Plan{URL: two, Connection: two, Created: when, Folder: "乙"}
+	if err := n.SetPlan(8, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.UpdatePlan(8, was, Plan{Done: true}); err != nil || n.Plans()["8"] != next {
+		t.Fatal("覆盖了新计划", err)
+	}
+	if err := n.DropPlan(8); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.UpdatePlan(8, next, Plan{Done: true}); err != nil || len(n.Plans()) != 0 {
+		t.Fatal("复活了删除的计划", err)
 	}
 }

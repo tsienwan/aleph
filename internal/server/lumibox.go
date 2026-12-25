@@ -102,6 +102,7 @@ func (c *ttlCache) reset() {
 // lb 是和 Lumibox 有关的接口。
 type lb struct {
 	o      Options
+	linkMu sync.Mutex // 切换连接与按原连接写回改名、下载结果互斥。列目录、等任务时不持有。
 	cache  ttlCache
 	slots  chan struct{}
 	rx     *remuxer
@@ -154,7 +155,7 @@ func (a *lb) acquire(ctx context.Context) error {
 func (a *lb) release() { <-a.slots }
 
 func (a *lb) list(ctx context.Context, c *lumibox.Client, dir string) ([]lumibox.Entry, error) {
-	key := "list\x00" + dir
+	key := "list\x00" + c.URL() + "\x00" + dir
 	if v, ok := a.cache.get(key); ok {
 		return v.([]lumibox.Entry), nil
 	}
@@ -166,7 +167,12 @@ func (a *lb) list(ctx context.Context, c *lumibox.Client, dir string) ([]lumibox
 	if err != nil {
 		return nil, err
 	}
-	a.cache.put(key, items, listTTL)
+	// 切换连接会清空缓存；在那之前发出的请求不能再把旧目录填回来。
+	a.linkMu.Lock()
+	if cfg := a.o.Store.Lumibox(); c.Matches(cfg.URL, cfg.Token) {
+		a.cache.put(key, items, listTTL)
+	}
+	a.linkMu.Unlock()
 	return items, nil
 }
 
@@ -286,6 +292,9 @@ func (a *lb) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := store.Lumibox{URL: base, Token: token, User: info.User.Name, Scopes: info.Paths, ReadOnly: info.ReadOnly}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	cur = a.o.Store.Lumibox()
 	if cur.URL == base {
 		next.Libraries = cur.Libraries
 	}
@@ -298,6 +307,8 @@ func (a *lb) connect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *lb) disconnect(w http.ResponseWriter, r *http.Request) {
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
 	if err := a.o.Store.SetLumibox(store.Lumibox{}); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
@@ -319,6 +330,8 @@ func (a *lb) setLibraries(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
 	cur := a.o.Store.Lumibox()
 	if cur.URL == "" {
 		writeErr(w, http.StatusConflict, "not_connected", "还没有连接 Lumibox。")

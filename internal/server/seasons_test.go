@@ -331,7 +331,7 @@ func TestSeasonUpgradeQuiet(t *testing.T) {
 	if got := a.updateItems(); len(got) != 0 {
 		t.Fatalf("升级后不该说更新了：%+v", got)
 	}
-	if a.news.TaskName(7) != "片子" || len(a.news.AgentTasks()) != 1 || a.news.DownloadsSeen() != 5 {
+	if a.news.TaskName("", 7) != "片子" || len(a.news.AgentTasks()) != 1 || a.news.DownloadsSeen() != 5 {
 		t.Fatal("别的记录要留着")
 	}
 }

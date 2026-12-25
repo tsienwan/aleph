@@ -31,6 +31,7 @@ type fakeRenames struct {
 	tasks []lumibox.Task
 	jobs  []func()
 	busy  []lumibox.Task // 别的任务
+	older []lumibox.Task // 挤出最近任务列表的老任务，按编号还能找到
 }
 
 func (f *fakeRenames) move(dir, from, to string) string {
@@ -146,7 +147,7 @@ func newRenames(t *testing.T, dirs map[string][]string) (*fakeRenames, *harness,
 	l.mux.HandleFunc("GET /api/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		for _, x := range f.tasks {
+		for _, x := range append(slices.Clone(f.tasks), f.older...) {
 			if fmt.Sprint(x.ID) == r.PathValue("id") {
 				reply(w, 200, x)
 				return
@@ -226,7 +227,7 @@ func TestTitleRename(t *testing.T) {
 	a.foot.h.Add("video", "/影视", old, "2026-05-20", 60, false, time.Now())
 	a.news.Observe(store.Followed{Kind: "video", Dir: "/影视", Name: old, Parts: []store.FollowedPart{{ID: "甲"}}}, time.Now())
 	a.news.Observe(store.Followed{Kind: "video", Dir: "/影视", Name: old, Parts: []store.FollowedPart{{ID: "甲"}, {ID: "乙"}}}, time.Now())
-	a.news.SetPlan(3, store.Plan{Created: 9, Dst: "/影视", Folder: old, Done: true})
+	a.news.SetPlan(3, store.Plan{URL: a.o.Store.Lumibox().URL, Connection: a.o.Store.Lumibox().Connection, Created: 9, Dst: "/影视", Folder: old, Done: true})
 	key := workKey("video", "/影视", old)
 	var saved []byte
 	book, _ := memory.Open([]byte(`{"version":1,"items":[{"id":"a","kind":"thought","text":"x","work":"`+key+`","part":"^群星渡口 全集 第07话.mkv"}],"works":[{"key":"`+key+`","title":"群星渡口","part":"Season 01/群星渡口 S01E01.mkv"}]}`), func(b []byte) error { saved = b; return nil })
@@ -405,12 +406,27 @@ func TestTitleRenameResume(t *testing.T) {
 		t.Fatalf("别的不受影响：%s", s)
 	}
 
-	// 重启：新的一个从盘上接着跟
+	// 保留任务还在跑时的快照。等原来的跟踪退出才恢复快照，避免两个实例同时改写同一份记录。
+	pending, progress := a.news.Renames()[0], h.st.Get().Progress
+	f.finish()
+	for i := 0; a.news.Renames()[0].Ended == 0 && i < 400; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.news.Renames()[0].Ended == 0 || pending.State != "running" {
+		t.Fatal("没有等到原来的任务结束，或快照里已经不是运行中的任务")
+	}
+	if err := h.st.Update(func(s *store.State) { s.Progress = progress }); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.news.PutRename(pending); err != nil {
+		t.Fatal(err)
+	}
+
+	// 重启：只从盘上的未完成记录恢复，远端已经改完。
 	b := newLB(Options{Store: h.st})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go b.renameLoop(ctx)
-	f.finish()
 	state := func() (o renameOut) {
 		req := httptest.NewRequest("GET", "/x", nil)
 		req.SetPathValue("id", out.ID)
@@ -434,7 +450,7 @@ func TestTitleRenameResume(t *testing.T) {
 func TestTitleRenameDownloading(t *testing.T) {
 	f, _, a := newRenames(t, map[string][]string{"/影视": {"雾港来信/"}, "/影视/雾港来信": {"雾港来信 第1集.mkv"}})
 	f.busy = []lumibox.Task{{ID: 70, Kind: "offline", State: "running", CreatedAt: 100}}
-	a.news.SetPlan(70, store.Plan{Created: 100, Dst: "/影视", Folder: "雾港来信"})
+	a.news.SetPlan(70, store.Plan{URL: a.o.Store.Lumibox().URL, Connection: a.o.Store.Lumibox().Connection, Created: 100, Dst: "/影视", Folder: "雾港来信"})
 	if code, _ := retitle(t, a, "video", "", "雾港来信", "归航", ""); code != http.StatusConflict {
 		t.Fatalf("正在往里存，不能改：%d", code)
 	}
@@ -443,7 +459,11 @@ func TestTitleRenameDownloading(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "rename_downloading") {
 		t.Fatalf("文件页也一样：%s", rec.Body)
 	}
-	f.busy[0].CreatedAt = 200 // 编号给了别的任务
+	f.older, f.busy = f.busy, nil
+	if code, _ := retitle(t, a, "video", "", "雾港来信", "归航", ""); code != http.StatusConflict {
+		t.Fatalf("任务不在最近列表里但还在下，不能改：%d", code)
+	}
+	f.older[0].CreatedAt = 200 // 编号给了别的任务
 	if code, out := retitle(t, a, "video", "", "雾港来信", "归航", ""); code != 200 || out.State != "done" || a.news.Plans()["70"].Folder != "归航" {
 		t.Fatalf("不是那个任务，可以改：%d %+v", code, out)
 	}

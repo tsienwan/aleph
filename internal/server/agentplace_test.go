@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,25 @@ func TestAgentPlace(t *testing.T) {
 	}
 }
 
+// 磁力链不用等，等资料库回话期间所有者拿掉目录，也不能再往里存。
+func TestAgentPlaceRevokedWhileMatching(t *testing.T) {
+	v, _ := newAgentSaving(t, &shelfOfWorks{})
+	s := newSite(t)
+	s.HandleFunc("GET /3/search/multi", func(w http.ResponseWriter, r *http.Request) {
+		if err := v.a.o.Store.Update(func(st *store.State) { st.AgentRes.Dirs = []string{"/漫画"} }); err != nil {
+			t.Error(err)
+		}
+		w.Write([]byte(`{"results":[]}`))
+	})
+	s.HandleFunc("POST /v0/search/subjects", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[]}`))
+	})
+	text, id := v.save(fogTitle, "/影视", nil)
+	if _, sent := v.ar.sent[id]; sent || !strings.Contains(text, "设置刚刚改过") || len(v.l.sent()) != 0 {
+		t.Fatalf("已不允许存进这个目录：%s", text)
+	}
+}
+
 // 核对得太慢：到时间就按资源名里的来，照样能存；没交成的不算次数。
 func TestAgentPlaceSlow(t *testing.T) {
 	was := agentMatch
@@ -107,7 +127,7 @@ func TestAgentPlaceSlow(t *testing.T) {
 	if got := v.l.sent(); len(got) != 1 || !strings.Contains(got[0], `"dst":"`+fogDir+`"`) || time.Since(at) > 4*time.Second {
 		t.Fatalf("超时也要存成标准的名字：%s %v", text, got)
 	}
-	v.a.news.PutRename(store.Rename{ID: "r", Dir: "/影视", Old: "雾港来信 (2021)", New: "雾港", Started: time.Now().Unix()})
+	v.a.news.PutRename(store.Rename{ID: "r", URL: v.a.o.Store.Lumibox().URL, Connection: v.a.o.Store.Lumibox().Connection, Dir: "/影视", Old: "雾港来信 (2021)", New: "雾港", Started: time.Now().Unix()})
 	text, id := v.save(fogTitle, "/影视", nil)
 	if _, sent := v.ar.sent[id]; sent || !strings.Contains(text, "正在改名") || len(v.l.sent()) != 1 {
 		t.Fatalf("没交成的不算次数：%s", text)

@@ -506,7 +506,7 @@ func TestAgentDownloads(t *testing.T) {
 		t.Fatalf("下载任务页要看得出哪些是 Agent 加的：%s", s)
 	}
 	n, err := store.OpenNews(e.dir)
-	if err != nil || !n.FromAgent(102, time.Now().Unix()) || !n.FromAgent(103, time.Now().Unix()) || n.FromAgent(100, time.Now().Unix()) || n.FromAgent(101, time.Now().Unix()) {
+	if err != nil || !n.FromAgent(e.st.Lumibox().Connection, 102, time.Now().Unix()) || !n.FromAgent(e.st.Lumibox().Connection, 103, time.Now().Unix()) || n.FromAgent(e.st.Lumibox().Connection, 100, time.Now().Unix()) || n.FromAgent(e.st.Lumibox().Connection, 101, time.Now().Unix()) {
 		t.Fatalf("重启以后还要认得：%v", err)
 	}
 	e.tasks[2]["created_at"] = time.Now().Add(time.Hour).Unix() // 旧任务清掉了，同一个编号给了后来的
@@ -580,7 +580,7 @@ func TestAgentDownloadsNewest(t *testing.T) {
 	again := e.again()
 	for i := range 130 {
 		e.tasks = append(e.tasks, map[string]any{"id": i + 1, "kind": "offline", "state": "running", "title": "x", "created_at": time.Now().Unix()})
-		if err := again.rs.a.news.NameTasks([]int64{int64(i + 1)}, fmt.Sprintf("第%d个", i+1), true); err != nil {
+		if err := again.rs.a.news.NameTasks(again.st.Lumibox().Connection, []int64{int64(i + 1)}, fmt.Sprintf("第%d个", i+1), true); err != nil {
 			t.Fatal(err)
 		}
 	}

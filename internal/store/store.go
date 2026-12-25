@@ -138,6 +138,14 @@ var migrations = []func(raw map[string]any){
 	},
 	// 23 → 24：加上让 Agent 找资源的密钥和它可以存到的目录；默认关着。
 	func(raw map[string]any) { raw["agent_res"] = map[string]any{} },
+	// 24 → 25：给当前连接一个随机编号。任务记录只保存编号，不保存令牌或它的摘要。
+	func(raw map[string]any) {
+		if l, _ := raw["lumibox"].(map[string]any); l != nil {
+			if u, _ := l["url"].(string); u != "" {
+				l["connection"] = NewID()
+			}
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -169,12 +177,13 @@ func (l Libraries) Has(kind, dir string) bool {
 
 // Lumibox 是到 Lumibox 的连接。URL 为空表示没有连接。Token 落盘时是密文。
 type Lumibox struct {
-	URL       string    `json:"url"`
-	Token     string    `json:"token"`
-	User      string    `json:"user"`   // 令牌属于谁（连接时从 Lumibox 读到的）
-	Scopes    []string  `json:"scopes"` // 令牌限定的目录，可以有好几个；空表示不限
-	ReadOnly  bool      `json:"read_only"`
-	Libraries Libraries `json:"libraries"`
+	Connection string    `json:"connection,omitempty"` // 换地址、换令牌或断开以后重新连接都会换编号
+	URL        string    `json:"url"`
+	Token      string    `json:"token"`
+	User       string    `json:"user"`   // 令牌属于谁（连接时从 Lumibox 读到的）
+	Scopes     []string  `json:"scopes"` // 令牌限定的目录，可以有好几个；空表示不限
+	ReadOnly   bool      `json:"read_only"`
+	Libraries  Libraries `json:"libraries"`
 }
 
 // Root 是浏览文件、搜索时的起点：令牌只限定一个目录时从那里开始，否则从根目录开始
@@ -659,11 +668,16 @@ func (s *Store) Lumibox() Lumibox {
 	return s.s.Lumibox
 }
 
-// SetLumibox 保存到 Lumibox 的连接设置。换了一个 Lumibox（或断开）时，让 Agent 存到哪些目录是照原来那个选的，一起关掉。
+// SetLumibox 保存到 Lumibox 的连接设置。换地址或令牌以后，不能沿用上一条连接的任务和 Agent 目录。
 func (s *Store) SetLumibox(lb Lumibox) error {
 	return s.Update(func(st *State) {
-		if st.Lumibox.URL != lb.URL {
+		lb.Connection = st.Lumibox.Connection
+		if st.Lumibox.URL != lb.URL || st.Lumibox.Token != lb.Token {
 			st.AgentRes = AgentRes{}
+			lb.Connection = ""
+		}
+		if lb.URL != "" && lb.Connection == "" {
+			lb.Connection = NewID()
 		}
 		st.Lumibox = lb
 	})

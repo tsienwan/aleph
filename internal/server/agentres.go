@@ -183,15 +183,20 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	if err := f.fetch(ctx, &p); err != nil { // 坏掉的种子很常见，换一条就是
 		return "没有存成：" + why(err), true
 	}
-	// 取种子可能要好一会儿，这期间可能关掉了、换了密钥、断开了资源搜索或者拿掉了这个目录
-	if !c.still() || !s.rs.valid(f, time.Now()) || !slices.Contains(s.st.AgentRes().Dirs, dst) {
+	p.deal = <-named
+	// 等种子和名字都拿到再核对：查资料期间也可能关掉、换密钥、换网盘或者拿掉这个目录。
+	now := s.st.Lumibox()
+	if !c.still() || !s.rs.valid(f, time.Now()) || !slices.Contains(s.st.AgentRes().Dirs, dst) || now.Connection != conf.Connection || now.URL != conf.URL || now.Token != conf.Token {
 		return "设置刚刚改过，没有存。", true
 	}
-	p.deal = <-named
 	if s.rs.a.renaming(p.folder()) {
 		return "没有存成：" + tidy(p.folder(), 300) + " 正在改名，等一会儿再存。", true
 	}
-	if _, err := s.rs.a.hand(ctx, cl, p); err != nil {
+	if _, err := s.rs.a.hand(ctx, cl, conf.Connection, p); err != nil {
+		if errors.Is(err, errDownloadChanged) {
+			done = true // 请求已发出，不能再交一遍
+			return err.Error(), false
+		}
 		if done = errors.Is(err, errSilent); done { // 当成没交过的话，同一条会反复下，也绕过了上限
 			return "Lumibox 没有回话，不知道收下了没有。算作交过了，别再存这一条；请用户到 Aleph 的“下载任务”里看看。", false
 		}
@@ -243,7 +248,7 @@ func (s *agentRes) dealFor(ctx context.Context, f found, dst string, entries []l
 func (a *lb) lastLang() string {
 	lang, at := "zh", int64(-1)
 	if a.news != nil {
-		for _, p := range a.news.Plans() {
+		for _, p := range a.plansFor(a.o.Store.Lumibox().URL) {
 			if !p.Agent && p.Lang != "" && p.Created > at {
 				lang, at = p.Lang, p.Created
 			}
@@ -325,7 +330,7 @@ func (s *agentRes) list(c mcpCall) (string, bool) {
 	var b strings.Builder
 	n := 0
 	for _, t := range ts {
-		if t.Kind != "offline" || !s.rs.a.byAgent(t) {
+		if t.Kind != "offline" || !s.rs.a.byAgent(conf.Connection, t) {
 			continue
 		}
 		if n++; n > agentShown {
@@ -338,7 +343,7 @@ func (s *agentRes) list(c mcpCall) (string, bool) {
 		if t.State == "failed" {
 			b.WriteString("，原因：" + orElse(tidy(t.Error, 200), "Lumibox 没有说"))
 		}
-		b.WriteString(" · " + orElse(tidy(s.rs.a.taskTitle(t), 200), "没有名字") + "\n")
+		b.WriteString(" · " + orElse(tidy(s.rs.a.taskTitle(conf.Connection, t), 200), "没有名字") + "\n")
 	}
 	if n == 0 {
 		return "还没有你交出去的下载。", true
