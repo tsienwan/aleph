@@ -23,19 +23,25 @@ import (
 	"github.com/tsienwan/aleph/web"
 )
 
-// healthcheck 访问本机的 /healthz，正常返回 0，否则返回 1。
-func healthcheck(addr string) int {
+// healthcheck 只检查本机服务。独立只读进程不提供网页，确认资源入口要求授权。
+func healthcheck(addr string, searchOnly bool) int {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return 1
 	}
 	c := &http.Client{Timeout: 2 * time.Second}
-	res, err := c.Get("http://127.0.0.1:" + port + "/healthz")
+	endpoint := "http://127.0.0.1:" + port
+	target, want := "/healthz", http.StatusOK
+	if searchOnly {
+		target, want = "/agent-resources", http.StatusUnauthorized
+	}
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := c.Get(endpoint + target)
 	if err != nil {
 		return 1
 	}
 	res.Body.Close()
-	if res.StatusCode != http.StatusOK {
+	if res.StatusCode != want || searchOnly && res.Header.Get("WWW-Authenticate") != "Bearer" {
 		return 1
 	}
 	return 0
@@ -88,10 +94,21 @@ func main() {
 	remuxGB := flag.Int("remux-cache-gb", 20, "浏览器放不了的视频由 ffmpeg 转成 mp4，转好的文件最多占多少 GB（0 表示不转换）")
 	noHosts := flag.Bool("no-hosts", false, "禁用主机：不能连接 Hostower，界面上也不出现主机的开关、页签和设置（给不管服务器的人单独装一个时用）")
 	reset := flag.Bool("reset-login", false, "清掉密码、动态码、Passkey、所有会话和收通知的设备，然后重新做首次设置（忘了密码或丢了验证器时用）")
+	searchOnly := flag.Bool("search-only", false, "仅为助手提供独立只读的资源搜索，不启动网页和网盘服务")
 	flag.Parse()
 
 	if *check {
-		os.Exit(healthcheck(*addr))
+		os.Exit(healthcheck(*addr, *searchOnly))
+	}
+
+	if *searchOnly {
+		if *demo || *reset {
+			log.Fatal("独立搜索不能同时使用演示或重置登录")
+		}
+		if err := serveSearch(*addr); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 
 	managed := os.Getenv("ALEPH_MANAGED_BY") // 装它的部署工具，比如 hostower；设了就不自己升级

@@ -23,16 +23,17 @@ import (
 // agentEnv 是接好了假的资源索引（Prowlarr）和假的 Lumibox、打开了“让 Agent 帮你找和存”的服务。
 type agentEnv struct {
 	*harness
-	t       *testing.T
-	key     string
-	mu      sync.Mutex
-	items   []map[string]any // 索引给的结果
-	tasks   []map[string]any // Lumibox 上的任务
-	got     []string         // Lumibox 收到的离线下载
-	down    atomic.Bool      // Lumibox 不收
-	mute    atomic.Bool      // Lumibox 收下了，还没回话连接就断了
-	gone    sync.Map         // 改了名或移走了的目录
-	onFetch func()           // 取种子的时候
+	t        *testing.T
+	key      string
+	mu       sync.Mutex
+	items    []map[string]any // 索引给的结果
+	tasks    []map[string]any // Lumibox 上的任务
+	got      []string         // Lumibox 收到的离线下载
+	badFetch atomic.Bool      // 索引临时无法提供种子
+	down     atomic.Bool      // Lumibox 不收
+	mute     atomic.Bool      // Lumibox 收下了，还没回话连接就断了
+	gone     sync.Map         // 改了名或移走了的目录
+	onFetch  func()           // 取种子的时候
 }
 
 func newAgentEnv(t *testing.T, dirs string) *agentEnv {
@@ -48,6 +49,10 @@ func newAgentEnv(t *testing.T, dirs string) *agentEnv {
 		w.Write([]byte(strings.ReplaceAll(string(b), "BASE", base)))
 	})
 	ix.HandleFunc("GET /dl/{n}", func(w http.ResponseWriter, r *http.Request) {
+		if e.badFetch.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if e.onFetch != nil {
 			e.onFetch()
 		}
@@ -60,7 +65,7 @@ func newAgentEnv(t *testing.T, dirs string) *agentEnv {
 	lm := http.NewServeMux()
 	add := func(w http.ResponseWriter, what string) {
 		if e.down.Load() {
-			w.WriteHeader(http.StatusInternalServerError)
+			w.WriteHeader(http.StatusBadRequest) // 明确拒收；网关超时另测
 			w.Write([]byte(`{"error":{"code":"x","message":"下载工具没开 http://aria2.example.com:6800/jsonrpc"}}`))
 			return
 		}
@@ -82,6 +87,17 @@ func newAgentEnv(t *testing.T, dirs string) *agentEnv {
 	})
 	lm.HandleFunc("PUT /api/v1/fs/offline/torrent", func(w http.ResponseWriter, r *http.Request) {
 		add(w, r.URL.Query().Get("dst")+" "+r.URL.Query().Get("name"))
+	})
+	lm.HandleFunc("GET /api/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		for _, task := range e.tasks {
+			if fmt.Sprint(task["id"]) == r.PathValue("id") {
+				json.NewEncoder(w).Encode(task)
+				return
+			}
+		}
+		w.WriteHeader(404)
 	})
 	lm.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
@@ -409,11 +425,13 @@ func TestAgentSave(t *testing.T) {
 	// 坏掉的种子很常见：说清楚换一条，不算出错，也不算次数
 	e.seed(1)
 	e.items[0]["downloadUrl"] = "BASE/none"
+	e.items[0]["title"] = "损坏的样本"
 	if s, ok := e.tool("save_resource", map[string]any{"id": e.find("片子")[0]}); !ok || !strings.Contains(s, "没有存成：来源没有给出种子文件，换一条试试") || e.sent() != 1 {
 		t.Fatalf("取不到种子：%s", s)
 	}
 	// 交到一半自己断开连接：照样交完、算一次，不能靠这个绕过上限
 	e.seed(1)
+	e.items[0]["title"] = "片子 03" // 用不同资源，避免落入相似下载确认
 	next := e.find("片子")[0]
 	ctx, cancel := context.WithCancel(t.Context())
 	e.onFetch = cancel

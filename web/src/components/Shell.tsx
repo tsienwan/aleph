@@ -12,6 +12,7 @@ import { BrandMark } from "./BrandMark";
 import { MiniPlayer, usePlayer } from "../player";
 import { haptic } from "../haptics";
 import { useHosts } from "../hosts";
+import { reviewChanged } from "../resourceAccess";
 
 const tabs = [
   { to: "/", label: k("首页"), icon: House, end: true },
@@ -118,6 +119,8 @@ function inboxLine(it: InboxItem): string {
     if (it.detail) parts.push(it.detail);
   } else if (it.kind === "agent") {
     parts.push(it.detail ? t("Agent 等你确认：{what}", { what: it.detail }) : t("Agent 等你确认"));
+  } else if (it.kind === "resource_request") {
+    parts.push(t("助手的保存请求 · {n} 项待处理", { n: it.count ?? 1 }));
   } else if (it.kind === "update") {
     const last = it.detail ?? "";
     parts.push((it.count ?? 1) > 1 ? t("多了 {n} 个，最新是 {last}", { n: it.count!, last }) : t("有新的：{last}", { last }));
@@ -194,6 +197,11 @@ function BellButton() {
     (n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => null);
   }, [data, n]);
   useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    const refresh = () => setRev((x) => x + 1);
+    window.addEventListener(reviewChanged, refresh);
+    return () => window.removeEventListener(reviewChanged, refresh);
+  }, []);
   useEffect(() => {
     const id = window.setInterval(() => document.visibilityState === "visible" && setRev((x) => x + 1), 120_000);
     return () => window.clearInterval(id);

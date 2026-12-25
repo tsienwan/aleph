@@ -28,14 +28,14 @@ function AskAgent({ q }: { q: string }) {
   const navigate = useNavigate();
   const { boot } = useBoot();
   const s = boot?.services;
-  if (!s || !(s.hermes || s.openclaw || s.codex)) return null;
+  if (!s || !(s.hermes || s.openclaw || s.codex || s.hostower_chats)) return null;
   return (
     <div className="card list">
       <button
         type="button"
         className="file-row"
         onClick={() => {
-          setHandoff(t("帮我找一找“{q}”能下载的资源，把合适的几个和它们的磁力链列给我。", { q }));
+          setHandoff(t("请用 Aleph 搜索“{q}”，列出候选的名称、来源、大小和做种数，等我选择。没有搜索权限就告诉我。", { q }));
           navigate("/agent?c=new");
         }}
       >
@@ -44,7 +44,7 @@ function AskAgent({ q }: { q: string }) {
         </span>
         <span className="file-text">
           <strong>{t("让 Agent 帮忙找")}</strong>
-          <span>{t("先写好一句话放进输入框，由你来发")}</span>
+          <span>{t("为已接入 Aleph 的助手起草搜索请求，由你发送。保存权限取决于助手的授权。")}</span>
         </span>
         <ChevronRight className="file-tail" size={18} strokeWidth={1.8} aria-hidden />
       </button>

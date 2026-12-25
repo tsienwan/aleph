@@ -1,0 +1,292 @@
+/* 资源搜索的助手授权、一次性配对和下载确认。 */
+.grant-head, .grant-limit, .grant-tools, .grant-pair > div, .grant-legacy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.grant-head {
+  flex-wrap: wrap;
+  margin: 20px 4px 6px;
+}
+
+.grant-head :is(.set-label, h2), .grant-label, .grant-legacy p {
+  margin: 0;
+}
+
+.grant-head a, .grant-tools button, .grant-add, .review-entry, .review-row, .grant-mode, .review-note {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+}
+
+.grant-head a, .grant-tools button, .grant-group .grant-add {
+  color: var(--acc-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.grant-group .grant-add {
+  justify-content: center;
+  min-height: 48px;
+}
+
+.grant-group .row-text strong, .grant-legacy, .review-detail, .grant-pair, .review-row, .grant-mode {
+  overflow-wrap: anywhere;
+}
+
+.grant-group > div + *, .grant-pair > div + div, .grant-tools, .review-row + .review-row {
+  border-top: 1px solid var(--line);
+}
+
+.grant-legacy {
+  flex-wrap: wrap;
+  margin: 0 12px 12px;
+  padding: 12px;
+  border-radius: 12px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.grant-legacy p {
+  flex: 1 1 240px;
+}
+
+.grant-label, .grant-limit, .grant-manual {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.grant-manual summary {
+  padding: 10px 0;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.grant-form fieldset {
+  display: grid;
+  gap: 16px;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.grant-modes {
+  display: grid;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+}
+
+.grant-mode {
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  color: var(--text);
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.grant-mode[aria-checked="true"] {
+  background: var(--acc-soft);
+}
+
+.grant-mode span:first-of-type, .review-row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.grant-mode strong, .review-row strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.grant-mode small, .review-row small, .grant-limit span, .review-detail dt {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--dim);
+  line-height: 1.5;
+}
+
+.grant-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-2);
+}
+
+.grant-mode[aria-checked="true"] .grant-check {
+  background: var(--acc);
+  color: var(--on-acc);
+  border: 0;
+}
+
+.grant-limit select {
+  min-width: 76px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--pop);
+  color: var(--text);
+  font: inherit;
+}
+
+.grant-tools {
+  flex-wrap: wrap;
+  padding-top: 8px;
+}
+
+.grant-tools .grant-revoke {
+  color: var(--red);
+}
+
+.grant-tools button:disabled {
+  cursor: default;
+  opacity: .5;
+}
+
+.grant-pair {
+  padding: 0 12px;
+  background: var(--chip);
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.grant-pair > div {
+  min-height: 52px;
+  padding: 6px 0;
+}
+
+.grant-pair .copy-btn {
+  flex: none;
+  min-height: 40px;
+  color: var(--acc-text);
+}
+
+.review-entry, .review-list {
+  margin-bottom: 20px;
+}
+
+.review-entry {
+  padding: 14px 16px;
+  gap: 12px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.review-entry span {
+  flex: 1;
+}
+
+.review-list .grant-head {
+  margin-top: 0;
+}
+
+.review-list .grant-head h2 {
+  font-size: 18px;
+}
+
+.review-row {
+  width: 100%;
+  text-align: start;
+  padding: 16px;
+  gap: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.review-row > span {
+  display: grid;
+  gap: 4px;
+}
+
+.review-row svg, .review-entry svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.review-row svg:first-child, .review-entry svg:first-child {
+  color: var(--acc-text);
+}
+
+.review-detail > strong {
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.review-detail dl {
+  display: grid;
+  grid-template-columns: minmax(60px, 28%) minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+  margin: 16px 0;
+  border-radius: 14px;
+  background: var(--chip);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.review-detail dd {
+  margin: 0;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
+.review-note {
+  align-items: flex-start;
+  text-wrap: balance;
+  padding: 12px;
+  margin: 12px 0 16px;
+  border-radius: 12px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.review-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.review-detail .sheet-actions {
+  flex-wrap: wrap;
+}
+
+@media (hover: hover) {
+  .review-row:hover, .review-entry:hover {
+    background: var(--card-press);
+  }
+
+  .grant-mode[aria-checked="false"]:hover {
+    background: var(--chip);
+  }
+}
+
+@media (min-width: 900px) {
+  /* 切换模式时表单会展开。固定顶部，让权限选项留在原位。 */
+  .pop-sheet:has(> .sheet-body > .grant-form) {
+    margin-top: 8dvh;
+    translate: none;
+  }
+
+  .pop-sheet > .sheet-body:has(> .grant-form) {
+    max-height: min(84dvh, var(--room, 100dvh));
+  }
+}

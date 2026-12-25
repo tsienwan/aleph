@@ -59,7 +59,7 @@ export interface Tweak {
 export interface InboxItem {
   id: string;
   // Hostower 上待批准 | Agent 等你确认 | 下载失败 | 主机告警 | 传备份失败 | 追的有更新 | 下载完成 | 登录提醒
-  kind: "approval" | "agent" | "download" | "host" | "backup" | "update" | "download_done" | "login";
+  kind: "approval" | "agent" | "download" | "host" | "backup" | "update" | "download_done" | "login" | "resource_request";
   title: string;
   detail?: string;
   level?: string;

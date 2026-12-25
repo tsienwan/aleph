@@ -101,25 +101,26 @@ func (c *ttlCache) reset() {
 
 // lb 是和 Lumibox 有关的接口。
 type lb struct {
-	o      Options
-	linkMu sync.Mutex // 切换连接与按原连接写回改名、下载结果互斥。列目录、等任务时不持有。
-	cache  ttlCache
-	slots  chan struct{}
-	rx     *remuxer
-	art    *coverStore
-	news   *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
-	foot   *footprints // 足迹；打不开时里面是空的，不影响别的
-	jobs   renames     // 正在跟的改名（见 titlerename.go）
-	pics   *pictures   // 资料里的图片（见 metaimage.go）
-	fills  flights     // 正在补全的作品，和刚试过的（见 metainfo.go）
-	filled rests
-	asks   flights // 正在取生平的人，和刚才没取到的（见 metaperson.go）
-	asked  rests
-	looked ttlCache // 在资料库里搜过的（见 naming.go）
-	placed placing  // Lumibox 支不支持整理名字
-	tidied rests    // 下好的作品没配成资料的，多久以后再试（见 tidy.go）
-	woken  chan struct{}
-	acted  sync.Map // 演示时点过取消、重试、不要了的任务，编号 → 现在的样子
+	delivering sync.Map // 正在等回话的请求，暂时不能按掉线处理
+	o          Options
+	linkMu     sync.Mutex // 切换连接与按原连接写回改名、下载结果互斥。列目录、等任务时不持有。
+	cache      ttlCache
+	slots      chan struct{}
+	rx         *remuxer
+	art        *coverStore
+	news       *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
+	foot       *footprints // 足迹；打不开时里面是空的，不影响别的
+	jobs       renames     // 正在跟的改名（见 titlerename.go）
+	pics       *pictures   // 资料里的图片（见 metaimage.go）
+	fills      flights     // 正在补全的作品，和刚试过的（见 metainfo.go）
+	filled     rests
+	asks       flights // 正在取生平的人，和刚才没取到的（见 metaperson.go）
+	asked      rests
+	looked     ttlCache // 在资料库里搜过的（见 naming.go）
+	placed     placing  // Lumibox 支不支持整理名字
+	tidied     rests    // 下好的作品没配成资料的，多久以后再试（见 tidy.go）
+	woken      chan struct{}
+	acted      sync.Map // 演示时点过取消、重试、不要了的任务，编号 → 现在的样子
 
 	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换

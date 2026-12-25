@@ -3,6 +3,7 @@ import { useState } from "react";
 import { send, useGet } from "../../api";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
+import type { Grant } from "../../resourceAccess";
 import { AgentAccess } from "./AgentAccess";
 import { Danger, ErrorLine, Fact, FormActions, Label, ResourceNameNote, ServiceHead, Status, Tile } from "./parts";
 
@@ -10,7 +11,7 @@ export interface IndexerConf {
   connected: boolean;
   url: string;
   kind: "" | "prowlarr" | "torznab";
-  agent: { on: boolean; dirs: string[] }; // 让 Agent 帮你找和存
+  grants: Grant[];
 }
 
 // IndexerPane 接一个资源索引（Prowlarr、Jackett 或别的 Torznab 接口）：搜索页的“网上的资源”从它那里找。
@@ -111,7 +112,7 @@ export function IndexerPane({ onSaved }: { onSaved: () => void }) {
           title={t("断开连接")}
           hint={t("删掉 Aleph 里保存的地址和密钥")}
           disabled={busy}
-          onClick={async () => (await ask(conf.agent.on ? t("断开资源搜索？Agent 也不能再帮你找和存了。") : t("断开资源搜索？"), t("断开"), { danger: true })) && run(send<IndexerConf>("DELETE", "/settings/indexer"), toast.error)}
+          onClick={async () => (await ask(conf.grants?.length ? t("断开资源搜索？Agent 也不能再帮你找和存了。") : t("断开资源搜索？"), t("断开"), { danger: true })) && run(send<IndexerConf>("DELETE", "/settings/indexer"), toast.error)}
         />
       </div>
       {sheet}

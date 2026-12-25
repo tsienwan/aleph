@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/tsienwan/aleph/internal/store"
 )
 
 // 给 Agent（Hermes 等）用的 MCP 接口（Streamable HTTP）共用的部分：查小葵的记忆（recall.go）和找资源（agentres.go）。
@@ -18,6 +20,7 @@ import (
 type mcp struct {
 	name  string        // 报给 Agent 的名字
 	hash  func() string // 现在认的密钥的 SHA-256；空着就是关着
+	grant func(string) (store.ResourceGrant, bool)
 	tools []mcpTool
 }
 
@@ -31,6 +34,7 @@ type mcpTool struct {
 }
 
 type mcpCall struct {
+	grant store.ResourceGrant
 	ctx   context.Context
 	args  json.RawMessage
 	still func() bool // 这次用的密钥现在还认不认：做到一半时可能关掉了，或者换了一把
@@ -52,7 +56,15 @@ func hashAgentKey(key string) string {
 func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	got := hashAgentKey(key)
+	var g store.ResourceGrant
+	if m.grant != nil {
+		g, _ = m.grant(got)
+	}
 	still := func() bool {
+		if m.grant != nil {
+			now, valid := m.grant(got)
+			return valid && now.ID == g.ID && now.Revision == g.Revision
+		}
 		want := m.hash()
 		return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 	}
@@ -89,6 +101,9 @@ func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := func(k string, v any) {
 		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": in.ID, k: v})
 	}
+	available := func(t mcpTool) bool {
+		return m.grant == nil || t.name == "find_resources" || g.Mode == "confirm" || g.Mode == "auto"
+	}
 	switch in.Method {
 	case "initialize":
 		v := in.Params.Version
@@ -101,23 +116,33 @@ func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "tools/list":
 		list := []any{}
 		for _, t := range m.tools {
+			if !available(t) {
+				continue
+			}
 			spec := map[string]any{"name": t.name}
 			for k, v := range t.spec {
 				spec[k] = v
 			}
+			if t.name == "save_resource" && g.Mode == "confirm" {
+				spec["description"] = "Request saving one chosen result. The owner must confirm in Aleph before download."
+			}
 			list = append(list, spec)
 		}
-		reply("result", map[string]any{"tools": list})
+		result := map[string]any{"tools": list}
+		if m.grant != nil {
+			result["_meta"] = map[string]any{"aleph": map[string]any{"id": g.ID, "mode": g.Mode, "limit": g.Limit}}
+		}
+		reply("result", result)
 	case "tools/call":
 		for _, t := range m.tools {
-			if t.name != in.Params.Name {
+			if !available(t) || t.name != in.Params.Name {
 				continue
 			}
 			args := in.Params.Arguments
 			if len(args) == 0 || string(args) == "null" {
 				args = json.RawMessage("{}")
 			}
-			text, ok := t.call(mcpCall{r.Context(), args, still})
+			text, ok := t.call(mcpCall{ctx: r.Context(), args: args, still: still, grant: g})
 			if !still() { // 做的时候关掉了或者换了密钥：结果也不给
 				refuse()
 				return

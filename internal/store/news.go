@@ -37,6 +37,18 @@ var newsMigrations = []func(raw map[string]any){
 			}
 		}
 	},
+	// 6 → 7：以前只有一组 Agent 授权，历史任务只归它。
+	func(raw map[string]any) {
+		owners := map[string]any{}
+		charges := map[string]any{}
+		if tasks, ok := raw["agent"].(map[string]any); ok {
+			for id, at := range tasks {
+				charges[id] = map[string]any{"grant": "legacy", "at": at}
+				owners[id] = map[string]any{"grant": "legacy"}
+			}
+		}
+		raw["owners"], raw["charges"] = owners, charges
+	},
 }
 
 var newsVersion = len(newsMigrations) + 1
@@ -70,7 +82,10 @@ type newsState struct {
 	Names   map[string]string `json:"names"`
 	Origins map[string]string `json:"origins"` // 任务名字和 Agent 记号只对提交时的 Lumibox 有效
 	// Agent 是 Agent 交出去的下载任务，和各是什么时候交的
-	Agent map[string]int64 `json:"agent"`
+	Agent      map[string]int64     `json:"agent"`
+	Owners     map[string]TaskOwner `json:"owners,omitempty"`
+	Charges    map[string]Charge    `json:"charges,omitempty"`
+	Deliveries map[string]Delivery  `json:"deliveries,omitempty"`
 	// Gone 是点过“知道了”的铃铛条目和什么时候点的
 	Gone map[string]int64 `json:"gone,omitempty"`
 	// Plans 是交出去的下载各要存成什么，键是任务编号；Renames 是正在改的和刚改完的名字（见 moves.go）
@@ -110,6 +125,15 @@ func (s *newsState) fill() {
 	}
 	if s.Names == nil {
 		s.Names = map[string]string{}
+	}
+	if s.Owners == nil {
+		s.Owners = map[string]TaskOwner{}
+	}
+	if s.Charges == nil {
+		s.Charges = map[string]Charge{}
+	}
+	if s.Deliveries == nil {
+		s.Deliveries = map[string]Delivery{}
 	}
 	if s.Agent == nil {
 		s.Agent = map[string]int64{}
@@ -303,20 +327,31 @@ func (n *News) DownloadsSeen() int64 {
 func (n *News) NameTasks(connection string, ids []int64, name string, agent bool) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	var owner TaskOwner
+	if agent {
+		owner.Grant = "legacy"
+	}
+	n.nameTasks(connection, ids, name, owner, time.Now().Unix())
+	return n.save()
+}
+
+func (n *News) nameTasks(connection string, ids []int64, name string, owner TaskOwner, at int64) {
 	for _, id := range ids {
 		k := strconv.FormatInt(id, 10)
 		n.s.Origins[k] = connection
 		if n.s.Names[k] = name; name == "" {
 			delete(n.s.Names, k)
 		}
-		if delete(n.s.Agent, k); agent {
-			n.s.Agent[k] = time.Now().Unix()
+		delete(n.s.Owners, k)
+		if delete(n.s.Agent, k); owner.Grant != "" {
+			n.s.Agent[k] = at
+			n.s.Owners[k] = owner
 		}
 	}
 	keepNewest(n.s.Names, func(_, _ string) int { return 0 }) // 名字没有记时间，只能看编号
 	keepNewest(n.s.Agent, cmp.Compare[int64])
 	maps.DeleteFunc(n.s.Origins, func(k, _ string) bool { _, ok := n.s.Agent[k]; return !ok && n.s.Names[k] == "" })
-	return n.save()
+	maps.DeleteFunc(n.s.Owners, func(k string, _ TaskOwner) bool { _, ok := n.s.Agent[k]; return !ok })
 }
 
 // keepNewest 只留最新的 newsNames 个。先按 older 比，一样的按任务编号；只看编号不够：Lumibox 清空任务以后，编号会从头来。
@@ -333,17 +368,29 @@ func keepNewest[T any](m map[string]T, older func(a, b T) int) {
 
 // FromAgent 报告这个下载任务是不是 Agent 交出去的；created 是 Lumibox 说它什么时候建的。
 func (n *News) FromAgent(connection string, id, created int64) bool {
+	return n.FromGrant(connection, id, created, "")
+}
+
+func (n *News) FromGrant(connection string, id, created int64, grant string) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	k := strconv.FormatInt(id, 10)
 	if n.s.Origins[k] != connection {
 		return false
 	}
+	owner := n.s.Owners[k]
+	if grant != "" && grant != owner.Grant {
+		return false
+	}
 	at, ok := n.s.Agent[k]
+	if owner.Created > 0 {
+		return ok && created == owner.Created
+	}
 	if p, found := n.s.Plans[k]; found && p.Created != 0 {
 		return ok && p.Agent && p.Connection == connection && p.Created == created
 	}
-	return ok && max(at-created, created-at) <= int64(newsDrift/time.Second)
+	// 新授权没有查到创建时间时不猜测任务归属。
+	return ok && owner.Grant == "legacy" && max(at-created, created-at) <= int64(newsDrift/time.Second)
 }
 
 // AgentTasks 是 Agent 交出去的下载任务，和各是什么时候交的。

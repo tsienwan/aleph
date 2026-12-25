@@ -128,7 +128,10 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	d.Drafts.mu.Unlock()
 	if d.News != nil {
 		d.News.mu.Lock()
-		js("news.json", d.News.s)
+		news := d.News.s
+		news.Charges = nil
+		news.Deliveries = nil // 本机投递凭据不随备份迁移
+		js("news.json", news)
 		d.News.mu.Unlock()
 	}
 	if d.History != nil {
@@ -295,8 +298,10 @@ func (d Data) Restore(p *Packed) error {
 		was := *st
 		*st = clone(p.config)
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
-		if st.Indexer.URL == "" || st.Lumibox.URL != was.Lumibox.URL || st.Lumibox.Token != was.Lumibox.Token { // 没有资源搜索了，或者目录是照另一个连接选的
+		if st.Indexer.URL == "" || st.Indexer != was.Indexer {
 			st.AgentRes = AgentRes{}
+		} else if st.Lumibox.URL != was.Lumibox.URL || st.Lumibox.Token != was.Lumibox.Token {
+			st.AgentRes.keepSearchOnly()
 		}
 		st.Push.Key, st.Push.Subs = was.Push.Key, was.Push.Subs
 		if locked { // 部署时禁用了主机：备份里的 Hostower 令牌不带进来
@@ -319,7 +324,9 @@ func (d Data) Restore(p *Packed) error {
 	}
 	if d.News != nil && p.news != nil {
 		d.News.mu.Lock()
+		pending, charges := d.News.s.Deliveries, d.News.s.Charges
 		d.News.s = *p.news
+		d.News.s.Deliveries, d.News.s.Charges = pending, charges
 		d.News.s.Renames = []Rename{} // 备份那时候正在改的名字早就有结果了，任务编号也对不上了
 		err = d.News.save()
 		d.News.mu.Unlock()

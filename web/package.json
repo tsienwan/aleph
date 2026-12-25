@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/i18n-check.mjs && node scripts/hooks-check.mjs && node scripts/subs-check.ts && node scripts/md-check.ts && node scripts/hochat-check.ts && node scripts/botedit-check.ts && node scripts/spot-check.ts && node scripts/item-check.ts && tsc --noEmit && vite build && node scripts/compress.mjs",
+    "build": "node scripts/i18n-check.mjs && node scripts/hooks-check.mjs && node scripts/subs-check.ts && node scripts/md-check.ts && node scripts/hochat-check.ts && node scripts/botedit-check.ts && node scripts/spot-check.ts && node scripts/item-check.ts && node scripts/resource-check.ts && tsc --noEmit && vite build && node scripts/compress.mjs",
     "i18n": "node scripts/i18n-check.mjs",
     "hooks": "node scripts/hooks-check.mjs",
     "typecheck": "tsc --noEmit"

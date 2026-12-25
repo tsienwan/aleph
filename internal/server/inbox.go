@@ -70,12 +70,13 @@ func (c *inboxCache) fresh(key string, ttl time.Duration) bool {
 }
 
 type inbox struct {
-	o  Options
-	ho *ho
-	ch *chat
-	lb *lb
-	al *alarms  // 主机告警；测试里可以没有
-	bk *backups // 自动备份；测试里可以没有
+	resources *agentRes
+	o         Options
+	ho        *ho
+	ch        *chat
+	lb        *lb
+	al        *alarms  // 主机告警；测试里可以没有
+	bk        *backups // 自动备份；测试里可以没有
 
 	mu   sync.Mutex // 同一时间只有一个请求去取，别的等它的结果
 	host inboxCache
@@ -90,6 +91,11 @@ func (b *inbox) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, unreachable := b.collect(r.Context())
+	if b.resources != nil {
+		if item, ok := b.resources.inboxItem(); ok {
+			items = append([]InboxItem{item}, items...)
+		}
+	}
 	if me, ok := b.o.Store.SessionID(sessionHash(r)); ok {
 		items = slices.DeleteFunc(items, func(it InboxItem) bool { return it.session == me })
 	}

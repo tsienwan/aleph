@@ -123,6 +123,15 @@ type Item struct {
 	infohash string
 }
 
+// SameResourceKey 只用于服务端提示重复选择。没有稳定种子编号时，来源、完整标题和大小
+// 一致也提示用户核对，避免站点每次生成新下载地址就误以为是新任务。
+func (it Item) SameResourceKey() string {
+	if len(it.infohash) == 40 || len(it.infohash) == 64 {
+		return "hash:" + it.infohash
+	}
+	return fmt.Sprintf("item:%s\x00%s\x00%d", it.Source, it.Title, it.Size)
+}
+
 func (it *Item) addCat(n int) {
 	if n > 0 && len(it.Cats) < 16 && !slices.Contains(it.Cats, n) {
 		it.Cats = append(it.Cats, n)
@@ -407,6 +416,9 @@ func (c *Client) do(ctx context.Context, target string, h http.Header) (*http.Re
 	return res, nil
 }
 
+// ErrNoTorrent 不包含来源返回的错误正文，可直接提示用户换一条。
+var ErrNoTorrent = &Error{Status: http.StatusBadGateway, Message: "来源没有给出种子文件，换一条试试"}
+
 // Fetch 把一条资源的链接变成能交给 Lumibox 的东西：磁力链，或者种子文件的内容（二者取一）。
 func (c *Client) Fetch(ctx context.Context, link string) (magnet string, torrent []byte, err error) {
 	if !c.usable(link) {
@@ -434,7 +446,7 @@ func (c *Client) Fetch(ctx context.Context, link string) (magnet string, torrent
 		return s, nil, nil
 	}
 	if res.StatusCode != http.StatusOK || len(b) == 0 || len(b) > maxTorrent || b[0] != 'd' {
-		return "", nil, &Error{Status: http.StatusBadGateway, Message: "来源没有给出种子文件，换一条试试"}
+		return "", nil, ErrNoTorrent
 	}
 	return "", b, nil
 }

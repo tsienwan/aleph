@@ -165,6 +165,22 @@ func (a *lb) tidyOne(ctx context.Context, c *lumibox.Client, id int64, was, p st
 	}
 	ctx, cancel := context.WithTimeout(ctx, tidyWait)
 	defer cancel()
+	// 管理员可能在任务完成前修改账号根目录。即使用户路径与任务编号恰好相同，
+	// 也必须用初始投递回执核对目标后，才能在该目录继续写入资料。
+	if p.ReceiptID != "" {
+		receipt, err := c.Receipt(ctx, p.ReceiptID, p.ReceiptDst)
+		if err != nil {
+			var le *lumibox.Error
+			if !errors.As(err, &le) || le.Status >= 500 || le.Status == 429 {
+				return true
+			}
+		}
+		if err != nil || receipt.Task != id || receipt.Created != p.Created {
+			p.Done, p.Watch = true, false
+			a.setPlan(id, was, p)
+			return false
+		}
+	}
 	ready, err := a.finish(ctx, c, p)
 	p.Ready = p.Ready || ready
 	var down *offLumibox

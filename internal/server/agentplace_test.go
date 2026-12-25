@@ -92,7 +92,7 @@ func TestAgentPlace(t *testing.T) {
 
 	v.d.token = "" // 旧版的 Lumibox：和以前一样
 	v.a.placed = placing{}
-	if v.save(fogTitle, "/影视", nil); last() != `links {"dst":"/影视","urls":["`+testMagnet+`"]}` {
+	if v.save("雾港来信.2021.2160p.mkv", "/影视", nil); last() != `links {"dst":"/影视","urls":["`+testMagnet+`"]}` {
 		t.Fatalf("旧版：%s", last())
 	}
 }

@@ -10,6 +10,7 @@ import { breakable } from "../components/SaveSheet";
 import { Sheet, ask, toast } from "../components/Sheet";
 import { k, t } from "../i18n";
 import { offlineSupported, remove, useSaved } from "../offline";
+import { ResourceRequests } from "./downloads/ResourceRequests";
 
 const stateLabel: Record<Task["state"], string> = {
   waiting: k("排队中"),
@@ -223,6 +224,7 @@ export default function Downloads() {
 
   return (
     <Page title={t("下载任务")}>
+      <ResourceRequests onChange={() => setRev((n) => n + 1)} />
       <SavedList />
       {saved.length > 0 && offlineSupported() ? <Section title={t("Lumibox 离线下载")}>{tasks}</Section> : tasks}
       {picked && <TaskSheet x={picked} busy={busy} onRetry={() => act("POST", `/offline/${picked.id}/retry`)} onDrop={() => drop(picked)} onClose={() => setOpen(null)} />}

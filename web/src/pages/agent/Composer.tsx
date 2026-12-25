@@ -166,7 +166,7 @@ export function Composer({
   onDraft: (p: Platform | "") => void;
   stage?: ReactNode; // 站在输入框上沿的小葵（关掉时没有）
 }) {
-  const [text, setText] = useState(() => [takeHandoff(), drafts()[id]].filter(Boolean).join("\n\n"));
+  const [text, setText] = useState(() => drafts()[id] ?? "");
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [drag, setDrag] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -186,16 +186,17 @@ export function Composer({
     at.current = id;
     if (id === born) return keepDraft(was, "");
     keepDraft(was, latest.current);
-    setText([takeHandoff(), drafts()[id]].filter(Boolean).join("\n\n"));
+    setText(drafts()[id] ?? "");
     setUploads([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  // 从小葵那里把问题带过来时已经在新对话里：id 没变，接在写着的前面
+  // 搜索页或小葵带来的问题只在输入框真正挂载、助手确定后取，不能在可能被丢弃的渲染里提前消费。
   const { key: visit } = useLocation();
   useLayoutEffect(() => {
+    if (id === "new:") return;
     const said = takeHandoff();
     if (said) setText((s) => [said, s].filter(Boolean).join("\n\n"));
-  }, [visit]);
+  }, [id, visit]);
   useEffect(() => {
     const timer = window.setTimeout(() => keepDraft(at.current, text), 300);
     return () => window.clearTimeout(timer);

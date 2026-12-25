@@ -94,7 +94,8 @@ type TokenInfo struct {
 	// RenameInside 不是 0 时，批量改名能连文件夹里面的一起改（见 Rename.Inside），旧版的 Lumibox 没有这一项。
 	RenameInside int `json:"rename_inside"`
 	// OfflinePlace 不是 0 时，离线下载能直接存成标准的名字（见 Place）。
-	OfflinePlace int `json:"offline_place"`
+	OfflinePlace   int `json:"offline_place"`
+	OfflineReceipt int `json:"offline_receipt"`
 }
 
 // Entry 是目录里的一项。Mtime 是修改时间的 Unix 秒数，不知道时是 0。
@@ -395,40 +396,69 @@ type Place struct {
 // Offline 让 Lumibox 把这些链接离线下载到 dst（用 Lumibox 的默认下载工具），返回任务编号。
 // place 是 nil 时原样存；有时一次只能交一个链接，Lumibox 也要支持（见 TokenInfo.OfflinePlace）。
 func (c *Client) Offline(ctx context.Context, urls []string, dst string, place *Place) ([]int64, error) {
-	var out struct {
-		Tasks []int64 `json:"tasks"`
-	}
-	in := map[string]any{"urls": urls, "dst": dst}
-	if place != nil {
-		in["place"] = place
-	}
-	err := c.postJSON(ctx, "/api/v1/fs/offline", in, &out)
-	return out.Tasks, err
+	r, err := c.Submit(ctx, "", urls, nil, "", dst, place)
+	return r.Tasks, err
 }
 
 // OfflineTorrent 把一个种子文件交给 Lumibox 离线下载到 dst，返回任务编号。place 同 Offline。
 func (c *Client) OfflineTorrent(ctx context.Context, torrent []byte, name, dst string, place *Place) (int64, error) {
-	h := http.Header{"Content-Type": {"application/x-bittorrent"}}
+	r, err := c.Submit(ctx, "", nil, torrent, name, dst, place)
+	return r.Task, err
+}
+
+// Receipt 同时兼容链接和种子接口，旧版本没有创建时间。
+type Receipt struct {
+	Task    int64   `json:"task"`
+	Tasks   []int64 `json:"tasks"`
+	Created int64   `json:"created_at"`
+}
+
+func (c *Client) Receipt(ctx context.Context, key, dst string) (Receipt, error) {
+	return c.offline(ctx, key, http.MethodGet, "/api/v1/fs/offline/receipt", url.Values{"dst": {dst}}, http.Header{}, nil)
+}
+
+func (c *Client) Submit(ctx context.Context, key string, urls []string, torrent []byte, name, dst string, place *Place) (Receipt, error) {
+	if len(urls) > 0 {
+		in := map[string]any{"urls": urls, "dst": dst}
+		if place != nil {
+			in["place"] = place
+		}
+		b, err := json.Marshal(in)
+		if err != nil {
+			return Receipt{}, err
+		}
+		return c.offline(ctx, key, http.MethodPost, "/api/v1/fs/offline", nil, http.Header{"Content-Type": {"application/json"}}, b)
+	}
 	q := url.Values{"dst": {dst}, "name": {name}}
 	if place != nil {
 		b, err := json.Marshal(place)
 		if err != nil {
-			return 0, err
+			return Receipt{}, err
 		}
 		q.Set("place", string(b))
 	}
-	res, err := c.do(ctx, httpClient, http.MethodPut, "/api/v1/fs/offline/torrent", q, h, bytes.NewReader(torrent), int64(len(torrent)))
+	return c.offline(ctx, key, http.MethodPut, "/api/v1/fs/offline/torrent", q, http.Header{"Content-Type": {"application/x-bittorrent"}}, torrent)
+}
+
+func (c *Client) offline(ctx context.Context, key, method, path string, q url.Values, h http.Header, b []byte) (Receipt, error) {
+	if key != "" {
+		h.Set("Idempotency-Key", key)
+	}
+	var body io.Reader
+	// 旧版不认识请求编号，即使连接池复用失败也不允许传输层擅自重放。
+	if b != nil {
+		body = io.LimitReader(bytes.NewReader(b), int64(len(b)))
+	}
+	res, err := c.do(ctx, httpClient, method, path, q, h, body, int64(len(b)))
 	if err != nil {
-		return 0, err
+		return Receipt{}, err
 	}
 	defer res.Body.Close()
-	var out struct {
-		Task int64 `json:"task"`
+	var out Receipt
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxJSON)).Decode(&out); err != nil || (method == http.MethodPost && (len(out.Tasks) == 0 || out.Tasks[0] <= 0)) || (method != http.MethodPost && out.Task <= 0) {
+		return Receipt{}, errors.New("Lumibox 没有返回有效的下载任务编号")
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxJSON)).Decode(&out); err != nil {
-		return 0, errors.New("Lumibox 的响应读不懂：地址指向的可能不是 Lumibox")
-	}
-	return out.Task, nil
+	return out, nil
 }
 
 // Task 是 Lumibox 的一个后台任务。

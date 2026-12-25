@@ -27,9 +27,10 @@ const (
 
 type found struct {
 	indexer.Item
-	from  store.Indexer // 从哪个索引搜到的；设置换过以后不再有效
-	exp   time.Time
-	agent bool // 是 Agent 搜到的，不是在网页上搜到的
+	from            store.Indexer // 从哪个索引搜到的；设置换过以后不再有效
+	exp             time.Time
+	grant, revision string
+	agent           bool // 是 Agent 搜到的，不是在网页上搜到的
 }
 
 type resources struct {
@@ -60,7 +61,12 @@ func indexerFail(w http.ResponseWriter, err error) {
 
 func indexerView(st store.State) map[string]any {
 	c := st.Indexer
-	return map[string]any{"connected": c.URL != "", "url": c.URL, "kind": c.Kind,
+	grants := st.AgentRes.Active()
+	for i := range grants {
+		grants[i].Hash = ""
+		grants[i].Revision = ""
+	}
+	return map[string]any{"grants": grants, "connected": c.URL != "", "url": c.URL, "kind": c.Kind,
 		"agent": map[string]any{"on": st.AgentRes.Hash != "", "dirs": agentDirs(st)}}
 }
 
@@ -156,6 +162,9 @@ func (s *resources) search(w http.ResponseWriter, r *http.Request) {
 
 // look 按名字找，记下找到的，返回不带链接的结果。agent 说是谁在找：Agent 只给、只记前 agentShown 条。
 func (s *resources) look(ctx context.Context, q string, agent bool) ([]resourceView, error) {
+	return s.lookFor(ctx, q, agent, store.ResourceGrant{})
+}
+func (s *resources) lookFor(ctx context.Context, q string, agent bool, g store.ResourceGrant) ([]resourceView, error) {
 	conf := s.a.o.Store.Get().Indexer
 	if conf.URL == "" {
 		return nil, errNoIndexer
@@ -179,16 +188,21 @@ func (s *resources) look(ctx context.Context, q string, agent bool) ([]resourceV
 	maps.DeleteFunc(s.m, func(_ string, f found) bool { return now.After(f.exp) })
 	n := len(items)
 	for _, f := range s.m {
-		if f.agent == agent {
+		if f.agent == agent && f.grant == g.ID {
 			n++
 		}
 	}
 	if n > resourceMax { // 只清自己这一边的：Agent 搜得再多，也不会让网页上的结果失效
-		maps.DeleteFunc(s.m, func(_ string, f found) bool { return f.agent == agent })
+		maps.DeleteFunc(s.m, func(_ string, f found) bool { return f.agent == agent && f.grant == g.ID })
 	}
+	lb := s.a.o.Store.Lumibox()
 	for _, it := range items {
+		it.Title = resourceText(it.Title, 300, conf.Key, lb.Token)
+		it.Source = resourceText(it.Source, 60, conf.Key, lb.Token)
 		id := store.NewID()
-		s.m[id] = found{it, conf, now.Add(resourceTTL), agent}
+		if g.Mode != "search" {
+			s.m[id] = found{Item: it, from: conf, exp: now.Add(resourceTTL), agent: agent, grant: g.ID, revision: g.Revision}
+		}
 		out = append(out, resourceView{id, clip(it.Title, 300), it.Size, it.Seeders, clip(it.Source, 60), it.At, names.Parse(it.Title, it.Cats)})
 	}
 	return out, nil

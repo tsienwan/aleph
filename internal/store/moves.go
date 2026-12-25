@@ -66,6 +66,9 @@ type Rename struct {
 
 // Plan 是一个交给 Lumibox 的下载要存成什么。Dst 是选的目录，Folder 是在它里面建的那一层，不建的时候是空的。
 type Plan struct {
+	// 仅用于向原网盘核对任务和原始路径，不是令牌。改名时保持初始的目标路径。
+	ReceiptID  string `json:"receipt_id,omitempty"`
+	ReceiptDst string `json:"receipt_dst,omitempty"`
 	Connection string `json:"connection,omitempty"` // 同一地址换了令牌也不能沿用
 	URL        string `json:"url"`                  // 提交时连接的 Lumibox。换了地址，即使编号和目录都一样也不动
 	Retries    int    `json:"retries,omitempty"`    // Lumibox 已经重试了几次
@@ -122,6 +125,11 @@ func (n *News) Renames() []Rename {
 func (n *News) SetPlan(task int64, p Plan) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.setPlan(task, p)
+	return n.save()
+}
+
+func (n *News) setPlan(task int64, p Plan) {
 	n.s.Plans[strconv.FormatInt(task, 10)] = p
 	at := func(p Plan) int64 { // 还没问到什么时候建的，是刚交出去的
 		if p.Created == 0 {
@@ -130,7 +138,6 @@ func (n *News) SetPlan(task int64, p Plan) error {
 		return p.Created
 	}
 	keepNewest(n.s.Plans, func(a, b Plan) int { return cmp.Compare(at(a), at(b)) })
-	return n.save()
 }
 
 // UpdatePlan 只改刚才读到的那份。等网络时可能发生了改名、重试或删除，旧结果不能盖过新计划。
@@ -225,8 +232,19 @@ func (s *Store) Renamed(moves ...Move) error {
 				b := &st.Bookmarks[i]
 				fix(&b.Dir, &b.Name, &b.Part)
 			}
+			for i, g := range st.AgentRes.Grants {
+				for j, d := range g.Dirs {
+					if to, changed := m.under(d); changed {
+						st.AgentRes.Grants[i].Dirs[j] = to
+
+					}
+				}
+			}
 			for i, d := range st.AgentRes.Dirs {
-				st.AgentRes.Dirs[i], _ = m.under(d)
+				if to, changed := m.under(d); changed {
+					st.AgentRes.Dirs[i] = to
+
+				}
 			}
 		}
 	})

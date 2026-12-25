@@ -33,7 +33,7 @@ func sendOnce(ctx context.Context, fn func(context.Context) error) error {
 	var sent atomic.Bool
 	err := fn(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(i httptrace.WroteRequestInfo) { sent.Store(i.Err == nil) }}))
 	var e *lumibox.Error
-	if err != nil && sent.Load() && !errors.As(err, &e) {
+	if err != nil && sent.Load() && (!errors.As(err, &e) || e.Status >= 500 || e.Status == http.StatusRequestTimeout) {
 		return errSilent
 	}
 	return err
@@ -45,6 +45,8 @@ type parcel struct {
 	torrent []byte
 	title   string // 资源名
 	agent   bool
+	owner   store.TaskOwner
+	valid   func() bool
 	deal
 }
 
@@ -152,36 +154,89 @@ func (a *lb) hand(ctx context.Context, c *lumibox.Client, connection string, p p
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handWait)
 	defer cancel()
 	dst := p.folder()
-	err = sendOnce(ctx, func(ctx context.Context) (err error) {
-		if len(p.links) > 0 {
-			ids, err = c.Offline(ctx, p.links, dst, p.place)
+	single := len(p.links) <= 1 && (p.agent || p.title != "" || p.plan != nil)
+	if p.agent && a.news == nil {
+		return nil, errors.New("请先检查本地任务记录")
+	}
+	var key string
+	if a.news != nil && single {
+		key = store.NewID() + store.NewID()
+		d := store.Delivery{Key: key, Connection: connection, Owner: p.owner, Title: clip(orElse(p.name, p.title), 300), Folder: dst, At: time.Now().Unix()}
+		if p.plan != nil {
+			plan := *p.plan
+			plan.Agent, plan.URL, plan.Connection = p.agent, c.URL(), connection
+			d.Plan = &plan
+		}
+		a.delivering.Store(key, true)
+		defer a.delivering.Delete(key)
+		if err := a.news.BeginDelivery(d); err != nil {
+			return nil, errors.New("暂时无法记录此次下载，请检查待核对任务和本地存储")
+		}
+	}
+	var created int64
+	name := strings.NewReplacer("/", "_", "\\", "_").Replace(clip(p.title, 120)) + ".torrent"
+	err = sendOnce(ctx, func(ctx context.Context) error {
+		if !a.currentConnection(c, connection) || p.valid != nil && !p.valid() {
+			return errDownloadStale
+		}
+		reply, err := c.Submit(ctx, key, p.links, p.torrent, name, dst, p.place)
+		if err != nil {
 			return err
 		}
-		// 名字只用来显示，去掉路径分隔符
-		name := strings.NewReplacer("/", "_", "\\", "_").Replace(clip(p.title, 120)) + ".torrent"
-		id, err := c.OfflineTorrent(ctx, p.torrent, name, dst, p.place)
-		ids = []int64{id}
-		return err
+		ids = reply.Tasks
+		if len(p.links) == 0 {
+			ids = []int64{reply.Task}
+		}
+		created = reply.Created
+		if single && len(ids) != 1 {
+			return errSilent
+		}
+		return nil
 	})
 	if err != nil {
+		if key != "" && !errors.Is(err, errSilent) {
+			_ = a.news.FinishDelivery(key, 0, 0, false)
+		}
 		return ids, err
 	}
-	if !a.currentConnection(c, connection) {
-		return nil, errDownloadChanged
-	}
+	// 已有明确的成功回执，只是旧连接的任务不能再挂到当前连接上。
 	if a.news == nil {
+		if !a.currentConnection(c, connection) {
+			return nil, errDownloadChanged
+		}
 		return ids, nil
 	}
-	var plan store.Plan
-	if p.plan != nil && len(ids) == 1 {
-		plan = *p.plan
-		plan.Agent, plan.URL, plan.Connection = p.agent, c.URL(), connection
-		for range 2 { // 问不到就先空着，下完以前会再问（见 tidy.go）
-			if t, err := c.Task(ctx, ids[0]); err == nil {
-				plan.Created = t.CreatedAt
-				break
+	if key != "" {
+		if !a.currentConnection(c, connection) {
+			if err := a.news.DismissDelivery(key); err != nil {
+				return nil, errSilent
+			}
+			return nil, errDownloadChanged
+		}
+		receipted := created > 0
+		if created == 0 && (p.plan != nil || p.agent) {
+			for range 2 {
+				if t, err := c.Task(ctx, ids[0]); err == nil {
+					created = t.CreatedAt
+					break
+				}
 			}
 		}
+		a.linkMu.Lock()
+		defer a.linkMu.Unlock()
+		if !a.currentConnection(c, connection) {
+			if err := a.news.DismissDelivery(key); err != nil {
+				return nil, errSilent
+			}
+			return nil, errDownloadChanged
+		}
+		if err := a.news.FinishDelivery(key, ids[0], created, receipted); err != nil {
+			return nil, errSilent
+		}
+		if p.plan != nil {
+			a.wake()
+		}
+		return ids, nil
 	}
 	// 只有本地回写与切换连接互斥。旧请求迟到的响应不能清掉或覆盖另一边同编号的计划。
 	a.linkMu.Lock()
@@ -192,16 +247,9 @@ func (a *lb) hand(ctx context.Context, c *lumibox.Client, connection string, p p
 	if err := a.news.NameTasks(connection, ids, clip(orElse(p.name, p.title), 300), p.agent); err != nil {
 		log.Printf("记下载任务的名字：%v", err)
 	}
-	if p.plan == nil || len(ids) != 1 { // 编号会重用，以前那个任务的计划不能留给它
-		if err := a.news.DropPlan(ids...); err != nil {
-			log.Printf("清掉旧的下载计划：%v", err)
-		}
-		return ids, nil
+	if err := a.news.DropPlan(ids...); err != nil {
+		log.Printf("清掉旧的下载计划：%v", err)
 	}
-	if err := a.news.SetPlan(ids[0], plan); err != nil {
-		log.Printf("记下载计划：%v", err)
-	}
-	a.wake()
 	return ids, nil
 }
 
