@@ -307,12 +307,13 @@ func (s *agentRes) reject(w http.ResponseWriter, r *http.Request) {
 	writeErr(w, 409, "agent_request_stale", "这项请求已失效。")
 }
 
-// 只查询，不重新发送。旧版、已换账号、暂时离线都保留给所有者核对。
+// 下载只查询，不重新发送。受管连接只继续已记录的授权收尾事务。
 func (s *agentRes) reconcile(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		s.recoverDeliveries(ctx)
+		s.recoverBoundLinks(ctx)
 		select {
 		case <-ctx.Done():
 			return

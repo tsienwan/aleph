@@ -20,8 +20,20 @@ const linksPath = "/api/v1/settings/indexer/links"
 const linkOrigin = "https://media.example.com"
 
 func TestHermesResourceLink(t *testing.T) {
+	testHermesResourceLink(t, "")
+}
+
+func TestHermesBindingResourceLink(t *testing.T) {
+	testHermesResourceLink(t, store.NewID()+store.NewID())
+}
+
+func testHermesResourceLink(t *testing.T, binding string) {
 	e := newAgentEnv(t, "")
 	public, _ := url.Parse(linkOrigin)
+	callback := linkOrigin + "/agent-resources"
+	if binding != "" {
+		callback = "http://library-hw-ab-" + binding[:20] + ":8660/agent-resources"
+	}
 	verified := e.au.stepUp
 	e.au, _, e.h = build(Options{Version: "test", Store: e.st, Chats: e.chats, PublicURL: public})
 	e.au.stepUp = verified
@@ -49,11 +61,20 @@ func TestHermesResourceLink(t *testing.T) {
 			if scenario.Load() == "conflict" {
 				state = "conflict"
 			}
-			json.NewEncoder(w).Encode(hermes.LinkDirectory{Version: 1, Instance: instance, URL: linkOrigin + "/agent-resources", Targets: []hermes.LinkProfile{{Profile: "writer", Name: "星河", Identity: identity, Online: true, State: state, Grant: grant, URL: linkOrigin + "/agent-resources"}}})
+			d := hermes.LinkDirectory{Version: 1, Instance: instance, Binding: binding, URL: callback, Targets: []hermes.LinkProfile{{Profile: "writer", Name: "星河", Identity: identity, Online: true, State: state, Grant: grant, URL: callback}}}
+			switch scenario.Load() {
+			case "other_binding":
+				d.Binding = store.NewID() + store.NewID()
+			case "other_instance":
+				d.Instance = store.NewID() + store.NewID()
+			case "other_callback":
+				d.URL = linkOrigin + "/agent-resources"
+			}
+			json.NewEncoder(w).Encode(d)
 		case "POST /plugins/aleph-link/connect", "POST /plugins/aleph-link/disconnect", "POST /plugins/aleph-link/finalize", "POST /plugins/aleph-link/rollback":
 			writes.Add(1)
 			var u hermes.LinkUpdate
-			if json.NewDecoder(r.Body).Decode(&u) != nil || u.Bridge != instance || u.Profile != "writer" || u.Identity != identity || u.URL != linkOrigin+"/agent-resources" {
+			if json.NewDecoder(r.Body).Decode(&u) != nil || u.Bridge != instance || u.Profile != "writer" || u.Identity != identity || u.URL != callback {
 				t.Error("目标不一致")
 				w.WriteHeader(400)
 				return
@@ -84,7 +105,7 @@ func TestHermesResourceLink(t *testing.T) {
 					json.NewEncoder(w).Encode(u)
 					return
 				}
-				if c, b := e.post("/agent-resources", u.Key, "", `{"id":1,"method":"tools/list"}`); c != 200 || !strings.Contains(b, u.Grant) {
+				if c, b := e.post(callback, u.Key, "", `{"id":1,"method":"tools/list"}`); c != 200 || !strings.Contains(b, u.Grant) {
 					t.Error("验证阶段缺少授权信息")
 				}
 				if c, _ := e.post("/agent-resources", u.Key, "", `{"id":2,"method":"tools/call","params":{"name":"find_resources"}}`); c != 401 {
@@ -129,6 +150,13 @@ func TestHermesResourceLink(t *testing.T) {
 	if err := e.st.SetHermes(store.Hermes{URL: srv.URL, Key: api}); err != nil {
 		t.Fatal(err)
 	}
+	if binding != "" {
+		if err := e.st.Update(func(st *store.State) {
+			st.HermesBinding = store.HermesBinding{ID: binding, Instance: instance, Base: srv.URL, Endpoint: callback}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	e.st.DisableHosts()
 	var list struct{ Groups []linkGroup }
 	got := e.do("GET", linksPath, "")
@@ -136,6 +164,9 @@ func TestHermesResourceLink(t *testing.T) {
 		t.Fatal("已绑定的 Hermes 应当独立列出，不返回凭据")
 	}
 	target := list.Groups[0].Bots[0].Target
+	if target.Endpoint != callback || binding != "" && strings.Contains(got.Body.String(), binding) {
+		t.Fatal("未使用已核验的回连地址或泄露了完整绑定编号")
+	}
 	post := func(to store.ResourceTarget, limit, n int) *httptest.ResponseRecorder {
 		dirs := []string{}
 		for i := range n {
@@ -143,6 +174,15 @@ func TestHermesResourceLink(t *testing.T) {
 		}
 		b, _ := json.Marshal(map[string]any{"name": "星河", "mode": "confirm", "limit": limit, "dirs": dirs, "target": to})
 		return e.do("POST", grantsPath, string(b))
+	}
+	if binding != "" {
+		for _, mismatch := range []string{"other_instance", "other_binding", "other_callback"} {
+			scenario.Store(mismatch)
+			if post(target, 10, 1).Code != 409 || writes.Load() != 0 {
+				t.Fatal("不能向其他绑定、实例或回连地址下发授权")
+			}
+		}
+		scenario.Store("")
 	}
 	for _, field := range []string{"instance", "host", "url", "profile", "identity", "endpoint", "kind"} {
 		x := target
@@ -174,6 +214,12 @@ func TestHermesResourceLink(t *testing.T) {
 	got = post(target, 20, 20)
 	if got.Code != 200 || strings.Contains(got.Body.String(), "aleph_res_") || strings.Contains(got.Body.String(), api) || writes.Load() != 2 {
 		t.Fatalf("直接配对失败或泄露凭据 %d", got.Code)
+	}
+	if binding != "" {
+		rec := e.do("DELETE", "/api/v1/settings/hermes", "")
+		if rec.Code != 409 || !strings.Contains(rec.Body.String(), "hermes_binding_in_use") || e.st.Get().HermesBinding.ID != binding {
+			t.Fatal("助手仍在使用时不能断开受管网关")
+		}
 	}
 	check := func(key string, want int) {
 		if c, _ := e.post("/agent-resources", key, "", `{"id":1,"method":"tools/list"}`); c != want {
@@ -232,6 +278,20 @@ func TestHermesResourceLink(t *testing.T) {
 		t.Fatal("离线撤销未记录")
 	}
 	check(token.Load().(string), 401)
+	if binding != "" {
+		ar := &agentRes{st: e.st}
+		scenario.Store("other_binding")
+		before := writes.Load()
+		ar.recoverBoundLinks(t.Context())
+		if writes.Load() != before || len(e.st.Get().LinkPending) != 1 {
+			t.Fatal("其他绑定不能代为清理")
+		}
+		scenario.Store("")
+		ar.recoverBoundLinks(t.Context())
+		if current.Load() != "" || len(e.st.Get().LinkPending) != 0 {
+			t.Fatal("同一实例恢复后应继续离线清理")
+		}
+	}
 	scenario.Store("")
 	if post(target, 10, 1).Code != 200 || current.Load() == id || len(e.st.Get().LinkPending) != 0 {
 		t.Fatal("离线撤销后恢复失败")

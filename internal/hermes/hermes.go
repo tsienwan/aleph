@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -43,10 +44,16 @@ func NewBot(base, key, profile string) *Client {
 	if profile != "" {
 		base += "/p/" + url.PathEscape(profile)
 	}
-	return &Client{base: base, key: key,
+	c := &Client{base: base, key: key,
 		hc: httpx.Client(20 * time.Second),
 		sc: httpx.Stream(),
 	}
+	// 受管容器里的 HTTP 只允许直连内网。Docker 可能自动注入 HTTP_PROXY，
+	// 不能把网关密钥和对话内容交给该代理。HTTPS 和独立安装保留原来的网络设置。
+	if os.Getenv("ALEPH_MANAGED_BY") == "hostower" && strings.HasPrefix(base, "http://") {
+		httpx.Direct(c.hc, c.sc)
+	}
+	return c
 }
 
 // CleanURL 整理接口地址。要用 https；本机回环和内网地址（比如 WireGuard 隧道里的地址）可以用 http。

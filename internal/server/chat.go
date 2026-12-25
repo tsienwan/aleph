@@ -483,6 +483,10 @@ func (c *chat) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	next := store.Hermes{URL: base, Key: key, Host: c.hostOf(in.Host)}
 	if err := c.o.Store.SetHermes(next); err != nil {
+		if err == store.ErrHermesInUse {
+			writeErr(w, http.StatusConflict, "hermes_binding_in_use", err.Error())
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
@@ -492,6 +496,10 @@ func (c *chat) connect(w http.ResponseWriter, r *http.Request) {
 // disconnect 删掉密钥。聊天记录留着，重新连上还能看；Hermes 那边的会话不动。
 func (c *chat) disconnect(w http.ResponseWriter, r *http.Request) {
 	if err := c.o.Store.SetHermes(store.Hermes{}); err != nil {
+		if err == store.ErrHermesInUse {
+			writeErr(w, http.StatusConflict, "hermes_binding_in_use", err.Error())
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}

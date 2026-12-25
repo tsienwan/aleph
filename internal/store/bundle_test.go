@@ -3,11 +3,53 @@ package store
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/rand"
 	"io"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestHermesBindingBackup(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chats, err := OpenChats(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drafts, err := OpenDrafts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Data{Store: st, Chats: chats, Drafts: drafts}
+	h := Hermes{URL: "https://bot.example.com", Key: rand.Text()}
+	b := HermesBinding{ID: NewID() + NewID(), Instance: NewID() + NewID(), Base: h.URL, Endpoint: "https://library.example.com/agent-resources"}
+	if err := st.Update(func(s *State) { s.Hermes, s.HermesBinding = h, b }); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := d.Pack("test", false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Unpack(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.config.Hermes != (Hermes{}) || p.config.HermesBinding != (HermesBinding{}) {
+		t.Fatal("受管连接不应进入备份")
+	}
+	p.config.Hermes = Hermes{URL: "https://other.example.com", Key: rand.Text()}
+	p.config.HermesBinding.ID = NewID() + NewID()
+	if err := d.Restore(p); err != nil || st.Get().HermesBinding != b || st.Hermes() != h {
+		t.Fatal("恢复不能覆盖本机绑定")
+	}
+	if st.SetHermes(Hermes{}) != nil || d.Restore(p) != nil || st.Hermes().URL != "" || st.Get().HermesBinding.ID != "" {
+		t.Fatal("不能从备份导入绑定")
+	}
+}
 
 // TestBundlePush：推送的私钥和收通知的设备不进备份；已经存下的备份里有，恢复时也不认。
 func TestBundlePush(t *testing.T) {

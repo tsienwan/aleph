@@ -7,11 +7,13 @@ import (
 
 // ResourceLink 是另行连接的 Hermes 网关或控制台。和对话接口不共用凭据。
 type ResourceLink struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	URL      string `json:"url"`
-	Key      string `json:"key"`
-	Endpoint string `json:"endpoint"`
+	ID             string `json:"id"`
+	Kind           string `json:"kind"`
+	URL            string `json:"url"`
+	Key            string `json:"key"`
+	Endpoint       string `json:"endpoint"`
+	PinnedInstance string `json:"-"` // 仅由本机已核验的受管绑定填入
+	PinnedBinding  string `json:"-"`
 }
 
 // ResourceTarget 只记配对时的身份。直连时 Host 是本地连接编号，Instance 是网关或控制台的实例标识。

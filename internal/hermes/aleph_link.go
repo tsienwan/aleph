@@ -21,6 +21,7 @@ type LinkProfile struct {
 type LinkDirectory struct {
 	Version  int           `json:"version"`
 	Instance string        `json:"instance"`
+	Binding  string        `json:"binding,omitempty"`
 	URL      string        `json:"url"`
 	Targets  []LinkProfile `json:"targets"`
 }

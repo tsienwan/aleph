@@ -1943,6 +1943,7 @@ const dict: Record<string, string> = {
   "Hermes 能访问的 Aleph 地址": "Hermes에서 접근 가능한 Aleph 주소",
   "error.link_failed": "Hermes 자격 증명, 도구 설정 및 Aleph 주소를 확인하세요.",
   "error.link_in_use": "기존 연결과 권한을 확인하세요. 연결은 12개까지 추가할 수 있습니다.",
+  "error.hermes_binding_in_use": "자료 검색에서 이 연결의 도우미 권한을 취소하세요. Hermes가 권한을 삭제한 후 다시 시도하세요.",
   "error.link_busy": "Hermes를 설정 중입니다. 잠시 후 다시 시도하세요.",
 };
 

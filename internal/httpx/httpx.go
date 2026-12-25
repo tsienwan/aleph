@@ -20,6 +20,19 @@ var transport = &http.Transport{
 	ResponseHeaderTimeout: 60 * time.Second,
 }
 
+var direct = func() *http.Transport {
+	t := transport.Clone()
+	t.Proxy = nil
+	return t
+}()
+
+// Direct 为新建的客户端选择独立的直连池，保留所有超时和重定向限制。
+func Direct(clients ...*http.Client) {
+	for _, c := range clients {
+		c.Transport = direct
+	}
+}
+
 // NoRedirect 不跟随跳转，把跳转的响应原样交回。
 func NoRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 

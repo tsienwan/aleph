@@ -1998,6 +1998,7 @@ const en: Record<string, string> = {
   "Hermes 能访问的 Aleph 地址": "Aleph URL reachable from Hermes",
   "error.link_failed": "Check the Hermes credentials, tool configuration and Aleph URL.",
   "error.link_in_use": "Check for existing connections or grants. Up to 12 additional connections are allowed.",
+  "error.hermes_binding_in_use": "Revoke assistant access for this connection in Download search. Try again once Hermes finishes removing access.",
   "error.link_busy": "Hermes is being configured. Try again shortly.",
 };
 

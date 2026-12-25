@@ -185,6 +185,8 @@ var migrations = []func(raw map[string]any){
 			delete(t, "identity")
 		}
 	},
+	// 29 → 30：原来的 Hermes 连接仍属手动配置，只有在本机验证后才可以接管。
+	func(raw map[string]any) { delete(raw, "hermes_binding") },
 }
 
 var formatVersion = len(migrations) + 1
@@ -245,6 +247,16 @@ type Hostower struct {
 
 // Hermes 是到 Hermes Agent 接口服务的连接。
 type Hermes = AgentConn
+
+// HermesBinding 只记录部署工具在本机核实过的绑定。已有的手动连接继续用原地址，
+// 解除时只移除这份记录。密钥仍只在 Hermes 里加密保存一份。
+type HermesBinding struct {
+	ID       string `json:"id"`
+	Instance string `json:"instance"`
+	Base     string `json:"base"`
+	Endpoint string `json:"endpoint"`
+	Manual   bool   `json:"manual,omitempty"`
+}
 
 // AgentConn 是到一个 Agent 接口服务的连接。URL 为空表示没有连接；Key 落盘时是密文。
 type AgentConn struct {
@@ -458,6 +470,7 @@ type State struct {
 	Hostower      Hostower        `json:"hostower"`
 	Hosts         bool            `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
 	Hermes        Hermes          `json:"hermes"`
+	HermesBinding HermesBinding   `json:"hermes_binding,omitzero"`
 	ResourceLinks []ResourceLink  `json:"resource_links,omitempty"`
 	LinkPending   []LinkOperation `json:"link_pending,omitempty"`
 	Providers     map[string]bool `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
@@ -666,10 +679,17 @@ func (s *Store) HostsDisabled() bool {
 
 // Update 修改设置并写盘；写盘失败时内存里的设置不变。
 func (s *Store) Update(fn func(*State)) error {
+	return s.UpdateChecked(func(st *State) error { fn(st); return nil })
+}
+
+// UpdateChecked 把最后一次核对和写入放在同一把锁下。返回错误时不改变内存和磁盘。
+func (s *Store) UpdateChecked(fn func(*State) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := clone(s.s)
-	fn(&next)
+	if err := fn(&next); err != nil {
+		return err
+	}
 	// 撤销、断开资源搜索、换网盘等路径都要记下待清理的工具，不能留下无法再配对的助手。
 	for _, old := range s.s.AgentRes.Grants {
 		if old.Target.Kind != "" && !slices.ContainsFunc(next.AgentRes.Grants, func(x ResourceGrant) bool { return x.ID == old.ID }) {
@@ -770,13 +790,29 @@ func (s *Store) Hermes() Hermes {
 	return s.s.Hermes
 }
 
-// SetHermes 保存到 Hermes 的连接设置。换了一个 Hermes 时，列哪几家服务也重新来。
+var ErrHermesInUse = errors.New("请先在“资源搜索”中撤销此连接下的助手授权，等 Hermes 完成清理后再试。")
+
+// DirectHermesInUse 也计算暂未送达的清理请求，换路后这些请求就无法完成。
+func (st *State) DirectHermesInUse() bool {
+	direct := func(t ResourceTarget) bool { return t.Kind == "plugin" && t.Host == "direct" }
+	return slices.ContainsFunc(st.AgentRes.Grants, func(g ResourceGrant) bool { return direct(g.Target) }) ||
+		slices.ContainsFunc(st.LinkPending, func(op LinkOperation) bool { return direct(op.Target) })
+}
+
+// SetHermes 保存到 Hermes 的连接设置。手动换地址或密钥后，部署工具不能再撤销新连接。
 func (s *Store) SetHermes(h Hermes) error {
-	return s.Update(func(st *State) {
+	return s.UpdateChecked(func(st *State) error {
+		if st.Hermes.URL != h.URL || st.Hermes.Key != h.Key {
+			if st.HermesBinding.ID != "" && st.DirectHermesInUse() {
+				return ErrHermesInUse
+			}
+			st.HermesBinding = HermesBinding{}
+		}
 		if st.Hermes.URL != h.URL {
 			st.Providers = nil
 		}
 		st.Hermes = h.after(st.Hermes)
+		return nil
 	})
 }
 

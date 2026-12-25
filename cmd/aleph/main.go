@@ -95,8 +95,32 @@ func main() {
 	noHosts := flag.Bool("no-hosts", false, "禁用主机：不能连接 Hostower，界面上也不出现主机的开关、页签和设置（给不管服务器的人单独装一个时用）")
 	reset := flag.Bool("reset-login", false, "清掉密码、动态码、Passkey、所有会话和收通知的设备，然后重新做首次设置（忘了密码或丢了验证器时用）")
 	searchOnly := flag.Bool("search-only", false, "仅为助手提供独立只读的资源搜索，不启动网页和网盘服务")
+	var binding bindRequest
+	flag.StringVar(&binding.ID, "bind-id", "", "Hostower 绑定编号（32 位小写十六进制），配合 -data /data 使用")
+	flag.StringVar(&binding.Base, "bind-hermes", "", "受管容器中连接 Hermes 的地址，接口密钥从标准输入读取")
+	flag.StringVar(&binding.Callback, "bind-callback", "", "Hermes 回连 Aleph 的地址（不含路径）")
+	flag.BoolVar(&binding.Existing, "bind-existing", false, "仅接管 Aleph 已保存且密钥一致的 Hermes HTTPS 地址")
+	flag.BoolVar(&binding.Unbind, "unbind-hermes", false, "解除指定编号的本机绑定，保留原有手动连接")
+	flag.BoolVar(&binding.Check, "check-bind", false, "仅检查本机绑定状态和冲突，可与 -unbind-hermes 或完整绑定参数合用")
 	flag.Parse()
 
+	managed := os.Getenv("ALEPH_MANAGED_BY") // 装它的部署工具，比如 hostower；设了就不自己升级
+	bindMode, otherFlags := false, false
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "bind-id", "bind-hermes", "bind-callback", "bind-existing", "unbind-hermes", "check-bind":
+			bindMode = true
+		case "data":
+		default:
+			otherFlags = true
+		}
+	})
+	if bindMode {
+		if managed != "hostower" || *data != "/data" || otherFlags || flag.NArg() != 0 {
+			os.Exit(bindInvalid.report())
+		}
+		os.Exit(binding.send(os.Stdin).report())
+	}
 	if *check {
 		os.Exit(healthcheck(*addr, *searchOnly))
 	}
@@ -111,7 +135,6 @@ func main() {
 		return
 	}
 
-	managed := os.Getenv("ALEPH_MANAGED_BY") // 装它的部署工具，比如 hostower；设了就不自己升级
 	if !*demo {
 		handoff(*data, managed)
 	}
@@ -171,6 +194,9 @@ func main() {
 	// 容器停止时发的是 SIGTERM（docker stop），按 Ctrl+C 是 SIGINT，两种都要好好收尾。
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if managed == "hostower" && *data == "/data" && !*demo {
+		startBindListener(ctx, st)
+	}
 	restartTo := make(chan string, 1)
 	updater := update.New(update.Config{
 		Version: version, Repo: updateRepo, PubKey: updateKey, API: os.Getenv("ALEPH_UPDATE_API"), DataDir: *data, Dev: *demo, ManagedBy: managed,

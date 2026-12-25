@@ -1943,6 +1943,7 @@ const dict: Record<string, string> = {
   "Hermes 能访问的 Aleph 地址": "Hermes 能存取的 Aleph 位址",
   "error.link_failed": "請核對 Hermes 憑證、工具設定與 Aleph 位址。",
   "error.link_in_use": "請確認現有連線和授權，最多可新增 12 個連線。",
+  "error.hermes_binding_in_use": "請先在「資源搜尋」中撤銷此連線下的助手授權，等 Hermes 完成清理後再試。",
   "error.link_busy": "Hermes 正在設定中，請稍後再試。",
 };
 

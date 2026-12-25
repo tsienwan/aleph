@@ -2,6 +2,7 @@ package store
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,6 +10,34 @@ import (
 	"testing"
 	"time"
 )
+
+func TestHermesBindingMigration(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Hermes{URL: "https://bot.example.com", Key: rand.Text(), Host: "web-1"}
+	if err := st.SetHermes(h); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.json")
+	raw, err := os.ReadFile(path)
+	var old map[string]any
+	if err != nil || json.Unmarshal(raw, &old) != nil {
+		t.Fatal("读取测试配置失败")
+	}
+	old["version"] = 29
+	old["hermes_binding"] = map[string]string{"id": NewID() + NewID()}
+	raw, err = json.Marshal(old)
+	if err != nil || os.WriteFile(path, raw, 0600) != nil {
+		t.Fatal("写入旧版本失败")
+	}
+	st, err = Open(dir, "")
+	if err != nil || st.Hermes() != h || st.Get().HermesBinding.ID != "" {
+		t.Fatal("旧版手动配置不能自动接管")
+	}
+}
 
 func TestLumiboxConnectionMigration(t *testing.T) {
 	dir := t.TempDir()

@@ -43,7 +43,9 @@ func (s *agentRes) connections(st store.State) []store.ResourceLink {
 	var out []store.ResourceLink
 	if st.Hermes.URL != "" && st.Hermes.Key != "" {
 		l := store.ResourceLink{ID: directLink, Kind: pluginLink, URL: st.Hermes.URL, Key: st.Hermes.Key}
-		if u := s.rs.a.o.PublicURL; u != nil {
+		if b := st.HermesBinding; b.ID != "" {
+			l.Endpoint, l.PinnedInstance, l.PinnedBinding = b.Endpoint, b.Instance, b.ID
+		} else if u := s.rs.a.o.PublicURL; u != nil {
 			l.Endpoint = strings.TrimSuffix(u.String(), "/") + "/agent-resources"
 		}
 		out = append(out, l)
@@ -52,7 +54,8 @@ func (s *agentRes) connections(st store.State) []store.ResourceLink {
 }
 func (s *agentRes) connection(st store.State, t store.ResourceTarget) (store.ResourceLink, bool) {
 	for _, l := range s.connections(st) {
-		if l.ID == t.Host && l.URL == t.URL && l.Kind == t.Kind && l.Endpoint == t.Endpoint && t.Endpoint != "" {
+		if l.ID == t.Host && l.URL == t.URL && l.Kind == t.Kind && l.Endpoint == t.Endpoint && t.Endpoint != "" &&
+			(l.PinnedInstance == "" || l.PinnedInstance == t.Instance) {
 			return l, true
 		}
 	}
@@ -79,7 +82,7 @@ func readLink(ctx context.Context, l store.ResourceLink, grants []store.Resource
 		}
 	} else if l.Kind == pluginLink {
 		d, err := hermes.New(l.URL, l.Key).LinkProfiles(ctx)
-		if err != nil {
+		if err != nil || l.PinnedBinding != d.Binding || l.PinnedInstance != "" && d.Instance != l.PinnedInstance {
 			return g
 		}
 		if d.URL == "" || d.URL != l.Endpoint {
@@ -283,6 +286,41 @@ func (s *agentRes) finishTarget(ctx context.Context, t store.ResourceTarget) boo
 		}
 	}
 	return true
+}
+
+// 离线撤销后，部署工具必须等到原网关清理工具才能解除绑定。复用每分钟的核对，
+// 在同一实例恢复后继续原来的事务，不要求用户重新授权一次。
+func (s *agentRes) recoverBoundLinks(ctx context.Context) {
+	if !s.linking.TryLock() {
+		return
+	}
+	defer s.linking.Unlock()
+	st := s.st.Get()
+	if st.HermesBinding.ID == "" || len(st.LinkPending) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var bots []linkBot
+	for _, op := range st.LinkPending {
+		if op.Target.Host != directLink || op.Target.Kind != pluginLink {
+			continue
+		}
+		l, ok := s.connection(st, op.Target)
+		if !ok {
+			continue
+		}
+		if bots == nil {
+			g := readLink(ctx, l, nil)
+			if g.Problem != "" {
+				return
+			}
+			bots = g.Bots
+		}
+		if slices.ContainsFunc(bots, func(b linkBot) bool { return b.Online && b.Target == op.Target }) {
+			s.finishLink(ctx, op)
+		}
+	}
 }
 
 // 交付前先记录回滚意图。只有本地授权已原子落盘，才改为提交插件事务或移除控制台的旧工具。
