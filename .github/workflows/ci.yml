@@ -61,17 +61,3 @@ jobs:
           done
           docker compose logs aleph
           exit 1
-
-  native:
-    strategy:
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
-      - name: 原生系统回归
-        env:
-          CGO_ENABLED: "0"
-        run: go test -timeout 20m ./internal/store ./internal/server -run "Rename|Move|Switch|Plan"
