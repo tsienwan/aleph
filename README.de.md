@@ -10,7 +10,9 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.12.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.13.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+
+**Wenn du eine Entwicklungsversion nutzt, schließe vor dem Update alle Downloads, Importe in die Mediathek und Umbenennungen ab.** Frühere Entwicklungsversionen haben die verwendete Lumibox-Verbindung nicht gespeichert. Aleph kann diese Aufgaben daher nicht sicher fortsetzen. Für die automatische Namensvergabe und das gemeinsame Umbenennen von Dateien im selben Werkordner empfehlen wir, zunächst Lumibox auf v0.6.0 zu aktualisieren.
 
 ## Funktionen
 
@@ -21,6 +23,7 @@ Aktuelle Version: **v0.12.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe
 | Dateien | Dateien in Lumibox durchsuchen, ansehen, hochladen, umbenennen und löschen. |
 | Suche und Downloads | Strg+K öffnet direkt ein Werk, einen Chat, einen Host oder eine Einstellung. Durchsuche deine Dateien oder deinen eigenen Prowlarr-, Jackett- oder Torznab-Indexer; das Herunterladen übernimmt Lumibox. Auch ein Agent wie Hermes kann für dich suchen und deine Auswahl speichern, aber nur in erlaubten Ordnern. Unter Android kannst du Links an Aleph teilen. Download-Seiten sind nicht enthalten. |
 | Werkdetails | Cover, Inhalt, Besetzung und Bewertungen von TMDB, Bangumi oder Open Library; das Cover und eine übliche Infodatei (etwa `movie.nfo`) lassen sich im Ordner des Werks speichern. |
+| Mediathek organisieren | Prüfe vor dem Download die Dateinamen und Zielordner und starte unterbrochene Übertragungen erneut. Beim Umbenennen einer Serie kannst du Folgen und Untertitel einbeziehen. Wähle ein Mitglied der Besetzung aus, um weitere Werke mit dieser Person in deiner Mediathek zu sehen. |
 | Offline | Werke auf dem Gerät speichern und ohne Verbindung öffnen. |
 | Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Bilder, PDFs, Präsentationen, Dokumente, Tabellen und Webseiten von Hermes öffnest du direkt im Chat. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. Chats lassen sich durchsuchen und als Markdown speichern. Mit einem Hostower-Chat-Token erscheinen hier auch deine Hostower-Chats mit Agenten und du kannst sie fortsetzen; gespeichert bleiben sie in Hostower. |
 | Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server, mit Warnung bei Ausfall oder wenig Platz. Soll auf einem Host etwas passieren, sag es einem Agenten; Freigaben erfolgen immer in Hostower. Ausgeblendet, bis du es unter **Einstellungen → Allgemein** einschaltest. |

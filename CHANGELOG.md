@@ -2,6 +2,20 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.13.0
+
+**Before upgrading from a development build**, finish any pending downloads, library imports and renames. Older builds did not record which Lumibox connection owned each task. Aleph keeps those download records but cannot safely resume automatic imports or unfinished renames. For automatic naming and bulk renames, update Lumibox to v0.6.0 first.
+
+- Preview the destination and file name when you pick a search result or paste a single link. Check the suggested title against TMDB, Bangumi or Open Library, choose another match or enter the details yourself. Aleph can reuse an existing series folder and keep subtitles with their episodes.
+- For manual downloads, if the naming rules and catalogs find no candidates, Aleph can ask Sunny’s viewing and reading model, or her chat model if you use just one. It sends up to 300 characters of the resource name without the destination path. Requests count against Sunny’s daily limit and are capped at one per hour for each name and type. Agent downloads skip this step.
+- You can let an agent such as Hermes search your Prowlarr, Jackett or Torznab indexer, save a result to a folder you allow and check its own downloads. This is off by default, uses a separate key and allows up to ten downloads per hour. The agent never gets the indexer key or download links.
+- Once a matched title finishes downloading, Aleph can add a poster, a standard metadata file and episode titles. It preserves files you edited. See where a download went, open the title, retry an incomplete transfer or clear leftover temporary files without removing library copies.
+- Preview a rename from the title page, including the folder, episodes, subtitles and related files. Progress, bookmarks, favorites and Sunny’s memories follow the new name. Changing the Lumibox address or token keeps the previous connection’s tasks separate, even after a restart.
+- Season folders now work in the library. Multiple versions of an episode count once. Comics and novels sort by volume and chapter, including fractional chapters, and cover art no longer appears as a comic page.
+- Title pages show original titles, running times, countries and episode names when available. Select a cast or crew member to read a biography and find their other work in your library.
+- Sunny’s model settings include OpenAI and DeepSeek presets. The model picker groups providers more clearly. Download details and dialogs are easier to read on small screens.
+- Titles saved to your device with an older version still open after the upgrade, even when their cached details lack the new episode or cast information.
+
 ## v0.12.0
 
 - You can keep sending messages while an agent is still answering. They wait in line and go out one after another, even if you close the page. "Take back" returns a waiting message so you can edit it, and with a Hermes that Aleph connects to directly, "Say it now" lets it hear you while it works. "Stop" ends only the current answer. If one fails, the rest wait until you choose "Keep sending".

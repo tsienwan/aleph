@@ -10,7 +10,9 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.12.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.13.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+
+**Si vous utilisez une version de développement, terminez les téléchargements, les imports dans la bibliothèque et les changements de nom avant la mise à jour.** Les anciennes versions de développement n’enregistraient pas la connexion Lumibox utilisée pour chaque opération. Aleph ne peut donc pas les reprendre en toute sécurité. Pour nommer automatiquement les fichiers ou renommer en groupe ceux d’un dossier, mettez d’abord Lumibox à jour vers la v0.6.0.
 
 ## Fonctionnalités
 
@@ -21,6 +23,7 @@ Version actuelle : **v0.12.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit 
 | Fichiers | Parcourir, prévisualiser, envoyer, renommer et supprimer les fichiers de Lumibox. |
 | Recherche et téléchargements | Ctrl+K ouvre directement une œuvre, une discussion, un hôte ou un réglage. Cherchez dans vos fichiers ou dans votre propre indexeur Prowlarr, Jackett ou Torznab ; Lumibox se charge du téléchargement. Un Agent comme Hermes peut aussi chercher pour vous et enregistrer ce que vous choisissez, uniquement dans les dossiers autorisés. Sur Android, vous pouvez partager un lien vers Aleph. Aucun site de téléchargement n'est fourni. |
 | Fiches des œuvres | Affiches, résumés, distribution et notes depuis TMDB, Bangumi ou Open Library ; l'affiche et un fichier d'informations standard (comme `movie.nfo`) peuvent être enregistrés dans le dossier de l'œuvre. |
+| Organisation de la bibliothèque | Vérifiez les noms et les dossiers de destination avant de télécharger. Relancez un transfert interrompu ou renommez une série avec ses épisodes et ses sous-titres. Sélectionnez un membre de la distribution pour retrouver ses autres œuvres dans votre bibliothèque. |
 | Hors ligne | Enregistrez une œuvre sur l'appareil et ouvrez-la sans connexion. |
 | Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés, répondez à leurs questions et approuvez vous-même les étapes risquées. Les images, PDF, présentations, documents, tableurs et pages web créés par Hermes s'ouvrent dans la discussion. Vous relisez les brouillons avant qu'un agent ne les publie. Les discussions se recherchent et s'enregistrent en Markdown. Avec un jeton de discussion Hostower, vos discussions Hostower avec des agents apparaissent aussi ici et vous pouvez les poursuivre ; elles restent dans Hostower. |
 | Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein. Pour agir sur un hôte, demandez à un agent ; l'approbation se fait toujours dans Hostower. Masqué tant que vous ne l'activez pas dans **Réglages → Général**. |

@@ -10,7 +10,9 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.12.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.13.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+
+**Upgrading from a development build?** Finish pending downloads, library imports and renames first. Older builds did not record which Lumibox connection started the work, so Aleph cannot safely resume those steps. For automatic naming and renaming files inside a title folder, update Lumibox to v0.6.0 first.
 
 ## Features
 
@@ -21,6 +23,7 @@ Current version: **v0.12.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had 
 | Files | Browse, preview, upload, rename and delete files in Lumibox. |
 | Search and downloads | Press Ctrl+K to open a title, chat, host or setting. Search your own files, or your own Prowlarr, Jackett or Torznab indexer. Lumibox does the downloading. An Agent such as Hermes can also search for you and save what you pick, only in folders you allow. On Android you can share links to Aleph. Aleph ships with no download sites. |
 | Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover and a standard info file (such as `movie.nfo`) in the title's folder. |
+| Library management | Preview names and destinations before downloading, retry incomplete transfers and rename a title along with its episodes and subtitles. Select a cast member to see their other work in your library. |
 | Offline | Save a title to the device and open it without a connection. |
 | Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Open the images, PDFs, slides, documents, spreadsheets and web pages Hermes makes right in the chat. Review drafts before an agent publishes them. Search past chats and save them as Markdown. With a Hostower chat token, your Hostower chats with agents show up here too and you can continue them; they stay in Hostower. |
 | Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up. To get something done on a host, ask an agent; approval always happens in Hostower. Off until you turn it on in **Settings → General**. |
