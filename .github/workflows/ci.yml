@@ -2,6 +2,7 @@ name: ci
 on:
   push: { branches: [main] }
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -20,11 +21,20 @@ jobs:
         with: { go-version-file: go.mod }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - name: 核对版本、说明和发布检查用例
+        run: |
+          node --test tools/release/check.test.mjs
+          bash tools/release/guard.test.sh
+          node tools/release/check.mjs
       - name: 安装前端依赖
         working-directory: web
         run: npm ci --ignore-scripts
       - name: 排版、vet、测试、仓库卫生、前端构建
         run: go run ./tools/check
+      - name: 交叉编译发布目标
+        run: |
+          bash tools/release/build.sh
+          bash tools/release/verify-image.test.sh
       - name: 依赖漏洞扫描
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: 前端依赖审计
@@ -37,7 +47,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - name: 竞态检查
-        run: go test -race ./...
+        run: go test -race -timeout 30m ./...
   image:
     runs-on: ubuntu-latest
     steps:
@@ -45,9 +55,23 @@ jobs:
       - name: 构建镜像，启动后等健康检查通过
         run: |
           docker compose up -d --build
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             docker compose exec -T aleph /aleph -check && exit 0
             sleep 1
           done
           docker compose logs aleph
           exit 1
+
+  native:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: 原生系统回归
+        env:
+          CGO_ENABLED: "0"
+        run: go test -timeout 20m ./internal/store ./internal/server -run "Rename|Move|Switch|Plan"

@@ -35,7 +35,7 @@ func main() {
 	}
 
 	step("gofmt", func() error {
-		out, err := exec.Command("gofmt", "-l", "cmd", "internal", "tools").CombinedOutput()
+		out, err := exec.Command("gofmt", "-l", "cmd", "internal", "tools", "web").CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("%v\n%s", err, out)
 		}
@@ -86,11 +86,11 @@ var (
 	ipv4      = regexp.MustCompile(`\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b`)
 )
 
-// 示例里允许的地址：文档保留段、回环、内网、未指定、链路本地、组播。
+// 示例里允许的地址：文档保留段、回环、未指定、链路本地、组播。
 var allowedNets = func() []*net.IPNet {
 	var out []*net.IPNet
-	for _, c := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "127.0.0.0/8", "10.0.0.0/8",
-		"172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "0.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "255.255.255.255/32"} {
+	for _, c := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "127.0.0.0/8",
+		"0.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "255.255.255.255/32"} {
 		_, n, _ := net.ParseCIDR(c)
 		out = append(out, n)
 	}
@@ -106,8 +106,34 @@ func allowedIP(ip net.IP) bool {
 	return false
 }
 
+// 目录扫描会跳过构建物和数据。再检查 Git 清单，避免把强制加入的产物一起发布。
+func forbiddenFile(name string) bool {
+	if name == "web/dist/.gitkeep" {
+		return false
+	}
+	for _, prefix := range []string{"web/dist/", "web/node_modules/", "design/", "data/", "bin/"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func hygiene() error {
 	var bad []string
+	if _, err := os.Stat(".git"); err == nil {
+		data, err := exec.Command("git", "ls-files", "-z").Output()
+		if err != nil {
+			return fmt.Errorf("读取 Git 文件清单：%w", err)
+		}
+		for _, name := range strings.Split(string(data), "\x00") {
+			if forbiddenFile(name) {
+				bad = append(bad, "不应提交："+name)
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	err := filepath.WalkDir(".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -122,7 +148,10 @@ func hygiene() error {
 			return nil
 		}
 		b, err := os.ReadFile(p)
-		if err != nil || bytes.IndexByte(b, 0) >= 0 {
+		if err != nil {
+			return err
+		}
+		if bytes.IndexByte(b, 0) >= 0 {
 			return nil
 		}
 		sc := bufio.NewScanner(bytes.NewReader(b))
@@ -138,12 +167,13 @@ func hygiene() error {
 					continue
 				}
 				ip := net.ParseIP(line[m[0]:m[1]])
-				if ip != nil && !allowedIP(ip) {
+				// 私有地址只用于 Go 测试模拟内网代理。
+				if ip != nil && !allowedIP(ip) && !(strings.HasSuffix(p, "_test.go") && ip.IsPrivate()) {
 					bad = append(bad, fmt.Sprintf("%s:%d 像是真实的 IP %s（示例请用 192.0.2.0/24 这类保留段）", p, n, ip))
 				}
 			}
 		}
-		return nil
+		return sc.Err()
 	})
 	if err != nil {
 		return err

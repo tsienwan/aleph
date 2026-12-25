@@ -21,3 +21,7 @@ docs
 *.db
 *.db-shm
 *.db-wal
+
+dist/*
+!dist/aleph_linux_amd64
+!dist/aleph_linux_arm64

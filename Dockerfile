@@ -1,3 +1,4 @@
+ARG BINARY_SOURCE=build
 # 第一阶段：构建前端
 # 基础镜像按摘要固定：同一个 Dockerfile 每次拉到的都是同一份。升级时把标签和摘要一起换掉。
 FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
@@ -27,12 +28,20 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 # 数据目录归运行用户所有；挂上数据卷时，卷会沿用这个归属
 RUN mkdir /data && chown 65534:65534 /data && chmod 700 /data
 
+# 发布流程只取验过签名的程序。正常构建不依赖 dist。
+FROM --platform=$BUILDPLATFORM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS signed
+ARG TARGETARCH
+COPY --chmod=755 dist/aleph_linux_$TARGETARCH /aleph
+RUN mkdir -m 700 /data
+
+FROM ${BINARY_SOURCE} AS binary
+
 # 运行镜像：Aleph 的静态二进制，加上把浏览器放不了的视频转成 mp4 用的 ffmpeg，用非 root 用户运行。
 # 不想要 ffmpeg 时可以把这一段换成 FROM scratch 再拷根证书，视频转换会自动关掉。
 FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 RUN apk add --no-cache ca-certificates ffmpeg
-COPY --from=build /aleph /aleph
-COPY --from=build --chown=65534:65534 /data /data
+COPY --from=binary /aleph /aleph
+COPY --from=binary --chown=65534:65534 /data /data
 USER 65534:65534
 EXPOSE 8660
 VOLUME /data
