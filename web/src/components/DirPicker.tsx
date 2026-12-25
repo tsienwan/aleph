@@ -94,7 +94,7 @@ export function DirPicker({ title, initial, onPick, onClose }: { title: string; 
         <button type="button" className="btn btn-soft" onClick={onClose}>
           {t("取消")}
         </button>
-        <button type="button" className="btn btn-primary" disabled={!!error} onClick={() => onPick(path)}>
+        <button type="button" className="btn btn-primary" disabled={!data || !!error} onClick={() => onPick(path)}>
           {t("用这个目录")}
         </button>
       </div>

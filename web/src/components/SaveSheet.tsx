@@ -15,6 +15,7 @@ import { Sheet, toast } from "./Sheet";
 
 // SaveItem 是要下载的那一条：搜到的资源带编号，粘贴的链接带网址。tidy 是 old 时 Lumibox 还不会整理名字。
 export interface SaveItem {
+  recommended?: string;
   id?: string;
   link?: string;
   title: string; // 资源原来的名字；磁力链没带名字时是空的
@@ -84,8 +85,9 @@ const noLibrary: Record<string, string> = { comic: k("还没有选漫画的目�
 export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose: () => void; onSaved: () => void }) {
   const lang = useLang();
   const plain = item.tidy === "old";
-  const [media, setMedia] = useState(mediaOf(item.guess.kind));
-  const d = useDst(media);
+  const [work, setWork] = useState(item.guess.kind);
+  const media = mediaOf(work);
+  const d = useDst(media, work === item.guess.kind ? item.recommended : undefined);
   const [view, setView] = useState<Match | null>(null); // 画出来的，按“下载”就存成它
   const [late, setLate] = useState<Match | null>(null); // 画好以后才到的，只用来写状态行
   const [checking, setChecking] = useState(false);
@@ -168,8 +170,9 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
 
   // choose 换成选中的那一部；换了一类东西、又没自己选过目录时，目录也换成那一类的。
   const choose = async (next: How) => {
-    const kind = mediaOf(next.save?.kind ?? next.kind ?? view?.save.kind ?? item.guess.kind);
-    const dst = d.at(kind);
+    const kind = next.save?.kind ?? next.kind ?? view?.save.kind ?? work;
+    // 电影和剧集共用视频库。手动修正类型后，不能继续用原分类的推荐。
+    const dst = d.at(mediaOf(kind), kind === item.guess.kind ? item.recommended : "");
     const n = ++seq.current;
     setBusy(true);
     try {
@@ -177,7 +180,7 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
       if (seq.current !== n) return;
       how.current = next;
       asked.current = dst;
-      setMedia(kind);
+      setWork(kind);
       show(m);
       setPicking(false);
     } catch (err) {
@@ -346,7 +349,7 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
             )}
           </>
         )}
-        <DstRow dst={d.dst} onChange={d.choose} />
+        <DstRow value={d} disabled={sending} />
         {!plain && d.none && (
           <p className="form-hint save-none">
             {t(noLibrary[media])}{" "}

@@ -92,7 +92,7 @@ function OfflineCard({ links }: { links: string[] }) {
             </span>
           </div>
         ))}
-        {!one && <DstRow dst={d.dst} onChange={d.choose} />}
+        {!one && <DstRow value={d} disabled={busy} />}
       </div>
       <button type="button" className="btn btn-primary btn-block offline-go" disabled={busy || !d.ready} aria-haspopup={one ? "dialog" : undefined} onClick={start}>
         <CloudDownload size={18} strokeWidth={1.8} aria-hidden />

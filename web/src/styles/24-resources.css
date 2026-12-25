@@ -361,3 +361,166 @@
 .grant-form .field select { width: 100%; min-width: 0; }
 .grant-form fieldset { grid-template-columns: minmax(0, 1fr); }
 .grant-group .row-text span { overflow-wrap: anywhere; }
+
+/* 授权和保存共用路径排版。主行显示目录名，次行保留上级路径，避免同名目录混淆。 */
+.folder-choice, .folder-browse, .grant-folders, .review-change, .grant-connect {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  gap: 12px;
+  padding: 9px 14px;
+  cursor: pointer;
+  text-align: start;
+  line-height: 1.45;
+  font-size: 14px;
+  color: var(--text);
+}
+.folder-path, .grant-folders span, .grant-connect span {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: 2px;
+}
+.folder-path strong, .grant-folders strong, .grant-connect strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.folder-path small, .grant-folders small, .grant-connect small, .folder-actions > span, .folder-explain {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.folder-choices { display: grid; gap: 18px; }
+.folder-explain { margin: 0 2px; }
+.folder-choices section {
+  border-radius: 16px;
+  background: var(--chip);
+  padding: 0 14px 3px;
+}
+.folder-choices h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 0 4px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--dim);
+}
+.folder-choices .folder-choice { padding-inline: 0; }
+.folder-choice + .folder-choice, .folder-choice + .folder-browse { border-top: 1px solid var(--line); }
+.folder-tick, .folder-mark {
+  width: 21px;
+  height: 21px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--acc-text);
+}
+.folder-tick { border: 1.5px solid var(--line-2); border-radius: 50%; }
+.folder-choice[aria-checked="true"] .folder-tick { background: var(--acc); color: var(--on-acc); border: none; }
+.folder-browse { gap: 9px; color: var(--acc-text); font-weight: 600; }
+.folder-browse > svg:last-child { margin-inline-start: auto; }
+.folder-actions { justify-content: space-between; align-items: center; }
+.folder-actions > span { font-variant-numeric: tabular-nums; }
+.pop-sheet .folder-actions .btn { min-height: 44px; height: auto; max-width: 70%; white-space: normal; padding-block: 8px; }
+.grant-folders, .review-change, .folder-choices .folder-browse {
+  background: var(--chip);
+  border-radius: 14px;
+}
+.grant-connect { padding: 2px; }
+.grant-connect input {
+  appearance: none;
+  width: 21px;
+  height: 21px;
+  border-radius: 7px;
+  border: 1.5px solid var(--line-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  margin: 0;
+  flex: none;
+}
+.grant-connect input:checked { background: var(--acc); color: var(--on-acc); }
+.grant-connect input:checked::after {
+  content: "";
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  width: 5px;
+  height: 10px;
+  transform: translateY(-1px) rotate(45deg);
+}
+.grant-folders { margin-top: 8px; }
+.grant-folders svg, .review-change svg, .folder-rules svg { flex: none; color: var(--dim); }
+.folder-rules { margin-top: 4px; scroll-margin-bottom: 82px; }
+.folder-rules summary, .folder-rules label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: 14px;
+}
+.folder-rules summary {
+  cursor: pointer;
+  color: var(--acc-text);
+  font-weight: 550;
+  list-style: none;
+}
+.folder-rules summary::-webkit-details-marker { display: none; }
+.folder-rules[open] summary svg, .review-change[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.folder-rules label { position: relative; }
+.folder-rules label span { max-width: 38%; overflow-wrap: anywhere; }
+.folder-rules label svg { position: absolute; inset-inline-end: 12px; pointer-events: none; }
+.folder-rules select {
+  appearance: none;
+  max-width: 66%;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 1px solid var(--line-2);
+  background: var(--pop);
+  border-radius: 11px;
+  color: var(--text);
+  font: inherit;
+  padding-inline: 12px 31px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.dst-row { display: grid; min-width: 0; width: 100%; gap: 7px; }
+.dst-row > strong { font-size: 14px; font-weight: 550; }
+.review-folder { margin: 16px 0; }
+.review-folder .folder-explain { margin-top: 8px; }
+.review-detail dl { align-items: baseline; }
+.review-detail dd { text-wrap: wrap; }
+.destination { min-width: 0; }
+.destination-list {
+  border-radius: 14px;
+  margin-top: 6px;
+  border: 1px solid var(--line-2);
+  max-height: min(38dvh, 266px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-margin-bottom: 84px;
+}
+.folder-recommended {
+  flex: none;
+  font-weight: 550;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 2px 8px;
+  color: var(--acc-text);
+  background: var(--acc-soft);
+  border-radius: 20px;
+}
+.folder-choice[aria-pressed="true"] { background: var(--chip); }
+.folder-choice:disabled, .review-change:disabled, .folder-browse:disabled { opacity: .55; cursor: default; }
+@media (hover: hover) {
+  .destination-list button:not(:disabled):hover, .grant-folders:hover, .review-change:not(:disabled):hover { background: var(--card-press); }
+  .folder-choices .folder-choice:not(:disabled):hover strong { color: var(--acc-text); }
+}

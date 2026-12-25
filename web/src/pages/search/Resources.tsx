@@ -11,6 +11,7 @@ import { ago, t } from "../../i18n";
 import type { Guess } from "../../saving";
 
 interface Resource {
+  recommended?: string;
   id: string;
   title: string;
   size: number;
@@ -35,7 +36,7 @@ function AskAgent({ q }: { q: string }) {
         type="button"
         className="file-row"
         onClick={() => {
-          setHandoff(t("请用 Aleph 搜索“{q}”，列出候选的名称、来源、大小和做种数，等我选择。没有搜索权限就告诉我。", { q }));
+          setHandoff(t("请用 Aleph 搜索“{q}”，列出候选的名称、来源、大小和做种数，等我选择。没有搜索权限就告诉我。我要下载时，先说明资源类型和推荐目录，让我也能改选。", { q }));
           navigate("/agent?c=new");
         }}
       >
@@ -128,7 +129,7 @@ export function Resources({ q }: { q: string }) {
       <AskAgent q={q} />
       {open && (
         <SaveSheet
-          item={{ id: open.id, title: open.title, guess: open.guess, tidy: data.tidy ?? "" }}
+          item={{ id: open.id, title: open.title, recommended: open.recommended, guess: open.guess, tidy: data.tidy ?? "" }}
           onClose={() => setOpen(null)}
           onSaved={() => {
             setGot((l) => [...l, open.id]);

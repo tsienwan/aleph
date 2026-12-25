@@ -262,6 +262,18 @@
   cursor: pointer;
 }
 
+/* 窄屏下把操作放到下一行，避免较长的译文挤得保存路径一列只剩一两个字。 */
+@media (max-width: 480px) {
+  .toast:has(.toast-go) {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 32px;
+    row-gap: 2px;
+    padding-bottom: 6px;
+  }
+  .toast-go { grid-area: 2 / 2 / 3 / 4; justify-self: start; margin: 0; padding: 8px 0; overflow-wrap: anywhere; }
+  .toast-x { grid-column: 3; grid-row: 1; }
+}
+
 body:has(.has-mini) .toasts {
   --toast-b: calc(var(--dock) + 84px);
 }

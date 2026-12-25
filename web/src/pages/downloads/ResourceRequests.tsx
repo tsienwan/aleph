@@ -1,13 +1,15 @@
 import { ChevronRight, Clock3, FileCheck2, Inbox, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { send, useGet } from "../../api";
+import { get, send } from "../../api";
+import { DestinationRow } from "../../components/SaveFolders";
 import { breakable } from "../../components/SaveSheet";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { Empty } from "../../components/ui";
 import { Loading } from "../../components/Loading";
 import { humanSize } from "../../files";
 import { t } from "../../i18n";
+import { useNetRev } from "../../net";
 import { reviewChanged, reviewPath, reviewState } from "../../resourceAccess";
 import type { ResourceRequest } from "../../resourceAccess";
 
@@ -25,26 +27,60 @@ function status(state: ReturnType<typeof reviewState>) {
   }
 }
 
-function Details({ item, current, now, onClose, refresh }: {
+function Details({ item, current, now, onClose, refresh, replace }: {
   item: ResourceRequest;
   current?: ResourceRequest;
   now: number;
   onClose: () => void;
   refresh: () => void;
+  replace: (next: ResourceRequest) => void;
 }) {
-  const state = reviewState(item, current, now);
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<"folder" | "decision" | null>(null);
+  const [updated, setUpdated] = useState(false);
   const lock = useRef(false);
+  const changing = working === "folder";
+  const busy = working !== null;
+  // 改选会换审批编号。轮询可能先看到新编号，等改选接口返回再整体替换预览。
+  const state = busy ? item.state : reviewState(item, current, now);
   const uncertain = state === "uncertain";
+  // 旧版没有 dirs，仍按原预览确认。需要补选的请求绝不能用第一项代替用户选择。
+  const needsFolder = !!item.dirs?.length && !item.dirs.includes(item.dst ?? "");
+  const changeFolder = async (dst: string) => {
+    if (lock.current || dst === item.dst || !item.dirs?.includes(dst)) return;
+    if (reviewState(item, current, seconds()) !== "pending") {
+      refresh();
+      return;
+    }
+    lock.current = true;
+    setWorking("folder");
+    try {
+      const next = await send<ResourceRequest>("POST", path + "/" + encodeURIComponent(item.id) + "/folder", { dst });
+      if (!next?.id || next.id === item.id || next.grant_id !== item.grant_id || next.dst !== dst || next.state !== "pending") {
+        throw new Error(t("请求已过期或内容已变，请重新核对。"));
+      }
+      replace(next);
+      setUpdated(true);
+    } catch (e) {
+      toast.error((e as Error).message);
+      // 回执丢失时不知道改选有没有生效，重新读取后再打开，不能继续操作原编号。
+      onClose();
+    } finally {
+      lock.current = false;
+      setWorking(null);
+      refresh();
+      window.dispatchEvent(new Event(reviewChanged));
+    }
+  };
   const handle = async (action: "approve" | "reject") => {
-    if (lock.current || (state !== "pending" && !(uncertain && action === "reject"))) return;
+    if (lock.current || (action === "approve" && needsFolder) || (state !== "pending" && !(uncertain && action === "reject"))) return;
     if (uncertain && !(await ask(t("已在下载任务中核对？这里只移除提示，不会重发或取消下载。"), t("已核对")))) return;
     if (state === "pending" && reviewState(item, current, seconds()) !== "pending") {
       refresh();
       return;
     }
+    if (lock.current) return;
     lock.current = true;
-    setBusy(true);
+    setWorking("decision");
     try {
       await send("POST", path + "/" + encodeURIComponent(item.id) + "/" + action);
       if (action === "approve") toast.ok(t("已交给 Lumibox"), { label: t("看下载任务"), to: "/downloads" });
@@ -61,10 +97,16 @@ function Details({ item, current, now, onClose, refresh }: {
     <Sheet title={status(state)} sub={who(item)} keep={busy} quiet onClose={() => !lock.current && onClose()}>
       <div className="review-detail">
         <strong><bdi>{item.title}</bdi></strong>
+        {state === "pending" && item.dirs && item.dirs.length > 0 && (
+          <div className="review-folder" aria-busy={changing}>
+            <DestinationRow current={item.dst ?? ""} dirs={item.dirs} recommended={item.recommended} onChange={changeFolder} disabled={busy} />
+            <p className="folder-explain" role="status">{changing ? t("正在核对新目录…") : updated ? t("目录已更新，请重新确认。") : t("选好后，请核对保存位置和预计名称。")}</p>
+          </div>
+        )}
         <dl>
           <dt>{t("来源")}</dt><dd><bdi>{item.source || t("来源不明")}</bdi></dd>
           <dt>{t("大小")}</dt><dd>{item.size > 0 ? humanSize(item.size) : t("大小不明")}</dd>
-          <dt>{t("保存到")}</dt><dd><bdi>{item.folder}</bdi></dd>
+          <dt>{t("保存到")}</dt><dd><bdi>{needsFolder ? t("选择保存目录") : item.folder}</bdi></dd>
           {item.filename && <><dt>{t("预计名称")}</dt><dd><bdi>{item.filename}</bdi></dd></>}
           {state === "pending" && item.expires > 0 && <><dt>{t("有效期至")}</dt><dd>{deadline(item.expires)}</dd></>}
         </dl>
@@ -75,7 +117,7 @@ function Details({ item, current, now, onClose, refresh }: {
           {state === "pending" ? (
             <>
               <button type="button" className="btn btn-soft" disabled={busy} onClick={() => handle("reject")}>{t("拒绝")}</button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => handle("approve")}>{item.similar ? t("确认另存") : t("确认下载")}</button>
+              <button type="button" className="btn btn-primary" disabled={busy || needsFolder} onClick={() => handle("approve")}>{item.similar ? t("确认另存") : t("确认下载")}</button>
             </>
           ) : uncertain ? (
             <>
@@ -98,8 +140,26 @@ export function ResourceRequests({ onChange }: { onChange: () => void }) {
   const [rev, setRev] = useState(0);
   const [now, setNow] = useState(seconds);
   const [shown, setShown] = useState<ResourceRequest | null>(null);
-  // 从下载页或铃铛进来时立即重新查一次，避免展示上一次轮询时的旧清单。
-  const { data, error } = useGet<{ items: ResourceRequest[] }>(path, rev * 2 + Number(reviewing));
+  // 改选成功时立刻合入新审批，旧轮询即使晚到也不能把它换回去。
+  const [data, setData] = useState<{ items: ResourceRequest[] } | null>(null);
+  const [error, setError] = useState("");
+  const poll = useRef<AbortController | null>(null);
+  const net = useNetRev();
+  useEffect(() => {
+    const ctl = new AbortController();
+    poll.current = ctl;
+    get<{ items: ResourceRequest[] }>(path, ctl.signal).then(
+      (next) => {
+        if (ctl.signal.aborted) return;
+        setData(next);
+        setError("");
+      },
+      (e: Error) => {
+        if (!ctl.signal.aborted) setError(e.message);
+      },
+    );
+    return () => ctl.abort();
+  }, [reviewing, rev, net]);
   const items = data?.items ?? [];
   useEffect(() => {
     const refresh = () => {
@@ -151,7 +211,7 @@ export function ResourceRequests({ onChange }: { onChange: () => void }) {
                 <span>
                   <small>{who(item)} · {status(state)}{item.similar && state === "pending" && " · " + t("相似下载")}</small>
                   <strong><bdi>{breakable(item.title)}</bdi></strong>
-                  <small>{[item.source, item.size > 0 && humanSize(item.size), item.folder].filter(Boolean).join(" · ")}</small>
+                  <small>{[item.source, item.size > 0 && humanSize(item.size), item.folder || (state === "pending" && item.dirs?.length && t("选择保存目录"))].filter(Boolean).join(" · ")}</small>
                 </span>
                 <ChevronRight size={18} aria-hidden />
               </button>
@@ -159,10 +219,22 @@ export function ResourceRequests({ onChange }: { onChange: () => void }) {
           })}
         </div>
       )}
-      {shown && <Details item={shown} current={error ? undefined : items.find((x) => x.id === shown.id)} now={now} onClose={() => setShown(null)} refresh={() => {
-        setRev((x) => x + 1);
-        onChange();
-      }} />}
+      {shown && <Details
+        item={shown}
+        current={error ? undefined : items.find((x) => x.id === shown.id)}
+        now={now}
+        onClose={() => setShown((old) => old?.id === shown.id ? null : old)}
+        replace={(next) => {
+          poll.current?.abort();
+          setError("");
+          setData((old) => old && { items: old.items.map((row) => row.id === shown.id ? next : row) });
+          setShown((old) => old?.id === shown.id ? next : old);
+        }}
+        refresh={() => {
+          setRev((x) => x + 1);
+          onChange();
+        }}
+      />}
     </section>
   );
 }

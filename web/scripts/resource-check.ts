@@ -1,6 +1,6 @@
 // 只读授权不能夹带目录。确认操作要针对用户刚看到的内容，过期、被处理或提交不明时都不能再确认。
 import assert from "node:assert/strict";
-import { grantInput, reviewState } from "../src/resourceAccess.ts";
+import { folderChoices, folderGroups, grantInput, reviewState, toggleFolder } from "../src/resourceAccess.ts";
 
 const draft = { name: "  星河 ", mode: "confirm", dirs: ["/视频"], limit: 3 };
 assert.deepEqual(grantInput({ ...draft, mode: "search" }), { name: "星河", mode: "search", dirs: [], limit: 10 });
@@ -12,8 +12,31 @@ for (const mode of ["confirm", "auto"]) {
   for (const dirs of [[], Array.from({ length: 11 }, (_, i) => "/" + i)]) assert.equal(grantInput({ ...draft, mode, dirs }), null);
 }
 
+// 只允许配置确实已勾选的完整路径。重名、无推荐或外部建议都不能扩大范围。
+const dirs = ["/甲/电影", "/乙/电影", "/书/漫画"];
+const preferred = { movie: dirs[1], series: "/未选", comic: dirs[2], novel: "" };
+assert.deepEqual(grantInput({ ...draft, dirs, preferred }).preferred, { movie: dirs[1], comic: dirs[2] });
+assert.deepEqual(grantInput({ ...draft, dirs, preferred, mode: "search" }), { name: "星河", mode: "search", dirs: [], limit: 10 });
+assert.deepEqual(grantInput({ ...draft, preferred }).preferred, {});
+assert.deepEqual(folderGroups({ video: dirs.slice(0, 2), comic: [dirs[2], dirs[1]] }, [...dirs, "/手选"]), {
+  video: [dirs[0], dirs[1]], comic: [dirs[2]], novel: [], other: ["/手选"],
+});
+assert.deepEqual(folderChoices(dirs, dirs[1]), { top: dirs[1], paths: [dirs[1], dirs[0], dirs[2]] });
+assert.deepEqual(folderChoices(dirs, "/未选"), { top: "", paths: dirs });
+assert.deepEqual(folderChoices(dirs), { top: "", paths: dirs });
+assert.deepEqual(toggleFolder(dirs, dirs[1]), [dirs[0], dirs[2]]);
+const full = Array.from({ length: 10 }, (_, i) => "/" + i);
+assert.deepEqual(toggleFolder(full, "/手选"), full);
+assert.deepEqual(toggleFolder([], "/手选"), ["/手选"]);
+
 const req = { id: "1", state: "pending", grant_id: "2", source: "测试索引", folder: "/电影", filename: "星河.mkv", title: "星河", name: "小禾", expires: 99, similar: false, size: 1024 };
 assert.equal(reviewState(req, { ...req }, 98), "pending");
+const pending = { ...req, dst: dirs[0], dirs, recommended: dirs[2] };
+assert.equal(reviewState(pending, structuredClone(pending), 98), "pending");
+for (const change of [{ dst: dirs[1] }, { dirs: [...dirs, "/未选"] }, { dirs: [...dirs].reverse() }, { recommended: dirs[1] }, { id: "3" }]) {
+  assert.equal(reviewState(pending, { ...pending, ...change }, 98), "stale");
+}
+assert.equal(reviewState(req, pending, 98), "stale");
 assert.equal(reviewState(req, req, 99), "stale");
 assert.equal(reviewState(req, undefined, 90), "stale");
 for (const key of Object.keys(req)) assert.equal(reviewState(req, { ...req, [key]: null }, 90), "stale");
