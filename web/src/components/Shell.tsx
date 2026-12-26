@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { Bell, BookOpen, BookText, Bot, Clapperboard, Download, Folder, House, Library, PanelLeftClose, PanelLeftOpen, Search, Server, Settings as SettingsIcon } from "lucide-react";
@@ -13,6 +13,7 @@ import { MiniPlayer, usePlayer } from "../player";
 import { haptic } from "../haptics";
 import { useHosts } from "../hosts";
 import { reviewChanged } from "../resourceAccess";
+import { watchTopbar } from "./topbarScroll";
 
 const tabs = [
   { to: "/", label: k("首页"), icon: House, end: true },
@@ -34,37 +35,10 @@ const mediaKinds = [
   { key: "novel", label: k("小说"), icon: BookText },
 ];
 
-// useHideOnScroll：手机上往下滑时把顶栏收起来，往上滑一点就放出来（和 YouTube 一样），内容不再被顶栏挡住。
-// 结果写在 <html data-topbar> 上，页面里吸顶的筛选标签据此决定贴在哪。
+// 同一路径的不同历史记录也要在首帧前恢复返回、通知和搜索。
 function useHideOnScroll() {
-  const { pathname } = useLocation();
-  useEffect(() => {
-    const root = document.documentElement;
-    let last = window.scrollY;
-    let hidden = false;
-    let ticking = false;
-    const set = (v: boolean) => {
-      if (v !== hidden) {
-        hidden = v;
-        root.dataset.topbar = v ? "hidden" : "shown";
-      }
-    };
-    const onScroll = () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        ticking = false;
-        const y = window.scrollY;
-        if (y < 56) set(false);
-        else if (y > last + 6) set(true);
-        else if (y < last - 6) set(false);
-        last = y;
-      });
-    };
-    set(false);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [pathname]);
+  const { key } = useLocation();
+  useLayoutEffect(watchTopbar, [key]);
 }
 
 // DownloadButton：有下载任务在跑时才出现在顶栏，外面一圈是总进度，角上是任务数；点开是下载任务页。平时从电脑侧栏或文件页进去。

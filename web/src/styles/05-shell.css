@@ -51,6 +51,11 @@
   transform: translateY(calc(-1 * var(--topbar)));
 }
 
+/* 导航恢复直接显示，只在本页滚动时播放收放动画。 */
+:root:not([data-topbar]) :is(.topbar, .topbar > *, .chips-sticky) {
+  transition: none;
+}
+
 @media (max-width: 899.98px) {
   .topbar > * {
     transition: opacity 0.2s var(--ease);
