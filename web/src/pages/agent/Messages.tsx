@@ -12,6 +12,7 @@ import { haptic } from "../../haptics";
 import { k, t } from "../../i18n";
 import { askOf, bubbles, draftIn, isDraft, length } from "./hochat";
 import { MadeFiles } from "./Made";
+import { renderResourceTable } from "./ResourceTable";
 import { PeerFace } from "./PersonFace";
 import { questionOf } from "./proposal";
 import { Ticker, span } from "./Ticker";
@@ -137,7 +138,7 @@ export function Bubbles({ text }: { text: string }) {
   const parts = useMemo(() => bubbles(text), [text]);
   return parts.map((x, i) => (
     <div key={i} className={`bub${isDraft(x) ? " bub-bare" : x.length > 400 || /^\s*(\||`{3}|~{3})/m.test(x) ? " bub-wide" : ""}`}>
-      <Markdown text={x} />
+      <Markdown text={x} renderBlock={renderResourceTable} />
     </div>
   ));
 }

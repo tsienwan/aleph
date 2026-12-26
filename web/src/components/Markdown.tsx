@@ -193,13 +193,16 @@ function lines(text: string, key: string): ReactNode[] {
 }
 
 // Blocks 画一段文字里的各块；列表的每一条里面还可以有好几块，所以会套着用。
-function Blocks({ list }: { list: Block[] }) {
+type RenderBlock = (block: Block, key: string, next?: Block) => ReactNode;
+function Blocks({ list, renderBlock }: { list: Block[]; renderBlock?: RenderBlock }) {
   const draft = useContext(DraftSlot);
   const specialist = useContext(SpecialistSlot);
   return (
     <>
       {list.map((b, i) => {
         const k = `b${i}`;
+        const custom = renderBlock?.(b, k, list[i + 1]);
+        if (custom) return custom;
         switch (b.kind) {
           case "p":
             return <p key={k}>{lines(b.text, k)}</p>;
@@ -260,10 +263,10 @@ function Blocks({ list }: { list: Block[] }) {
   );
 }
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, renderBlock }: { text: string; renderBlock?: RenderBlock }) {
   return (
     <div className="md">
-      <Blocks list={blocks(text)} />
+      <Blocks list={blocks(text)} renderBlock={renderBlock} />
     </div>
   );
 }

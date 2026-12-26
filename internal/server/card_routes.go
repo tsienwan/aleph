@@ -134,6 +134,7 @@ func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead b
 		bridge: panelScope(s.st.Watched()), grants: grants, profile: ch.Bot.ID(),
 	})
 	note := "仅当本轮需要检索或保存资源时，按需使用 aleph-resources 技能。调用 Aleph 的 save_resource 请附带本轮 reply_to=\"" + code + "\"，逐次确认未选目录时省略 folder，自动保存有多个目录时先让用户选定。委派须转交本轮位置码和用户的实际要求，接单助手重新检索，保存须由用户确认。不得通过委派绕过权限或目录限制，勿向用户展示位置码。"
+	note += resourceTableHint
 	// 让同机委派模板自身带上位置码，减少二次转述丢失参数的机会。
 	if at := strings.LastIndex(guide, "\nEOF\n"); at >= 0 {
 		guide = guide[:at] + "\n" + note + guide[at:]

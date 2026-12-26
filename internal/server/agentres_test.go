@@ -364,6 +364,29 @@ func TestAgentFind(t *testing.T) {
 	}
 }
 
+// 排版提示只放在多条结果的首行，不能改变后续保存所依赖的候选编号和条目边界。
+func TestAgentFindTableHint(t *testing.T) {
+	e := newAgentEnv(t, "")
+	for _, mode := range []string{"search", "confirm", "auto"} {
+		_, e.key = e.issue(mode, mode, 3)
+		for n := 0; n <= 2; n++ {
+			e.seed(n)
+			text, ok := e.tool("find_resources", map[string]any{"query": "片子"})
+			head, rows, _ := strings.Cut(text, "\n")
+			if !ok || strings.Contains(head, "Markdown") != (n > 1) || strings.Count(rows, "\n") != n || len(resID.FindAllString(rows, -1)) != n {
+				t.Fatalf("%s 模式的 %d 条搜索结果格式有误：%s", mode, n, text)
+			}
+			if n > 1 {
+				for _, part := range []string{"|序号|名称|做种|大小|来源|", "|---|---|---|---|---|", "全角 ｜", "默认不展示内部编号", "备注"} {
+					if !strings.Contains(head, part) {
+						t.Fatalf("%s 模式缺少排版说明 %q", mode, part)
+					}
+				}
+			}
+		}
+	}
+}
+
 // 对话里的助手通过 Aleph 搜索，不应让用户另外提供索引地址和密钥。
 func TestAgentSearchBackend(t *testing.T) {
 	e := newAgentEnv(t, "")

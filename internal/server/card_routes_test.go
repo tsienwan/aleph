@@ -73,6 +73,9 @@ func directDownloadRoutes(t *testing.T, mode string) {
 				w.WriteHeader(400)
 				return
 			}
+			if !strings.Contains(msg.Instructions, resourceTableHint) || strings.Contains(string(msg.Input), resourceTableHint) {
+				t.Error("汇总队友搜索结果的排版说明只应出现在本轮说明中")
+			}
 			codes <- m[1]
 			w.WriteHeader(202)
 			fmt.Fprintf(w, `{"run_id":"run-%s","status":"started"}`, store.NewID())

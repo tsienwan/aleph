@@ -14,12 +14,19 @@ const itemRe = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const ruleRe = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
 function cells(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
+  const body = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const out: string[] = [];
+  let start = 0, slashes = 0;
+  // 奇数个反斜线会转义竖线，偶数个后面的竖线仍然是分隔符。
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === "|" && slashes % 2 === 0) {
+      out.push(body.slice(start, i).trim().replace(/\\\|/g, "|"));
+      start = i + 1;
+    }
+    slashes = body[i] === "\\" ? slashes + 1 : 0;
+  }
+  out.push(body.slice(start).trim().replace(/\\\|/g, "|"));
+  return out;
 }
 
 export function blocks(src: string): Block[] {

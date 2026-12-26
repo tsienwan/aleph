@@ -36,7 +36,7 @@ function AskAgent({ q }: { q: string }) {
         type="button"
         className="file-row"
         onClick={() => {
-          setHandoff(t("请用 Aleph 搜索“{q}”，列出候选的名称、来源、大小和做种数，等我选择。没有搜索权限就告诉我。我要下载时，先说明资源类型和推荐目录，让我也能改选。", { q }));
+          setHandoff(t("请用 Aleph 搜索“{q}”，用表格列出候选的序号、名称、做种数、大小和来源，等我选择。没有搜索权限就告诉我。我要下载时，先说明资源类型和推荐目录，让我也能改选。", { q }));
           navigate("/agent?c=new");
         }}
       >
