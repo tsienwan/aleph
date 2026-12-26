@@ -538,10 +538,21 @@ func TestAgentDownloads(t *testing.T) {
 		t.Fatalf("下载任务页要看得出哪些是 Agent 加的：%s", s)
 	}
 	n, err := store.OpenNews(e.dir)
-	if err != nil || !n.FromAgent(e.st.Lumibox().Connection, 102, time.Now().Unix()) || !n.FromAgent(e.st.Lumibox().Connection, 103, time.Now().Unix()) || n.FromAgent(e.st.Lumibox().Connection, 100, time.Now().Unix()) || n.FromAgent(e.st.Lumibox().Connection, 101, time.Now().Unix()) {
-		t.Fatalf("重启以后还要认得：%v", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	e.tasks[2]["created_at"] = time.Now().Add(time.Hour).Unix() // 旧任务清掉了，同一个编号给了后来的
+	// 用 Lumibox 记录的创建时间核对归属，重启读盘时可能已经跨秒。
+	conn := e.st.Lumibox().Connection
+	for i, agent := range []bool{false, false, true, true} {
+		id, created := int64(100+i), e.tasks[i]["created_at"].(int64)
+		if got := n.FromAgent(conn, id, created); got != agent {
+			t.Fatalf("重启后任务 %d 的归属为 %v，期望 %v", id, got, agent)
+		}
+		if n.FromAgent(conn, id, created+1) {
+			t.Fatalf("任务 %d 的编号被下一秒的新任务重用，不应认作原任务", id)
+		}
+	}
+	e.tasks[2]["created_at"] = e.tasks[2]["created_at"].(int64) + 1 // 旧任务清掉了，同一个编号给了后来的
 	if s, _ := e.tool("list_downloads", nil); strings.Contains(s, "片子 00") {
 		t.Fatalf("编号重用的不是它交的：%s", s)
 	}
