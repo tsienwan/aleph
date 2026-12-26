@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.20.1** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.20.2** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -77,7 +77,7 @@ Dans **Réglages → Mon livre de comptes**, saisissez une opération ou collez 
 
 Dans **Réglages → Bibliothèque de compétences → Rechercher et enregistrer**, choisissez l’instance Hermes et l’assistant pour installer, mettre à jour ou retirer la compétence. Chaque instance nécessite une connexion directe avec un module `aleph-link` compatible qui fournit la version disponible. Vous pouvez gérer les accès avant la mise à jour. L’installation et le retrait ne modifient pas les autorisations.
 
-Quand une recherche renvoie plusieurs résultats, Aleph demande à l’assistant de les comparer dans un tableau indiquant le numéro, le nom, le nombre de seeders, la taille et la source. Cela vaut aussi pour les résultats d’un autre assistant. Sur un écran étroit, faites défiler le tableau horizontalement. Le numéro reste visible à gauche. Les anciennes listes au format reconnu s’affichent aussi en tableau, avec une option pour afficher les identifiants.
+Quand une recherche renvoie plusieurs résultats, Aleph demande à l’assistant de les comparer dans un tableau indiquant le numéro, le nom, le nombre de seeders, la taille et la source. Cela vaut aussi pour les résultats d’un autre assistant. Sur un écran étroit, faites défiler le tableau horizontalement. Le numéro reste visible à gauche. Les anciennes listes au format reconnu s’affichent aussi en tableau. Tous les résultats sont visibles. Les identifiants présents dans la réponse sont conservés lorsque vous la copiez.
 
 [Bibliothèque sur ordinateur](docs/images/en/skills.png) · [Bibliothèque sur mobile](docs/images/en/skills-phone.png) · [Gestion par assistant](docs/images/en/skill-details.png) · [Détails sur mobile](docs/images/en/skill-details-phone.png)
 

@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.20.1** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.20.2** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -77,7 +77,7 @@ In **Settings → My ledger**, type an entry or paste text extracted from a scre
 
 Open **Settings → Skill library → Find and save resources**. Choose the Hermes instance and assistant to install, update or remove the skill. Each instance needs a direct connection with a compatible `aleph-link` plugin and offers its own version. You can manage access before updating. Installing or removing the skill leaves permissions unchanged.
 
-When a search returns several matches, Aleph asks the assistant to compare them in a table with the row number, name, seeders, size and source. This also applies when the assistant summarizes a teammate’s results. On narrow screens, swipe across the table. The row number stays visible. Aleph can also display matching lists from earlier chats as tables. Expand the candidate IDs if you need them.
+When a search returns several matches, Aleph asks the assistant to compare them in a table with the row number, name, seeders, size and source. This also applies when the assistant summarizes a teammate’s results. On narrow screens, swipe across the table. The row number stays visible. Aleph can also display matching lists from earlier chats as tables. All results appear at once. Copy the original reply to see any candidate IDs it contains.
 
 [Desktop library](docs/images/en/skills.png) · [Phone library](docs/images/en/skills-phone.png) · [Assistant settings](docs/images/en/skill-details.png) · [Phone settings](docs/images/en/skill-details-phone.png)
 

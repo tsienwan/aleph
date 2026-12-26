@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.20.2
+
+- **See all resource matches at once.** Chat tables now show every result without a control for expanding internal IDs. Row numbers and notes remain visible on phones and desktops. Copying the reply preserves any IDs in the original text.
+
+Handle pending save requests before restarting Aleph. Restarting expires them. Existing grants and download settings carry over.
+
 ## v0.20.1
 
 - **Compare search results in chat.** Aleph now asks assistants to show multiple matches in a table, including results from delegated searches. The five columns show the row number, name, seeders, size and source. You can ask for another format.
