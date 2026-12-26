@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.18.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.19.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -28,12 +28,14 @@ Aleph can search Prowlarr and save to Lumibox without Hermes. With Lumibox v0.7.
 | Library management | Preview names and destinations before downloading, retry incomplete transfers and rename a title along with its episodes and subtitles. Select a cast member to see their other work in your library. |
 | Offline | Save a title to the device and open it without a connection. |
 | Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Open the images, PDFs, slides, documents, spreadsheets and web pages Hermes makes right in the chat. Review drafts before an agent publishes them. Search past chats and save them as Markdown. With a Hostower chat token, your Hostower chats with agents show up here too and you can continue them; they stay in Hostower. |
+| Apple Shortcuts | On iPhone, iPad and supported Macs, choose from 12 tasks, including dictating a message, planning your day and filing invoices in Lumibox. |
+| Personal ledger | Record income and expenses in CNY on any device. Choose how you paid or received money separately from the account. Review the balance, income sources and expense categories by date, week or month. |
 | Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up. To get something done on a host, ask an agent; approval always happens in Hostower. Off until you turn it on in **Settings → General**. |
 | Sunny | Talks about the scene or page you are on, remembers what you tell her and knows the weather. She uses any OpenAI-compatible model you choose, has a daily spending limit and has no tools, so she can't touch your things. |
 | History | How long you watched and read each day, and what you finished, kept only in your own Aleph. When you can't decide, it picks something for you. |
 | Notices | A bell and push notifications for things that need you, new episodes, finished downloads and new sign-ins. |
 | Backup and account | Export an encrypted backup, or send one to Lumibox every day. Recovery codes get you in if you lose your authenticator. |
-| Interface | Seven languages, light and dark themes, five accent colors, installable on phones and computers. |
+| Interface | Seven languages, light and dark themes, five accent colors, installable on phones and computers. The top bar returns when you change pages. Signing out and removing a key have dedicated buttons. |
 
 ## Screenshots
 
@@ -57,11 +59,25 @@ Right-click a file or folder, or press and hold on a touchscreen. The same menu 
 
 ![File actions in grid view](docs/images/en/files.png)
 
+**Shortcuts and the ledger**
+
+Open **Settings → Shortcut library** on a supported Apple device. Aleph includes setup instructions for each task. To install a system shortcut, supply an iCloud link you trust or follow the steps once in Apple Shortcuts. Aleph ships without installable templates. [See the phone layout](docs/images/en/shortcuts-phone.png)
+
+Choose a recipient for each task that sends messages. If Hostower allows you to create agents, your main agent can suggest a specialist. Review the proposal, edit the settings and request approval. Once the new agent is online, you decide whether to assign it the task.
+
+In **Settings → My ledger**, type an entry or paste text extracted from a screenshot. Check the amount and direction before saving. You can export the selected dates as unencrypted JSON. Aleph shares a summary with an agent only when you send it.
+
+| **Shortcut library** | **Income, expenses and balance** |
+| --- | --- |
+| ![Shortcut library](docs/images/en/shortcuts.png) | ![Income, expenses and balance](docs/images/en/ledger.png) |
+
 **Assistant access**
 
 In **Add access**, choose the assistant under the address of the connected Hermes instance, set its permissions and choose **Grant & connect**. You can stay in Aleph throughout. Wait a minute or two, then try a search in a new conversation.
 
-- With Hostower v0.48.0 and Hermes Docker template 1.1.1-3, open **Installed** and link the two containers from either app. Hostower sets up the chat connection and callback on a dedicated Docker network, a verified tunnel or HTTPS. Grant resource access separately for each assistant. Existing manual HTTPS connections still work.
+Direct Hermes connections show the Hermes logo for the default assistant. With a chat connection to Hostower v0.49.0 or later, Aleph uses the avatar you chose there after verifying the two-way binding, instance and assistant. Otherwise each agent gets a consistent fallback avatar. Permissions stay separate.
+
+- With Hostower v0.48.0 or later and Hermes Docker template 1.1.1-3, open **Installed** and link the two containers from either app. Hostower sets up the chat connection and callback on a dedicated Docker network, a verified tunnel or HTTPS. Grant resource access separately for each assistant. Existing manual HTTPS connections still work.
 - **Standalone Hermes**. Choose **Connect Hermes → Dashboard** and enter the Dashboard address, its dedicated `HERMES_DASHBOARD_SESSION_TOKEN` and the Aleph address reachable from Hermes. This token has administrative privileges. You can also use a gateway with `aleph-link` enabled.
 
 <p align="center"><img src="docs/images/en/assistants.png" alt="Select a directly connected Hermes assistant on a phone" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Create an assistant on a specific instance" width="310" /></p>
@@ -134,7 +150,7 @@ Back up the whole data volume. It holds your settings, progress, chats and Sunny
 
 Aleph checks GitHub for a new version every 6 hours. Install it from **Settings → Updates**, or turn on automatic updates there. Aleph verifies each release signature and tries the previous program if the new one fails to start. If Hostower installed Aleph, update it in Hostower instead.
 
-**Before upgrading from v0.17.0**, stop Aleph and back up the entire data directory. Keep the original `ALEPH_KEY` if set. Aleph updates `config.json` from format 29 to 30. To roll back, restore the pre-upgrade backup with the original key.
+**Before upgrading from v0.18.0**, stop Aleph and back up the full data directory. Keep the original `ALEPH_KEY` if set. The encrypted `ledger.json` holds both entries and shortcut settings and is excluded from regular settings backups. If you have a format 1 ledger, Aleph migrates its entries as expenses to format 2. To roll back, restore the full backup and original key.
 
 ## Security
 

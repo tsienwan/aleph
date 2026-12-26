@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.18.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.19.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -28,12 +28,14 @@ Vous pouvez interroger Prowlarr et enregistrer les fichiers dans Lumibox sans pa
 | Organisation de la bibliothèque | Vérifiez les noms et les dossiers de destination avant de télécharger. Relancez un transfert interrompu ou renommez une série avec ses épisodes et ses sous-titres. Sélectionnez un membre de la distribution pour retrouver ses autres œuvres dans votre bibliothèque. |
 | Hors ligne | Enregistrez une œuvre sur l'appareil et ouvrez-la sans connexion. |
 | Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés, répondez à leurs questions et approuvez vous-même les étapes risquées. Les images, PDF, présentations, documents, tableurs et pages web créés par Hermes s'ouvrent dans la discussion. Vous relisez les brouillons avant qu'un agent ne les publie. Les discussions se recherchent et s'enregistrent en Markdown. Avec un jeton de discussion Hostower, vos discussions Hostower avec des agents apparaissent aussi ici et vous pouvez les poursuivre ; elles restent dans Hostower. |
+| Raccourcis Apple | Sur iPhone, iPad et Mac compatibles, choisissez parmi 12 tâches, dont la dictée d’un message, la préparation de la journée et l’archivage de factures dans Lumibox. |
+| Livre de comptes | Enregistrez les recettes et les dépenses en CNY sur tous vos appareils. Choisissez séparément le mode de paiement ou d’encaissement et le compte utilisé. Consultez le solde, les sources de revenus et les catégories de dépenses par période, semaine ou mois. |
 | Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein. Pour agir sur un hôte, demandez à un agent ; l'approbation se fait toujours dans Hostower. Masqué tant que vous ne l'activez pas dans **Réglages → Général**. |
 | Sunny | Elle parle de la scène ou de la page en cours, se souvient de ce que vous lui dites et connaît la météo. Vous choisissez son modèle (compatible OpenAI), ses dépenses quotidiennes sont plafonnées et elle n'a aucun outil : elle ne peut rien toucher. |
 | Historique | Votre temps de visionnage et de lecture par jour, et ce que vous avez terminé, conservés uniquement dans votre Aleph. En cas d'hésitation, il choisit pour vous. |
 | Alertes | Une cloche et des notifications push pour ce qui vous attend, les nouveaux épisodes, les téléchargements terminés et les nouvelles connexions. |
 | Sauvegarde et compte | Exportez une sauvegarde chiffrée, ou envoyez-en une chaque jour dans Lumibox. Des codes de secours permettent de se connecter si vous perdez l'application d'authentification. |
-| Interface | Sept langues, thèmes clair et sombre, cinq couleurs d'accent, installable sur téléphone et ordinateur. |
+| Interface | Sept langues, thèmes clair et sombre, cinq couleurs d'accent, installable sur téléphone et ordinateur. La barre supérieure réapparaît à chaque changement de page. Des boutons distincts permettent de se déconnecter ou de supprimer une clé. |
 
 ## Captures d'écran
 
@@ -57,11 +59,25 @@ Faites un clic droit ou un appui long sur un fichier ou un dossier. Au clavier, 
 
 ![Menu contextuel d’un fichier dans la grille](docs/images/en/files.png)
 
+**Raccourcis et livre de comptes**
+
+Sur un appareil Apple compatible, ouvrez **Réglages → Bibliothèque de raccourcis** pour consulter les instructions de chaque tâche. Aleph ne fournit pas de modèles prêts à installer. Pour ajouter un raccourci, indiquez un lien de partage iCloud de confiance ou créez-le une seule fois dans l’app Raccourcis en suivant les instructions. [Voir sur mobile](docs/images/en/shortcuts-phone.png)
+
+Vous pouvez choisir un destinataire pour chaque tâche qui envoie des messages. Si Hostower vous autorise à créer des agents, votre agent principal peut suggérer un spécialiste. Examinez sa proposition, modifiez les réglages puis demandez l’approbation. Une fois le nouvel agent en ligne, vous décidez de lui confier ou non cette tâche.
+
+Dans **Réglages → Mon livre de comptes**, saisissez une opération ou collez le texte extrait d’une capture d’écran. Vérifiez le montant et le sens de l’opération avant de l’enregistrer. Les opérations de la période choisie peuvent être exportées en JSON non chiffré. Un agent ne reçoit le récapitulatif que si vous le lui envoyez.
+
+| **Bibliothèque de raccourcis** | **Recettes, dépenses et solde** |
+| --- | --- |
+| ![Bibliothèque de raccourcis](docs/images/en/shortcuts.png) | ![Recettes, dépenses et solde](docs/images/en/ledger.png) |
+
 **Accès des assistants**
 
 Dans **Ajouter un accès**, sélectionnez un assistant sous l’adresse de l’instance Hermes connectée. Réglez les droits, puis cliquez sur **Autoriser et connecter**. Tout se fait dans Aleph. Attendez une à deux minutes avant de tester la recherche dans une nouvelle conversation.
 
-- Avec Hostower v0.48.0 et le modèle de conteneur Hermes 1.1.1-3, lancez l’association depuis l’une des deux applications installées. Hostower configure la discussion et le retour via un réseau Docker dédié sur le même hôte, un tunnel vérifié ou HTTPS. Autorisez chaque assistant séparément pour les ressources. Les connexions HTTPS manuelles restent disponibles.
+En connexion directe, l’assistant par défaut affiche le logo Hermes. À partir de Hostower v0.49.0, Aleph reprend l’avatar choisi dans Hostower si la connexion de discussion confirme la liaison bidirectionnelle, l’instance et l’identité de l’assistant. À défaut, chaque agent affiche un avatar de remplacement stable. Les autorisations restent distinctes.
+
+- Avec Hostower v0.48.0 ou ultérieur et le modèle de conteneur Hermes 1.1.1-3, lancez l’association depuis l’une des deux applications installées. Hostower configure la discussion et le retour via un réseau Docker dédié sur le même hôte, un tunnel vérifié ou HTTPS. Autorisez chaque assistant séparément pour les ressources. Les connexions HTTPS manuelles restent disponibles.
 - **Hermes autonome**. Dans **Connecter Hermes → Tableau de bord**, indiquez l’adresse du tableau de bord, son jeton dédié `HERMES_DASHBOARD_SESSION_TOKEN` et l’adresse d’Aleph accessible depuis Hermes. Ce jeton donne des droits d’administration. Vous pouvez aussi utiliser une passerelle où `aleph-link` est activé.
 
 <p align="center"><img src="docs/images/en/assistants.png" alt="Choisir sur mobile un assistant directement connecté à Hermes" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Créer un agent sur une instance précise" width="310" /></p>
@@ -134,7 +150,7 @@ Sauvegardez tout le volume de données : il contient les réglages, la progressi
 
 Aleph cherche une nouvelle version sur GitHub toutes les 6 heures. Installez-la depuis **Réglages → Mises à jour**, ou activez-y la mise à jour automatique. Aleph vérifie la signature de chaque version et tente de relancer le programme précédent en cas d’échec au démarrage. Si Hostower a installé Aleph, mettez-le à jour dans Hostower.
 
-**Avant la mise à jour depuis la v0.17.0**, arrêtez Aleph et sauvegardez tout le répertoire de données. Conservez la valeur de `ALEPH_KEY` si elle est définie. Le format de `config.json` passe de 29 à 30. Pour revenir en arrière, restaurez la sauvegarde complète et la clé d’origine.
+**Avant la mise à jour depuis la v0.18.0**, arrêtez Aleph et sauvegardez tout le répertoire de données. Conservez la valeur de `ALEPH_KEY` si elle est définie. Le fichier chiffré `ledger.json` contient le livre de comptes et les réglages des raccourcis. La sauvegarde habituelle des réglages ne l’inclut pas. Lors du passage du format 1 au format 2, Aleph conserve les opérations existantes comme dépenses. Pour revenir en arrière, restaurez la sauvegarde complète et la clé d’origine.
 
 ## Sécurité
 

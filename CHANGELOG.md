@@ -2,6 +2,17 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.19.0
+
+**Before upgrading from v0.18.0**, stop Aleph and back up the full data directory. Keep the original `ALEPH_KEY` if set. The encrypted `ledger.json` holds both entries and shortcut settings and is excluded from regular settings backups. If you have a format 1 ledger, Aleph migrates its entries as expenses to format 2. To roll back, restore the full backup and original key.
+
+- In **Assistant access**, the default Hermes assistant now has the Hermes logo. With a Hostower v0.49.0 chat token and an existing two-way binding, Aleph can show the avatar you chose in Hostower. It checks the binding, instance and assistant before using it. Standalone or unverified connections get stable fallback avatars. Grants stay separate.
+- Open **Settings → Shortcut library** on iPhone, iPad or a supported Mac for 12 tasks. Dictate a message, plan your day, save files to Lumibox or archive invoices by month. Aleph includes setup instructions and no installable templates. Supply a trusted iCloud link or create the system shortcut once by hand.
+- **Settings → My ledger** works on all devices. Enter CNY income or expenses, or paste text extracted from a screenshot. Check the amount, direction, category, payment or receipt method, and account before saving. An ambiguous transfer leaves the amount blank until you choose a direction or enter it yourself.
+- Filter entries by date, export unencrypted JSON and review income sources, expense categories and the balance. Weekly and monthly reports are optional. An agent receives a summary only when you send it. For up to 50 entries you can also include the dates and counterparties.
+- Choose a recipient per shortcut. Aleph checks the recipient again before sending. With permission to create agents in Hostower, you can let the main agent suggest a specialist. Review and edit the proposal, request approval, then decide whether to assign the task once the new agent is online.
+- Returning to a page restores the top bar. Sign-out, TMDB key removal, clearing Sunny’s memory and turning off weather now have separate labeled buttons. Login details wrap more cleanly on small screens.
+
 ## v0.18.0
 
 **Before upgrading from v0.17.0**, stop Aleph and back up the entire data directory. Keep the original `ALEPH_KEY` if set. Aleph updates `config.json` from format 29 to 30. To roll back, restore the pre-upgrade backup with the original key.

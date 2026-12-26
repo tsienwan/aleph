@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.18.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.19.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -28,12 +28,14 @@ Du kannst direkt in Aleph über Prowlarr suchen und Dateien in Lumibox speichern
 | Mediathek organisieren | Prüfe vor dem Download die Dateinamen und Zielordner und starte unterbrochene Übertragungen erneut. Beim Umbenennen einer Serie kannst du Folgen und Untertitel einbeziehen. Wähle ein Mitglied der Besetzung aus, um weitere Werke mit dieser Person in deiner Mediathek zu sehen. |
 | Offline | Werke auf dem Gerät speichern und ohne Verbindung öffnen. |
 | Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Bilder, PDFs, Präsentationen, Dokumente, Tabellen und Webseiten von Hermes öffnest du direkt im Chat. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. Chats lassen sich durchsuchen und als Markdown speichern. Mit einem Hostower-Chat-Token erscheinen hier auch deine Hostower-Chats mit Agenten und du kannst sie fortsetzen; gespeichert bleiben sie in Hostower. |
+| Apple-Kurzbefehle | Auf iPhone, iPad und unterstützten Macs stehen 12 Aufgaben zur Wahl. Du kannst etwa eine Nachricht diktieren, deinen Tag planen oder Rechnungen in Lumibox ablegen. |
+| Haushaltsbuch | Auf jedem Gerät kannst du Einnahmen und Ausgaben in CNY erfassen. Wähle für jeden Ein- oder Ausgang die Zahlungsart und das Konto getrennt. Prüfe Saldo, Einnahmequellen und Ausgaben nach Kategorie für einen Zeitraum, eine Woche oder einen Monat. |
 | Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server, mit Warnung bei Ausfall oder wenig Platz. Soll auf einem Host etwas passieren, sag es einem Agenten; Freigaben erfolgen immer in Hostower. Ausgeblendet, bis du es unter **Einstellungen → Allgemein** einschaltest. |
 | Sunny | Spricht über die aktuelle Szene oder Seite, merkt sich, was du ihr erzählst, und kennt das Wetter. Du wählst ein beliebiges OpenAI-kompatibles Modell, die täglichen Kosten sind begrenzt, und sie hat keine Werkzeuge, kann also nichts anrühren. |
 | Verlauf | Wie lange du jeden Tag schaust und liest und was du beendet hast, nur in deinem eigenen Aleph gespeichert. Wenn du dich nicht entscheiden kannst, wählt er etwas aus. |
 | Hinweise | Glocke und Push-Mitteilungen für alles, was dich braucht, neue Folgen, fertige Downloads und neue Anmeldungen. |
 | Sicherung und Konto | Exportiere eine verschlüsselte Sicherung oder schicke täglich eine nach Lumibox. Wiederherstellungscodes helfen, wenn der Authenticator weg ist. |
-| Oberfläche | Sieben Sprachen, helles und dunkles Design, fünf Akzentfarben, installierbar auf Smartphone und Computer. |
+| Oberfläche | Sieben Sprachen, helles und dunkles Design, fünf Akzentfarben, installierbar auf Smartphone und Computer. Beim Seitenwechsel erscheint die obere Leiste wieder. Zum Abmelden und Löschen eines Schlüssels gibt es eigene Schaltflächen. |
 
 ## Screenshots
 
@@ -57,11 +59,25 @@ Klicke mit der rechten Maustaste auf eine Datei oder einen Ordner oder halte den
 
 ![Kontextmenü einer Datei in der Rasteransicht](docs/images/en/files.png)
 
+**Kurzbefehle und Haushaltsbuch**
+
+Unter **Einstellungen → Kurzbefehlsammlung** findest du auf unterstützten Apple-Geräten eine Anleitung für jede Aufgabe. Aleph liefert keine installierbaren Vorlagen mit. Um einen Kurzbefehl hinzuzufügen, gib einen vertrauenswürdigen iCloud-Freigabelink an oder erstelle ihn einmal von Hand in der App „Kurzbefehle“. [Ansicht auf dem Smartphone](docs/images/en/shortcuts-phone.png)
+
+Du kannst für jede Aufgabe, die Nachrichten sendet, einen Empfänger auswählen. Wenn du in Hostower Agenten anlegen darfst, kann dein Hauptagent einen Spezialisten vorschlagen. Prüfe den Vorschlag, passe die Einstellungen an und beantrage die Freigabe. Sobald der neue Agent online ist, entscheidest du, ob er die Aufgabe übernehmen soll.
+
+Gib unter **Einstellungen → Mein Haushaltsbuch** einen Betrag ein oder füge den Text aus einem Screenshot ein. Prüfe vor dem Speichern den Betrag und ob es sich um eine Einnahme oder Ausgabe handelt. Die Buchungen im gewählten Zeitraum lassen sich als unverschlüsselte JSON-Datei exportieren. Ein Agent erhält die Zusammenfassung nur, wenn du sie selbst sendest.
+
+| **Kurzbefehlsammlung** | **Einnahmen, Ausgaben und Saldo** |
+| --- | --- |
+| ![Kurzbefehlsammlung](docs/images/en/shortcuts.png) | ![Einnahmen, Ausgaben und Saldo](docs/images/en/ledger.png) |
+
 **Assistentenzugriff**
 
 Wähle unter **Zugriff gewähren** einen Assistenten unter der Adresse der verbundenen Hermes-Instanz aus. Lege die Rechte fest und klicke auf **Freigeben und verbinden**. Du bleibst dabei in Aleph. Warte ein bis zwei Minuten und teste die Suche in einem neuen Chat.
 
-- Mit Hostower v0.48.0 und der Hermes-Containervorlage 1.1.1-3 kannst du die Verknüpfung unter „Installiert“ bei beiden Apps starten. Hostower richtet Chat und Rückverbindung über ein eigenes Docker-Netz auf demselben Host, einen geprüften Tunnel oder HTTPS ein. Gib den Ressourcenzugriff für jeden Assistenten einzeln frei. Manuelle HTTPS-Verbindungen bleiben erhalten.
+Bei einer direkten Verbindung zeigt der Standardassistent das Hermes-Logo. Aleph übernimmt den Avatar aus Hostower ab v0.49.0, wenn sich über die Chatverbindung die beidseitige Verknüpfung, die Instanz und der Assistent eindeutig zuordnen lassen. Andernfalls erhält jeder Agent einen festen Ersatzavatar. Die Berechtigungen bleiben getrennt.
+
+- Mit Hostower ab v0.48.0 und der Hermes-Containervorlage 1.1.1-3 kannst du die Verknüpfung unter „Installiert“ bei beiden Apps starten. Hostower richtet Chat und Rückverbindung über ein eigenes Docker-Netz auf demselben Host, einen geprüften Tunnel oder HTTPS ein. Gib den Ressourcenzugriff für jeden Assistenten einzeln frei. Manuelle HTTPS-Verbindungen bleiben erhalten.
 - **Eigenständiges Hermes**. Gib unter **Hermes verbinden → Dashboard** die Dashboard-Adresse, das separate Token `HERMES_DASHBOARD_SESSION_TOKEN` und die von Hermes aus erreichbare Aleph-Adresse ein. Das Token gewährt Verwaltungsrechte. Auch ein Gateway mit aktiviertem `aleph-link` lässt sich verbinden.
 
 <p align="center"><img src="docs/images/en/assistants.png" alt="Direkt verbundenen Hermes-Assistenten auf dem Smartphone wählen" width="310" /> <img src="docs/images/en/create-assistant.png" alt="Assistenten auf der gewählten Instanz anlegen" width="310" /></p>
@@ -134,7 +150,7 @@ Sichere das ganze Datenvolume. Darin liegen Einstellungen, Fortschritt, Chats un
 
 Aleph sucht alle 6 Stunden auf GitHub nach einer neuen Version. Installiere sie unter **Einstellungen → Updates** oder schalte dort automatische Updates ein. Aleph prüft jede Signatur und versucht bei einem fehlgeschlagenen Start, die vorige Programmversion zu laden. Wurde Aleph über Hostower installiert, aktualisiere es dort.
 
-**Vor dem Update von v0.17.0** solltest du Aleph stoppen, das gesamte Datenverzeichnis sichern und den bisherigen `ALEPH_KEY` aufbewahren, falls gesetzt. Das Format von `config.json` wechselt von 29 auf 30. Stelle für eine Rückkehr die vollständige Sicherung vor dem Update und den ursprünglichen Schlüssel wieder her.
+**Vor dem Update von v0.18.0** solltest du Aleph stoppen, das gesamte Datenverzeichnis sichern und den bisherigen `ALEPH_KEY` aufbewahren, falls gesetzt. Die verschlüsselte Datei `ledger.json` enthält das Haushaltsbuch und die Einstellungen der Kurzbefehle. Sie fehlt in der regulären Sicherung der Einstellungen. Beim Wechsel von Format 1 auf Format 2 übernimmt Aleph vorhandene Buchungen als Ausgaben. Für eine Rückkehr zur alten Version brauchst du die vollständige Sicherung vor dem Update und den ursprünglichen Schlüssel.
 
 ## Sicherheit
 
