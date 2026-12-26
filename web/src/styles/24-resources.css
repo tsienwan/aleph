@@ -704,6 +704,8 @@
 }
 
 .res-compare thead th {
+  /* 仅固定本地翻译的短表头。数字列一长一短时，短的一列也要留得下标题。 */
+  white-space: nowrap;
   font-size: 13px;
   line-height: 18px;
   padding-block: 10px;
