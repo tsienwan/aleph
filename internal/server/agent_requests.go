@@ -93,7 +93,7 @@ func (s *agentRes) purgeLocked(now time.Time) {
 				return g.ID == v.GrantID && g.ID == v.grant.ID && g.Revision == v.grant.Revision && g.Hash != "" && g.Hash == v.grant.Hash &&
 					g.Mode == v.grant.Mode && (g.Mode == "confirm" || g.Mode == "auto") &&
 					slices.Equal(g.Dirs, v.grant.Dirs) && (slices.Contains(dirs, v.deal.dst) ||
-					v.deal.dst == "" && g.Mode == "confirm" && len(g.Dirs) > 1)
+					v.deal.dst == "" && len(g.Dirs) > 1)
 			}) {
 			s.endCardLocked(v, "expired")
 			expired = append(expired, v.fingerprint)

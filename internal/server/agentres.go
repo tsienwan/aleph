@@ -82,7 +82,7 @@ func (s *agentRes) serve() *mcp {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"id":       str("id from find_resources, valid for one hour"),
 				"folder":   str("Full Lumibox path. Required for auto with multiple folders. Never pass empty."),
-				"reply_to": str("Optional Aleph routing code for this turn. Forward when delegated."),
+				"reply_to": str("Optional Aleph routing code for this turn. Always forward when delegated. Delegated saves require owner confirmation."),
 			}, "required": []string{"id"}, "additionalProperties": false},
 			"annotations": map[string]bool{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true},
 		}},
@@ -245,10 +245,13 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	if d.Decode(&in) != nil || in.Folder != nil && json.Unmarshal(in.Folder, &folder) != nil {
 		return "参数不对：只收 find_resources 给的编号（id）、目录（folder）和本轮位置码（reply_to），不收网址和磁力链。", true
 	}
-	c.origin = s.resolveRoute(c.ctx, in.Reply, c.grant)
+	if in.Reply != "" {
+		origin, self := s.resolveRoute(c.ctx, in.Reply, c.grant)
+		c.origin, c.forceReview = origin, !self
+	}
 	dirs := s.dirs(c.grant)
 	// 只有省略参数才允许在待确认页补选。显式传入的空值、歧义名或无效路径不能偷偷改为推荐。
-	if in.Folder == nil && c.grant.Mode == "confirm" && len(dirs) > 1 {
+	if in.Folder == nil && (c.grant.Mode == "confirm" || c.forceReview) && len(dirs) > 1 {
 		text, ok, _ := s.submit(c, in.ID, "", nil)
 		return text, ok
 	}

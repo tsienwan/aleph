@@ -15,7 +15,12 @@ import (
 
 func (e *agentEnv) bindCardTarget(t *testing.T, target store.ResourceTarget) {
 	t.Helper()
-	id, key := e.issue("检索员", "confirm", 10)
+	e.bindCardMode(t, target, "confirm")
+}
+
+func (e *agentEnv) bindCardMode(t *testing.T, target store.ResourceTarget, mode string) {
+	t.Helper()
+	id, key := e.issue("检索员", mode, 10)
 	e.key = key
 	if err := e.st.Update(func(st *store.State) {
 		for i := range st.AgentRes.Grants {
@@ -41,6 +46,12 @@ func (e *agentEnv) chatCards(t *testing.T, id string) []downloadCard {
 
 // 两个真实的 HTTP 会话同时请同一个助手检索同名文件。给模型的本轮说明经 MCP 传回，绝不从回复文字生成确认卡。
 func TestDirectDownloadRoutes(t *testing.T) {
+	for _, mode := range []string{"confirm", "auto"} {
+		t.Run(mode, func(t *testing.T) { directDownloadRoutes(t, mode) })
+	}
+}
+
+func directDownloadRoutes(t *testing.T, mode string) {
 	e := newAgentEnv(t, "")
 	e.seed(1)
 	e.items[0]["title"] = "example-desktop.iso"
@@ -95,7 +106,7 @@ func TestDirectDownloadRoutes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	e.bindCardTarget(t, target)
+	e.bindCardMode(t, target, mode)
 	type sent struct{ Chat, Run string }
 	send := func(body string) (sent, string) {
 		w := e.do("POST", "/api/v1/chats/send", body)
@@ -121,6 +132,52 @@ func TestDirectDownloadRoutes(t *testing.T) {
 		}
 		return msg
 	}
+	finish := func() {
+		close(done)
+		for _, v := range []sent{a, b} {
+			until := time.Now().Add(4 * time.Second)
+			for {
+				ch, _ := e.chats.Get(v.Chat)
+				if len(ch.Messages) == 2 && ch.Messages[1].Run == v.Run {
+					break
+				}
+				if time.Now().After(until) {
+					t.Fatal("结束后的回答丢失卡片锚点")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	}
+	if mode == "auto" {
+		if msg := save(ca); !strings.Contains(msg, "等待所有者") || len(e.chatCards(t, a.Chat)) != 1 || e.sent() != 0 {
+			t.Fatal("自动保存助手接到委派也必须先等待用户选目录确认", msg)
+		}
+		saveTo := func(code string) {
+			t.Helper()
+			msg, ok := e.tool("save_resource", map[string]any{"id": e.find("desktop")[0], "reply_to": code, "folder": "/示例/资料"})
+			if !ok {
+				t.Fatal(msg)
+			}
+		}
+		saveTo(store.NewID() + store.NewID())
+		if e.sent() != 0 || len(e.queue()) != 2 {
+			t.Fatal("无法核实来源时不能变为自动下载")
+		}
+		// 去掉刚才的同目录请求，避免正常的重复提醒也触发确认。
+		for _, q := range e.queue() {
+			if q.Dst != "" {
+				if w := e.do("POST", requestsPath+"/"+q.ID+"/reject", "{}"); w.Code != 200 {
+					t.Fatal(w.Code)
+				}
+			}
+		}
+		saveTo(cb)
+		if e.sent() != 1 || len(e.queue()) != 1 {
+			t.Fatal("本人直接调用仍应遵循自动保存权限")
+		}
+		finish()
+		return
+	}
 	if msg := save(cb); !strings.Contains(msg, "原会话") || len(e.chatCards(t, a.Chat)) != 0 {
 		t.Fatal("目录确认串到了别的会话", msg)
 	}
@@ -144,20 +201,7 @@ func TestDirectDownloadRoutes(t *testing.T) {
 	if e.do("POST", requestsPath+"/"+aa[0].ID+"/approve", "{}").Code == 200 || e.sent() != 1 {
 		t.Fatal("旧页面不可再次提交")
 	}
-	close(done)
-	for _, v := range []sent{a, b} {
-		until := time.Now().Add(4 * time.Second)
-		for {
-			ch, _ := e.chats.Get(v.Chat)
-			if len(ch.Messages) == 2 && ch.Messages[1].Run == v.Run {
-				break
-			}
-			if time.Now().After(until) {
-				t.Fatal("结束后的回答丢失卡片锚点")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+	finish()
 	if msg := save(ca); strings.Contains(msg, "原会话") || len(e.chatCards(t, a.Chat)) > 1 {
 		t.Fatal("已结束的话题不能被重放")
 	}
@@ -242,7 +286,11 @@ func TestLinkedDownloadRoutes(t *testing.T) {
 			if tc.name == "ended-self" {
 				profile = "main"
 			}
-			e.bindCardTarget(t, store.ResourceTarget{URL: s.URL, Host: "web-2", Instance: "books", Profile: profile})
+			mode := "confirm"
+			if tc.name == "delegated" || tc.name == "ended-peer" || tc.name == "different" {
+				mode = "auto" // 跨主机、同实例委派或来源不明时都不得直接下载。
+			}
+			e.bindCardMode(t, store.ResourceTarget{URL: s.URL, Host: "web-2", Instance: "books", Profile: profile}, mode)
 			id := e.find("镜像")[0]
 			sent := make(chan *httptest.ResponseRecorder, 1)
 			go func() {

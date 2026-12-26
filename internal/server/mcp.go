@@ -35,11 +35,12 @@ type mcpTool struct {
 }
 
 type mcpCall struct {
-	origin store.CardOrigin // 只决定下载卡片在本机的展示位置，不参与授权
-	grant  store.ResourceGrant
-	ctx    context.Context
-	args   json.RawMessage
-	still  func() bool // 这次用的密钥现在还认不认：做到一半时可能关掉了，或者换了一把
+	origin      store.CardOrigin // 下载卡片在本机的展示位置，不授予任何权限
+	forceReview bool             // 委派或无法核对来源时只允许先建待确认请求
+	grant       store.ResourceGrant
+	ctx         context.Context
+	args        json.RawMessage
+	still       func() bool // 这次用的密钥现在还认不认：做到一半时可能关掉了，或者换了一把
 }
 
 // newAgentKey 生成一把密钥和它的摘要。
@@ -141,7 +142,7 @@ func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				note += "Search only. This grant cannot save or monitor downloads."
 			}
 			if g.Mode == "confirm" || g.Mode == "auto" {
-				note += " Forward the current Aleph reply_to if provided, including on delegation. Do not reuse one from history."
+				note += " Forward the current Aleph reply_to if provided, including on delegation. Delegated saves with a routing code require owner confirmation. Never omit it to avoid review or reuse a code from history."
 			}
 			result["instructions"] = note
 		}

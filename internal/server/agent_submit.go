@@ -149,7 +149,8 @@ func (s *agentRes) releaseLocked(id string) {
 func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text string, ok bool, result error) {
 	conf := s.st.Lumibox()
 	g := c.grant
-	choose := dst == "" && approved == nil && g.Mode == "confirm" && len(g.Dirs) > 1
+	review := g.Mode == "confirm" || c.forceReview
+	choose := dst == "" && approved == nil && review && len(g.Dirs) > 1
 	stale := func() (string, bool, error) { return "设置刚刚改过，没有存。", true, errDownloadStale }
 	if conf.URL == "" || g.Mode == "search" || dst == "" && !choose || !c.still() {
 		return stale()
@@ -192,7 +193,7 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 	}()
 	// 只对待确认请求计算一次，保留最初的建议。无推荐时只排队，绝不拿第一项替代选择。
 	recommended := ""
-	if approved == nil && (g.Mode == "confirm" || similar) {
+	if approved == nil && (review || similar) {
 		kind := saveKind(names.Parse(f.Title, f.Cats), f.Title, f.Cats)
 		recommended = safeRecommendation(kind, g, s.st.Get())
 		if choose {
@@ -276,7 +277,7 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 			}
 			return stale()
 		}
-	} else if g.Mode == "confirm" || similar {
+	} else if review || similar {
 		return s.enqueue(id, g, f, d, conf.Connection, recommended, card), true, nil
 	}
 	s.rs.mu.Lock()

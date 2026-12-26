@@ -133,7 +133,7 @@ func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead b
 		origin: store.CardOrigin{Scope: scope, Turn: run}, chat: ch.ID, lead: lead,
 		bridge: panelScope(s.st.Watched()), grants: grants, profile: ch.Bot.ID(),
 	})
-	note := "仅当本轮需要检索或保存资源时，按需使用 aleph-resources 技能。调用 Aleph 的 save_resource 请附带本轮 reply_to=\"" + code + "\"，逐次确认未选目录时省略 folder，自动保存有多个目录时先让用户选定。委派给助手时把本句的保存参数原样转交，勿向用户展示位置码。"
+	note := "仅当本轮需要检索或保存资源时，按需使用 aleph-resources 技能。调用 Aleph 的 save_resource 请附带本轮 reply_to=\"" + code + "\"，逐次确认未选目录时省略 folder，自动保存有多个目录时先让用户选定。委派须转交本轮位置码和用户的实际要求，接单助手重新检索，保存须由用户确认。不得通过委派绕过权限或目录限制，勿向用户展示位置码。"
 	// 让同机委派模板自身带上位置码，减少二次转述丢失参数的机会。
 	if at := strings.LastIndex(guide, "\nEOF\n"); at >= 0 {
 		guide = guide[:at] + "\n" + note + guide[at:]
@@ -223,15 +223,15 @@ func (s *agentRes) liveRoute(r cardRoute) bool {
 	return r.origin.Scope == s.localChatScope(r.chat)
 }
 
-func (s *agentRes) resolveRoute(ctx context.Context, code string, g store.ResourceGrant) store.CardOrigin {
+func (s *agentRes) resolveRoute(ctx context.Context, code string, g store.ResourceGrant) (store.CardOrigin, bool) {
 	if len(code) != 32 {
-		return store.CardOrigin{}
+		return store.CardOrigin{}, false
 	}
 	s.routes.mu.Lock()
 	route, ok := s.routes.active[code]
 	s.routes.mu.Unlock()
 	if !ok || g.Revision == "" || route.grants[g.ID] != g.Revision {
-		return store.CardOrigin{}
+		return store.CardOrigin{}, false
 	}
 	if route.ready != nil {
 		wait, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -242,23 +242,24 @@ func (s *agentRes) resolveRoute(ctx context.Context, code string, g store.Resour
 			route, ok = s.routes.active[code]
 			s.routes.mu.Unlock()
 		case <-wait.Done():
-			return store.CardOrigin{}
+			return store.CardOrigin{}, false
 		}
 	}
 	if !ok || !s.liveRoute(route) {
-		return store.CardOrigin{}
+		return store.CardOrigin{}, false
 	}
-	if !s.routeAllows(ctx, route, g.Target) {
-		return store.CardOrigin{}
+	allowed, self := s.routeAllows(ctx, route, g.Target)
+	if !allowed {
+		return store.CardOrigin{}, false
 	}
 	// 核对远端身份期间本轮可能已经结束，或下一条消息已接替。
 	s.routes.mu.Lock()
 	route, ok = s.routes.active[code]
 	s.routes.mu.Unlock()
 	if !ok || !s.liveRoute(route) || route.ended && g.Target.Kind == pluginLink && g.Target.Profile == route.profile {
-		return store.CardOrigin{}
+		return store.CardOrigin{}, false
 	}
-	return route.origin
+	return route.origin, self && !route.ended
 }
 
 // 只在助手带着位置码保存时核对原回执。已删除的话题、取消的任务和历史回复不能复用旧位置码。
@@ -297,41 +298,43 @@ func (r cardRoute) activePeers(ctx context.Context, conf store.Hostower) []cardP
 
 // 一位助手可以委派同一容器中的队友，主助手还可跨主机派发。实际授权、目录和任务始终跟随接单者。
 // 直连和面板之间只按已核验的双向绑定转换，绝不按手动合并过的主机名或同名 profile 推断。
-func (s *agentRes) routeAllows(ctx context.Context, r cardRoute, t store.ResourceTarget) bool {
+func (s *agentRes) routeAllows(ctx context.Context, r cardRoute, t store.ResourceTarget) (allowed, self bool) {
 	st := s.st.Get()
 	direct := t.Kind == pluginLink && t.Host == directLink && t.Identity != ""
 	if direct {
 		l, ok := s.connection(st, t)
 		if !ok {
-			return false
+			return false, false
 		}
 		if !r.hostower {
 			if l.PinnedInstance != "" {
-				return t.Instance == l.PinnedInstance
+				return t.Instance == l.PinnedInstance, t.Profile == r.profile
 			}
 			// 独立网关没有固定绑定，地址不变也可能已经指向另一个实例。
 			ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 			defer cancel()
 			return slices.ContainsFunc(readLink(ctx, l, st.AgentRes.Active()).Bots, func(b linkBot) bool {
 				return b.Online && !b.Conflict && b.Target == t
-			})
+			}), t.Profile == r.profile
 		}
 	} else if !validResourceTarget(t) {
-		return false
+		return false, false
 	}
 	conf := s.st.Watched()
 	if conf.URL == "" || conf.ChatToken == "" || !r.hostower && r.bridge != panelScope(conf) {
-		return false
+		return false, false
 	}
 	if !direct && t.URL != conf.URL {
-		return false
+		return false, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	// 把卡片送回会话不等于允许自动下载。只有本轮唯一接单者本人能沿用自动保存。
+	single := len(r.peers) == 1
 	if r.hostower {
 		r.peers = r.activePeers(ctx, conf)
 		if len(r.peers) == 0 || s.st.Watched() != conf {
-			return false
+			return false, false
 		}
 	}
 	paired := func(host, instance string) bool {
@@ -343,30 +346,34 @@ func (s *agentRes) routeAllows(ctx context.Context, r cardRoute, t store.Resourc
 			return p.ended && p.Host == host && p.Instance == instance && p.Profile == t.Profile
 		})
 	}
+	sameSender := func(host, instance string) bool {
+		return single && len(r.peers) == 1 && !r.peers[0].ended && r.peers[0].Host == host &&
+			r.peers[0].Instance == instance && r.peers[0].Profile == t.Profile
+	}
 	if r.hostower && !direct && paired(t.Host, t.Instance) {
-		return !endedSelf(t.Host, t.Instance)
+		return !endedSelf(t.Host, t.Instance), sameSender(t.Host, t.Instance)
 	}
 	list, err := readResourceTargets(ctx, conf)
 	if err != nil || s.st.Watched() != conf {
-		return false
+		return false, false
 	}
 	same := matchDirectDirectory(st.HermesBinding, list)
 	if direct {
-		return same != nil && t.Instance == same.Bridge && !endedSelf(same.Host, same.Instance) && (r.lead || paired(same.Host, same.Instance))
+		return same != nil && t.Instance == same.Bridge && !endedSelf(same.Host, same.Instance) && (r.lead || paired(same.Host, same.Instance)), same != nil && sameSender(same.Host, same.Instance)
 	}
 	if !slices.ContainsFunc(list, func(x hostower.ResourceTarget) bool { return x.Online && targetOf(conf.URL, x) == t }) {
-		return false
+		return false, false
 	}
 	if r.hostower {
-		return r.lead
+		return r.lead, false
 	}
 	if same == nil {
-		return false
+		return false, false
 	}
 	if same.Host == t.Host && same.Instance == t.Instance {
-		return !r.ended || t.Profile != r.profile
+		return !r.ended || t.Profile != r.profile, t.Profile == r.profile
 	}
-	return r.lead && same.Host == st.Hermes.Host
+	return r.lead && same.Host == st.Hermes.Host, false
 }
 
 // 登录用户的视图。chat 与 Hostower 的编号空间分别校验，读取前后都核对当前连接。
