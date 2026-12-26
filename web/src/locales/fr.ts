@@ -2103,8 +2103,6 @@ const dict: Record<string, string> = {
   "名称": "Nom",
   "做种": "Seeders",
   "候选编号": "Identifiant du résultat",
-  "显示候选编号": "Afficher les identifiants",
-  "隐藏候选编号": "Masquer les identifiants",
   "请用 Aleph 搜索“{q}”，用表格列出候选的序号、名称、做种数、大小和来源，等我选择。没有搜索权限就告诉我。我要下载时，先说明资源类型和推荐目录，让我也能改选。": "Recherche « {q} » dans Aleph. Affiche un tableau avec le numéro, le nom, le nombre de seeders, la taille et la source de chaque résultat, puis attends mon choix. Dis-moi si tu n’as pas accès à la recherche. Quand je veux télécharger une ressource, indique son type et le dossier recommandé et laisse-moi choisir un autre dossier.",
   "为已接入 Aleph 的助手起草搜索请求，由你发送。保存权限取决于助手的授权。": "Préparez une demande de recherche pour un assistant connecté à Aleph. Vous choisissez quand l’envoyer. L’enregistrement dépend de ses autorisations.",
   "只搜索": "Recherche seule",

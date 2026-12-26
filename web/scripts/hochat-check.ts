@@ -10,23 +10,30 @@ const eq = (name: string, got: unknown, want: unknown) => {
   if (g !== w) { fail++; console.log("FAIL", name, "\n  got ", g, "\n  want", w); } else console.log("ok  ", name);
 };
 
-// 从对话分气泡开始核对。原来的编号和备注不能丢，编号不是下载回执。
+// 从对话分气泡开始核对。保留序号和备注，内部编号只在回复原文里。
 const headings = { rank: "序号", name: "名称", seeds: "做种", size: "大小", source: "来源", id: "候选编号", note: "备注" };
 const results = (text: string) => bubbles(text).flatMap(blocks).map((b) => resourceRows(b, headings)).filter(Boolean);
 const legacy = "3. 19,780 人｜系统镜像.iso｜6.2 GB｜示例一｜0123456789abcdef\n4. 0 人｜系统镜像｜1 GB｜示例二｜abcdef0123456789（格式未核实）";
 eq("资源列表保留原序号、来源和编号后面的备注", results("桌面版候选如下。\n\n" + legacy + "\n\n未保存。"), [[
-  { rank: "3", name: "系统镜像.iso", seeds: "19,780", size: "6.2 GB", source: "示例一", id: "0123456789abcdef" },
-  { rank: "4", name: "系统镜像", seeds: "0", size: "1 GB", source: "示例二", id: "abcdef0123456789", note: "（格式未核实）" },
+  { rank: "3", name: "系统镜像.iso", seeds: "19,780", size: "6.2 GB", source: "示例一" },
+  { rank: "4", name: "系统镜像", seeds: "0", size: "1 GB", source: "示例二", note: "（格式未核实）" },
+]]);
+const nine = Array.from({ length: 9 }, (_, i) => `${i + 1}. 8 人｜镜像${i}.iso｜1 GB｜示例｜${String(i).padStart(16, "0")}`).join("\n");
+eq("九条旧候选一次展示完整，内部编号不进入表格", results(nine), [
+  Array.from({ length: 9 }, (_, i) => ({ rank: String(i + 1), name: `镜像${i}.iso`, seeds: "8", size: "1 GB", source: "示例" })),
+]);
+eq("带编号的表格保留备注和序号，省略内部编号", results("|序号|名称|做种|大小|来源|候选编号|备注|\n|---|---|---|---|---|---|---|\n|4|镜像|8|1 GB|示例|0123456789abcdef|待核实|"), [[
+  { rank: "4", name: "镜像", seeds: "8", size: "1 GB", source: "示例", note: "待核实" },
 ]]);
 const oldIntro = "按做种人数从高到低排序如下（依次为：做种数、名称、大小、来源、候选编号）：";
 eq("仅收起旧表格的列顺序说明", resourceIntro(oldIntro, blocks(legacy)[0]), "按做种人数从高到低排序如下：");
 eq("未识别出表格时不改正文", resourceIntro(oldIntro, blocks(legacy + "\n5. 另见说明")[0]), null);
 const header = "|序号|名称|做种|大小|来源|\n|---:|---|---:|---:|---|\n";
 eq("资源表格按字段读取，名称中的转义竖线不串列", results(header + "|1|镜像\\|桌面版|32|5 GB|示例一|"), [[
-  { rank: "1", name: "镜像|桌面版", seeds: "32", size: "5 GB", source: "示例一", id: "", note: "" },
+  { rank: "1", name: "镜像|桌面版", seeds: "32", size: "5 GB", source: "示例一", note: "" },
 ]]);
 eq("更换列顺序仍可比对", results("|Name|Size|Source|Seeders|\n|---|---|---|---|\n|test.iso|2 GB|demo|3|"), [[
-  { rank: "1", name: "test.iso", seeds: "3", size: "2 GB", source: "demo", id: "", note: "" },
+  { rank: "1", name: "test.iso", seeds: "3", size: "2 GB", source: "demo", note: "" },
 ]]);
 // 搜索引导里有些列使用全称，而界面只放简称。改动表头不能改到大小写敏感的文件名。
 for (const [ui, prompt] of [
@@ -36,7 +43,7 @@ for (const [ui, prompt] of [
 ]) {
   const [rank, name, seeds, size, source] = ui.split("|");
   const read = (line: string) => resourceRows(blocks("|" + line + "|\n|---|---|---|---|---|\n|2|Test.iso|125|1 GB|Demo|")[0], { rank, name, seeds, size, source });
-  const expected = [{ rank: "2", name: "Test.iso", seeds: "125", size: "1 GB", source: "Demo", id: "", note: "" }];
+  const expected = [{ rank: "2", name: "Test.iso", seeds: "125", size: "1 GB", source: "Demo", note: "" }];
   eq("搜索引导中的完整列名 " + name, read(prompt), expected);
   eq("大小写、重音组合及空格 " + name, read(prompt.toUpperCase().normalize("NFD").replaceAll(" ", "\u00a0")), expected);
   eq("未知列仍用普通表格 " + name, read(prompt + " (other)"), null);

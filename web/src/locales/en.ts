@@ -2158,8 +2158,6 @@ const en: Record<string, string> = {
   "名称": "Name",
   "做种": "Seeders",
   "候选编号": "Candidate ID",
-  "显示候选编号": "Show candidate IDs",
-  "隐藏候选编号": "Hide candidate IDs",
   "请用 Aleph 搜索“{q}”，用表格列出候选的序号、名称、做种数、大小和来源，等我选择。没有搜索权限就告诉我。我要下载时，先说明资源类型和推荐目录，让我也能改选。": "Search Aleph for “{q}”. Show a table with the rank, name, seeders, size and source of each match, then wait for my choice. Tell me if you lack search access. When I ask to download, show the resource type and suggested folder first and let me choose another folder.",
   "为已接入 Aleph 的助手起草搜索请求，由你发送。保存权限取决于助手的授权。": "Draft a search for an assistant connected to Aleph. You send it. Saving depends on the assistant’s access.",
   "只搜索": "Search only",

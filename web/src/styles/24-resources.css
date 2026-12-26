@@ -748,11 +748,6 @@
   font-weight: 400;
 }
 
-.res-name .res-id {
-  font-family: var(--mono);
-  user-select: all;
-}
-
 .res-seeds, .res-size {
   text-align: right;
 }
@@ -772,24 +767,6 @@
   color: color-mix(in srgb, var(--text) 20%, var(--dim));
   font-size: 0.95em;
   letter-spacing: -0.012em;
-}
-
-.res-compare button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 40px;
-  margin: 8px auto -4px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  color: var(--acc-text);
-  cursor: pointer;
-}
-
-.res-compare button[aria-expanded="true"] svg {
-  transform: rotate(180deg);
 }
 
 @media (max-width: 600px) {

@@ -1,8 +1,9 @@
 import type { Block } from "./md";
 
 // 只改变助手回复的排版。序号、标题、来源、编号都来自正文，不能拿来代替工具回执或授权。
-export type ResourceRow = { rank: string; name: string; seeds: string; size: string; source: string; id?: string; note?: string };
-type Field = keyof ResourceRow;
+export type ResourceRow = { rank: string; name: string; seeds: string; size: string; source: string; note?: string };
+// 编号只用于校验旧回复格式，保留在可复制的原文中，不进入展示行。
+type Field = keyof ResourceRow | "id";
 type Labels = Partial<Record<Field, string>>;
 
 const aliases: Record<Field, RegExp> = {
@@ -42,7 +43,7 @@ export function resourceRows(block: Block, labels: Labels = {}): ResourceRow[] |
       if (!/^\d+$/.test(rank) || !name || !seeds || !size || !source) return null;
       const id = get("id");
       if (id && !/^[a-f\d]{16}$/i.test(id)) return null;
-      rows.push({ rank, name, seeds, size, source, id, note: get("note") });
+      rows.push({ rank, name, seeds, size, source, note: get("note") });
     }
   } else if (block.kind === "list" && block.ordered && block.items.length >= 2) {
     // 旧消息有时用全角竖线分隔。必须整组匹配，不能拆开命令、普通列表或子列表。
@@ -53,7 +54,7 @@ export function resourceRows(block: Block, labels: Labels = {}): ResourceRow[] |
       const seeds = /^(\d+(?:,\d{3})*)\s*人(?:做种)?$/.exec(count);
       const tail = /^`?([a-f\d]{16})`?\s*([（(].*[）)])?$/i.exec(last);
       if (!seeds || !name || !source || !/^(?:\d+(?:[,.]\d+)?\s*[KMGT]?i?B|大小不明)$/i.test(size) || !tail) return null;
-      rows.push({ rank: String(block.start + rows.length), name, seeds: seeds[1], size, source, id: tail[1], note: tail[2] });
+      rows.push({ rank: String(block.start + rows.length), name, seeds: seeds[1], size, source, note: tail[2] });
     }
   }
   return rows.length ? rows : null;

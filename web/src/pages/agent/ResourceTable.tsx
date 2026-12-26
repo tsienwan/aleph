@@ -1,12 +1,9 @@
-import { ChevronDown } from "lucide-react";
-import { useState } from "react";
 import { t } from "../../i18n";
 import type { Block } from "../../md";
 import { resourceIntro, resourceRows, type ResourceRow } from "../../resourceRows";
 
 // 资源标题可能来自外部索引站。整行只显示纯文本，不从回复里的编号或链接发起下载。
 function ResourceTable({ rows }: { rows: ResourceRow[] }) {
-  const [showIDs, setShowIDs] = useState(false);
   return (
     <div className="res-compare">
       <div className="res-scroll">
@@ -27,7 +24,6 @@ function ResourceTable({ rows }: { rows: ResourceRow[] }) {
                 <td className="res-name">
                   <bdi>{r.name}</bdi>
                   {r.note && <small>{r.note}</small>}
-                  {showIDs && r.id && <small className="res-id">{r.id}</small>}
                 </td>
                 <td className="res-seeds"><bdi>{r.seeds}</bdi></td>
                 <td className="res-size"><bdi>{r.size}</bdi></td>
@@ -37,11 +33,6 @@ function ResourceTable({ rows }: { rows: ResourceRow[] }) {
           </tbody>
         </table>
       </div>
-      {rows.some((row) => row.id) && (
-        <button type="button" aria-expanded={showIDs} onClick={() => setShowIDs(!showIDs)}>
-          {showIDs ? t("隐藏候选编号") : t("显示候选编号")}<ChevronDown size={14} aria-hidden />
-        </button>
-      )}
     </div>
   );
 }
