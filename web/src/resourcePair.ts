@@ -30,6 +30,15 @@ export function skillRequest(bot: DirectBot, action: SkillAction) {
     : { target, action };
 }
 
+// 插件只给可核验归属的冲突文件返回双版本。与后端一样按三段数字比较，不能用字典序。
+function removableConflict({ skill_version: installed, skill_latest: latest }: DirectBot) {
+  const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
+  if (!installed || !latest || !version.test(installed) || !version.test(latest)) return false;
+  const a = installed.split(".").map(Number), b = latest.split(".").map(Number);
+  const i = a.findIndex((v, i) => v !== b[i]);
+  return i < 0 || a[i] > b[i];
+}
+
 export function skillActions(group: DirectGroup, bot: DirectBot): SkillAction[] {
   const { target, skill } = bot;
   if (group.kind !== "plugin" || group.problem || target.kind !== group.kind || target.host !== group.id ||
@@ -38,6 +47,7 @@ export function skillActions(group: DirectGroup, bot: DirectBot): SkillAction[] 
     case "available": case "disabled": return ["install"];
     case "installed": return ["remove"];
     case "update": return ["install", "remove"];
+    case "conflict": return removableConflict(bot) ? ["remove"] : [];
     default: return [];
   }
 }

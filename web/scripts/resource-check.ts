@@ -76,6 +76,19 @@ assert.deepEqual(skillActions(skillGroup, { ...skillBot, target: { ...writer, pr
 assert.deepEqual(skillActions(skillGroup, { ...skillBot, skill: "installed" }), ["remove"]);
 assert.deepEqual(skillActions(skillGroup, { ...skillBot, skill: "disabled" }), ["install"]);
 assert.deepEqual(skillActions(skillGroup, { ...skillBot, skill: "update" }), ["install", "remove"]);
+const managedConflict = { ...skillBot, skill: "conflict", skill_latest: "1.10.0", skill_version: "1.10.0" };
+for (const skill_version of ["1.10.0", "1.10.1", "1.11.0", "2.0.0", "999999999.0.0"]) {
+  const bot = { ...managedConflict, skill_version };
+  assert.deepEqual(skillActions(skillGroup, bot), ["remove"]);
+  assert.deepEqual(skillRequest(bot, "remove"), {
+    target: writer, action: "remove", expected_version: "1.10.0", installed_version: skill_version,
+  });
+}
+for (const patch of [
+  { skill_version: undefined }, { skill_latest: "" }, { skill_version: "1.9.0" }, { skill_latest: "1.10.1" },
+  { skill_version: "v2.0.0" }, { skill_version: "1.10.0-rc.1" }, { skill_version: "1000000000.0.0" }, { skill_latest: "1.09.0" },
+  { conflict: true }, { online: false }, { target: { ...writer, identity: "" } },
+]) assert.deepEqual(skillActions(skillGroup, { ...managedConflict, ...patch }), []);
 for (const patch of [{ skill: undefined }, { skill: "unknown" }, { skill: "conflict" }, { conflict: true }, { online: false }]) {
   assert.deepEqual(skillActions(skillGroup, { ...skillBot, ...patch }), []);
 }

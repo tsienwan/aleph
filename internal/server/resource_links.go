@@ -120,6 +120,10 @@ func (s *agentRes) links(w http.ResponseWriter, r *http.Request) {
 					// 上次已撤销或未生效的配对会在再次授权时先恢复，实际写入前仍重新查冲突。
 					if op.Target == b.Target && b.Online && b.Conflict && b.managed == op.Grant {
 						groups[i].Bots[j].Conflict = false
+						if b.Skill == "conflict" {
+							// 配对恢复只适用于资源授权，不能因此放开技能冲突的移除操作。
+							groups[i].Bots[j].SkillVersions = hermes.SkillVersions{}
+						}
 					}
 				}
 			}
@@ -165,7 +169,11 @@ func (s *agentRes) setResourceSkill(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	group := readLink(ctx, l, st.AgentRes.Active())
 	i := slices.IndexFunc(group.Bots, func(b linkBot) bool {
-		return b.Target == t && b.Online && !b.Conflict && b.Skill != "" && b.Skill != "conflict"
+		if b.Target != t || !b.Online || b.Conflict || b.Skill == "" {
+			return false
+		}
+		// 冲突时仅可按用户刚看到的双版本移除。旧页面未传版本，不得代填。
+		return b.Skill != "conflict" || in.Action == "remove" && in.ExpectedVersion != nil && b.RemovableConflict()
 	})
 	if i < 0 {
 		targetInvalid(w)

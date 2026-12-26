@@ -46,6 +46,12 @@ func (v SkillVersions) valid() bool {
 		(v.SkillVersion == "" || skillVersion.MatchString(v.SkillVersion))
 }
 
+// 可移除的冲突必须由插件核对过归属和摘要，且为同版异内容或已装版本更高。
+// 用户自建、手改或来源不明的文件不会带有这一对版本。
+func (v SkillVersions) RemovableConflict() bool {
+	return v.valid() && v.SkillVersion != "" && !update.Newer(v.SkillLatest, v.SkillVersion)
+}
+
 func (p LinkProfile) validSkill() bool {
 	if !p.SkillVersions.valid() {
 		return false

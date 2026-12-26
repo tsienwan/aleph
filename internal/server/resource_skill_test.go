@@ -133,6 +133,7 @@ func TestResourceSkillVersions(t *testing.T) {
 	}
 	var current atomic.Value
 	var writes atomic.Int32
+	var conflict atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+key {
 			t.Error("错误的网关密钥")
@@ -142,10 +143,14 @@ func TestResourceSkillVersions(t *testing.T) {
 		row := current.Load().(versionCase)
 		switch r.Method + " " + r.URL.Path {
 		case "GET /plugins/aleph-link/targets":
+			state := "empty"
+			if conflict.Load() {
+				state = "conflict"
+			}
 			json.NewEncoder(w).Encode(map[string]any{
 				"version": 1, "instance": target.Instance, "binding": binding, "url": target.Endpoint,
 				"targets": []map[string]any{{
-					"profile": "", "identity": target.Identity, "state": "empty", "online": true,
+					"profile": "", "identity": target.Identity, "state": state, "online": true,
 					"skill": row.state, "skill_version": row.version, "skill_latest": row.latest,
 				}},
 			})
@@ -246,6 +251,30 @@ func TestResourceSkillVersions(t *testing.T) {
 		submit("install", latest, "1.9.0", 409, 1)
 	}
 	current.Store(versionCase{"installed", latest, latest, "skill_version"})
+	submit("remove", latest, latest, 409, 1)
+	// 受管的同版内容冲突和高版本冲突只允许所有者核对后显式移除，不能降级或覆盖。
+	for _, installed := range []string{latest, "1.10.1", "1.11.0", "2.0.0"} {
+		current.Store(versionCase{"conflict", installed, latest, ""})
+		submit("install", latest, installed, 409, 0)
+		submit("remove", "-", "-", 409, 0)
+		submit("remove", latest, "1.9.0", 409, 0)
+		submit("remove", "1.9.0", installed, 409, 0)
+		conflict.Store(true)
+		submit("remove", latest, installed, 409, 0)
+		conflict.Store(false)
+		submit("remove", latest, installed, 200, 1)
+	}
+	for _, installed := range []string{"", "1.9.0", "01.10.0", "v1.10.0", "1.10.0-rc.1", "1000000000.0.0"} {
+		current.Store(versionCase{"conflict", installed, latest, ""})
+		submit("remove", latest, installed, 409, 0)
+	}
+	current.Store(versionCase{"conflict", "", "", ""})
+	submit("remove", "-", "-", 409, 0)
+	current.Store(versionCase{"conflict", latest, "", ""})
+	submit("remove", "-", "-", 409, 0)
+	current.Store(versionCase{"conflict", latest, "1.09.0", ""})
+	submit("remove", "1.09.0", latest, 409, 0)
+	current.Store(versionCase{"conflict", latest, latest, "changed"})
 	submit("remove", latest, latest, 409, 1)
 	for _, row := range []versionCase{
 		{"update", "1.9.0", "", ""}, {"update", "1.10.1", latest, ""}, {"update", latest, latest, ""},
