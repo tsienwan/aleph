@@ -110,7 +110,60 @@
   gap: 6px 8px;
 }
 
-/* 断开连接：操作和影响分开，窄屏下说明独占一行。 */
+.row-text .set-device-title {
+  display: flex;
+  align-items: center;
+  color: var(--text);
+}
+
+.set-device-title .tag {
+  flex: none;
+}
+
+.set-session-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 14px;
+  overflow: hidden;
+}
+
+.set-session-details > span {
+  position: relative;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* 分隔圆点在两项间的空隙里，换行后随左边界自然裁掉。 */
+.set-session-details > span::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -8px;
+  top: calc(0.75em - 1px);
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* 极窄屏时，单台设备的退出操作放在设备名旁边，给登录时间留足一行。 */
+@media (max-width: 359px) {
+  .set-device:has(button) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .set-device:has(button) .row-text {
+    display: contents;
+  }
+
+  .set-device:has(button) .set-session-details {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+}
+
+/* 独立危险操作：操作和影响分开，窄屏下说明独占一行。 */
 .set-disconnect {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(52%);
@@ -158,6 +211,10 @@
   grid-row: 1;
 }
 
+.set-disconnect button > svg {
+  flex: none;
+}
+
 .set-disconnect button:disabled {
   opacity: 0.5;
   cursor: default;
@@ -175,6 +232,7 @@
 
 @media (max-width: 520px) {
   .set-disconnect {
+    grid-template-columns: minmax(0, 1fr) fit-content(58%);
     gap: 8px 12px;
     padding-top: 12px;
   }
@@ -190,6 +248,11 @@
 
 /* 窄屏给较长的按钮文案留足空间，避免单个单词被拆行。 */
 @media (max-width: 359px) {
+  .set-disconnect {
+    padding-inline: 12px;
+    column-gap: 10px;
+  }
+
   .set-disconnect button {
     gap: 6px;
     padding-inline: 8px;

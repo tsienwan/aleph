@@ -1,11 +1,11 @@
-import { ChevronRight, CloudSun, LoaderCircle, MapPin, Search } from "lucide-react";
+import { ChevronRight, CloudOff, CloudSun, LoaderCircle, MapPin, Search } from "lucide-react";
 import { useState } from "react";
 import { get, send, useGet } from "../../api";
 import { skyLine, weatherChanged } from "../../companion/weather";
 import type { WeatherData } from "../../companion/weather";
 import { Sheet, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { ErrorLine, Label, Tile } from "./parts";
+import { Danger, ErrorLine, Label, Tile } from "./parts";
 
 interface Place {
   name: string;
@@ -50,23 +50,26 @@ export function SunnySky({ show }: { show: boolean }) {
   return (
     <>
       <Label>{t("天气")}</Label>
-          <div className="set-group">
-            <button type="button" className="set-row set-row-btn" onClick={() => (setError(null), setFound(null), setOpen(true))}>
-              <Tile icon={CloudSun} />
-              <span className="row-text">
-                <strong>{on ? now.place : t("选一个地方看天气")}</strong>
-                <span>{now.sky ? skyLine(now.sky) : on ? t("暂时查不到天气") : t("下雨、降温的时候，角色会提一句")}</span>
-              </span>
-              <ChevronRight size={18} aria-hidden className="set-chev" />
-            </button>
-            {on && (
-              <button type="button" className="set-row set-row-btn set-danger" disabled={busy || (!saved && !loaded.read)} onClick={() => put({ place: "" }, toast.error)}>
-                <span className="row-text">
-                  <strong>{t("不看天气了")}</strong>
-                </span>
-              </button>
-            )}
-          </div>
+      <div className="set-group">
+        <button type="button" className="set-row set-row-btn" onClick={() => (setError(null), setFound(null), setOpen(true))}>
+          <Tile icon={CloudSun} />
+          <span className="row-text">
+            <strong>{on ? now.place : t("选一个地方看天气")}</strong>
+            <span>{now.sky ? skyLine(now.sky) : on ? t("暂时查不到天气") : t("下雨、降温的时候，角色会提一句")}</span>
+          </span>
+          <ChevronRight size={18} aria-hidden className="set-chev" />
+        </button>
+      </div>
+      {on && (
+        <Danger
+          title={t("天气提醒")}
+          hint={t("关闭后会移除已选地点。")}
+          icon={CloudOff}
+          action={t("关闭天气")}
+          disabled={busy || (!saved && !loaded.read)}
+          onClick={() => put({ place: "" }, toast.error)}
+        />
+      )}
       <ErrorLine error={saved ? null : loaded.error} />
       {open && (
         <Sheet title={t("看哪里的天气")} keep onClose={() => setOpen(false)}>

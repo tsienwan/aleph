@@ -1,4 +1,4 @@
-import { BookOpen, Ellipsis, FileText, Film, Star } from "lucide-react";
+import { BookOpen, Ellipsis, Eraser, FileText, Film, Star } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
 import { ask, toast } from "../../components/Sheet";
@@ -251,9 +251,13 @@ export function MemoryPane() {
           </span>
         </button>
       </div>
-      <div className="set-gap">
-        <Danger title={t("全部忘掉")} hint={t("角色会忘掉你们之间的一切，从头认识你。看到哪里了、收藏和书签不受影响")} onClick={async () => (await ask(t("忘掉你们之间的一切？忘了就找不回来了。"), t("全部忘掉"), { danger: true })) && run(send<Memory>("DELETE", "/sunny/memory"))} />
-      </div>
+      <Danger
+        title={t("记忆")}
+        hint={t("角色会忘掉你们之间的一切，从头认识你。看到哪里了、收藏和书签不受影响")}
+        icon={Eraser}
+        action={t("全部忘掉")}
+        onClick={async () => (await ask(t("忘掉你们之间的一切？忘了就找不回来了。"), t("全部忘掉"), { danger: true })) && run(send<Memory>("DELETE", "/sunny/memory"))}
+      />
       <p className="set-foot">
         {t("只记你和角色聊天时你自己说的事，还有一起看过的作品；不看你和 Agent 的对话，不从字幕和正文里记，也不记密码、密钥、地址和电话。记忆加密存在你的服务器上。聊天时，和话题有关的几条会发给聊天用的模型；聊完以后，你说过的话会发给它整理一次。")}
       </p>

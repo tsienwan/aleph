@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Sheet } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { deviceIcon } from "./AccountPane";
-import { Label, Tile } from "./parts";
+import { Label, SessionDetails, Tile } from "./parts";
 
 export interface Login {
   id: string;
@@ -31,17 +31,17 @@ export function Logins({ list }: { list: Login[] }) {
   if (list.length === 0) return null;
   const line = (x: Login) => {
     const how = x.method === "passkey" ? "Passkey" : x.method === "recovery" ? t("密码加恢复码") : t("密码加动态码");
-    return [x.ok ? how : t("输错了 {n} 次", { n: x.n || 1 }), x.from, when(x.at)].filter(Boolean).join(" · ");
+    return <SessionDetails parts={[x.ok ? how : t("输错了 {n} 次", { n: x.n || 1 }), x.from, when(x.at)]} />;
   };
   const row = (x: Login) => (
     <div key={x.id} className="set-row">
       <Tile icon={x.ok ? deviceIcon(x.device) : CircleX} />
       <span className="row-text">
-        <strong className="ellipsis">
-          {x.device || t("未知设备")}
+        <span className="set-device-title">
+          <strong className="ellipsis">{x.device || t("未知设备")}</strong>
           {!x.ok && <span className="tag login-bad">{t("没登录上")}</span>}
-        </strong>
-        <span>{line(x)}</span>
+        </span>
+        {line(x)}
       </span>
     </div>
   );

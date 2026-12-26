@@ -1,4 +1,4 @@
-import { ChevronRight, Monitor, Plus, Smartphone } from "lucide-react";
+import { LogOut, Monitor, MonitorOff, Plus, Smartphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authChanged, send, useGet } from "../../api";
@@ -12,7 +12,7 @@ import type { PasskeyList } from "../../passkey";
 import { Logins } from "./Logins";
 import type { Login } from "./Logins";
 import { Security } from "./Security";
-import { ErrorLine, Label, Tile } from "./parts";
+import { Danger, ErrorLine, Label, SessionDetails, Tile } from "./parts";
 
 export interface SessionInfo {
   id: string;
@@ -96,7 +96,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
       );
     if (s.current) parts.push(t("正在使用"));
     else if (ago(s.last_used)) parts.push(t("最近使用：{when}", { when: ago(s.last_used) }));
-    return parts.join(" · ");
+    return <SessionDetails parts={parts} />;
   };
 
   // 没读到的那一段写明是还在读，还是读不出来；画着上次的、这次没读出来时也写在下面，不然只看到按钮一直点不了
@@ -180,14 +180,14 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
       <Label>{t("登录过的设备")}</Label>
       <div className="set-group">
         {list?.map((s) => (
-          <div key={s.id} className="set-row">
+          <div key={s.id} className="set-row set-device">
             <Tile icon={deviceIcon(s.device)} />
             <span className="row-text">
-              <strong className="ellipsis">
-                {s.device || t("未知设备")}
+              <span className="set-device-title">
+                <strong className="ellipsis">{s.device || t("未知设备")}</strong>
                 {s.current && <span className="tag tag-after">{t("这台设备")}</span>}
-              </strong>
-              <span>{line(s)}</span>
+              </span>
+              {line(s)}
             </span>
             {!s.current && (
               <button
@@ -207,34 +207,29 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
         {(!list || (!devices && sess.error)) && miss(sess.error)}
       </div>
       {list && list.length > 1 && (
-        <div className="set-group set-gap">
-          <button
-            type="button"
-            className="set-row set-row-btn"
-            disabled={busy || (!devices && !sess.read)}
-            onClick={async () =>
-              (await ask(t("让除了这台以外的所有设备都退出登录？"), t("退出"), { danger: true })) &&
-              runDevices("POST", "/auth/sessions/revoke-others")
-            }
-          >
-            <span className="row-text">
-              <strong>{t("退出其他所有设备")}</strong>
-              <span>{t("要先输一次动态码")}</span>
-            </span>
-            <ChevronRight size={18} aria-hidden className="set-chev" />
-          </button>
-        </div>
+        <Danger
+          title={t("其他设备")}
+          hint={t("需要动态码验证。这台设备会保持登录。")}
+          icon={MonitorOff}
+          action={t("全部退出")}
+          disabled={busy || (!devices && !sess.read)}
+          onClick={async () =>
+            (await ask(t("让除了这台以外的所有设备都退出登录？"), t("退出"), { danger: true })) &&
+            runDevices("POST", "/auth/sessions/revoke-others")
+          }
+        />
       )}
 
       <Logins list={logins.data?.logins ?? []} />
 
-      <div className="set-group set-gap">
-        <button type="button" className="set-row set-row-btn set-danger" disabled={busy} onClick={logout}>
-          <span className="row-text">
-            <strong>{t("退出登录")}</strong>
-          </span>
-        </button>
-      </div>
+      <Danger
+        title={t("这台设备")}
+        hint={t("退出后会清除本机的离线内容和聊天草稿。")}
+        icon={LogOut}
+        action={t("退出登录")}
+        disabled={busy}
+        onClick={logout}
+      />
     </>
   );
 }

@@ -114,6 +114,12 @@ export function Label({ children }: { children: ReactNode }) {
   return <h3 className="set-label">{children}</h3>;
 }
 
+// 登录方式、日期和状态各自换行，避免设备名或地址太长时把短词拆开。
+export function SessionDetails({ parts }: { parts: (string | undefined)[] }) {
+  if (!parts.some(Boolean)) return null;
+  return <span className="set-session-details">{parts.map((part, i) => part && <span key={i}>{part}</span>)}</span>;
+}
+
 // ServiceHead 是一个已连接服务的头：图标、地址、几个事实，右边是“更改”。
 export function ServiceHead({
   icon,
@@ -144,7 +150,6 @@ export function ServiceHead({
   );
 }
 
-// 只让按钮发起断开，说明可以选中、滚动。读屏时一并读出操作对象和影响。
 export function Disconnect({
   service,
   hint,
@@ -158,51 +163,50 @@ export function Disconnect({
   disabled?: boolean;
   onDisconnect: () => void;
 }) {
+  return (
+    <Danger
+      title={service}
+      hint={hint}
+      action={t("断开连接")}
+      icon={Unplug}
+      disabled={disabled}
+      onClick={async () => {
+        if (await ask(question, t("断开"), { danger: true })) onDisconnect();
+      }}
+    />
+  );
+}
+
+// 只让按钮发起操作，说明可以选中、滚动。读屏时一并读出操作对象和影响。
+export function Danger({
+  title,
+  hint,
+  action,
+  icon: Icon,
+  disabled,
+  onClick,
+}: {
+  title: string;
+  hint?: string;
+  action: string;
+  icon: LucideIcon;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
   const id = useId();
   return (
     <div className="set-disconnect">
-      <strong id={id}>{service}</strong>
+      <strong id={id}>{title}</strong>
       {hint && <span id={id + "-hint"}>{hint}</span>}
       <button
         type="button"
         disabled={disabled}
         aria-labelledby={id + "-action " + id}
         aria-describedby={hint ? id + "-hint" : undefined}
-        onClick={async () => {
-          if (await ask(question, t("断开"), { danger: true })) onDisconnect();
-        }}
-      >
-        <Unplug size={16} aria-hidden />
-        <span id={id + "-action"}>{t("断开连接")}</span>
-      </button>
-    </div>
-  );
-}
-
-// Danger 是一组里唯一一行的危险操作：红字，点了先确认。
-export function Danger({
-  title,
-  hint,
-  disabled,
-  onClick,
-}: {
-  title: string;
-  hint?: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <div className="set-group">
-      <button
-        type="button"
-        className="set-row set-row-btn set-danger"
-        disabled={disabled}
         onClick={onClick}
       >
-        <span className="row-text">
-          <strong>{title}</strong>
-          {hint && <span>{hint}</span>}
-        </span>
+        <Icon size={16} aria-hidden />
+        <span id={id + "-action"}>{action}</span>
       </button>
     </div>
   );

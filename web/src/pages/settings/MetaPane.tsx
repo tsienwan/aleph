@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { send, useGet } from "../../api";
 import { Sheet, ask, toast } from "../../components/Sheet";
@@ -66,7 +67,10 @@ export function MetaPane({ onSaved }: { onSaved: () => void }) {
       </p>
       {has && (
         <Danger
-          title={t("删掉 TMDB 密钥")}
+          title={t("TMDB 密钥")}
+          hint={t("删除密钥后，已获取的封面和简介会保留。")}
+          icon={Trash2}
+          action={t("删除")}
           disabled={busy}
           onClick={async () => (await ask(t("删掉 TMDB 密钥？已经查好的封面和简介还在。"), t("删除"), { danger: true })) && put("", toast.error)}
         />
