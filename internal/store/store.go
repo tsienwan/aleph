@@ -8,6 +8,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -340,7 +341,7 @@ type Session struct {
 	Created  int64  `json:"created"`   // 登录的时间；迁移来的旧会话是 0
 	LastUsed int64  `json:"last_used"` // 最近一次用它访问的时间，粗略到几分钟
 	Device   string `json:"device"`    // 从浏览器的 User-Agent 归纳出的设备和浏览器，例如“iPhone · Safari”；认不出时为空
-	Method   string `json:"method"`    // 怎么登录的：password（密码加动态码，含首次设置）| passkey
+	Method   string `json:"method"`    // password（密码加动态码，含首次设置）| passkey | bill（仅随手记账）
 }
 
 // NewID 生成一个随机的对外编号（会话、书签用）。
@@ -358,7 +359,7 @@ type Login struct {
 	N       int    `json:"n,omitempty"`
 	Device  string `json:"device"`            // 和 Session 的 Device 一样，归纳出来的
 	From    string `json:"from,omitempty"`    // 从哪个地址来的
-	Method  string `json:"method,omitempty"`  // password | passkey | recovery
+	Method  string `json:"method,omitempty"`  // password | passkey | recovery | bill
 	Session string `json:"session,omitempty"` // 成功的那次开出来的会话编号
 }
 
@@ -715,17 +716,33 @@ func (s *Store) ResetLogin() error {
 	return s.Update(func(st *State) { st.Auth, st.Push.Subs, st.AgentRes = Auth{}, nil, AgentRes{Dirs: st.AgentRes.Dirs} })
 }
 
-// CheckSession 报告有没有哈希为 hash、在 now（Unix 秒）时还没过期的会话，有的话一并给出它最近一次使用的时间。
+// CheckSession 只认网页会话。即便摘要相同，受限的记账登录也不能拿到网页权限。
 // 每个接口请求都要查一次，所以直接在锁里查，不像 Get 那样复制整份设置。
 func (s *Store) CheckSession(hash string, now int64) (lastUsed int64, ok bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, x := range s.s.Auth.Sessions {
-		if x.Hash == hash && x.Expires > now {
+		if x.Method != "bill" && x.Hash == hash && x.Expires > now {
 			return x.LastUsed, true
 		}
 	}
 	return 0, false
+}
+
+// BillSession 只查询受限的记账登录，核对时不用复制其他设置。
+func (s *Store) BillSession(hash string, now int64) (Session, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.billSessionLocked(hash, now)
+}
+
+func (s *Store) billSessionLocked(hash string, now int64) (Session, bool) {
+	for _, x := range s.s.Auth.Sessions {
+		if x.Method == "bill" && x.Expires > now && subtle.ConstantTimeCompare([]byte(x.Hash), []byte(hash)) == 1 {
+			return x, true
+		}
+	}
+	return Session{}, false
 }
 
 // SessionID 返回哈希为 hash 的会话的对外编号。

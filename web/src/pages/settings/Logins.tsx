@@ -2,7 +2,7 @@ import { ChevronRight, CircleX } from "lucide-react";
 import { useState } from "react";
 import { Sheet } from "../../components/Sheet";
 import { t } from "../../i18n";
-import { deviceIcon } from "./AccountPane";
+import { deviceIcon, loginMethod, type SessionInfo } from "./AccountPane";
 import { Label, SessionDetails, Tile } from "./parts";
 
 export interface Login {
@@ -12,7 +12,7 @@ export interface Login {
   n?: number; // 连着输错了几次
   device?: string;
   from?: string; // 从哪个地址来的
-  method?: "password" | "passkey" | "recovery";
+  method?: SessionInfo["method"];
   session?: string;
 }
 
@@ -30,7 +30,7 @@ export function Logins({ list }: { list: Login[] }) {
   const [all, setAll] = useState(false);
   if (list.length === 0) return null;
   const line = (x: Login) => {
-    const how = x.method === "passkey" ? "Passkey" : x.method === "recovery" ? t("密码加恢复码") : t("密码加动态码");
+    const how = loginMethod(x.method);
     return <SessionDetails parts={[x.ok ? how : t("输错了 {n} 次", { n: x.n || 1 }), x.from, when(x.at)]} />;
   };
   const row = (x: Login) => (

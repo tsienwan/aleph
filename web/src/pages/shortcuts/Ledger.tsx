@@ -1,5 +1,5 @@
 import { BookOpen, Check, ChevronDown, CircleCheck, Plus, ReceiptText, Settings2, TriangleAlert } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { send, useGet } from "../../api";
 import { Loading } from "../../components/Loading";
 import { PickMenu } from "../../components/PickMenu";
@@ -26,6 +26,15 @@ export function Ledger({ start, text, onClose }: { start: Start; text: string; o
   const [busy, setBusy] = useState(false);
   const { data, error } = useGet<Data>("/ledger", rev);
   const reload = () => setRev((r) => r + 1);
+  // 从交易详情页切回时，带回快捷指令刚记下的账。不打断编辑中的表单。
+  useEffect(() => {
+    if (page !== "book") return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") setRev((r) => r + 1);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [page]);
   const write = async (fn: () => Promise<unknown>, done?: () => void) => {
     if (busy) return;
     setBusy(true);

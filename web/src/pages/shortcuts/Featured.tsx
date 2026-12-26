@@ -6,7 +6,7 @@ import { k, t } from "../../i18n";
 import { Illustration } from "./Illustration";
 
 const picks = [
-  { id: "bill", title: k("随手记账"), lead: k("截屏识别，或输入文字。"), end: k("核对后再入账。") },
+  { id: "bill", title: k("随手记账"), lead: k("截屏识别，或输入文字。"), end: k("可开启自动入账。") },
   { id: "today", title: k("今日安排"), lead: k("今天的日程和待办，"), end: k("一张清单看清楚。") },
   { id: "files", title: k("存到 Lumibox"), lead: k("分享照片或文件，"), end: k("存进指定目录。") },
   { id: "idea", title: k("灵感速记"), lead: k("说一句，或写下来。"), end: k("交给助手整理。") },

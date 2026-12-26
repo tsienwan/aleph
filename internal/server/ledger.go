@@ -12,7 +12,7 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// registerLedger 只挂在已登录、写入同源的接口下。快捷指令不能直接持密钥读写账本。
+// registerLedger 只挂在已登录、写入同源的接口下。配对设备通过独立的受限登录提交截屏文字，无法访问这些路由。
 func registerLedger(o Options, api *http.ServeMux) {
 	s := o.Store
 	api.HandleFunc("GET /api/v1/settings/shortcuts", func(w http.ResponseWriter, r *http.Request) {

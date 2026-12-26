@@ -135,7 +135,7 @@
 .sc-choice { text-align:start; padding:10px 12px; }
 .sc-choice>svg:last-child { color:var(--dim); }
 .sc-recipient,.sc-picker .lang-name {
-  display:grid; gap:2px; flex:1; min-width:0; overflow-wrap:anywhere; font-size:15px; font-weight:550; line-height:1.4; color:var(--text);
+  display:grid; gap:2px; flex:1; min-width:0; overflow-wrap:anywhere; font-size:15px; font-weight:500; line-height:1.4; color:var(--text);
 }
 .sc-recipient small,.sc-picker .lang-name small { font-size:12px; font-weight:400; color:var(--dim); line-height:1.45; }
 .sc-picker .lang-list { grid-template-columns:minmax(0,1fr); }
@@ -156,3 +156,34 @@
 .sc-ask .sc-preview summary::-webkit-details-marker { display:revert; }
 .sc-preview pre { margin:0; max-height:170px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-family:inherit; font-size:13px; line-height:1.65; color:var(--dim); }
 @media(max-width:359px){.sc-check { align-items:flex-start; }.sc-check input[type=checkbox] { margin-top:1px; }}
+
+.bill-modes { display:flex; padding:4px; background:var(--chip); border-radius:14px; grid-column:1/-1; gap:4px; }
+.bill-modes button { display:grid; place-items:center; text-align:center; line-height:1.4; flex:1 1 0; min-width:0; min-height:38px; font-size:14px; padding:6px 10px; border-radius:11px; font-weight:550; color:var(--dim); }
+.bill-modes button[aria-pressed=true] { color:var(--text); background:var(--card); box-shadow:0 1px 4px #0001; }
+.bill-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; font-size:13px; }
+.bill-fields strong:not(:first-child) { margin-top:6px; }
+.bill-fields .sc-url textarea { min-height:44px; font-size:13px; padding-block:10px; }
+.bill-guide .bill-intro:has(.bill-devices) { position:static; }
+/* 记账步骤按当前设备展示。桌面阅读后续步骤时仍能复制地址。 */
+.pop-sheet:has(.bill-guide),.pop-sheet .sheet-body:has(.bill-guide) { max-height:min(92dvh,var(--room,100dvh)); }
+.bill-guide,.bill-intro { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); align-content:start; }
+.bill-guide { border-top:1px solid var(--line); padding-top:19px; overflow-wrap:anywhere; }
+.bill-intro h3 { font-size:17px; line-height:1.35; }
+.bill-intro .sc-muted { margin:0; font-size:14px; line-height:1.6; }
+.bill-directions { margin:0; padding:0; list-style:none; }
+.bill-directions li { display:grid; grid-template-columns:24px minmax(0,1fr); align-items:start; gap:12px; padding:13px 0; }
+.bill-directions li+li { border-top:1px solid var(--line); }
+.bill-directions li:last-child { padding-bottom:0; }
+.bill-directions li>span { background:var(--acc-soft); color:var(--acc-text); font-size:13px; font-weight:600; line-height:24px; text-align:center; border-radius:50%; }
+.bill-directions h4 { margin:0; font-size:15px; font-weight:600; line-height:24px; }
+.bill-directions p { margin:4px 0 0; font-size:14px; line-height:1.65; color:var(--dim); }
+.bill-directions p+p { margin-top:8px; }
+@media(min-width:820px) {
+  .pop-sheet:has(.bill-guide) { width:min(850px,94vw); }
+  .sc-box:has(.bill-guide):has(>.sc-guide:not([open])),.bill-guide { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:16px 32px; }
+  .sc-box:has(.bill-guide)>:not(.sc-picker,.sc-guide) { grid-column:1 / -1; }
+  .sc-box:has(.bill-guide)>.sc-guide:not([open]) { align-self:end; }
+  .sc-box:has(.bill-guide)>.sc-guide:not([open]) summary { min-height:62px; }
+  .bill-intro { position:sticky; align-self:start; top:0; }
+  .bill-directions li:first-child { padding-top:0; }
+}

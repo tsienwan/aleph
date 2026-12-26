@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, ListOrdered, Settings2, Wallet } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, ListOrdered, Settings2, Wallet } from "lucide-react";
 import { send, useBoot, useGet } from "../../api";
 import { Sheet, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { actionOf, iCloudLink, shortcutDevice, shortcutLink, type Action } from "../../shortcuts";
 import { OfflineCard } from "../Search";
-import { Capture, CaptureHelp, CaptureSteps, MessageInput } from "./Capture";
+import { BillGuide, ShortcutAddress } from "./BillGuide";
+import { Capture, MessageInput } from "./Capture";
 import { Archive } from "./Archive";
 import { Featured } from "./Featured";
 import { FinancePicker, Dispatch } from "./FinanceAgent";
@@ -49,33 +50,32 @@ function Setup({ id, current: initial, saved }: { id: Action; current: Config; s
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
   };
-  return <div className="sc-box">
-    {canMessage && <FinancePicker value={agent} onChange={setAgent} />}
+  const template = <>
     <label className="field"><span>{t("iCloud 共享链接（可选）")}</span>
-      <small className="sc-muted">{t("有模板时，保存链接后点“获取快捷指令”，在系统中确认添加。没有模板也可以直接在 Aleph 使用。")}</small>
+      <small className="sc-muted">{t("只在已有模板时填写。保存后点“获取快捷指令”，在系统中确认添加。")}</small>
       <input type="url" autoComplete="off" placeholder="https://www.icloud.com/shortcuts/…" value={link} maxLength={120} onChange={(e) => setLink(e.target.value)} />
     </label>
     {!!link && !clean && <small role="alert">{t("请粘贴快捷指令的 iCloud 共享链接。")}</small>}
-    {!changed && clean ? <GetShortcut link={current.link} /> :
+  </>;
+  return <div className="sc-box">
+    {canMessage && <FinancePicker value={agent} onChange={setAgent} />}
+    {id === "bill" && !current.link ? <details className="sc-guide">
+      <summary><Download size={17} aria-hidden />{t("已有 iCloud 模板")}<ChevronDown size={17} aria-hidden /></summary>
+      <div>{template}</div>
+    </details> : template}
+    {!changed && clean ? <GetShortcut link={current.link} /> : (changed || !!link) &&
       <button type="button" className="btn btn-primary" disabled={busy || (!!link && !clean) || !changed} onClick={save}>{t("保存")}</button>}
-    <details className="sc-guide">
+    {id === "bill" ? <BillGuide url={url} /> : <details className="sc-guide">
       <summary><ListOrdered size={17} aria-hidden />{t("手动创建")}<ChevronDown size={17} aria-hidden /></summary>
       <div>
         <ol className="sc-steps">
           <li>{t("在系统“快捷指令”中新建指令。")}</li>
-          {id === "bill" ? <CaptureSteps /> : <li>{id === "chat" ? t("用“从菜单中选取”提供两个选项。文字用“询问输入”，语音用“听写文本”，没有内容就停止。") : t(recipes[id])} {id !== "files" && id !== "invoice" && t("把文字拷贝至剪贴板，在 Aleph 中粘贴并核对。")}</li>}
+          <li>{id === "chat" ? t("用“从菜单中选取”提供两个选项。文字用“询问输入”，语音用“听写文本”，没有内容就停止。") : t(recipes[id])} {id !== "files" && id !== "invoice" && t("把文字拷贝至剪贴板，在 Aleph 中粘贴并核对。")}</li>
           <li>{t("最后添加“打开 URL”，填入下面的地址。")}</li>
         </ol>
-        <div className="sc-url"><textarea rows={2} readOnly value={url} aria-label={t("打开地址")} onFocus={(e) => e.target.select()} />
-          <button type="button" className="ib" aria-label={t("复制")} onClick={async () => {
-            try { await navigator.clipboard.writeText(url); toast.ok(t("已复制")); }
-            catch { toast.error(t("请选中地址后手动复制。")); }
-          }}><Copy size={17} /></button>
-        </div>
-        <a className="btn btn-soft sc-create" href="shortcuts://create-shortcut">{t("打开快捷指令编辑器")}<ExternalLink size={15} /></a>
-        {id === "bill" && <CaptureHelp />}
+        <ShortcutAddress url={url} editor />
       </div>
-    </details>
+    </details>}
   </div>;
 }
 

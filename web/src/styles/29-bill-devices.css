@@ -1,0 +1,38 @@
+/* 配对时先在本机复制密钥，设备列表只保留名称和有效期。 */
+.bill-devices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--chip);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.bill-devices strong { font-size: 15px; font-weight: 600; }
+.bill-devices svg { flex: none; }
+.bill-devices-head, .bill-devices form, .bill-device-row, .bill-device-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bill-devices-head > span { margin-inline-start: auto; font-size: 13px; color: var(--dim); }
+.bill-devices-head svg { color: var(--acc-text); }
+.bill-devices p.sc-muted, .bill-device-row small, .bill-devices-key p { font-size: 13px; line-height: 1.55; color: var(--dim); }
+.bill-devices form { flex-wrap: wrap; justify-content: flex-end; }
+.bill-devices label { flex: 1 1 112px; min-width: 0; }
+.sc-content .bill-devices input:not([type=file], [type=checkbox]) { padding-block: 8px; }
+.bill-devices button { min-height: 40px; white-space: normal; max-width: 100%; }
+.bill-devices button:not(.btn) { color: var(--acc-text); font-size: 14px; font-weight: 600; }
+.bill-devices .btn-primary { padding: 8px 16px; }
+.bill-device-row { justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.bill-device-row > div { display: grid; min-width: 0; gap: 2px; }
+.bill-device-row .btn-sm {
+  color: color-mix(in srgb, var(--red) 73%, var(--text));
+  border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
+  background: color-mix(in srgb, var(--red) 5%, transparent);
+  max-width: 45%;
+  padding: 6px 12px;
+}
+.bill-device-more { justify-self: start; }
+.bill-devices-key { display: grid; gap: 12px; padding-top: 10px; }

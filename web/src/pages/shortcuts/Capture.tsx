@@ -1,7 +1,6 @@
 import { ClipboardPaste } from "lucide-react";
 import { useRef, useState } from "react";
 import { t } from "../../i18n";
-import { shortcutDevice } from "../../shortcuts";
 import { toast } from "../../components/Sheet";
 
 // 使用系统听写，不向网页开放麦克风。只有用户点发送后才交给助手。
@@ -30,23 +29,6 @@ export function MessageInput({ value, onChange }: { value: string; onChange: (te
     {!value && typeof navigator.clipboard?.readText === "function" &&
       <button className="sc-paste" type="button" disabled={reading} onClick={paste}><ClipboardPaste size={16} />{t("粘贴消息")}</button>}
   </div>;
-}
-
-// 把“截屏”的图像直接连到识别动作，不经过相册。已有截图也不应被快捷指令删除。
-export function CaptureSteps() {
-  return <>
-    <li>{shortcutDevice() === "mac"
-      ? t("添加“截屏”，选择交易窗口。也可以用已有截图作为输入。")
-      : t("添加“截屏”，在交易详情页运行。也可以从分享表单接收已有截图。")}</li>
-    <li>{t("把图像直接交给“从图像中提取文本”。不要添加存储、上传或删除照片的动作。")}</li>
-    <li>{t("没有文字时停止。将提取的文字“拷贝至剪贴板”，仅限本机，建议两分钟后过期。")}</li>
-  </>;
-}
-
-export function CaptureHelp() {
-  return <p className="sc-muted">{shortcutDevice() === "mac"
-    ? t("可分配键盘快捷键。打开 Aleph 后点“粘贴并识别”，核对后保存。")
-    : t("iPhone 可在“辅助功能 → 触控 → 轻点背面”绑定这条指令。打开 Aleph 后点“粘贴并识别”，核对后保存。")}</p>;
 }
 
 export function Capture({ onDraft }: { onDraft: (value: string) => void }) {

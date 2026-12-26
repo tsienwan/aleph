@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { watchTopbar } from "../src/components/topbarScroll.ts";
+import { jumpToSection, watchTopbar } from "../src/components/topbarScroll.ts";
 
 // 在切页、浏览器恢复历史位置和滚动之间逐帧推进，不依赖真实时间。
 const root = { dataset: { topbar: "hidden" }, clientHeight: 800, scrollHeight: 1200 };
@@ -7,7 +7,7 @@ const view = Object.assign(new EventTarget(), { scrollY: 0 });
 const frames = new Map<number, () => void>();
 let id = 0;
 Object.assign(globalThis, {
-  window: view, document: { documentElement: root },
+  window: view, document: { documentElement: root, getElementById: () => ({ scrollIntoView: () => scroll(240) }) },
   requestAnimationFrame(fn: () => void) { frames.set(++id, fn); return id; },
   cancelAnimationFrame(n: number) { frames.delete(n); },
 });
@@ -58,6 +58,11 @@ shown();
 paint();
 scroll(-80); paint();
 scroll(0); paint(); shown();
+// 设备列表读取较慢，自动跳至该小节仍要保留返回按钮。之后由用户滚动时照常收起。
+jumpToSection("devices");
+paint(); scroll(240); paint(); shown();
+scroll(278); paint();
+assert.equal(root.dataset.topbar, "hidden");
 stop();
 scroll(200);
 assert.equal(frames.size, 0);

@@ -110,6 +110,9 @@
   gap: 6px 8px;
 }
 
+.set-label#devices {
+  scroll-margin-top: calc(var(--topbar) + var(--safe-t) + 16px);
+}
 .row-text .set-device-title {
   display: flex;
   align-items: center;

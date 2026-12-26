@@ -20,9 +20,11 @@ import (
 
 // 账本只在本机使用，不放进配置、云端备份、聊天或推送。商户、金融管家和统计一起加密。
 type ledgerStore struct {
-	key  cipher.AEAD
-	mu   sync.Mutex
-	next time.Time // 下次需要检查的时间。记账或改设置时总是重新计算。
+	key       cipher.AEAD
+	mu        sync.Mutex
+	next      time.Time // 下次需要检查的时间。记账或改设置时总是重新计算。
+	billCalls []time.Time
+	reviews   map[string]billReview // 只存等待手机确认的字段，重启后失效。
 }
 
 const (
@@ -109,6 +111,7 @@ type Ledger struct {
 
 type ledgerData struct {
 	Ledger
+	Captures  map[string]billMark     `json:"captures,omitempty"` // 与账目一起加密，永不随账本返回。
 	upgraded  bool                    // 已迁移旧数据，下一次核算时连同报表原子写入
 	Shortcuts map[string]ShortcutItem `json:"shortcuts,omitempty"`
 	Deleted   []string                `json:"deleted,omitempty"` // 只留近期删掉的随机编号，延迟的重试不会让已删记录重新出现。
@@ -239,6 +242,11 @@ func (s *Store) ledgerUpdate(now time.Time, background bool, edit func(*ledgerDa
 	l := &s.ledger
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return s.ledgerUpdateLocked(now, background, edit)
+}
+
+func (s *Store) ledgerUpdateLocked(now time.Time, background bool, edit func(*ledgerData) (bool, error)) (Ledger, error) {
+	l := &s.ledger
 	if background && now.Before(l.next) {
 		return Ledger{}, nil
 	}
@@ -287,25 +295,29 @@ func (s *Store) AddLedgerEntry(e LedgerEntry, now time.Time) error {
 		return ErrLedgerInvalid
 	}
 	_, err := s.ledgerUpdate(now, false, func(d *ledgerData) (bool, error) {
-		for _, it := range d.Entries {
-			if it.ID == e.ID {
-				if it == e {
-					return false, nil
-				}
-				return false, ErrLedgerConflict
-			}
-		}
-		if slices.Contains(d.Deleted, e.ID) {
-			return false, ErrLedgerConflict
-		}
-		if len(d.Entries) >= maxLedgerEntries {
-			return false, ErrLedgerFull
-		}
-		i := ledgerEntryIndex(d.Entries, e.Date)
-		d.Entries = slices.Insert(d.Entries, i, e)
-		return true, nil
+		return d.insertEntry(e)
 	})
 	return err
+}
+
+func (d *ledgerData) insertEntry(e LedgerEntry) (bool, error) {
+	for _, it := range d.Entries {
+		if it.ID == e.ID {
+			if it == e {
+				return false, nil
+			}
+			return false, ErrLedgerConflict
+		}
+	}
+	if slices.Contains(d.Deleted, e.ID) {
+		return false, ErrLedgerConflict
+	}
+	if len(d.Entries) >= maxLedgerEntries {
+		return false, ErrLedgerFull
+	}
+	i := ledgerEntryIndex(d.Entries, e.Date)
+	d.Entries = slices.Insert(d.Entries, i, e)
+	return true, nil
 }
 
 func ledgerEntryIndex(entries []LedgerEntry, date string) int {
@@ -326,6 +338,7 @@ func (s *Store) DeleteLedgerEntry(id string, now time.Time) error {
 		d.Entries = slices.Delete(d.Entries, i, i+1)
 		d.Deleted = append(d.Deleted, id)
 		if len(d.Deleted) > maxLedgerEntries {
+			delete(d.Captures, d.Deleted[0])
 			d.Deleted = d.Deleted[1:]
 		}
 		return true, nil

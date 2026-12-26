@@ -17,7 +17,7 @@ import (
 type sessionView struct {
 	ID       string `json:"id"`
 	Device   string `json:"device,omitempty"` // 认不出时为空，界面写“未知设备”
-	Method   string `json:"method,omitempty"` // password | passkey；迁移来的旧会话为空
+	Method   string `json:"method,omitempty"` // password | passkey | bill；迁移来的旧会话为空
 	Created  int64  `json:"created_at,omitempty"`
 	LastUsed int64  `json:"last_used,omitempty"`
 	Current  bool   `json:"current,omitempty"` // 就是发这个请求的设备
@@ -73,7 +73,10 @@ func (a *authn) revoke(others bool, keep func(store.Session) bool) (int, error) 
 			return true
 		})
 		st.Push.Subs = slices.DeleteFunc(st.Push.Subs, func(p store.PushSub) bool {
-			return !left[p.Session] && (others || slices.ContainsFunc(gone, func(s store.Session) bool { return s.ID == p.Session || s.Device == p.Name }))
+			return !left[p.Session] && (others || slices.ContainsFunc(gone, func(s store.Session) bool {
+				// 记账登录不能订阅推送，其自定义设备名也不能用来匹配旧订阅。
+				return s.ID == p.Session || s.Method != "bill" && s.Device == p.Name
+			}))
 		})
 	})
 	if err != nil {

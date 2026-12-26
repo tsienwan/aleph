@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -27,7 +26,7 @@ const (
 	stepUpTTL   = 5 * time.Minute
 	minPassword = 10
 	maxPasskeys = 10
-	// maxSessions 是同时保留的会话数，超过时退出最久没用的那个。
+	// maxSessions 是同时保留的网页会话数，超过时退出最久没用的那个。记账设备有独立上限。
 	maxSessions = 30
 	// touchEvery：会话的“最近使用”隔多久才写一次盘。每张封面都是一个请求，不能每次都写。
 	touchEvery = 10 * 60
@@ -145,24 +144,31 @@ func (a *authn) authed(r *http.Request) bool {
 	}
 	now := time.Now().Unix()
 	last, ok := a.o.Store.CheckSession(h, now)
-	if ok && now-last >= touchEvery {
-		a.mu.Lock()
-		stale := now-a.touched[h] >= touchEvery
-		if stale {
-			a.touched[h] = now
-		}
-		a.mu.Unlock()
-		if stale {
-			a.o.Store.Update(func(st *store.State) {
-				for i := range st.Auth.Sessions {
-					if st.Auth.Sessions[i].Hash == h {
-						st.Auth.Sessions[i].LastUsed = now
-					}
-				}
-			})
-		}
+	if ok {
+		a.touchSession(h, last, now)
 	}
 	return ok
+}
+
+func (a *authn) touchSession(h string, last, now int64) {
+	if now-last < touchEvery {
+		return
+	}
+	a.mu.Lock()
+	stale := now-a.touched[h] >= touchEvery
+	if stale {
+		a.touched[h] = now
+	}
+	a.mu.Unlock()
+	if stale {
+		a.o.Store.Update(func(st *store.State) {
+			for i := range st.Auth.Sessions {
+				if st.Auth.Sessions[i].Hash == h {
+					st.Auth.Sessions[i].LastUsed = now
+				}
+			}
+		})
+	}
 }
 
 // sessionHash 返回请求带的会话令牌的哈希；没带时返回空字符串。
@@ -247,8 +253,20 @@ func (a *authn) startSession(w http.ResponseWriter, r *http.Request, method stri
 		}
 		list := slices.DeleteFunc(st.Auth.Sessions, func(s store.Session) bool { return s.Expires <= now.Unix() })
 		for len(list) >= maxSessions { // 一样久没用时，退出先登录的
-			oldest := slices.MinFunc(list, func(x, y store.Session) int { return cmp.Compare(lastSeen(x), lastSeen(y)) })
-			list = slices.DeleteFunc(list, func(s store.Session) bool { return s.Hash == oldest.Hash })
+			count, oldest := 0, -1
+			for i, s := range list {
+				if s.Method == "bill" {
+					continue
+				}
+				count++
+				if oldest < 0 || lastSeen(s) < lastSeen(list[oldest]) {
+					oldest = i
+				}
+			}
+			if count < maxSessions {
+				break
+			}
+			list = slices.Delete(list, oldest, oldest+1)
 		}
 		id := store.NewID()
 		addLogin(&st.Auth, store.Login{At: now.Unix(), OK: true, Device: deviceOf(r.UserAgent()), From: clientAddr(r), Method: method, Session: id})

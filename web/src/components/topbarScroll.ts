@@ -1,3 +1,12 @@
+// 异步内容就绪后才定位到的小节也算刚进页面，顶栏需要以新位置为起点。
+const sectionJump = "aleph:section-jump";
+export function jumpToSection(id: string) {
+  const section = document.getElementById(id);
+  if (!section) return;
+  section.scrollIntoView({ block: "start" });
+  window.dispatchEvent(new Event(sectionJump));
+}
+
 // 吸顶标签也读这个状态。切页时清除旧值，短页即使没有 scroll 事件也能显示顶栏。
 export function watchTopbar() {
   const root = document.documentElement;
@@ -29,9 +38,11 @@ export function watchTopbar() {
     });
   };
   reset();
+  window.addEventListener(sectionJump, reset);
   window.addEventListener("pageshow", reset);
   window.addEventListener("scroll", onScroll, { passive: true });
   return () => {
+    window.removeEventListener(sectionJump, reset);
     window.removeEventListener("scroll", onScroll);
     window.removeEventListener("pageshow", reset);
     if (frame !== undefined) cancelAnimationFrame(frame);

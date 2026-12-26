@@ -1,9 +1,11 @@
 import { LogOut, Monitor, MonitorOff, Plus, Smartphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { authChanged, send, useGet } from "../../api";
 import { Loading } from "../../components/Loading";
 import { ask, toast } from "../../components/Sheet";
+import { jumpToSection } from "../../components/topbarScroll";
 import { ago, day, t } from "../../i18n";
 import { usePatient } from "../../keep";
 import { clearAll } from "../../offline";
@@ -17,7 +19,7 @@ import { Danger, ErrorLine, Label, SessionDetails, Tile } from "./parts";
 export interface SessionInfo {
   id: string;
   device?: string;
-  method?: "password" | "passkey" | "recovery";
+  method?: "password" | "passkey" | "recovery" | "bill";
   created_at?: number;
   last_used?: number;
   current?: boolean;
@@ -25,6 +27,12 @@ export interface SessionInfo {
 
 export function deviceIcon(device = ""): LucideIcon {
   return /iPhone|iPad|Android|Mobile/i.test(device) ? Smartphone : Monitor;
+}
+
+export function loginMethod(method: SessionInfo["method"]) {
+  if (method === "bill") return t("随手记账");
+  if (method === "passkey") return "Passkey";
+  return method === "recovery" ? t("密码加恢复码") : t("密码加动态码");
 }
 
 // AccountPane 管 Passkey、密码和验证器、登录过的设备、登录记录和退出登录。改动之前后端会要求先输动态码。
@@ -43,6 +51,13 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
   const passkeys = keys ?? me.data;
   const list = devices ?? sess.data?.sessions;
+  const { hash } = useLocation();
+  // 从配对页来，等登录设备列表出现并且设置页回到顶部后再定位。
+  useEffect(() => {
+    if (hash !== "#devices" || wait || (!sess.read && !sess.error)) return;
+    const frame = requestAnimationFrame(() => jumpToSection("devices"));
+    return () => cancelAnimationFrame(frame);
+  }, [hash, wait, sess.read, sess.error]);
   // 看过这一页，铃铛里的登录提醒就不用再提了
   useEffect(() => {
     send("POST", "/inbox/read", { what: "logins" }).catch(() => null);
@@ -74,6 +89,16 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
       setBusy(false);
     }
   };
+  const revokeDevice = async (s: SessionInfo) => {
+    const name = s.device || t("未知设备");
+    const bill = s.method === "bill";
+    const message = bill
+      ? t("撤销“{name}”的记账权限？已有账目会保留。", { name })
+      : t("让“{device}”退出登录？那台设备要重新登录才能再用。", { device: name });
+    if (await ask(message, bill ? t("撤销授权") : t("退出"), { danger: true })) {
+      await runDevices("DELETE", `/auth/sessions/${encodeURIComponent(s.id)}`);
+    }
+  };
   const logout = async () => {
     setBusy(true); // 浏览器清缓存可能要几秒
     try {
@@ -89,7 +114,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
   };
   const line = (s: SessionInfo) => {
     const parts: string[] = [];
-    if (s.method) parts.push(s.method === "passkey" ? "Passkey" : s.method === "recovery" ? t("密码加恢复码") : t("密码加动态码"));
+    if (s.method) parts.push(loginMethod(s.method));
     if (s.created_at)
       parts.push(
         t("登录于 {date}", { date: day(s.created_at) }),
@@ -177,7 +202,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
 
       {passkeys && <Security recovery={passkeys.recovery} onChanged={changed} />}
 
-      <Label>{t("登录过的设备")}</Label>
+      <h3 className="set-label" id="devices">{t("登录过的设备")}</h3>
       <div className="set-group">
         {list?.map((s) => (
           <div key={s.id} className="set-row set-device">
@@ -194,12 +219,9 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
                 type="button"
                 className="btn btn-soft btn-sm"
                 disabled={busy || (!devices && !sess.read)}
-                onClick={async () =>
-                  (await ask(t("让“{device}”退出登录？那台设备要重新登录才能再用。", { device: s.device || t("未知设备") }), t("退出"), { danger: true })) &&
-                  runDevices("DELETE", `/auth/sessions/${encodeURIComponent(s.id)}`)
-                }
+                onClick={() => revokeDevice(s)}
               >
-                {t("退出")}
+                {s.method === "bill" ? t("撤销授权") : t("退出")}
               </button>
             )}
           </div>

@@ -95,6 +95,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", au.fresh(au.passkeyDelete))
 	// 登录过的设备，见 sessions.go。
 	api.HandleFunc("GET /api/v1/auth/sessions", au.sessions)
+	api.HandleFunc("GET /api/v1/auth/bill-sessions", au.billSessions)
+	api.HandleFunc("POST /api/v1/auth/bill-sessions", au.fresh(au.pairBill))
 	api.HandleFunc("DELETE /api/v1/auth/sessions/{id}", au.fresh(au.sessionRevoke))
 	api.HandleFunc("POST /api/v1/auth/sessions/revoke-others", au.fresh(au.sessionsRevokeOthers))
 	// 登录记录、改密码、换验证器、恢复码，见 account.go。
@@ -361,8 +363,21 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	})
 
 	inUse := use.watch(api)
+	// 受限会话只进入这一条写入路径，不能进入通用 API 路由。两种登录都要通过 guard。
+	bill := use.watch(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		au.captureBill(w, r, r.Context().Value(billSessionKey{}).(store.Session))
+	}))
 	// 接口先过 guard，再看是不是公开的接口，其余的都要登录。
 	gate := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == billCapturePath || len(r.Header.Values(billHeader)) > 0 {
+			session, ok := au.billLogin(r)
+			if !ok {
+				writeErr(w, http.StatusUnauthorized, "unauthorized", "请检查记账设备是否已配对或已过期。")
+				return
+			}
+			bill.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), billSessionKey{}, session)))
+			return
+		}
 		if _, pattern := open.Handler(r); pattern != "" {
 			open.ServeHTTP(w, r)
 			return
