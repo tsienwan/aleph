@@ -6,7 +6,7 @@
 
 - **Compare search results in chat.** Aleph now asks assistants to show multiple matches in a table, including results from delegated searches. The five columns show the row number, name, seeders, size and source. You can ask for another format.
 - **Review older replies.** Aleph also recognizes lists with a seeder count, name, size, source and candidate ID. Expand the IDs when needed. Notes stay with each result. Lists with incomplete entries keep their original layout.
-- **Read the same columns on a phone.** On narrow screens, swipe within the table while the row number stays visible. Escaped vertical bars in file names no longer split table cells.
+- **Follow each row on phones and desktops.** Chat tables use a neutral gray header and alternating row shades. Resource comparisons keep all five columns. On narrow screens, swipe within the table while the row number stays visible. Escaped vertical bars in file names no longer split table cells.
 
 Before restarting, handle any pending save requests. The restart expires them. This patch leaves grants and download confirmation rules unchanged. If you are upgrading from v0.19.0, also follow the backup and migration instructions under v0.20.0.
 

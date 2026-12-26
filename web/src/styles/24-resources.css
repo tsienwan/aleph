@@ -683,46 +683,38 @@
 .bub:has(.res-compare) {
   width: 100%;
   max-width: 100%;
+  padding-block: 14px 12px;
 }
 
 .res-compare {
   container-type: inline-size;
   font-size: 14px;
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
+  line-height: 20px;
 }
 
 .res-compare table {
   width: 100%;
   border-spacing: 0;
-  table-layout: fixed;
+  table-layout: auto;
   text-align: left;
 }
 
 .res-compare :is(td, th) {
   padding: 12px 8px;
-  vertical-align: top;
-  border-bottom: 1px solid var(--line);
 }
 
 .res-compare thead th {
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  color: var(--dim);
-  font-weight: 550;
   font-size: 13px;
-  padding-block: 8px;
-  border: none;
+  line-height: 18px;
+  padding-block: 10px;
 }
 
 .res-compare th:first-child {
-  width: 40px;
-  color: var(--dim);
-  font-weight: 500;
+  width: 42px;
+  min-width: 32px;
+  color: color-mix(in srgb, var(--text) 45%, var(--dim));
+  font-weight: 550;
   text-align: center;
-}
-
-.res-compare thead th:first-child {
-  border-radius: 10px 0 0 10px;
 }
 
 .res-compare th:nth-child(3), .res-compare th:nth-child(4) {
@@ -731,17 +723,19 @@
 }
 
 .res-compare th:nth-child(5) {
-  width: 20%;
-  border-radius: 0 10px 10px 0;
+  width: 22%;
+  min-width: 112px;
 }
 
-.res-compare tbody tr:last-child > * {
-  border-bottom: 0;
-  padding-bottom: 4px;
+.res-name {
+  min-width: 110px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
 }
 
-.res-name, .res-seeds {
-  font-weight: 550;
+.res-seeds {
+  font-weight: 600;
+  letter-spacing: -0.018em;
 }
 
 .res-name small {
@@ -761,17 +755,21 @@
   text-align: right;
 }
 
-.res-scroll {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+/* 数字和单位作为整体撑开列，超长的说明仍可换行，避免把整个表格拉得太宽。 */
+:is(.res-seeds, .res-size) > bdi {
+  display: inline-block;
+  width: max-content;
+  max-width: 14em;
 }
 
 .res-compare :is(.res-source, th:nth-child(5)) {
-  padding-left: 16px;
+  padding-left: 20px;
 }
 
 .res-source {
-  color: var(--dim);
+  color: color-mix(in srgb, var(--text) 20%, var(--dim));
+  font-size: 0.95em;
+  letter-spacing: -0.012em;
 }
 
 .res-compare button {
@@ -793,7 +791,7 @@
 }
 
 @media (max-width: 600px) {
-  .bub:has(.res-compare) { padding-inline: 12px; }
+  .bub:has(.res-compare) { padding-inline: 10px; }
 }
 
 /* 手机仍是五列表格。空间再小时只滚动表内，并把序号留在左边。 */
@@ -806,7 +804,6 @@
 
   .res-compare :is(td, th) {
     padding: 10px 4px;
-    vertical-align: middle;
   }
 
   .res-compare thead th {
@@ -817,20 +814,22 @@
   .res-compare th:first-child {
     position: sticky;
     left: 0;
-    width: 20px;
+    width: 26px;
+    min-width: 22px;
     padding-inline: 0;
-    background: var(--said);
-  }
-
-  .res-compare thead th:first-child {
-    background: color-mix(in srgb, var(--text) 5%, var(--said));
   }
 
   .res-compare th:nth-child(3) { width: 50px; }
-  .res-compare th:nth-child(4) { width: 50px; }
-  .res-compare th:nth-child(5) { width: 84px; }
-  .res-compare :is(.res-source, th:nth-child(5)) { padding-inline: 6px 0; }
-  .res-compare :is(.res-seeds, .res-size) { padding-inline: 2px 4px; }
-  .res-name { font-weight: 500; }
-  .res-source { font-size: 12px; }
+  .res-compare th:nth-child(4) { width: 49px; }
+  .res-compare th:nth-child(5) { width: 84px; min-width: 84px; }
+  .res-compare :is(.res-source, th:nth-child(5)) { padding-inline: 6px 5px; }
+  .res-compare :is(.res-name, th:nth-child(2)) { padding-inline: 1px 3px; }
+  .res-compare :is(.res-seeds, .res-size) { padding-inline: 2px 4px; font-size: 12px; }
+  .res-name { font-weight: 470; letter-spacing: -0.015em; }
+  .res-source { font-size: 11.75px; letter-spacing: -0.025em; }
+}
+
+@container (max-width: 328px) {
+  .res-compare th:first-child { width: 22px; }
+  .res-name { font-size: 12px; letter-spacing: -0.024em; }
 }

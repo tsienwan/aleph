@@ -708,9 +708,45 @@
   border-top-left-radius: 7px;
 }
 
-.bub .md-code,
-.bub .md-table {
+.bub .md-code {
   background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+/* 会话内的普通表格和资源表格共用一组不透明底色，横滑时固定列也能遮住后面的文字。 */
+.bub :is(.md-table, .res-scroll) {
+  --table-head: color-mix(in srgb, var(--text) 11%, var(--said));
+  --table-odd: var(--said);
+  --table-even: color-mix(in srgb, var(--text) 6%, var(--said));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="light"] .bub :is(.md-table, .res-scroll) {
+  --table-head: color-mix(in srgb, var(--text) 6%, var(--said));
+  --table-odd: var(--field);
+  --table-even: var(--said);
+}
+
+.bub :is(.md-table, .res-scroll) :is(td, th) {
+  border: 0;
+  vertical-align: middle;
+}
+
+.bub :is(.md-table, .res-scroll) thead th {
+  background: var(--table-head);
+  color: color-mix(in srgb, var(--text) 70%, var(--dim));
+  font-weight: 600;
+}
+
+.bub :is(.md-table, .res-scroll) tbody tr:nth-child(odd) > * {
+  background: var(--table-odd);
+}
+
+.bub :is(.md-table, .res-scroll) tbody tr:nth-child(even) > * {
+  background: var(--table-even);
 }
 
 .bub-end {

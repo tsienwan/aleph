@@ -29,8 +29,8 @@ function ResourceTable({ rows }: { rows: ResourceRow[] }) {
                   {r.note && <small>{r.note}</small>}
                   {showIDs && r.id && <small className="res-id">{r.id}</small>}
                 </td>
-                <td className="res-seeds">{r.seeds}</td>
-                <td className="res-size">{r.size}</td>
+                <td className="res-seeds"><bdi>{r.seeds}</bdi></td>
+                <td className="res-size"><bdi>{r.size}</bdi></td>
                 <td className="res-source"><bdi>{r.source}</bdi></td>
               </tr>
             ))}
