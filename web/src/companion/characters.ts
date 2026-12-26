@@ -9,17 +9,17 @@ export function nameOf(id: Character) {
 }
 
 // 只换这台设备上的外观。与对话、模型和记忆的配置独立。
-const key = "aleph.sunny.character.v1";
+const preferenceName = "aleph.sunny.character.v1";
 const listeners = new Set<() => void>();
 export function character(): Character {
-  const saved = localStorage.getItem(key);
+  const saved = localStorage.getItem(preferenceName);
   return characters.find((id) => id === saved) ?? "sunny";
 }
 function notify() {
   listeners.forEach((fn) => fn());
 }
 function sync(event: StorageEvent) {
-  if (!event.key || event.key === key) notify();
+  if (!event.key || event.key === preferenceName) notify();
 }
 export function onCharacter(fn: () => void) {
   if (!listeners.size) window.addEventListener("storage", sync);
@@ -31,8 +31,8 @@ export function onCharacter(fn: () => void) {
 }
 export function chooseCharacter(id: Character) {
   if (id === character()) return;
-  if (id === "sunny") localStorage.removeItem(key);
-  else localStorage.setItem(key, id);
+  if (id === "sunny") localStorage.removeItem(preferenceName);
+  else localStorage.setItem(preferenceName, id);
   notify();
 }
 export function useCharacter() {
