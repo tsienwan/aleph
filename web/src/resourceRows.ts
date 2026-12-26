@@ -6,9 +6,9 @@ type Field = keyof ResourceRow;
 type Labels = Partial<Record<Field, string>>;
 
 const aliases: Record<Field, RegExp> = {
-  rank: /^(?:#|序号|序號|排名|No\.?|Rank)$/i,
+  rank: /^(?:#|序号|序號|排名|No\.?|Rank|Nummer|Numéro)$/i,
   name: /^(?:(?:资源|文件)?名称|文件名|标题|Name|Title|File(?:name)?)$/i,
-  seeds: /^(?:做种(?:数|人数)?|Seed(?:er)?s?)$/i,
+  seeds: /^(?:做种(?:数|人数)?|做種(?:數|人數)?|Seed(?:er)?s?|Anzahl der Seeder|Nombre de seeders)$/i,
   size: /^(?:大小|文件大小|Size)$/i,
   source: /^(?:来源|索引站|Source|Indexer)$/i,
   id: /^(?:候选编号|编号|(?:Candidate )?ID)$/i,
@@ -19,12 +19,20 @@ function plain(s: string) {
   return s.trim().replace(/^(\*\*|`)(.+)\1$/, "$2");
 }
 
+// 模型可能将引导词写成大写，或将词间空格替换为不换行空格。只归一化表头，不改资源内容。
+function heading(s: string) {
+  return s.normalize("NFC").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
 export function resourceRows(block: Block, labels: Labels = {}): ResourceRow[] | null {
   const rows: ResourceRow[] = [];
   if (block.kind === "table" && block.rows.length) {
     // 允许模型调换列顺序。多了不认识的列、数据不齐或尚未生成完，就继续按普通表格显示。
     const fields = Object.keys(aliases) as Field[];
-    const columns = block.head.map(plain).map((h) => fields.find((key) => h === labels[key] || aliases[key].test(h)));
+    const columns = block.head.map((cell) => {
+      const h = heading(plain(cell));
+      return fields.find((key) => (labels[key] && h === heading(labels[key])) || aliases[key].test(h));
+    });
     if (columns.includes(undefined) || new Set(columns).size !== columns.length) return null;
     for (const cells of block.rows) {
       if (cells.length !== columns.length) return null;

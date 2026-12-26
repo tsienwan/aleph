@@ -28,6 +28,20 @@ eq("资源表格按字段读取，名称中的转义竖线不串列", results(he
 eq("更换列顺序仍可比对", results("|Name|Size|Source|Seeders|\n|---|---|---|---|\n|test.iso|2 GB|demo|3|"), [[
   { rank: "1", name: "test.iso", seeds: "3", size: "2 GB", source: "demo", id: "", note: "" },
 ]]);
+// 搜索引导里有些列使用全称，而界面只放简称。改动表头不能改到大小写敏感的文件名。
+for (const [ui, prompt] of [
+  ["Nr.|Name|Seeder|Größe|Quelle", "Nummer|Name|Anzahl der Seeder|Größe|Quelle"],
+  ["N°|Nom|Seeders|Taille|Source", "Numéro|Nom|Nombre de seeders|Taille|Source"],
+  ["序號|名稱|做種|大小|來源", "序號|名稱|做種數|大小|來源"],
+]) {
+  const [rank, name, seeds, size, source] = ui.split("|");
+  const read = (line: string) => resourceRows(blocks("|" + line + "|\n|---|---|---|---|---|\n|2|Test.iso|125|1 GB|Demo|")[0], { rank, name, seeds, size, source });
+  const expected = [{ rank: "2", name: "Test.iso", seeds: "125", size: "1 GB", source: "Demo", id: "", note: "" }];
+  eq("搜索引导中的完整列名 " + name, read(prompt), expected);
+  eq("大小写、重音组合及空格 " + name, read(prompt.toUpperCase().normalize("NFD").replaceAll(" ", "\u00a0")), expected);
+  eq("未知列仍用普通表格 " + name, read(prompt + " (other)"), null);
+  eq("全称和简称不能重复 " + name, read(prompt.replace(name, rank)), null);
+}
 eq("不接管有附加字段、残缺行或尚未生成完的内容", [
   header + "|1|标题|1|2 GB|", header.replace("做种", "颜色") + "|1|标题|红|2 GB|示例|",
   legacy.slice(0, -10), legacy + "\n5. 一条说明", legacy + "\n   还有下一行", "```\n" + legacy + "\n```",
