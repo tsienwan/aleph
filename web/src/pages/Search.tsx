@@ -54,7 +54,7 @@ function linkText(link: string): string {
   return new URLSearchParams(link.slice(link.indexOf("?") + 1)).get("dn") || link.split("&")[0];
 }
 
-function OfflineCard({ links }: { links: string[] }) {
+export function OfflineCard({ links }: { links: string[] }) {
   const navigate = useNavigate();
   const d = useDst("video");
   const [busy, setBusy] = useState(false);

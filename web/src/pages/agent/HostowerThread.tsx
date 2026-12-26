@@ -7,6 +7,7 @@ import { t } from "../../i18n";
 import { hostName, isBusy, isOpen, moving, peerKey, peerQuery, samePeer, stateKind, swapKey } from "./hochat";
 import { MadeFiles } from "./Made";
 import { Bubbles, Fail, Live, Under, UserMsg } from "./Messages";
+import { SpecialistReply } from "./Specialist";
 import { Ticker } from "./Ticker";
 import { peerName, tellApart } from "./names";
 import { stampOf } from "./people";
@@ -82,6 +83,10 @@ function Reply({ chat, peers, turn, r, agents, group, onRetry }: { chat: HoChat;
   if (kind === "wait" && !group && chat.waiting.length > 0) return null; // 下面的卡片已经说了
   const face = (size: number, busy = false) => <PeerFace kind={who.kind} bot={faceOf(who, agents)} size={size} mood={busy ? "busy" : undefined} />;
   const where = group && tellApart(who, peers, agents);
+  const request = chat.turns[turn];
+  const canSuggest = !group && !request.summary && !request.auto && request.replies.length === 1 &&
+    chat.peers.length === 1 && samePeer(chat.peers[0], r) && r.text?.includes("aleph-specialist");
+  const answer = <Bubbles text={r.text} />;
   const asked = r.asked?.map((id) => peerName({ host: r.host, kind: r.kind, profile: id }, agents)).join(t("、"));
   return (
     <div className={group ? "reply reply-named" : "reply"} data-mark={`t${turn}`}>
@@ -109,7 +114,9 @@ function Reply({ chat, peers, turn, r, agents, group, onRetry }: { chat: HoChat;
           {t("正在回答…")}
         </Live>
       )}
-      {kind === "ok" && (r.text ? <Bubbles text={r.text} /> : <p className="bub bub-end">{t("做完了，没有回复内容。")}</p>)}
+      {kind === "ok" && (r.text
+        ? canSuggest ? <SpecialistReply question={request.text} text={r.text}>{answer}</SpecialistReply> : answer
+        : <p className="bub bub-end">{t("做完了，没有回复内容。")}</p>)}
       {(kind === "calm" || kind === "bad") && <Fail calm={kind === "calm"} text={stateText(r.state)} out={r.text} onRetry={onRetry} />}
       {r.files.length > 0 && <Files chat={chat.id} turn={turn} r={r} from={hostName(who, agents)} />}
       {r.switch && !isOpen(r.state) && (

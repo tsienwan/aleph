@@ -1,0 +1,84 @@
+.specialist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 456px);
+  padding-block: 6px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.specialist-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.specialist > b {
+  margin-top: 8px;
+  font-size: 19px;
+  line-height: 1.4;
+  letter-spacing: -.02em;
+}
+
+.specialist-duty {
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.specialist-reason,
+.specialist details > div {
+  white-space: pre-wrap;
+  font-size: 14px;
+}
+
+.specialist-reason {
+  margin-block: 12px;
+  color: var(--dim);
+}
+
+.specialist details {
+  border-block: 1px solid var(--line-2);
+}
+
+.specialist summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 550;
+  list-style: none;
+  cursor: pointer;
+}
+
+.specialist summary::-webkit-details-marker { display: none; }
+.specialist summary svg { color: var(--dim); }
+.specialist details[open] svg { transform: rotate(180deg); }
+.specialist details > div { padding-bottom: 12px; }
+.specialist > .btn { min-height: 40px; margin-top: 16px; }
+
+.specialist-note {
+  margin-top: 8px;
+  font-size: 13px;
+  border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+}
+.specialist-note summary {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 40px;
+  margin-bottom: -6px;
+  cursor: pointer;
+  list-style: none;
+}
+.specialist-note summary::-webkit-details-marker { display: none; }
+.specialist-note[open] summary { margin-bottom: 0; }
+.specialist-note[open] summary svg { transform: rotate(180deg); }
+.specialist-note .copy-btn { color: inherit; }
+
+@media (min-width: 900px) {
+  .specialist > .btn { justify-self: start; }
+}

@@ -10,7 +10,8 @@ import { Preview } from "../components/Preview";
 import { Empty, Page } from "../components/ui";
 import { dateOf, downloadURL, filesLink, humanSize, join, previewKind } from "../files";
 import { askText, toast } from "../components/Sheet";
-import { t, tError } from "../i18n";
+import { t } from "../i18n";
+import { uploadOne } from "./files/upload";
 import { useHunch, useKept } from "../keep";
 import { ItemSheet } from "./files/ItemSheet";
 import { FileEntries } from "./files/FileEntries";
@@ -43,28 +44,6 @@ interface Job {
 
 type View = "auto" | "grid" | "list";
 const viewKey = "aleph.files.view";
-
-// uploadOne 上传一个文件。用 XMLHttpRequest 是因为它能报告进度。
-function uploadOne(dir: string, file: File, onProgress: (f: number) => void): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", `/api/v1/files/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}`);
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) return resolve();
-      let err: { code?: string; message?: string } | undefined;
-      try {
-        err = JSON.parse(xhr.responseText).error;
-      } catch {
-        // 不是 JSON 就用下面的通用说明
-      }
-      reject(new Error(tError(err?.code ?? "", err?.message ?? t("请求失败（{status}）", { status: xhr.status }))));
-    };
-    xhr.onerror = () => reject(new Error(t("上传中断了，检查一下网络。")));
-    xhr.send(file);
-  });
-}
 
 // Item 是一项：文件夹点进去；能预览的打开预览；其余直接下载。
 // 列表里电脑上时间和大小各占一栏，手机上写在名字下面。

@@ -1,0 +1,141 @@
+/* 系统快捷指令与独立账本共用的入口。容器宽度以设置详情为准。 */
+.sc-panel { container-type:inline-size; }
+.sc-panel,.sc-content,.sc-box,.sc-ask>div,.sc-dispatch,.sc-picker { display:grid; min-width:0; gap:14px; grid-template-columns:minmax(0,1fr); }
+.sc-content { gap:14px; }
+.sc-chat textarea { display:block; }
+.sc-paste { display:inline-flex; gap:6px; min-height:40px; align-items:center; color:var(--acc-text); font-size:14px; font-weight:600; }
+.sc-capture { display:flex; flex-wrap:wrap; gap:10px; }
+.sc-capture button { min-height:44px; flex:1 1 auto; }
+.sc-panel { margin-top:16px; gap:0; }
+.sc-content p,.sc-content h3,.sc-content ol,.sc-ask pre,.sc-box { margin:0; }
+.sc-box { padding:0; border:0; }
+.sc-content h3 { font-size:16px; font-weight:600; }
+.sc-bar,.sc-tools,.sc-url,.sc-dispatch>div,.sc-choice,.sc-ask summary,.sc-check,.sc-bar a {
+  display:flex; align-items:center; gap:10px; min-width:0; overflow-wrap:anywhere; line-height:1.5;
+}
+.sc-bar,.sc-dispatch>div,.sc-tools { justify-content:space-between; }
+.sc-bar { margin:12px 14px 4px; flex-wrap:wrap; gap:0 12px; }
+.sc-bar h3 { margin:0; }
+.sc-bar a,.sc-tools button,.sc-content>a,.sc-content .sc-create { color:var(--acc-text); min-height:40px; font-size:14px; font-weight:600; }
+.sc-tools,.sc-top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.sc-tools { border-top:1px solid var(--line); padding-top:10px; margin-top:4px; }
+.sc-toggle,.sc-guide summary { display:flex; align-items:center; gap:8px; min-height:40px; font-size:14px; font-weight:600; color:var(--acc-text); }
+.sc-toggle svg,.sc-guide summary svg { flex:none; }
+.sc-top .sc-toggle { gap:2px; }
+.sc-tools .sc-toggle { flex:1 1 auto; text-align:start; }
+.sc-tools .sc-toggle svg:last-child,.sc-guide summary svg:last-child { margin-inline-start:auto; color:var(--dim); }
+.sc-tools a { flex:1 1 100%; white-space:normal; min-height:44px; }
+.sc-guide { margin-top:6px; background:var(--chip); border-radius:16px; }
+.sc-guide summary { padding:14px; list-style:none; cursor:pointer; color:var(--text); }
+.sc-guide summary::-webkit-details-marker { display:none; }
+.sc-guide[open] summary svg:last-child { transform:rotate(180deg); }
+.sc-guide>div { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; border-top:1px solid var(--line); padding:16px 14px; }
+.sc-guide .btn { min-height:44px; white-space:normal; height:auto; padding-block:10px; text-wrap:balance; }
+.sc-box .field { gap:8px; }
+.sc-box .field input { grid-row:2; }
+.sc-box .field small { grid-row:3; }
+.sc-content .sc-create { display:flex; align-items:center; }
+/* 手机两列，图标与文字上下排列。桌面按分栏宽度决定列数。 */
+.sc-library {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+}
+.sc-card {
+  --sc-tint:color-mix(in srgb,var(--sf-accent) 10%,var(--card));
+  display:grid;
+  grid-template-columns:32px minmax(0,1fr);
+  grid-template-rows:1fr auto;
+  align-items:center;
+  gap:12px 10px;
+  min-height:100px;
+  padding:16px 14px;
+  border-radius:18px;
+  color:var(--text);
+  background:var(--sc-tint);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sf-ink) 10%,transparent);
+  text-align:start;
+  overflow-wrap:anywhere;
+  hyphens:auto;
+  text-wrap:pretty;
+  transition:background .18s var(--ease),transform .18s var(--ease);
+}
+.sc-card strong { font-size:15px; font-weight:620; line-height:21px; }
+.sc-card > span { grid-column:1 / -1; font-size:13px; line-height:20px; color:var(--dim); }
+@media (max-width:767px) {
+  .sc-bar { margin:18px 2px 12px; }
+  .sc-bar .set-label { color:var(--text); font-size:17px; line-height:24px; font-weight:650; }
+  .sc-bar a { font-size:13px; gap:6px; }
+  .sc-card {
+    --sc-tint:color-mix(in srgb,var(--sf-accent) 6%,var(--card));
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto auto 1fr;
+    justify-items:start;
+    align-items:start;
+    padding:16px;
+    gap:4px;
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sf-ink) 8%,transparent);
+  }
+  .sc-card .sc-logo { width:34px; height:34px; margin-bottom:10px; }
+  .sc-card > span {
+    font-size:clamp(12px,3.5cqi,13px);
+    line-height:18px;
+    color:color-mix(in srgb,var(--dim) 92%,var(--text));
+  }
+  @container (max-width:330px) {
+    .sc-library { gap:10px; }
+    .sc-card { padding-inline:10px; }
+    .sc-card strong { font-size:14px; }
+  }
+}
+@media (min-width:768px) {
+  @container (min-width: 610px) {
+    .sc-library { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 14px; }
+    .sc-card { min-height:96px; padding:16px 18px; column-gap:12px; }
+    .sc-card strong { font-size:16px; }
+  }
+}
+@media (hover:hover) { .sc-card:hover { background:color-mix(in srgb,var(--sf-accent) 19%,var(--card)); } }
+.sc-card:active { transform:scale(.98); }
+@media (prefers-reduced-motion:reduce) { .sc-card { transition:none; } .sc-card:active { transform:none; } }
+.sc-ask svg,.sc-choice svg { flex:none; }
+.sc-logo { display:block; width:32px; height:32px; flex:none; }
+.sc-poster {
+  position:relative; display:flex; align-items:center; min-height:148px; overflow:hidden; border-radius:16px;
+  padding:16px 41% 16px 16px; overflow-wrap:anywhere;
+}
+.sc-poster .sf-art { width:41%; height:100%; right:0; }
+.sc-poster .sc-logo { margin-bottom:8px; }
+.sc-poster p { color:var(--text); font-size:14px; line-height:1.55; font-weight:400; text-wrap:balance; }
+.sc-ask summary svg:last-child { margin-left:auto; width:17px; height:17px; color:var(--dim); }
+.sc-steps,.sc-muted,.sc-dispatch>div>span,.sc-picker small { color:var(--dim); line-height:1.65; font-size:13px; overflow-wrap:anywhere; }
+.sc-steps { padding:0; display:grid; gap:12px; counter-reset:step; list-style:none; }
+.sc-steps li { display:grid; grid-template-columns:22px minmax(0,1fr); gap:10px; counter-increment:step; text-wrap:pretty; }
+.sc-steps li::before { content:counter(step); display:grid; place-items:center; height:22px; border-radius:50%; background:var(--acc-soft); color:var(--acc-text); font-weight:650; font-size:12px; }
+.sc-dispatch>div { flex-wrap:wrap; gap:10px 16px; }
+.sc-dispatch>div>span { flex:1 1 auto; }
+.sc-dispatch .btn { margin-inline-start:auto; }
+.sc-picker { gap:7px; font-size:13px; font-weight:520; }
+.sc-choice,.sc-content textarea,.sc-content input:not([type=file],[type=checkbox]),.sc-ask textarea {
+  color:var(--text); border-radius:13px; border:1px solid var(--line-2); padding:11px 13px; background:var(--field);
+  min-width:0; width:100%; min-height:44px; font-size:16px; line-height:1.45;
+}
+.sc-content .sc-url textarea { flex:1; overflow-wrap:anywhere; resize:none; font-size:14px; line-height:21px; field-sizing:content; min-height:66px; max-height:108px; }
+.sc-choice { font-size:14px; text-align:left; }
+.sc-choice span { flex:1; }
+.sc-content textarea,.sc-ask textarea { resize:vertical; font-family:inherit; }
+.sc-content .file-pick { justify-content:center; }
+.sc-dispatch .btn { flex:none; }
+.sc-dispatch { gap:10px; }
+.sc-check { min-height:36px; color:var(--dim); font-size:13px; cursor:pointer; }
+.sc-check input[type=checkbox] { width:18px; height:18px; flex:none; accent-color:var(--acc-fill); margin:0; }
+.sc-ask { margin-block:16px; border:1px solid var(--line-2); border-radius:17px; text-align:left; background:var(--chip); }
+.sc-ask summary { list-style:none; min-height:48px; padding:12px 14px; font-size:14px; font-weight:600; cursor:pointer; }
+.sc-ask summary::-webkit-details-marker { display:none; }
+.sc-ask[open] summary svg:last-child { transform:rotate(180deg); }
+.sc-ask>div { padding:0 14px 14px; gap:10px; }
+.sc-preview summary { color:var(--acc-text); font-size:13px; cursor:pointer; line-height:1.6; padding-block:6px; }
+.sc-ask .sc-preview summary { display:list-item; list-style:revert; padding:6px 0; min-height:0; }
+.sc-ask .sc-preview summary::-webkit-details-marker { display:revert; }
+.sc-preview pre { margin:0; max-height:170px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-family:inherit; font-size:13px; line-height:1.65; color:var(--dim); }
+@media(max-width:359px){.sc-check { align-items:flex-start; }.sc-check input[type=checkbox] { margin-top:1px; }}

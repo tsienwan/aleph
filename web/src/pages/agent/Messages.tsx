@@ -13,6 +13,7 @@ import { k, t } from "../../i18n";
 import { askOf, bubbles, draftIn, isDraft, length } from "./hochat";
 import { MadeFiles } from "./Made";
 import { PeerFace } from "./PersonFace";
+import { questionOf } from "./proposal";
 import { Ticker, span } from "./Ticker";
 
 export const MAX_FILE = 20 << 20;
@@ -249,10 +250,20 @@ function ConfirmedMsg({ id, text }: { id: string; text: string }) {
 export function UserMsg({ text, files, sending, waiting, draft, at, children }: { text: string; files?: Attachment[]; sending?: boolean; waiting?: boolean; draft?: Platform; at?: number; children?: ReactNode }) {
   const confirmed = confirmOf(text);
   if (confirmed) return <ConfirmedMsg id={confirmed} text={text} />;
+  const shortcut = !draft && !files?.length && questionOf(text);
   return (
     <div className={`msg msg-user ${sending ? "msg-sending" : waiting ? "msg-wait" : ""}`} data-mark={at ? `a${at}` : undefined}>
       {!!files?.length && <Files files={files} />}
-      {text && (
+      {shortcut ? (
+        <div className="msg-bubble">
+          <At text={shortcut.body} />
+          <details className="specialist-note">
+            <summary><ChevronDown size={14} aria-hidden />{t("允许主智能体建议分工")}</summary>
+            <div>{shortcut.note}</div>
+            <CopyButton text={text} />
+          </details>
+        </div>
+      ) : text && (
         <p className="msg-bubble">
           <At text={text} />
         </p>

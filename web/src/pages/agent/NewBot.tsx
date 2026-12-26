@@ -9,11 +9,13 @@ import { useMedia } from "../../components/ui";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { useHunch } from "../../keep";
-import { backForm, holdForm, jobKey, keepForm, pullForm, takeForm, tieForm } from "./botform";
+import { backForm, holdForm, jobKey, jobPath, keepForm, pullForm, takeForm, tieForm } from "./botform";
 import { Dice, DressSheet, DutyField, FacePick, Making, NameField, PersonaField } from "./BotParts";
 import { hostName, pickNow } from "./hochat";
 import { HostowerTools } from "./HostowerTools";
 import { Menu, Option } from "./Menu";
+import { availableHomes, instanceAt } from "../shortcuts/receivers";
+import { offerAssignment, verifyOrigin, type Proposal } from "./Specialist";
 import { useModels } from "./useHostower";
 
 // 新建智能体：挑样子、起名字、写设定，点一下就在 Hermes 里建好，接着直接和它聊。
@@ -23,22 +25,25 @@ import { useModels } from "./useHostower";
 const open = (b: BotJob | null) => b?.state === "pending" || b?.state === "running";
 
 // 还没建好就去看别的了，后面由会话页接着问（botform.ts 记着有哪些）。
-export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null; agents: HoAgent[] | null; onAt: (p: Peer) => void; onDone: (p: Peer) => void; onClose: () => void }) {
-  const [first] = useState(() => (at ? undefined : takeForm())); // 上次没写完的，或者没建成的
+export function NewBot({ at, agents, proposal, onAt, onDone, onClose }: { at: Peer | null; agents: HoAgent[] | null; proposal?: Proposal; onAt: (p: Peer) => void; onDone: (p: Peer) => void; onClose: () => void }) {
+  // 从推荐卡进入的表单只在当前页编辑，既不读取也不冲掉用户上次没写完的普通草稿。
+  const [first] = useState(() => (at || proposal ? undefined : takeForm()));
   const [again, setAgain] = useState(!!first);
   const [job, setJob] = useState<BotJob | null>(first?.job ?? null);
   const [face, setFace] = useState(() => first?.face ?? randomFace());
-  const [name, setName] = useState(first?.name ?? "");
-  const [duty, setDuty] = useState(first?.duty ?? "");
-  const [persona, setPersona] = useState(first?.persona ?? "");
+  const [name, setName] = useState(first?.name ?? proposal?.name ?? "");
+  const [duty, setDuty] = useState(first?.duty ?? proposal?.duty ?? "");
+  const [persona, setPersona] = useState(first?.persona ?? proposal?.persona ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dress, setDress] = useState(false); // 手机上挑形状和颜色的弹窗
   const wide = useMedia("(min-width: 900px)");
   const here = useRef(true); // 这一页还开着
-  const homes = useMemo(() => (agents ?? []).filter((a) => a.kind === "hermes" && a.container && !a.profile && a.online), [agents]);
-  const [home, setHome] = useState(first?.home ?? "");
-  const host = homes.find((a) => a.host === home) ?? homes.find((a) => a.own) ?? homes[0];
+  const homes = useMemo(() => availableHomes(agents ?? [], proposal?.directory), [agents, proposal]);
+  const [home, setHome] = useState(first?.home ?? (proposal && homes.length === 1 ? homes[0].host : ""));
+  const host = homes.find((a) => a.host === home) ?? (proposal ? undefined : homes.find((a) => a.own) ?? homes[0]);
+  const label = (p: Peer) => proposal ? hostName(p, homes) + " / " + instanceAt(proposal.directory, p.host) : hostName(p, homes);
+  const submitted = useRef("");
 
   // 模型：不选就和那个 Hermes 用一样的
   const [raw, setRaw] = useState<ModelPick>(first?.pick ?? {});
@@ -55,8 +60,9 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
     const ctl = new AbortController();
     const ask = () =>
       document.visibilityState === "visible" &&
-      get<{ bot: BotJob }>(`/hostower/bots/${encodeURIComponent(at.host)}/${encodeURIComponent(at.profile!)}`, ctl.signal).then(
+      get<{ bot: BotJob }>(jobPath(at.host, at.profile!, proposal?.directory.url), ctl.signal).then(
         ({ bot }) => {
+          if (ctl.signal.aborted) return;
           setJob(bot);
           setError("");
         },
@@ -74,7 +80,15 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
     if (job?.state !== "ready") return;
     haptic("done");
     pullForm(jobKey(job));
-    onDone({ host: job.host, kind: job.kind, profile: job.profile });
+    const peer = { host: job.host, kind: job.kind, profile: job.profile };
+    if (proposal && submitted.current === jobKey(job)) {
+      submitted.current = "";
+      const ctl = new AbortController();
+      void offerAssignment(proposal, peer, job.name, ctl.signal).then(() => {
+        if (!ctl.signal.aborted) onDone(peer);
+      });
+      return () => ctl.abort();
+    } else onDone(peer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.state]);
   // 没建成的回到表单：填过的都放回去
@@ -94,7 +108,7 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
   const form = { name, duty, persona, face, home, pick: raw, job: job ?? undefined };
   const latest = useRef(form);
   latest.current = form;
-  const writing = !busy && !open(job) && job?.state !== "ready" && !(at?.profile && !job);
+  const writing = !proposal && !busy && !open(job) && job?.state !== "ready" && !(at?.profile && !job);
   const keeping = useRef(writing);
   keeping.current = writing;
   useEffect(() => {
@@ -129,11 +143,20 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
     setBusy(true);
     setError("");
     keeping.current = false;
-    const held = holdForm({ ...form, home: host.host });
+    const target = proposal ? { version: 1 as const, url: proposal.directory.url, instance: instanceAt(proposal.directory, host.host)! } : undefined;
+    const held = holdForm({ ...form, home: host.host, target });
     try {
+      if (proposal) {
+        await verifyOrigin(proposal, host.host);
+        if (!here.current) return void pullForm(held);
+      }
       const retry = job && !open(job) && job.host === host.host ? job.profile : "";
-      const { bot } = await send<{ bot: BotJob }>("POST", "/hostower/bots", { host: host.host, name: name.trim(), duty: duty.trim(), persona: persona.trim(), face, retry, provider: pick.provider, model: pick.model, effort: pick.effort });
+      const { bot } = await send<{ bot: BotJob }>("POST", "/hostower/bots", {
+        host: host.host, url: target?.url, instance: target?.instance, name: name.trim(), duty: duty.trim(), persona: persona.trim(),
+        face, retry, provider: pick.provider, model: pick.model, effort: pick.effort,
+      });
       tieForm(held, bot);
+      if (proposal && bot.kind === "hermes" && bot.profile && bot.host === host.host) submitted.current = jobKey(bot);
       if (!here.current) {
         // 等的时候去看别的了：不拽回来，说一声到哪一步了
         if (bot.state === "pending") toast.ok(t("{name} 在等你批准，到 Hostower 里批准以后就会接着建。", { name: bot.name }));
@@ -224,7 +247,7 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
         {agents && !homes.length && (
           <p className="nb-note">
             <TriangleAlert size={16} aria-hidden />
-            <span>{t("现在没有在线的容器版 Hermes，没有地方放新的智能体。")}</span>
+            <span>{proposal ? t("没有可明确识别的在线 Hermes 容器。请检查主机和实例。") : t("现在没有在线的容器版 Hermes，没有地方放新的智能体。")}</span>
           </p>
         )}
         {bad}
@@ -245,14 +268,14 @@ export function NewBot({ at, agents, onAt, onDone, onClose }: { at: Peer | null;
         <PersonaField value={persona} rows={wide ? 8 : 5} onChange={setPersona} />
         <div className="field">
           <div className="nb-set">
-            {homes.length > 1 && host && (
-              <Menu label={t("放在哪个 Hermes 里")} row={t("放在哪里")} icon={<Server size={18} aria-hidden />} value={hostName(host, homes)}>
+            {(homes.length > 1 || (proposal && homes.length > 0)) && (
+              <Menu disabled={busy} label={t("放在哪个 Hermes 里")} row={t("放在哪里")} icon={<Server size={18} aria-hidden />} value={host ? label(host) : t("选择 Hermes")}>
                 {(close) =>
                   homes.map((a) => (
                     <Option
                       key={a.host}
-                      on={a.host === host.host}
-                      title={hostName(a, homes)}
+                      on={a.host === host?.host}
+                      title={label(a)}
                       onPick={() => {
                         setHome(a.host);
                         close();

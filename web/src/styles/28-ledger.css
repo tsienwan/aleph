@@ -1,0 +1,259 @@
+/* 记账：金额、日期和两个账户选择器共享列线。长译文保持顶端对齐，输入框齐底。 */
+.ledger-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 12px;
+  align-items: end;
+}
+
+.ledger-wide { grid-column: 1 / -1; }
+.ledger-type {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--chip);
+}
+.ledger-type button {
+  text-align: center;
+  border: 0;
+  border-radius: 11px;
+  min-height: 38px;
+  color: var(--dim);
+  background: none;
+  font-size: 14px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.ledger-type button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: 0 1px 4px var(--line-2), inset 0 0 0 1px var(--edge);
+}
+.ledger-grid .field { min-width: 0; gap: 8px; }
+.ledger-grid .field input { min-width: 0; padding-inline: 12px; }
+@supports (grid-template-rows: subgrid) {
+  .ledger-grid > .field:not(.ledger-wide) {
+    align-self: stretch;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+  .ledger-grid .field > span { align-self: end; }
+  .ledger-grid .field input { height: auto; min-height: 44px; }
+}
+.ledger-grid input[type="date"] { min-inline-size: 0; appearance: none; }
+.ledger-grid input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+.ledger-grid input[inputmode="decimal"] { font-weight: 650; font-variant-numeric: tabular-nums; }
+.ledger-grid .field textarea,
+.ledger-choice {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--chip);
+  font: inherit;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.ledger-choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  text-align: start;
+  min-height: 44px;
+}
+
+.ledger-choice span { overflow-wrap: anywhere; }
+.ledger-choice svg { flex: none; color: var(--dim); }
+.ledger-period { display: grid; gap: 8px; }
+.ledger-period .ledger-choice { font-size: 14px; }
+.sheet-body > .sc-picker:has(+ .ledger-period) .sc-choice { background: var(--chip); }
+.ledger-summary + .sc-ask { margin-block: 0; }
+.ledger-grid + .sheet-warn span { text-wrap: balance; }
+.ledger-grid textarea { display: block; resize: vertical; max-height: 24dvh; }
+.ledger-grid textarea[rows="1"] { field-sizing: content; min-height: 44px; max-height: 88px; resize: none; }
+@supports not (field-sizing: content) {
+  .ledger-grid textarea[rows="1"]:not(:placeholder-shown) { min-height: 66px; }
+}
+.ledger-grid textarea::placeholder { color: var(--dim); }
+.ledger-grid textarea:focus, .ledger-choice:focus-visible {
+  outline: 0;
+  border-color: var(--acc-fill);
+  box-shadow: 0 0 0 3px var(--acc-soft);
+}
+
+.ledger-info, .ledger-note, .ledger-item small, .ledger-summary > span {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+  margin: 0;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.ledger-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.ledger-info h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text);
+}
+
+.ledger-info .btn { min-height: 40px; }
+.ledger-range { display: grid; gap: 4px; }
+.ledger-range .ledger-info button {
+  padding: 0 8px;
+  min-height: 40px;
+  background: none;
+  border: 0;
+  color: var(--acc-text);
+  font-weight: 600;
+}
+
+.ledger-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+  gap: 12px;
+  padding: 16px;
+  background: var(--chip);
+  border-radius: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-summary strong {
+  font-size: 24px;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ledger-summary > .ledger-info + strong { margin-top: -8px; }
+.ledger-totals, .ledger-breakdown {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ledger-saved > div { overflow-wrap: anywhere; text-wrap: pretty; }
+.ledger-saved > div + span { margin-top: -6px; }
+.ledger-totals { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.ledger-totals > div { display: grid; flex: 1 1 0; min-width: max-content; align-content: start; gap: 4px; }
+.ledger-totals b { white-space: nowrap; }
+.ledger-summary > strong { font-size: clamp(18px, 7cqi, 24px); text-wrap: nowrap; }
+.ledger-totals span, .ledger-categories h4 { font-size: 13px; line-height: 20px; color: var(--dim); }
+.ledger-totals b { font-size: 16px; line-height: 22px; font-weight: 600; }
+.ledger-breakdown { grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); padding-top: 12px; }
+.ledger-breakdown:empty { display: none; }
+.ledger-categories h4 { margin: 0; grid-column: 1 / -1; font-weight: 550; }
+@container (min-width: 510px) {
+  .ledger-breakdown:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+}
+.ledger-categories {
+  display: grid;
+  align-content: start;
+  grid-template-columns: fit-content(32%) minmax(12px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.ledger-category { display: contents; }
+.ledger-category span { overflow-wrap: anywhere; }
+.ledger-category > :last-child { text-align: end; }
+.ledger-category div, .ledger-category i { height: 6px; border-radius: 4px; background: var(--chip); }
+.ledger-category i { display: block; min-width: 2px; background: var(--dim); }
+@container (max-width: 300px) {
+  .ledger-categories { display: flex; flex-direction: column; align-items: stretch; }
+  .ledger-category { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .ledger-category div { grid-area: 2 / 1 / 3 / -1; }
+  .ledger-category span:last-child { font-size: 13px; }
+}
+.ledger-reports { border-block: 1px solid var(--line); }
+.ledger-reports summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-block: 12px;
+  line-height: 20px;
+  font-size: 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.ledger-reports summary::-webkit-details-marker { display: none; }
+.ledger-reports summary svg:last-child { flex: none; color: var(--dim); }
+.ledger-reports > summary svg:last-child, .ledger-reports summary b { margin-inline-start: auto; }
+.ledger-reports summary b { text-align: end; overflow-wrap: anywhere; }
+.ledger-reports summary b span { white-space: nowrap; }
+.ledger-reports[open] > summary svg:last-child,
+.ledger-reports details[open] > summary svg:last-child { transform: rotate(180deg); }
+.ledger-reports > summary { font-size: 15px; font-weight: 600; }
+.ledger-reports details { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ledger-reports .ledger-summary { margin-bottom: 12px; }
+
+.ledger-details { display: grid; }
+.ledger-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: start;
+  padding: 12px 0;
+  gap: 4px 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.ledger-item + .ledger-item { border-top: 1px solid var(--line); }
+.ledger-line, .ledger-item small { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+.ledger-item strong { overflow-wrap: anywhere; text-wrap: pretty; }
+.ledger-item b { font-variant-numeric: tabular-nums; }
+.ledger-item b[data-type="income"] { color: var(--ok); }
+.ledger-item small { justify-content: start; gap: 2px 12px; }
+.ledger-item small span { text-wrap: balance; }
+.ledger-item button {
+  grid-area: 1 / 2 / 3;
+  place-items: center;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 0;
+  color: var(--dim);
+  background: none;
+}
+
+.ledger-item button:is(:hover, :focus-visible) { color: var(--red); background: var(--chip); }
+.pop-sheet .ledger-actions .btn { min-height: 44px; height: auto; padding-block: 8px; white-space: normal; }
+
+@media (max-width: 480px) {
+  .ledger-reports details > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .ledger-reports details > summary b { grid-area: 2 / 1; margin: 0; text-align: start; }
+  .ledger-reports details > summary svg { grid-area: 1 / 2 / 3; }
+}
+
+@media (max-width: 359px) {
+  .ledger-grid { gap: 12px 8px; }
+  .ledger-grid .field input, .ledger-choice { padding-inline: 8px; }
+  .ledger-grid .field input[type="date"] { font-size: 14px; }
+  .ledger-categories { gap: 8px; font-size: 13px; }
+  .ledger-summary { padding: 12px; }
+  .ledger-summary strong { font-size: 20px; }
+  .pop-sheet .ledger-actions .btn { padding-inline: 8px; flex: 1 1 0; min-width: 0; text-wrap: balance; overflow-wrap: anywhere; }
+  .ledger-actions .btn svg { display: none; }
+}

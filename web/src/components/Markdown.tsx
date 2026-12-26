@@ -57,6 +57,8 @@ export function CopyButton({ text, label, className = "", bare = false }: { text
 
 // DraftSlot 让外面接管 draft 代码块的画法（Agent 页把它画成草稿卡片）；没有接管时照普通代码块画。
 export const DraftSlot = createContext<((text: string) => ReactNode) | null>(null);
+// 仅在对应的快捷指令回复里提供；不匹配时保留原来的代码块。
+export const SpecialistSlot = createContext<((text: string) => ReactNode) | null>(null);
 
 // PageButton 直接看一段网页代码是什么效果：代码交给后端换一个地址，放在隔离的框里运行（PageView）。
 function PageButton({ text }: { text: string }) {
@@ -193,6 +195,7 @@ function lines(text: string, key: string): ReactNode[] {
 // Blocks 画一段文字里的各块；列表的每一条里面还可以有好几块，所以会套着用。
 function Blocks({ list }: { list: Block[] }) {
   const draft = useContext(DraftSlot);
+  const specialist = useContext(SpecialistSlot);
   return (
     <>
       {list.map((b, i) => {
@@ -205,7 +208,7 @@ function Blocks({ list }: { list: Block[] }) {
             return <Tag key={k}>{inline(b.text, k)}</Tag>;
           }
           case "code": {
-            const card = b.lang === "draft" && draft ? draft(b.text) : null;
+            const card = b.lang === "draft" ? draft?.(b.text) : b.lang === "aleph-specialist" ? specialist?.(b.text) : null;
             return card ? <div key={k}>{card}</div> : <CodeBlock key={k} lang={b.lang} text={b.text} />;
           }
           case "table":

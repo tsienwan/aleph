@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useBoot, useGet } from "../api";
@@ -86,6 +86,8 @@ function useSummaries(lb: Lumibox | undefined, on: Boot["services"], rev: number
         .join(" · "),
     },
     sunny: sunny ? { sub: !pref("show") ? t("没显示") : sunny.connected ? sunny.model : t("还不会聊天") } : { wait: true },
+    shortcuts: {},
+    ledger: {},
     memory: {},
     lumibox: {
       status: state(lb ? lb.connected : on?.lumibox),
@@ -110,6 +112,9 @@ function useSummaries(lb: Lumibox | undefined, on: Boot["services"], rev: number
     update: up ? { sub: up.newer ? t("有新版本 {v}", { v: up.latest ?? "" }) : up.current } : { wait: true },
   };
 }
+
+const ShortcutsPane = lazy(() => import("./shortcuts/Library"));
+const LedgerPane = lazy(() => import("./shortcuts/LedgerPane"));
 
 function grouped(hosts: boolean): { group: string | null; items: SectionDef[] }[] {
   const out: { group: string | null; items: SectionDef[] }[] = [];
@@ -183,6 +188,12 @@ export default function Settings() {
 
   let pane: ReactNode;
   switch (id) {
+    case "shortcuts":
+      pane = <Suspense fallback={null}><ShortcutsPane /></Suspense>;
+      break;
+    case "ledger":
+      pane = <Suspense fallback={null}><LedgerPane /></Suspense>;
+      break;
     case "general":
       pane = <GeneralPane />;
       break;

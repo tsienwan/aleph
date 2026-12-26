@@ -1,4 +1,5 @@
-import { Activity, Archive, Bell, BookHeart, CircleArrowUp, Globe, PackageSearch, ShieldCheck, SlidersHorizontal, Smile } from "lucide-react";
+import { shortcutDevice } from "../../shortcuts";
+import { Layers, Wallet, Activity, Archive, Bell, BookHeart, CircleArrowUp, Globe, PackageSearch, ShieldCheck, SlidersHorizontal, Smile } from "lucide-react";
 import { CodexLogo, HermesLogo, HostowerLogo, LumiboxLogo, OpenClawLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { t } from "../../i18n";
@@ -6,6 +7,8 @@ import { t } from "../../i18n";
 // 设置页有哪几项：设置页的目录和“快速打开”都用这一份。
 
 export type SectionId =
+  | "shortcuts"
+  | "ledger"
   | "general"
   | "sunny"
   | "memory"
@@ -34,10 +37,12 @@ export interface SectionDef {
 const agents = (hosts: boolean) => (hosts ? t("Agent 和主机") : "Agent");
 
 // shownSections 是现在要列出来的几项：主机收起来时没有 Hostower。
-export const shownSections = (hosts: boolean) => sections.filter((s) => hosts || s.id !== "hostower");
+export const shownSections = (hosts: boolean) => sections.filter((s) => (hosts || s.id !== "hostower") && (s.id !== "shortcuts" || shortcutDevice() !== null));
 
 const sections: SectionDef[] = [
   { id: "general", icon: SlidersHorizontal, group: () => null, label: () => t("通用"), has: (hosts) => [t("外观"), t("主题色"), t("语言"), t("震动反馈"), ...(hosts ? [t("主机"), "Hostower"] : [])] },
+  { id: "shortcuts", icon: Layers, group: () => null, label: () => t("快捷指令库") },
+  { id: "ledger", icon: Wallet, group: () => null, label: () => t("我的账本"), has: () => [t("随手记账"), t("记账设置")] },
   {
     id: "sunny",
     icon: Smile,

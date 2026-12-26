@@ -355,10 +355,6 @@
   gap: 10px;
 }
 
-.set-danger .row-text strong {
-  color: var(--red);
-}
-
 .set-chev {
   flex: none;
   color: var(--dim);

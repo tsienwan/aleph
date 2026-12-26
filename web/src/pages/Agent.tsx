@@ -18,7 +18,7 @@ import { haptic } from "../haptics";
 import { netBack } from "../net";
 import { t } from "../i18n";
 import { useKept, useLastKnown, usePatient } from "../keep";
-import { backForm, jobKey, openForms, pullForm } from "./agent/botform";
+import { backForm, jobKey, jobPath, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
 import { Composer, Welcome, putBack } from "./agent/Composer";
 import { EditBot, useEditsAway } from "./agent/EditBot";
@@ -40,6 +40,7 @@ import { PeopleList } from "./agent/PeopleList";
 import type { Hit } from "./agent/PeopleList";
 import { PeerFace, faceOf } from "./agent/PersonFace";
 import { Queue } from "./agent/Queue";
+import { SpecialistReply, SpecialistSource, type Proposal } from "./agent/Specialist";
 import type { Waiting } from "./agent/Queue";
 import { TalkHead, merged } from "./agent/TalkHead";
 import { lostNote, rereadModels, useHoChat, useHoList } from "./agent/useHostower";
@@ -344,6 +345,7 @@ export default function Agent() {
 
   // ---------- 新建智能体 ----------
   const [arrive, setArrive] = useState<Peer | null>(null); // 刚建好的，等它出现在名单里就去和它聊
+  const [review, setReview] = useState<{ item: Proposal; topic: string } | null>(null);
   const landed = arrive && people.find((p) => p.peers.length === 1 && samePeer(p.peers[0], arrive));
   const { loadAgents } = hl;
   useEffect(() => {
@@ -380,9 +382,9 @@ export default function Agent() {
       round++;
       for (const k of openForms()) {
         if (k === make || asking.has(k) || round % Math.min(2 ** (misses.get(k) ?? 0), 16)) continue; // 一直连不上就隔得越来越久
-        const [host, profile] = [k.slice(0, k.indexOf("/")), k.slice(k.indexOf("/") + 1)];
+        const [host, profile] = [k.slice(0, k.lastIndexOf("/")), k.slice(k.lastIndexOf("/") + 1)];
         asking.add(k);
-        get<{ bot: BotJob }>(`/hostower/bots/${encodeURIComponent(host)}/${encodeURIComponent(profile)}`)
+        get<{ bot: BotJob }>(jobPath(host, profile))
           .then(
             ({ bot }) => {
               misses.delete(k);
@@ -422,10 +424,14 @@ export default function Agent() {
 
   // 正看着一个建到哪里时再点“新建”，是另外建一个：换一张表单。跟着网址一起换，免得新表单先拿着旧的编号去问
   const [shown, setShown] = useState({ make, nth: 0 });
+  if (shown.make && !make && review) setReview(null);
   if (shown.make !== make) setShown({ make, nth: shown.nth + (make === "bot" && shown.make ? 1 : 0) });
-  const newBot = () => go({ make: "bot" });
+  const newBot = (item?: Proposal) => {
+    setReview(item && current ? { item, topic: current } : null);
+    go({ make: "bot" });
+  };
   const making = useMemo<Peer | null>(() => {
-    const i = make?.indexOf("/") ?? -1;
+    const i = make?.lastIndexOf("/") ?? -1;
     return i > 0 ? { host: make!.slice(0, i), kind: "hermes", profile: make!.slice(i + 1) } : null;
   }, [make]);
 
@@ -614,6 +620,17 @@ export default function Agent() {
     return { kind: agent, bot, mate: (id: string) => mates.find((x) => x.profile === id)?.name || id };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent, bot?.profile, bot?.face, hl.agents]);
+  // 未指定主智能体时走直连 Hermes，指定过的按会话原始身份核对。合并显示的同名联系人不算。
+  const source = useMemo(() => {
+    if (!hl.on || !hl.maker?.here || !hl.met || hl.trouble || !hl.agents?.length || group) return;
+    const leads = hl.agents.filter((a) => a.lead);
+    if (hs.chat) {
+      const { peers, turns } = hs.chat;
+      if (leads.length === 1 && peers.length === 1 && samePeer(peers[0], leads[0]) &&
+        turns.some((x) => x.replies.some((r) => r.text?.includes("aleph-specialist")))) return peers[0];
+    } else if (fixed && !chat.bot && agent === "hermes" && !hl.leadSet && !leads.length &&
+      chat.messages.some((m) => m.role === "assistant" && m.text.includes("aleph-specialist"))) return "direct";
+  }, [hl.on, hl.maker, hl.met, hl.trouble, hl.agents, hl.leadSet, group, hs.chat, fixed, chat, agent]);
   // 说过的那些：正在回答时一秒要画很多次，前面的不跟着重画
   const said = useMemo(
     () =>
@@ -621,10 +638,12 @@ export default function Agent() {
         const old = messages[i - 1];
         const ask = i === messages.length - 1 && !running && m.role === "assistant" ? messages.slice(0, i).findLast((x) => x.role === "user") : undefined;
         const recheck = ask && confirmOf(ask.text);
+        const bubble = <Bubble m={m} onRetry={ask && !recheck ? () => again.current.mine(ask) : undefined} recheck={recheck} />;
         return (
           <div key={i} className="said">
             {m.role === "user" && m.at > 0 && (!old || m.at - old.at > 3600) && <time className="stamp">{stampOf(m.at)}</time>}
-            <Bubble m={m} onRetry={ask && !recheck ? () => again.current.mine(ask) : undefined} recheck={recheck} />
+            {m.role === "assistant" && m.state === "completed" && !m.error && old?.role === "user" && !old.draft && m.text.includes("aleph-specialist")
+              ? <SpecialistReply question={old.text} text={m.text}>{bubble}</SpecialistReply> : bubble}
           </div>
         );
       }),
@@ -684,21 +703,23 @@ export default function Agent() {
         {(opening || (nobody && !ready)) && !problem && <Loading />}
         {fresh && person && !mute && <Welcome p={person} lone={hl.leadSet === false} onPick={(text) => setSeed({ text, n: Date.now() })} />}
         {nobody && ready && noOne}
-        <MadeSlot.Provider value={madeSlot}>
-          <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar}>
-            {viaHo && queue}
-          </HostowerThread>
-          <Speaker.Provider value={speaker}>
-            <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
-            {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
-            {(run || running) && (
-              <DraftSlot.Provider value={slotLive}>
-                <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
-              </DraftSlot.Provider>
-            )}
-            {!viaHo && queue}
-          </Speaker.Provider>
-        </MadeSlot.Provider>
+        <SpecialistSource source={source} topic={current} open={newBot}>
+          <MadeSlot.Provider value={madeSlot}>
+            <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar}>
+              {viaHo && queue}
+            </HostowerThread>
+            <Speaker.Provider value={speaker}>
+              <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
+              {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
+              {(run || running) && (
+                <DraftSlot.Provider value={slotLive}>
+                  <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
+                </DraftSlot.Provider>
+              )}
+              {!viaHo && queue}
+            </Speaker.Provider>
+          </MadeSlot.Provider>
+        </SpecialistSource>
         {live && <ApprovalCard key={live.approval?.id} run={live} onError={setError} grow={grow} />}
         {live && !live.approval && <QuestionCard key={live.question?.id} run={live} onError={setError} />}
         {problem && (
@@ -779,7 +800,9 @@ export default function Agent() {
       </aside>
       <section className="agent-main" aria-label={t("对话")}>
         {make ? (
-          <NewBot key={shown.nth} at={making} agents={hl.agents} onAt={(p) => setParams({ make: `${p.host}/${p.profile}` }, { replace: true })} onDone={setArrive} onClose={() => go({})} />
+          <NewBot key={review ? "specialist" : shown.nth} at={making} agents={hl.agents} proposal={review?.item}
+            onAt={(p) => setParams({ make: `${p.host}/${p.profile}` }, { replace: true })} onDone={setArrive}
+            onClose={() => go(review ? { c: review.topic } : {})} />
         ) : (
           talk || (
             <div className="agent-pick">{ready && !people.length ? noOne : <Loading />}</div>

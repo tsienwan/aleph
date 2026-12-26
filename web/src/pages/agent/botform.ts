@@ -10,6 +10,7 @@ export interface BotForm {
   face: string;
   home: string;
   pick: ModelPick;
+  target?: { version: 1; url: string; instance: string }; // 推荐入口提交时明确选中的面板和容器
   job?: BotJob; // 上次没建成的那一个，改好以后接着做完
 }
 interface Box {
@@ -40,6 +41,10 @@ function change<T>(f: (b: Box) => T): T {
 }
 
 export const jobKey = (p: { host: string; profile?: string }) => `${p.host}/${p.profile}`;
+export function jobPath(host: string, profile: string, panel?: string) {
+  const url = panel || change((b) => b.sent[jobKey({ host, profile })]?.target?.url);
+  return `/hostower/bots/${encodeURIComponent(host)}/${encodeURIComponent(profile)}` + (url ? "?url=" + encodeURIComponent(url) : "");
+}
 
 // takeForm 是打开空表单时该放什么：上次没写完的，或者没建成的。
 export const takeForm = () => change((b) => (b.now ??= b.back.shift()));
@@ -51,7 +56,7 @@ export function holdForm(f: BotForm): string {
   flying.add(k);
   change((b) => {
     b.sent[k] = f;
-    b.now = undefined;
+    if (!f.target) b.now = undefined;
   });
   return k;
 }

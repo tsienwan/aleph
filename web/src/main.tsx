@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { checkMacVersion } from "./shortcuts";
 import { initLang } from "./i18n";
 import { initTheme } from "./theme";
 import { initTips } from "./tips";
@@ -17,7 +18,7 @@ initTips();
 registerWorker();
 
 // 等语言的词典取好再画，免得用英文的人先看到一闪中文。
-initLang().then(() =>
+Promise.all([initLang(), checkMacVersion()]).then(() =>
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <BrowserRouter>
