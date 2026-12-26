@@ -6,11 +6,11 @@
 
 ![Startseite: Weiterschauen, mit Sunny in der Ecke](docs/images/en/home.png)
 
-Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Dateien kommen aus [Lumibox](https://github.com/tsienwan/lumibox), der Host-Status aus [Hostower](https://github.com/tsienwan/hostower), Chats aus Hermes, OpenClaw oder Codex oder über Hostower mit den Agenten auf deinen Hosts. Verbinde nur, was du hast. Sunny, eine kleine 3D-Begleiterin, leistet dir beim Schauen und Lesen Gesellschaft.
+Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Dateien kommen aus [Lumibox](https://github.com/tsienwan/lumibox), der Host-Status aus [Hostower](https://github.com/tsienwan/hostower), Chats aus Hermes, OpenClaw oder Codex oder über Hostower mit den Agenten auf deinen Hosts. Verbinde nur, was du hast. Wähle eine von vier 3D-Begleiterinnen, die dir beim Schauen und Lesen Gesellschaft leisten.
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.20.2** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.21.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -31,7 +31,7 @@ Du kannst direkt in Aleph über Prowlarr suchen und Dateien in Lumibox speichern
 | Apple-Kurzbefehle | Auf iPhone, iPad und unterstützten Macs stehen 12 Aufgaben zur Wahl. Du kannst etwa eine Nachricht diktieren, deinen Tag planen oder Rechnungen in Lumibox ablegen. |
 | Haushaltsbuch | Auf jedem Gerät kannst du Einnahmen und Ausgaben in CNY erfassen. Wähle für jeden Ein- oder Ausgang die Zahlungsart und das Konto getrennt. Prüfe Saldo, Einnahmequellen und Ausgaben nach Kategorie für einen Zeitraum, eine Woche oder einen Monat. |
 | Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server, mit Warnung bei Ausfall oder wenig Platz. Soll auf einem Host etwas passieren, sag es einem Agenten; Freigaben erfolgen immer in Hostower. Ausgeblendet, bis du es unter **Einstellungen → Allgemein** einschaltest. |
-| Sunny | Spricht über die aktuelle Szene oder Seite, merkt sich, was du ihr erzählst, und kennt das Wetter. Du wählst ein beliebiges OpenAI-kompatibles Modell, die täglichen Kosten sind begrenzt, und sie hat keine Werkzeuge, kann also nichts anrühren. |
+| 3D-Begleiterinnen | Sie sprechen mit dir über die aktuelle Szene oder Seite, merken sich, was du ihnen erzählst, und kennen das Wetter. Du wählst ein OpenAI-kompatibles Chatmodell. Die Kosten pro Tag sind begrenzt. Die Figuren haben keine Werkzeuge und können deine Dateien nicht bearbeiten. |
 | Verlauf | Wie lange du jeden Tag schaust und liest und was du beendet hast, nur in deinem eigenen Aleph gespeichert. Wenn du dich nicht entscheiden kannst, wählt er etwas aus. |
 | Hinweise | Glocke und Push-Mitteilungen für alles, was dich braucht, neue Folgen, fertige Downloads und neue Anmeldungen. |
 | Sicherung und Konto | Exportiere eine verschlüsselte Sicherung oder schicke täglich eine nach Lumibox. Wiederherstellungscodes helfen, wenn der Authenticator weg ist. |
@@ -59,13 +59,23 @@ Klicke mit der rechten Maustaste auf eine Datei oder einen Ordner oder halte den
 
 ![Kontextmenü einer Datei in der Rasteransicht](docs/images/en/files.png)
 
+**Figur auswählen**
+
+Tippe unter **Einstellungen → Figur** auf ein Porträt. Sunny (Claude), Lana (DeepSeek), Frost (ChatGPT) und Stella (Gemini) haben jeweils ein eigenes Aussehen und eigene Bewegungen. Die Namen in Klammern zeigen, woher die Inspiration für das Design stammt. Nur der aktuelle Browser speichert deine Auswahl. Bei einem Wechsel bleiben Chatmodell, Gespräche und Erinnerungen erhalten.
+
+[Figur auf dem Smartphone auswählen](docs/images/en/character-phone.png)
+
 **Kurzbefehle und Haushaltsbuch**
 
-Öffne auf einem unterstützten Apple-Gerät **Einstellungen → Kurzbefehlsammlung**. Speichere unter **Einrichten** einen vertrauenswürdigen iCloud-Freigabelink, wähle **Kurzbefehl laden** und bestätige das Hinzufügen in der App „Kurzbefehle“. Aleph enthält Anleitungen zum manuellen Erstellen, aber keine installierbaren Vorlagen. Prüfe vor dem Senden den Avatar und den Instanznamen des Empfängers.
+Öffne auf einem unterstützten Apple-Gerät **Einstellungen → Kurzbefehlsammlung**. Aleph enthält Anleitungen zum manuellen Erstellen, aber keine installierbaren Vorlagen. Falls du einen vertrauenswürdigen iCloud-Freigabelink hast, speichere ihn unter **Einrichten**, wähle **Kurzbefehl laden** und bestätige das Hinzufügen in der App „Kurzbefehle“. Prüfe vor dem Senden den Avatar und den Instanznamen des Empfängers.
 
 [Einrichtung am Computer](docs/images/en/shortcut-setup.png) · [Empfänger am Smartphone](docs/images/en/shortcut-recipient-phone.png) · [Sammlung am Smartphone](docs/images/en/shortcuts-phone.png)
 
 Du kannst für jede Aufgabe, die Nachrichten sendet, einen Empfänger auswählen. Wenn du in Hostower Agenten anlegen darfst, kann dein Hauptagent einen Spezialisten vorschlagen. Prüfe den Vorschlag, passe die Einstellungen an und beantrage die Freigabe. Sobald der neue Agent online ist, entscheidest du, ob er die Aufgabe übernehmen soll.
+
+**Zweimal auf die Rückseite tippen und eine Buchung erfassen.** Öffne deine Aleph-Seite über HTTPS und wähle in der Sammlung **Schnellbuchung → Einrichten → Automatisch buchen**. Folge der Anleitung, um den Kurzbefehl in Apples App „Kurzbefehle“ von Hand zu erstellen und dein Gerät zu koppeln. Weise ihn auf dem iPhone unter „Auf Rückseite tippen → Doppeltippen“ zu. Auf dem Mac kannst du ein Tastenkürzel festlegen. Teile keine Kurzbefehle, die deinen Kopplungsschlüssel enthalten.
+
+Führe den Kurzbefehl nur in der Detailansicht einer einzelnen Transaktion aus. Das Gerät macht einen Screenshot, erkennt den Text lokal und sendet den gesamten Bildschirmtext an deine Aleph-Instanz. Das Bild bleibt auf dem Gerät und muss nicht in „Fotos“ gespeichert werden. Eindeutige Einnahmen und Ausgaben in chinesischen Yuan werden direkt gebucht, ohne eine Webseite zu öffnen oder einen Agenten aufzurufen. Bei Unklarheiten oder möglichen Doppelbuchungen bittet dich „Kurzbefehle“ um Bestätigung. Wenn du jede Buchung prüfen möchtest, wähle **Im Web prüfen**.
 
 Gib unter **Einstellungen → Mein Haushaltsbuch** einen Betrag ein oder füge den Text aus einem Screenshot ein. Prüfe vor dem Speichern den Betrag und ob es sich um eine Einnahme oder Ausgabe handelt. Die Buchungen im gewählten Zeitraum lassen sich als unverschlüsselte JSON-Datei exportieren. Ein Agent erhält die Zusammenfassung nur, wenn du sie selbst sendest.
 
@@ -77,7 +87,11 @@ Gib unter **Einstellungen → Mein Haushaltsbuch** einen Betrag ein oder füge d
 
 Unter **Einstellungen → Fähigkeiten → Ressourcen finden und speichern** wählst du die Hermes-Instanz und den Assistenten aus. Dort kannst du die Fähigkeit installieren, aktualisieren oder entfernen. Jede Instanz benötigt eine direkte Verbindung mit einem kompatiblen `aleph-link`-Plugin, das die verfügbare Version bestimmt. Du kannst die Zugriffsrechte schon vor dem Update bearbeiten. Installation und Entfernung ändern sie nicht.
 
-Bei mehreren Treffern bittet Aleph den Assistenten, Nummer, Name, Seeder, Größe und Quelle in einer Tabelle zu vergleichen. Das gilt auch für Ergebnisse anderer Assistenten. Auf schmalen Bildschirmen kannst du in der Tabelle seitlich wischen. Die Nummer bleibt links sichtbar. Ältere Listen im passenden Format erscheinen ebenfalls als Tabelle. Alle Treffer sind sofort sichtbar. Wenn die Antwort Treffer-IDs enthält, bleiben sie beim Kopieren erhalten.
+Bei mehreren Treffern bittet Aleph den Assistenten, Nummer, Name, Seeder, Größe und Quelle in einer Tabelle zu vergleichen. Das gilt auch für Ergebnisse anderer Assistenten. Auf dem Smartphone steht die Quelle unter dem Namen. Ältere Listen im passenden Format erscheinen ebenfalls als Tabelle. Alle Treffer sind sofort sichtbar. Wenn die Antwort Treffer-IDs enthält, bleiben sie beim Kopieren erhalten.
+
+**Aus der Tabelle herunterladen.** Sobald die Antwort vollständig ist, wähle das Downloadsymbol ganz rechts in der gewünschten Zeile. Aleph sucht erneut nach dem Namen und gleicht Quelle und Größe ab. Gibt es keinen eindeutigen Treffer, kannst du den Suchbegriff ändern oder ein anderes Ergebnis wählen. Prüfe Dateinamen und Zielordner. Erst wenn du bestätigst, übermittelt Aleph den Auftrag mit deinen eigenen Berechtigungen an Lumibox. Die Rechte des Assistenten bleiben unverändert. Aleph verwendet weder Links noch Treffer-IDs aus der Antwort.
+
+[Vergleichstabelle auf dem Computer](docs/images/en/resource-table.png)
 
 [Sammlung am Computer](docs/images/en/skills.png) · [Sammlung am Smartphone](docs/images/en/skills-phone.png) · [Verwaltung pro Assistent](docs/images/en/skill-details.png) · [Details am Smartphone](docs/images/en/skill-details-phone.png)
 
@@ -146,7 +160,7 @@ aleph.example.com {
 }
 ```
 
-Passkeys, die Installation auf dem Startbildschirm, Offline-Kopien und Push-Mitteilungen brauchen HTTPS.
+Passkeys, die Installation auf dem Startbildschirm, Offline-Kopien, Push-Mitteilungen und automatische Buchungen über Kurzbefehle erfordern HTTPS.
 
 ## Startoptionen
 
@@ -160,7 +174,7 @@ Passkeys, die Installation auf dem Startbildschirm, Offline-Kopien und Push-Mitt
 | `ALEPH_KEY` | Umgebungsvariable: die Passphrase, mit der Tokens verschlüsselt werden. Im echten Betrieb setzen, sonst liegt der Schlüssel im Datenverzeichnis. |
 | `ALEPH_MANAGED_BY` | Umgebungsvariable: das Werkzeug, das Aleph installiert hat und aktualisiert, zum Beispiel `hostower`. Aleph sucht dann nur nach neuen Versionen. |
 
-Sichere das ganze Datenvolume. Darin liegen Einstellungen, Fortschritt, Chats und Sunnys Erinnerungen.
+Sichere das ganze Datenvolume. Darin liegen Einstellungen, Fortschritt, Chats und die Erinnerungen der Figur.
 
 ## Updates
 
@@ -171,9 +185,10 @@ Aleph sucht alle 6 Stunden auf GitHub nach einer neuen Version. Installiere sie 
 ## Sicherheit
 
 - Anmeldung mit Passwort und Authenticator-Code oder mit Passkey. Heikle Einstellungen verlangen einen frischen Code.
-- Tokens bleiben auf dem Server, mit AES-256-GCM verschlüsselt, und gehen nie an den Browser. Wer die Adresse eines Dienstes ändert, muss das Token neu eingeben.
+- Die Tokens externer Dienste bleiben auf dem Server, mit AES-256-GCM verschlüsselt, und gehen nie an den Browser. Wer die Adresse eines Dienstes ändert, muss das Token neu eingeben.
+- Mit dem Kopplungsschlüssel lassen sich nur neue Buchungen hinzufügen. Er läuft nach 180 Tagen ab. Bei Verlust des Geräts kannst du ihn unter **Geräte für Buchungen** widerrufen.
 - Inhalte aus Dateien, von Agents und anderen Diensten erscheinen als reiner Text oder in einer Sandbox. Nichts wird von fremden CDNs geladen.
-- Sunny sieht erst nach deiner Zustimmung, was du schaust oder liest, und nie, wie die Geschichte weitergeht.
+- Die Figur sieht erst nach deiner Zustimmung, was du schaust oder liest, und nie, wie die Geschichte weitergeht.
 
 Bitte melde Sicherheitslücken vertraulich: [SECURITY.md](SECURITY.md).
 

@@ -6,11 +6,11 @@
 
 ![Home page: continue watching, with Sunny in the corner](docs/images/en/home.png)
 
-Aleph is the front door to services you run yourself. Media and files come from [Lumibox](https://github.com/tsienwan/lumibox), host status from [Hostower](https://github.com/tsienwan/hostower), and chat from Hermes, OpenClaw or Codex, or from the agents on your hosts through Hostower. Connect only the ones you have. Sunny, a small 3D companion, keeps you company while you watch and read.
+Aleph is the front door to services you run yourself. Media and files come from [Lumibox](https://github.com/tsienwan/lumibox), host status from [Hostower](https://github.com/tsienwan/hostower), and chat from Hermes, OpenClaw or Codex, or from the agents on your hosts through Hostower. Connect only the ones you have. Choose one of four 3D companions to keep you company while you watch or read.
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.20.2** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.21.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -31,7 +31,7 @@ Aleph can search Prowlarr and save to Lumibox without Hermes. With Lumibox v0.7.
 | Apple Shortcuts | On iPhone, iPad and supported Macs, choose from 12 tasks, including dictating a message, planning your day and filing invoices in Lumibox. |
 | Personal ledger | Record income and expenses in CNY on any device. Choose how you paid or received money separately from the account. Review the balance, income sources and expense categories by date, week or month. |
 | Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up. To get something done on a host, ask an agent; approval always happens in Hostower. Off until you turn it on in **Settings → General**. |
-| Sunny | Talks about the scene or page you are on, remembers what you tell her and knows the weather. She uses any OpenAI-compatible model you choose, has a daily spending limit and has no tools, so she can't touch your things. |
+| 3D companions | Discuss the scene or page you’re on, remember what you tell them and know the weather. You choose an OpenAI-compatible chat model with a daily spending cap. Companions have no tools and cannot manage your files. |
 | History | How long you watched and read each day, and what you finished, kept only in your own Aleph. When you can't decide, it picks something for you. |
 | Notices | A bell and push notifications for things that need you, new episodes, finished downloads and new sign-ins. |
 | Backup and account | Export an encrypted backup, or send one to Lumibox every day. Recovery codes get you in if you lose your authenticator. |
@@ -59,13 +59,23 @@ Right-click a file or folder, or press and hold on a touchscreen. The same menu 
 
 ![File actions in grid view](docs/images/en/files.png)
 
+**Choose a companion**
+
+Select a portrait in **Settings → Character**. Sunny (Claude), Lana (DeepSeek), Frost (ChatGPT) and Stella (Gemini) each have their own look and movements. The names in parentheses are design inspirations. Your choice is local to this browser. Switching characters keeps your chat model, conversations and memories intact.
+
+[Choose a character on your phone](docs/images/en/character-phone.png)
+
 **Shortcuts and the ledger**
 
-Open **Settings → Shortcut library** on a supported Apple device. In **Setup**, save a trusted iCloud share link, then choose **Get Shortcut** and confirm in Shortcuts. Aleph includes instructions for creating each shortcut manually. It ships without installable templates. Use the avatar and instance name to check the recipient.
+Open **Settings → Shortcut library** on a supported Apple device. Aleph provides instructions for creating shortcuts manually and ships without installable templates. If you have a trusted iCloud share link, save it in **Setup**, choose **Get Shortcut** and confirm in Shortcuts. Use the avatar and instance name to check the recipient before sending a message.
 
 [Setup on desktop](docs/images/en/shortcut-setup.png) · [Recipient on phone](docs/images/en/shortcut-recipient-phone.png) · [Phone library](docs/images/en/shortcuts-phone.png)
 
 Choose a recipient for each task that sends messages. If Hostower allows you to create agents, your main agent can suggest a specialist. Review the proposal, edit the settings and request approval. Once the new agent is online, you decide whether to assign it the task.
+
+**Record a transaction with a double tap.** Open your Aleph site over HTTPS and select **Quick entry → Setup → Auto-save** in the shortcut library. Follow the steps to create the shortcut manually in Apple Shortcuts and pair your device. Assign it to **Back Tap → Double Tap** on your iPhone or to a keyboard shortcut on your Mac. Keep any shortcut containing your pairing key private.
+
+Run it only when viewing the details of a single transaction. Your device takes a screenshot, reads it locally and sends the full text on the screen to your Aleph. The image stays on your device and doesn’t need to be saved to Photos. Clear CNY transactions go straight into the ledger without opening a web page or calling an agent. Shortcuts prompts you to check unclear entries and possible duplicates. Choose **Review on web** if you prefer to check every entry.
 
 In **Settings → My ledger**, type an entry or paste text extracted from a screenshot. Check the amount and direction before saving. You can export the selected dates as unencrypted JSON. Aleph shares a summary with an agent only when you send it.
 
@@ -77,7 +87,11 @@ In **Settings → My ledger**, type an entry or paste text extracted from a scre
 
 Open **Settings → Skill library → Find and save resources**. Choose the Hermes instance and assistant to install, update or remove the skill. Each instance needs a direct connection with a compatible `aleph-link` plugin and offers its own version. You can manage access before updating. Installing or removing the skill leaves permissions unchanged.
 
-When a search returns several matches, Aleph asks the assistant to compare them in a table with the row number, name, seeders, size and source. This also applies when the assistant summarizes a teammate’s results. On narrow screens, swipe across the table. The row number stays visible. Aleph can also display matching lists from earlier chats as tables. All results appear at once. Copy the original reply to see any candidate IDs it contains.
+For multiple matches, Aleph asks the assistant to compare the row number, name, seeders, size and source in a table. This also applies when summarizing another assistant’s results. On phones, the source appears below the name. Lists in older replies also appear as tables if the format matches. All results appear at once. Copying a reply preserves any candidate IDs in the original text.
+
+**Download from the table.** Once the reply is complete, select the download icon at the end of a row. Aleph searches again by name and checks the source and size. If there’s no unique match, you can edit the search or choose a different result. Check the filename and destination folder, then confirm to send the download to Lumibox under your own permissions. This leaves assistant permissions unchanged and uses no links or candidate IDs from the reply.
+
+[Resource table on desktop](docs/images/en/resource-table.png)
 
 [Desktop library](docs/images/en/skills.png) · [Phone library](docs/images/en/skills-phone.png) · [Assistant settings](docs/images/en/skill-details.png) · [Phone settings](docs/images/en/skill-details-phone.png)
 
@@ -146,7 +160,7 @@ aleph.example.com {
 }
 ```
 
-Passkeys, installing to the home screen, offline copies and push notifications all need HTTPS.
+Passkeys, installation on the home screen, offline copies, push notifications and automatic ledger entries from Shortcuts all require HTTPS.
 
 ## Settings at start
 
@@ -160,7 +174,7 @@ Passkeys, installing to the home screen, offline copies and push notifications a
 | `ALEPH_KEY` | Environment variable: the passphrase that encrypts tokens on disk. Set it for real use; otherwise the key sits in the data directory. |
 | `ALEPH_MANAGED_BY` | Environment variable: the tool that installed Aleph and handles its updates, for example `hostower`. Aleph then only checks for new versions. |
 
-Back up the whole data volume. It holds your settings, progress, chats and Sunny's memory.
+Back up the whole data volume. It holds your settings, progress, chats and companion memories.
 
 ## Updates
 
@@ -171,9 +185,10 @@ Aleph checks GitHub for a new version every 6 hours. Install it from **Settings 
 ## Security
 
 - Sign in with a password plus an authenticator code, or with a passkey. Changing sensitive settings asks for a fresh code.
-- Tokens stay on the server, encrypted with AES-256-GCM, and are never sent to the browser. Changing a service's address means entering its token again.
+- Service tokens stay on the server, encrypted with AES-256-GCM, and are never sent to the browser. Changing a service's address means entering its token again.
+- A device pairing key can only add ledger entries. It expires after 180 days. Revoke it under **Entry devices** if you lose your device.
 - Content from files, agents and other services is shown as plain text or in a sandbox. Nothing is loaded from third-party CDNs.
-- Sunny sees what you are watching or reading only after you agree, and never what comes later in the story.
+- Your companion sees what you are watching or reading only with your permission, and never sees what comes later in the story.
 
 Please report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 

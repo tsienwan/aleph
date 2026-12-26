@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.21.0
+
+- **Log a payment without opening the website.** Pair a device over HTTPS and follow the setup guide to create an Apple shortcut. Run it from a transaction screen, for example with a double tap on the back of an iPhone. The device extracts text locally and sends the full text to your Aleph. Clear CNY payments and income go straight into the ledger. The shortcut asks you to check uncertain entries. You can still review entries on the web. Each device has revocable, append-only access.
+- **Choose downloads in chat.** Tap a row’s download icon to search again and check the name, source and size. Pick a match if needed, then confirm the folder and file name before sending the download to Lumibox. On phones the source sits under the name, leaving room for the download button.
+- **Switch between four companions.** Choose Sunny, Lana, Frost or Stella in Settings. Each has distinctive clothing, hair and movements. The choice stays on this device and preserves your chat model, conversations and memories.
+
+Handle pending save requests and back up the data directory and any separately configured key before upgrading. Restarting expires pending download and ledger confirmations. Existing ledger entries, assistant grants and download settings carry over.
+
 ## v0.20.2
 
 - **Keep the chat field in view when the phone keyboard opens.** The composer follows the visible area on first focus without resetting the selection. Wrapping to a new line keeps the last message in view when you’re at the end of the conversation.

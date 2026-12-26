@@ -6,11 +6,11 @@
 
 ![Accueil : reprendre la lecture, avec Sunny dans le coin](docs/images/en/home.png)
 
-Aleph est la porte d'entrée des services que vous hébergez vous-même. Les médias et les fichiers viennent de [Lumibox](https://github.com/tsienwan/lumibox), l'état des hôtes de [Hostower](https://github.com/tsienwan/hostower), et les discussions de Hermes, OpenClaw ou Codex, ou des agents de vos hôtes via Hostower. Connectez seulement ceux que vous avez. Sunny, une petite compagne en 3D, vous tient compagnie pendant que vous regardez et lisez.
+Aleph est la porte d'entrée des services que vous hébergez vous-même. Les médias et les fichiers viennent de [Lumibox](https://github.com/tsienwan/lumibox), l'état des hôtes de [Hostower](https://github.com/tsienwan/hostower), et les discussions de Hermes, OpenClaw ou Codex, ou des agents de vos hôtes via Hostower. Connectez seulement ceux que vous avez. Choisissez parmi quatre compagnons en 3D pour vos séances de cinéma et de lecture.
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.20.2** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.21.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -31,7 +31,7 @@ Vous pouvez interroger Prowlarr et enregistrer les fichiers dans Lumibox sans pa
 | Raccourcis Apple | Sur iPhone, iPad et Mac compatibles, choisissez parmi 12 tâches, dont la dictée d’un message, la préparation de la journée et l’archivage de factures dans Lumibox. |
 | Livre de comptes | Enregistrez les recettes et les dépenses en CNY sur tous vos appareils. Choisissez séparément le mode de paiement ou d’encaissement et le compte utilisé. Consultez le solde, les sources de revenus et les catégories de dépenses par période, semaine ou mois. |
 | Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein. Pour agir sur un hôte, demandez à un agent ; l'approbation se fait toujours dans Hostower. Masqué tant que vous ne l'activez pas dans **Réglages → Général**. |
-| Sunny | Elle parle de la scène ou de la page en cours, se souvient de ce que vous lui dites et connaît la météo. Vous choisissez son modèle (compatible OpenAI), ses dépenses quotidiennes sont plafonnées et elle n'a aucun outil : elle ne peut rien toucher. |
+| Compagnons en 3D | Ils discutent de la scène ou de la page en cours, se souviennent de ce que vous leur dites et connaissent la météo. Vous choisissez le modèle de discussion compatible OpenAI. Les dépenses sont plafonnées par jour. Sans outils, les personnages ne peuvent pas intervenir sur vos fichiers. |
 | Historique | Votre temps de visionnage et de lecture par jour, et ce que vous avez terminé, conservés uniquement dans votre Aleph. En cas d'hésitation, il choisit pour vous. |
 | Alertes | Une cloche et des notifications push pour ce qui vous attend, les nouveaux épisodes, les téléchargements terminés et les nouvelles connexions. |
 | Sauvegarde et compte | Exportez une sauvegarde chiffrée, ou envoyez-en une chaque jour dans Lumibox. Des codes de secours permettent de se connecter si vous perdez l'application d'authentification. |
@@ -59,13 +59,23 @@ Faites un clic droit ou un appui long sur un fichier ou un dossier. Au clavier, 
 
 ![Menu contextuel d’un fichier dans la grille](docs/images/en/files.png)
 
+**Choisir un personnage**
+
+Sélectionnez un portrait dans **Réglages → Personnage**. Sunny (Claude), Lana (DeepSeek), Frost (ChatGPT) et Stella (Gemini) ont chacune leur apparence et leurs gestes. Les noms entre parenthèses indiquent leur source d’inspiration. Seul le navigateur actuel retient votre choix. Changer de personnage conserve le modèle de discussion, les conversations et les souvenirs.
+
+[Choix du personnage sur mobile](docs/images/en/character-phone.png)
+
 **Raccourcis et livre de comptes**
 
-Sur un appareil Apple compatible, ouvrez **Réglages → Bibliothèque de raccourcis**. Dans **Configuration**, enregistrez un lien de partage iCloud de confiance, choisissez **Obtenir le raccourci** et confirmez dans Raccourcis. Aleph fournit les instructions de création manuelle sans inclure de modèles prêts à installer. Vérifiez l’avatar et l’instance du destinataire avant l’envoi.
+Sur un appareil Apple compatible, ouvrez **Réglages → Bibliothèque de raccourcis**. Aleph explique comment créer les raccourcis manuellement et ne fournit pas de modèles prêts à installer. Si vous avez un lien de partage iCloud de confiance, enregistrez-le dans **Configuration**, choisissez **Obtenir le raccourci** et confirmez dans Raccourcis. Avant l’envoi, vérifiez l’avatar et le nom de l’instance du destinataire.
 
 [Configuration sur ordinateur](docs/images/en/shortcut-setup.png) · [Destinataire sur mobile](docs/images/en/shortcut-recipient-phone.png) · [Bibliothèque sur mobile](docs/images/en/shortcuts-phone.png)
 
 Vous pouvez choisir un destinataire pour chaque tâche qui envoie des messages. Si Hostower vous autorise à créer des agents, votre agent principal peut suggérer un spécialiste. Examinez sa proposition, modifiez les réglages puis demandez l’approbation. Une fois le nouvel agent en ligne, vous décidez de lui confier ou non cette tâche.
+
+**Enregistrer une opération en touchant deux fois le dos de l’iPhone.** Accédez à votre site Aleph en HTTPS et choisissez **Saisie rapide → Configuration → Saisie automatique** dans la bibliothèque. Suivez les étapes pour créer le raccourci manuellement dans l’app Raccourcis d’Apple et jumeler votre appareil. Sur l’iPhone, associez-le au double toucher du dos de l’appareil. Sur Mac, vous pouvez lui attribuer un raccourci clavier. Ne partagez pas un raccourci qui contient votre clé de jumelage.
+
+Lancez le raccourci uniquement sur l’écran de détail d’une seule opération. L’appareil prend une capture d’écran, en extrait le texte localement et envoie tout le texte de l’écran à votre instance Aleph. L’image reste sur l’appareil et vous n’avez pas besoin de l’enregistrer dans Photos. Les opérations en yuans chinois clairement identifiées sont enregistrées sans ouvrir de page web ni faire appel à un agent. En cas de doute ou de doublon possible, Raccourcis demande confirmation. Pour vérifier chaque opération, choisissez **Vérifier sur le Web**.
 
 Dans **Réglages → Mon livre de comptes**, saisissez une opération ou collez le texte extrait d’une capture d’écran. Vérifiez le montant et le sens de l’opération avant de l’enregistrer. Les opérations de la période choisie peuvent être exportées en JSON non chiffré. Un agent ne reçoit le récapitulatif que si vous le lui envoyez.
 
@@ -77,7 +87,11 @@ Dans **Réglages → Mon livre de comptes**, saisissez une opération ou collez 
 
 Dans **Réglages → Bibliothèque de compétences → Rechercher et enregistrer**, choisissez l’instance Hermes et l’assistant pour installer, mettre à jour ou retirer la compétence. Chaque instance nécessite une connexion directe avec un module `aleph-link` compatible qui fournit la version disponible. Vous pouvez gérer les accès avant la mise à jour. L’installation et le retrait ne modifient pas les autorisations.
 
-Quand une recherche renvoie plusieurs résultats, Aleph demande à l’assistant de les comparer dans un tableau indiquant le numéro, le nom, le nombre de seeders, la taille et la source. Cela vaut aussi pour les résultats d’un autre assistant. Sur un écran étroit, faites défiler le tableau horizontalement. Le numéro reste visible à gauche. Les anciennes listes au format reconnu s’affichent aussi en tableau. Tous les résultats sont visibles. Les identifiants présents dans la réponse sont conservés lorsque vous la copiez.
+Quand une recherche renvoie plusieurs résultats, Aleph demande à l’assistant de les comparer dans un tableau indiquant le numéro, le nom, le nombre de seeders, la taille et la source. Cela vaut aussi pour les résultats d’un autre assistant. Sur mobile, la source apparaît sous le nom. Les anciennes listes au format reconnu s’affichent aussi en tableau. Tous les résultats sont visibles à la fois. Copier la réponse conserve les identifiants présents dans le texte d’origine.
+
+**Télécharger depuis le tableau.** Une fois la réponse terminée, sélectionnez l’icône de téléchargement à droite de la ligne voulue. Aleph relance la recherche par nom, puis vérifie la source et la taille. En l’absence de correspondance unique, vous pouvez modifier la recherche ou choisir un autre résultat. Vérifiez le nom du fichier et le dossier de destination, puis confirmez pour transmettre la demande à Lumibox avec vos propres droits. Les autorisations de l’assistant restent inchangées. Aleph n’utilise ni les liens ni les identifiants de la réponse.
+
+[Tableau comparatif sur ordinateur](docs/images/en/resource-table.png)
 
 [Bibliothèque sur ordinateur](docs/images/en/skills.png) · [Bibliothèque sur mobile](docs/images/en/skills-phone.png) · [Gestion par assistant](docs/images/en/skill-details.png) · [Détails sur mobile](docs/images/en/skill-details-phone.png)
 
@@ -146,7 +160,7 @@ aleph.example.com {
 }
 ```
 
-Les passkeys, l'installation sur l'écran d'accueil, les copies hors ligne et les notifications push exigent HTTPS.
+Les passkeys, l’installation sur l’écran d’accueil, les copies hors ligne, les notifications push et la saisie automatique via Raccourcis nécessitent HTTPS.
 
 ## Options de démarrage
 
@@ -160,7 +174,7 @@ Les passkeys, l'installation sur l'écran d'accueil, les copies hors ligne et le
 | `ALEPH_KEY` | Variable d'environnement : la phrase secrète qui chiffre les jetons. À définir pour un usage réel ; sinon la clé reste dans le dossier de données. |
 | `ALEPH_MANAGED_BY` | Variable d'environnement : l'outil qui a installé Aleph et gère ses mises à jour, par exemple `hostower`. Aleph se contente alors de vérifier s'il existe une nouvelle version. |
 
-Sauvegardez tout le volume de données : il contient les réglages, la progression, les discussions et la mémoire de Sunny.
+Sauvegardez tout le volume de données. Il contient les réglages, la progression, les discussions et les souvenirs du personnage.
 
 ## Mises à jour
 
@@ -171,9 +185,10 @@ Aleph cherche une nouvelle version sur GitHub toutes les 6 heures. Installez-la 
 ## Sécurité
 
 - Connexion par mot de passe et code d'authentification, ou par passkey. Un nouveau code est demandé pour modifier les réglages sensibles.
-- Les jetons restent sur le serveur, chiffrés en AES-256-GCM, et ne sont jamais envoyés au navigateur. Changer l'adresse d'un service oblige à ressaisir son jeton.
+- Les jetons des services externes restent sur le serveur, chiffrés en AES-256-GCM, et ne sont jamais envoyés au navigateur. Changer l'adresse d'un service oblige à ressaisir son jeton.
+- La clé de jumelage ne permet que d’ajouter des opérations au livre de comptes. Elle expire au bout de 180 jours. En cas de perte de l’appareil, révoquez-la dans **Appareils de saisie**.
 - Le contenu des fichiers, des agents et des autres services s'affiche en texte brut ou dans un bac à sable. Rien n'est chargé depuis un CDN tiers.
-- Sunny ne voit ce que vous regardez ou lisez qu'avec votre accord, et jamais la suite de l'histoire.
+- Le personnage ne voit ce que vous regardez ou lisez qu’avec votre accord et ne découvre jamais la suite de l’histoire.
 
 Merci de signaler les failles en privé : [SECURITY.md](SECURITY.md).
 
