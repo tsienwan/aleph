@@ -176,11 +176,11 @@ export function Composer({
     const el = box.current;
     if (!el) return;
     const follow = document.activeElement === el && window.innerWidth < 900 && atChatEnd();
-    const height = el.style.height;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
     if (document.activeElement === el) showLastLine(el);
-    if (follow && height !== el.style.height) window.scrollTo({ top: document.documentElement.scrollHeight });
+    // 量内容时的临时高度也可能把页面滚动位置推上去，即使最终行数没变。
+    if (follow && !atChatEnd()) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, [text]);
   // 换了话题：写着的记在原来那个名下，换上这个的。输入框一直是同一个，手机键盘不会收起来
   const at = useRef(id);

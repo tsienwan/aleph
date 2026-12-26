@@ -35,7 +35,7 @@ function check(px?: number) {
     frames.delete(n);
     fn();
   }
-  assert.equal(values.get("--chat-keyboard"), px ? `${px}px` : undefined);
+  assert.equal(values.get("--chat-keyboard"), px !== undefined ? `${px}px` : undefined);
 }
 const stop = watchKeyboard(box)!;
 vv.height = 495;
@@ -62,6 +62,15 @@ check(233);
 assert.equal(attrs.has("data-chat-compact"), true);
 assert.equal(values.get("--chat-limit"), "82px");
 assert.equal(shift, -84);
+// iOS 先平移一部分，随后推到键盘上方。避让距离可以为零，限高和紧凑标题仍需保留。
+vv.offsetTop = 396;
+vv.dispatchEvent(new Event("scroll"));
+check(90);
+vv.offsetTop = 486;
+vv.dispatchEvent(new Event("scroll"));
+check(0);
+assert.equal(attrs.has("data-chat-compact"), true);
+assert.equal(values.get("--chat-limit"), "82px");
 vv.scale = 1.5;
 vv.dispatchEvent(new Event("resize"));
 check();

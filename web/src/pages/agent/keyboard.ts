@@ -24,13 +24,16 @@ export function watchKeyboard(box: HTMLTextAreaElement | null) {
   const fit = () => {
     frame = 0;
     let next = 0;
+    let height = 0;
     if (document.activeElement === box && vv.scale <= 1.01 && window.innerWidth < 900) {
       // 从主屏幕打开时 innerHeight 可能少一段状态栏，用固定底栏量布局的实际底边。
       const end = bar.getBoundingClientRect().bottom + parseFloat(getComputedStyle(bar).bottom);
-      const covered = Math.round(end - vv.offsetTop - vv.height);
-      if (covered > 100) next = covered;
+      // iOS 可能已经把输入框整体推到键盘上方。高度决定能放几行，剩余遮挡只决定要抬高多少。
+      if (end - vv.height > 100) {
+        height = Math.round(vv.height);
+        next = Math.max(0, Math.round(end - vv.offsetTop - vv.height));
+      }
     }
-    const height = next ? Math.round(vv.height) : 0;
     if (next === inset && height === room) return;
     const pinned = atChatEnd();
     const compact = height > 0 && height < 440;
@@ -40,10 +43,10 @@ export function watchKeyboard(box: HTMLTextAreaElement | null) {
     inset = next;
     room = height;
     main.toggleAttribute("data-chat-compact", compact);
-    if (inset) {
+    if (room) {
       main.style.setProperty("--chat-keyboard", `${inset}px`);
       // 只显示完整行，给最后一条消息留出空间。每行 24px，输入框上下共 10px。
-      const lines = Math.max(1, Math.floor((room - 10) / (4 * 24)));
+      const lines = Math.max(1, Math.floor((room / 4 - 10) / 24));
       main.style.setProperty("--chat-limit", `${lines * 24 + 10}px`);
       showLastLine(box);
     } else {
