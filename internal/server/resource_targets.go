@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"regexp"
@@ -50,6 +52,39 @@ func targetInvalid(w http.ResponseWriter) {
 	writeErr(w, http.StatusConflict, "resource_target_invalid", "这个助手不可用或连接已变更，请刷新后重新选择。")
 }
 
+// 只为显示头像关联两个目录。不能靠昵称、主机名或全局唯一的助手编号猜测。
+// 同一绑定只能对应一个容器，默认助手和各智能体必须来自一致的安装记录。
+type directDirectory struct {
+	Host     string `json:"host"`
+	Instance string `json:"instance"`
+	Bridge   string `json:"bridge"`
+}
+
+func matchDirectDirectory(b store.HermesBinding, list []hostower.ResourceTarget) *directDirectory {
+	if b.ID == "" || b.Instance == "" {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(b.ID))
+	want := hex.EncodeToString(sum[:])
+	var match *directDirectory
+	for _, x := range list {
+		if x.Binding == want && x.Profile == "" {
+			if match != nil {
+				return nil
+			}
+			match = &directDirectory{Host: x.Host, Instance: x.Instance, Bridge: b.Instance}
+		}
+	}
+	if match != nil {
+		for _, x := range list {
+			if (x.Host == match.Host && x.Instance == match.Instance) != (x.Binding == want) {
+				return nil
+			}
+		}
+	}
+	return match
+}
+
 func (h *ho) resourceTargets(w http.ResponseWriter, r *http.Request) {
 	c, ok := h.linkConfig(w)
 	if !ok {
@@ -64,7 +99,11 @@ func (h *ho) resourceTargets(w http.ResponseWriter, r *http.Request) {
 		linkFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"url": c.URL, "targets": list})
+	out := map[string]any{"url": c.URL, "targets": list}
+	if match := matchDirectDirectory(h.o.Store.Get().HermesBinding, list); match != nil {
+		out["direct"] = match
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // 只拿浏览器给的地址做相等性校验。查询和创建都只发往后端保存的地址，且不能拿指标令牌替代会话令牌。

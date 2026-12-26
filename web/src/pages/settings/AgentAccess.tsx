@@ -2,7 +2,7 @@ import { Bot, Check, ChevronRight, CloudDownload, Inbox, KeyRound, Link2, Plus, 
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { get, noBox, send, useBoot } from "../../api";
-import { BotFace } from "../../components/BotFace";
+import { AssistantFace } from "./AssistantFace";
 import { FolderRules, FolderSummary, SaveFolders } from "../../components/SaveFolders";
 import { Sheet, ask, toast } from "../../components/Sheet";
 import { day, k, t, tError } from "../../i18n";
@@ -10,7 +10,7 @@ import { defaultSaves, destinationTypes, grantInput, maxDirs, maxSaves, reviewCh
 import type { Grant, GrantInput, GrantMode, PreferredDirs } from "../../resourceAccess";
 import type { IndexerConf } from "./IndexerPane";
 import { pairResource, placeOf, sameTarget, type ResourceTarget } from "../../resourcePair";
-import { GrantPicker, type Choice } from "./GrantPicker";
+import { GrantPicker, useGrantPanel, type Choice } from "./GrantPicker";
 import { KeySheet } from "./KeySheet";
 import { ErrorLine, FormActions, Label, RadioCards, Tile } from "./parts";
 
@@ -33,6 +33,7 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
   const pairing = useRef<AbortController | null>(null);
   useEffect(() => () => pairing.current?.abort(), []);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const panel = useGrantPanel(selecting || !!editor?.choice?.target || grants.some((g) => !!g.target?.profile));
   const [secret, setSecret] = useState<{ key: string; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +116,9 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
         {grants.map((grant) => (
           <div key={grant.id}>
             <button type="button" className="set-row set-row-btn" disabled={busy} onClick={() => open(grant)} aria-haspopup="dialog">
-              <Tile icon={Bot} />
+              {grant.target
+                ? <AssistantFace profile={grant.target.profile} face={panel.faceOf(grant.target)} size={32} />
+                : <Tile icon={Bot} />}
               <span className="row-text">
                 <strong>{grantName(grant)}</strong>
                 {grant.target && <span>{placeOf(grant.target)} · {grant.target.profile || t("默认助手")}</span>}
@@ -138,18 +141,20 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
         </button>
       </div>
       <p className="set-foot">{t("每位助手单独授权。只能在你的索引里搜索，只能查看自己提交的下载。所有助手合计每小时最多保存 20 次。")}</p>
-      {selecting && <GrantPicker grants={grants} onClose={() => setSelecting(false)} onPick={(choice) => {
+      {selecting && <GrantPicker grants={grants} panel={panel} onClose={() => setSelecting(false)} onPick={(choice) => {
         setSelecting(false);
         setEditor({ choice });
       }} />}
-      {editor && <GrantEditor {...editor} busy={busy} error={error} onClose={() => { if (!lock.current || pairing.current) { pairing.current?.abort(); setEditor(null); } }} run={run}
+      {editor && <GrantEditor {...editor} face={panel.faceOf(editor.choice?.target ?? editor.grant?.target) ?? editor.choice?.face}
+        busy={busy} error={error} onClose={() => { if (!lock.current || pairing.current) { pairing.current?.abort(); setEditor(null); } }} run={run}
         onBack={!editor.grant ? () => { setEditor(null); setError(null); setSelecting(true); } : undefined} />}
       {secret && <KeySheet pairing title={secret.title} name="aleph_resources" path="/agent-resources" secret={secret.key} onClose={() => setSecret(null)} />}
     </>
   );
 }
 
-function GrantEditor({ grant, choice, busy, error, onClose, onBack, run }: Editor & {
+function GrantEditor({ grant, choice, face, busy, error, onClose, onBack, run }: Editor & {
+  face?: string;
   onBack?: () => void;
   busy: boolean;
   error: string | null;
@@ -187,8 +192,8 @@ function GrantEditor({ grant, choice, busy, error, onClose, onBack, run }: Edito
       <form className="set-form grant-form grant-access" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <fieldset disabled={busy}>
           {target && <div className="grant-dest">
-            {choice?.face ? <BotFace size={36} face={choice.face} /> : <Bot size={24} />}
-            <span><b>{choice?.name || grant?.name || t("默认助手")}</b><small>{placeOf(target)} · {target.profile || t("默认助手")}</small></span>
+            <AssistantFace profile={target.profile} face={face} size={36} />
+            <span className="grant-caption"><b>{choice?.name || grant?.name || t("默认助手")}</b><small>{placeOf(target)} · {target.profile || t("默认助手")}</small></span>
             {onBack && <button type="button" onClick={onBack}>{t("更改")}</button>}
           </div>}
           {grant?.target_hidden && <p className="set-note">{tError("resource_target_invalid", "这个助手不可用或连接已变更，请刷新后重新选择。")}</p>}

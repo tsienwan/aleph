@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/tsienwan/aleph/internal/hostower"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -47,6 +49,14 @@ func newTargetPanel(t *testing.T) *targetPanel {
 				return
 			case "empty":
 				fmt.Fprint(w, `{"resourceTargets":[]}`)
+				return
+			case "bound":
+				sum := sha256.Sum256([]byte(f.st.Get().HermesBinding.ID))
+				fmt.Fprintf(w, `{"resourceTargets":[
+					{"host":"web-1","instance":"first","profile":"","name":"默认"},
+					{"host":"web-1","instance":"first","profile":"trip","face":"ball.ink"},
+					{"host":"web-2","instance":"first","profile":"","binding":"%x"},
+					{"host":"web-2","instance":"first","profile":"trip","face":"burst.amber","binding":"%x"}]}`, sum, sum)
 				return
 			case "switch":
 				if err := f.st.SetHostower(store.Hostower{URL: f.conf.URL, ChatToken: store.NewID()}); err != nil {
@@ -94,6 +104,54 @@ func newTargetPanel(t *testing.T) *targetPanel {
 		t.Fatal(err)
 	}
 	return f
+}
+
+func TestDirectAssistantFaces(t *testing.T) {
+	f := newTargetPanel(t)
+	b := store.HermesBinding{ID: store.NewID() + store.NewID(), Instance: store.NewID() + store.NewID(),
+		Base: "https://bot.example.com", Endpoint: "https://media.example.com/agent-resources"}
+	if err := f.st.Update(func(st *store.State) {
+		st.Hermes = store.Hermes{URL: b.Base, Key: store.NewID()}
+		st.HermesBinding = b
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.scenario.Store("bound")
+	r := f.do("GET", targetPath, "")
+	var response struct {
+		Direct  *directDirectory
+		Targets []hostower.ResourceTarget
+	}
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(b.ID)))
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &response) != nil || response.Direct == nil ||
+		*response.Direct != (directDirectory{Host: "web-2", Instance: "first", Bridge: b.Instance}) ||
+		len(response.Targets) != 4 || response.Targets[3].Face != "burst.amber" {
+		t.Fatal("没有识别同名容器中已绑定的那一台")
+	}
+	for _, private := range []string{b.ID, sum, b.Base, b.Endpoint, f.conf.ChatToken, f.st.Hermes().Key} {
+		if strings.Contains(r.Body.String(), private) {
+			t.Fatal("不应把绑定信息、摘要或密钥送到网页")
+		}
+	}
+	f.scenario.Store("")
+	if r := f.do("GET", targetPath, ""); r.Code != 200 || strings.Contains(r.Body.String(), `"direct"`) {
+		t.Fatal("旧面板返回的目标不能按名字匹配")
+	}
+	row := hostower.ResourceTarget{Host: "web-1", Instance: "books", Binding: sum}
+	for _, other := range []hostower.ResourceTarget{
+		{Host: "web-1", Instance: "books", Profile: "trip"},
+		{Host: "web-2", Instance: "books", Binding: sum},
+		{Host: "web-1", Instance: "films", Profile: "trip", Binding: sum},
+	} {
+		if matchDirectDirectory(b, []hostower.ResourceTarget{row, other}) != nil {
+			t.Fatal("多处认领或记录不一致时不能使用面板头像")
+		}
+	}
+	before := f.calls.Load()
+	f.st.DisableHosts()
+	if r := f.do("GET", targetPath, ""); r.Code == 200 || before != f.calls.Load() {
+		t.Fatal("禁用主机功能后仍查询头像")
+	}
 }
 
 func (f *targetPanel) grantBody(name, instance, profile string) string {

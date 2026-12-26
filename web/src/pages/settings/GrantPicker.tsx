@@ -1,11 +1,12 @@
-import { Bot, Check, ChevronDown, ChevronRight, Pencil, SquarePen, Plus, RefreshCw, Search, Server } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, ChevronDown, ChevronRight, Pencil, SquarePen, Plus, RefreshCw, Search, Server } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { get, send, useBoot, useGet, type BotJob } from "../../api";
 import { BotFace, randomFace } from "../../components/BotFace";
 import { Sheet } from "../../components/Sheet";
 import { t, tError } from "../../i18n";
 import type { Grant } from "../../resourceAccess";
-import { directPath, sameTarget, type Assistant, type Directory, type DirectDirectory, type ResourceTarget } from "../../resourcePair";
+import { assistantFaces, directPath, panelPath, sameTarget, type Assistant, type Directory, type DirectDirectory, type ResourceTarget } from "../../resourcePair";
+import { AssistantFace } from "./AssistantFace";
 import { AddHermesLink, DirectHermes } from "./DirectHermes";
 import { DressSheet, DutyField, Making, NameField, PersonaField } from "../agent/BotParts";
 import { ErrorLine, FormActions } from "./parts";
@@ -13,23 +14,32 @@ import { ErrorLine, FormActions } from "./parts";
 export type Choice = { name: string; target?: ResourceTarget; face?: string };
 type Pick = (choice: Choice) => void;
 
-const base = "/hostower/resource-targets";
 const place = (a: Assistant) => (a.alias ? a.alias + " · " : "") + a.host + " / " + a.instance;
 const targetOf = (url: string, a: Assistant): ResourceTarget => ({ url, host: a.host, instance: a.instance, profile: a.profile || "" });
 const identity = (a: Assistant) => JSON.stringify([a.host, a.instance, a.profile || ""]);
 
-export function GrantPicker({ grants, onPick, onClose }: { grants: Grant[]; onPick: Pick; onClose: () => void }) {
-  const [query, setQuery] = useState("");
+// 列表、选择器和授权详情共享一次面板查询。面板慢或不可用时，直连仍能独立操作。
+export function useGrantPanel(active: boolean) {
   const [rev, setRev] = useState(0);
-  const [create, setCreate] = useState<Directory | null>(null);
   const { boot } = useBoot();
   const linked = !!boot?.services?.hostower_chats && !boot.no_hosts;
+  const panel = useGet<Directory>(linked && active ? panelPath : null, rev);
+  const directory = panel.error ? null : panel.data;
+  const faceOf = useMemo(() => assistantFaces(directory), [directory]);
+  return { ...panel, linked, faceOf, rev, refresh: () => setRev((n) => n + 1) };
+}
+
+export function GrantPicker({ grants, onPick, onClose, panel }: {
+  grants: Grant[]; onPick: Pick; onClose: () => void; panel: ReturnType<typeof useGrantPanel>;
+}) {
+  const [query, setQuery] = useState("");
+  const [create, setCreate] = useState<Directory | null>(null);
+  const { data, error, read, linked, rev, faceOf } = panel;
   const direct = useGet<DirectDirectory>(directPath, rev);
   const [adding, setAdding] = useState(false);
   const [source, setSource] = useState<"direct" | "panel" | null>(null);
   const fromPanel = linked && (source === "panel" || (!source && direct.read && !direct.data?.groups.some((g) => g.bots.length)));
-  const { data, error, read } = useGet<Directory>(fromPanel ? base : null, rev);
-  const refresh = () => { if (adding) setSource("direct"); setAdding(false); setRev((n) => n + 1); };
+  const refresh = () => { if (adding) setSource("direct"); setAdding(false); panel.refresh(); };
   const groups = new Map<string, Assistant[]>();
   const list = read && !error && data?.targets;
   const choose: Pick = (choice) => {
@@ -47,7 +57,7 @@ export function GrantPicker({ grants, onPick, onClose }: { grants: Grant[]; onPi
     groups.get(id)!.push(a);
   }
   if (adding) return <AddHermesLink base={direct.data?.base} onClose={() => setAdding(false)} onAdded={refresh} />;
-  if (create) return <CreateAssistant directory={create} onPick={choose} onClose={() => { setCreate(null); setRev(rev + 1); }} />;
+  if (create) return <CreateAssistant directory={create} onPick={(choice) => { panel.refresh(); choose(choice); }} onClose={() => { setCreate(null); refresh(); }} />;
   return <Sheet title={t("选择助手")} keep quiet onClose={onClose}>
     <div className="grant-picker">
       {linked && <div className="link-kind">
@@ -60,7 +70,7 @@ export function GrantPicker({ grants, onPick, onClose }: { grants: Grant[]; onPi
       </div>
       {!fromPanel && (direct.error ? <ErrorLine error={direct.error} /> : !direct.read ? <p>{t("正在读取…")}</p> : null)}
       <div className="grant-results">
-        {!fromPanel && direct.read && direct.data && <DirectHermes directory={direct.data} grants={grants} query={query} choose={choose} refresh={refresh} />}
+        {!fromPanel && direct.read && direct.data && <DirectHermes directory={direct.data} grants={grants} query={query} choose={choose} refresh={refresh} faceOf={faceOf} />}
         {fromPanel && Array.from(groups, ([id, rows]) => <section key={id}>
           <h3><Server size={15} />{place(rows[0])}</h3>
           {rows.map((a) => {
@@ -68,8 +78,8 @@ export function GrantPicker({ grants, onPick, onClose }: { grants: Grant[]; onPi
             const exists = grants.some((g) => sameTarget(g.target, target));
             const name = a.name || t("默认助手");
             return <button type="button" key={identity(a)} disabled={!a.online || exists} onClick={() => choose({ name, target, face: a.face })}>
-              {a.face ? <BotFace face={a.face} size={34} /> : <Bot size={27} />}
-              <span><b>{name}</b>{a.profile && <small>{a.profile}</small>}</span>
+              <AssistantFace profile={a.profile} face={a.face} />
+              <span className="grant-caption"><b>{name}</b>{a.profile && <small>{a.profile}</small>}</span>
               {exists ? <small><Check size={14} />{t("已授权")}</small> : a.online ? <ChevronRight size={17} /> : <small>{t("离线")}</small>}
             </button>;
           })}
@@ -108,7 +118,7 @@ function CreateAssistant({ directory, onPick, onClose }: { directory: Directory;
     const check = async () => {
       try {
         if (job.state === "ready") {
-          const d = await get<Directory>(base, ctl.signal);
+          const d = await get<Directory>(panelPath, ctl.signal);
           const bot = d.targets?.find((x) => x.online && x.host === home.host && x.instance === home.instance && x.profile === job.profile);
           if (!bot || d.url !== url || !job.profile) throw new Error(tError("resource_target_invalid", "这个助手不可用或连接已变更，请刷新后重新选择。"));
           if (!ctl.signal.aborted) onPick({ name: bot.name, face: bot.face, target: targetOf(url, bot) });

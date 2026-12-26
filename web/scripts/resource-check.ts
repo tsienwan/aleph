@@ -49,7 +49,7 @@ assert.equal(reviewState({ ...req, state: "unknown" }, { ...req, state: "unknown
 console.log("✓ 助手授权、请求变更、过期与重复确认检查通过");
 
 // 新窗口只有通过来源、窗口引用、协议版本和本轮目标的全部检查，才能触发一次签发。
-const { pairOrigin, pairResource, sameTarget } = await import("../src/resourcePair.ts");
+const { assistantFaces, pairOrigin, pairResource, sameTarget } = await import("../src/resourcePair.ts");
 const { randomBytes } = await import("node:crypto");
 const panel = "https://panel.example.com";
 const target = { url: panel, host: "web-1", instance: "hermes-a", profile: "" };
@@ -58,6 +58,23 @@ for (const change of [{ url: "https://test.example.com" }, { host: "web-2" }, { 
   assert.equal(sameTarget(target, { ...target, ...change }), false);
 }
 const direct = { ...target, kind: "plugin", endpoint: "https://media.example.com/agent-resources", identity: "writer" };
+// 同一助手编号可重复出现在不同主机和实例。头像只用于展示，不改变授权目标。
+const writer = { ...direct, host: "direct", instance: "verified", profile: "writer" };
+const card = { ...target, profile: writer.profile, name: "作者", online: true, face: "burst.amber" };
+const directory = { url: panel, direct: { host: target.host, instance: target.instance, bridge: writer.instance },
+  targets: [card, { ...card, host: "web-2", face: "ball.ink" }, { ...card, instance: "hermes-b", face: "drop.teal" }] };
+const faceOf = assistantFaces(directory);
+assert.equal(faceOf(writer), card.face);
+assert.equal(faceOf(card), card.face);
+assert.equal(faceOf(directory.targets[1]), "ball.ink");
+assert.equal(faceOf(directory.targets[2]), "drop.teal");
+assert.equal(faceOf({ ...card, url: "https://other.example.com" }), undefined);
+assert.equal(assistantFaces({ ...directory, direct: undefined })(writer), undefined);
+assert.equal(assistantFaces(null)(writer), undefined);
+for (const change of [{ host: "other" }, { kind: "dashboard" }, { instance: "another" }, { profile: "" }]) {
+  assert.equal(faceOf({ ...writer, ...change }), undefined);
+}
+assert.equal(sameTarget(writer, card), false);
 assert.equal(sameTarget(direct, { ...direct }), true);
 for (const field of ["url", "host", "instance", "profile", "kind", "identity", "endpoint"]) {
   assert.equal(sameTarget(direct, { ...direct, [field]: "elsewhere" }), false);

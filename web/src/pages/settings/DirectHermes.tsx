@@ -1,15 +1,17 @@
-import { Bot, Check, ChevronRight, Link2, Unplug } from "lucide-react";
+import { Check, ChevronRight, Link2, Unplug } from "lucide-react";
 import { useState } from "react";
 import { send } from "../../api";
 import { Sheet, ask } from "../../components/Sheet";
 import { t } from "../../i18n";
 import type { Grant } from "../../resourceAccess";
-import { directPath, sameTarget, type DirectDirectory } from "../../resourcePair";
+import { directPath, sameTarget, type DirectDirectory, type ResourceTarget } from "../../resourcePair";
+import { AssistantFace } from "./AssistantFace";
 import type { Choice } from "./GrantPicker";
 import { ErrorLine, FormActions } from "./parts";
 
-export function DirectHermes({ directory, grants, query, choose, refresh }: {
+export function DirectHermes({ directory, grants, query, choose, refresh, faceOf }: {
   directory: DirectDirectory; grants: Grant[]; query: string; choose: (item: Choice) => void; refresh: () => void;
+  faceOf: (target: ResourceTarget) => string | undefined;
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,10 +39,11 @@ export function DirectHermes({ directory, grants, query, choose, refresh }: {
         {rows.map(({ name, target, conflict, online }) => {
           const exists = grants.some((g) => sameTarget(g.target, target));
           const title = name || target.profile || t("默认助手");
+          const face = faceOf(target);
           return <button type="button" key={target.identity || target.profile} disabled={!online || conflict || exists}
-            onClick={() => choose({ name: title, target })}>
-            <Bot size={25} />
-            <span><b>{title}</b><small>{target.profile || t("直连 Hermes")}</small></span>
+            onClick={() => choose({ name: title, target, face })}>
+            <AssistantFace profile={target.profile} face={face} />
+            <span className="grant-caption"><b>{title}</b>{target.profile && <small>{target.profile}</small>}</span>
             {exists ? <small><Check size={14} />{t("已授权")}</small> : conflict ? <small>{t("已有配置")}</small>
               : online ? <ChevronRight size={17} /> : <small>{t("离线")}</small>}
           </button>;

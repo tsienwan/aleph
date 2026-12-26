@@ -12,7 +12,29 @@ export interface DirectDirectory { groups: DirectGroup[]; base: string }
 export const directPath = "/settings/indexer/links";
 export const placeOf = (a: ResourceTarget) => a.kind ? a.url.replace(/^https?:\/\//, "") : a.host + " / " + a.instance;
 export interface Assistant extends Omit<ResourceTarget, "url"> { alias?: string; name: string; face?: string; online: boolean }
-export interface Directory { url: string; targets: Assistant[] | null }
+export interface Directory {
+  url: string; targets: Assistant[] | null;
+  direct?: { host: string; instance: string; bridge: string };
+}
+export const panelPath = "/hostower/resource-targets";
+
+// 两个目录的实例编号含义不同。只用后端确认过的同一对容器展示头像，
+// 不合并授权目标，不用名称、地址或碰巧相同的 profile 推断关联。
+export function assistantFaces(directory?: Directory | null) {
+  const faces = new Map<string, string>();
+  const key = (host: string, instance: string, profile: string) => JSON.stringify([host, instance, profile]);
+  for (const a of directory?.targets ?? []) {
+    if (a.profile && a.face) faces.set(key(a.host, a.instance, a.profile), a.face);
+  }
+  return (target?: ResourceTarget) => {
+    if (!target?.profile || !directory) return;
+    if (!target.kind && target.url === directory.url) return faces.get(key(target.host, target.instance, target.profile));
+    const d = directory.direct;
+    if (target.kind === "plugin" && target.host === "direct" && d?.bridge && target.instance === d.bridge) {
+      return faces.get(key(d.host, d.instance, target.profile));
+    }
+  };
+}
 
 export function sameTarget(a: ResourceTarget | undefined, b: ResourceTarget) {
   return a?.url === b.url && a.kind === b.kind && a.endpoint === b.endpoint && a.identity === b.identity &&

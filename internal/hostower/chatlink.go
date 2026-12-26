@@ -257,18 +257,28 @@ type ResourceTarget struct {
 	Name     string `json:"name"`
 	Face     string `json:"face,omitempty"`
 	Online   bool   `json:"online"`
+	Binding  string `json:"-"` // 仅供后端核对，不随助手清单交给网页。
 }
 
 // ResourceTargets 保留 nil 和空数组的区别：老版本没有这份清单，新版本可能暂时没有实例。
 func (c *Client) ResourceTargets(ctx context.Context) ([]ResourceTarget, error) {
 	var out struct {
-		Targets []ResourceTarget `json:"resourceTargets"`
+		Targets []struct {
+			ResourceTarget
+			Fingerprint string `json:"binding"`
+		} `json:"resourceTargets"`
 	}
 	err := c.link(ctx, http.MethodGet, "/agents", url.Values{"bots": {"1"}, "resources": {"1"}}, nil, &out)
-	for i := range out.Targets {
-		out.Targets[i].Alias = cleanAlias(out.Targets[i].Alias)
+	if err != nil || out.Targets == nil {
+		return nil, err
 	}
-	return out.Targets, err
+	list := make([]ResourceTarget, len(out.Targets))
+	for i, row := range out.Targets {
+		list[i] = row.ResourceTarget
+		list[i].Alias = cleanAlias(row.Alias)
+		list[i].Binding = row.Fingerprint
+	}
+	return list, nil
 }
 
 // NewBot 是要新建的智能体，放进 Host 那台主机的容器版 Hermes 里。Retry 是上次没建成的那个的编号。
