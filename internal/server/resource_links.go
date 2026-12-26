@@ -28,7 +28,9 @@ type linkBot struct {
 	Name     string               `json:"name"`
 	Online   bool                 `json:"online"`
 	Conflict bool                 `json:"conflict,omitempty"`
-	managed  string
+	Skill    string               `json:"skill,omitempty"`
+	hermes.SkillVersions
+	managed string
 }
 type linkGroup struct {
 	ID      string    `json:"id"`
@@ -94,7 +96,8 @@ func readLink(ctx context.Context, l store.ResourceLink, grants []store.Resource
 			t.Profile, t.Identity = p.Profile, p.Identity
 			owned := slices.ContainsFunc(grants, func(x store.ResourceGrant) bool { return x.Target == t && x.ID == p.Grant })
 			conflict := p.State != "empty" && !(p.State == "managed" && owned && p.URL == t.Endpoint)
-			g.Bots = append(g.Bots, linkBot{Target: t, Name: p.Name, Online: p.Online, Conflict: conflict, managed: p.Grant})
+			g.Bots = append(g.Bots, linkBot{Target: t, Name: p.Name, Online: p.Online, Conflict: conflict,
+				Skill: p.Skill, SkillVersions: p.SkillVersions, managed: p.Grant})
 		}
 	} else {
 		return g
@@ -133,6 +136,60 @@ func (s *agentRes) links(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"groups": groups, "base": base})
 }
+
+// 先重新读取身份、绑定和技能归属。前端的目标只能选中已有连接，不能提供新的访问地址。
+func (s *agentRes) setResourceSkill(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Target           store.ResourceTarget
+		Action           string
+		ExpectedVersion  *string `json:"expected_version"`
+		InstalledVersion *string `json:"installed_version"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if !s.linking.TryLock() {
+		writeErr(w, 409, "link_busy", "正在配置 Hermes，请稍后再试。")
+		return
+	}
+	defer s.linking.Unlock()
+	t := in.Target
+	st := s.st.Get()
+	l, ok := s.connection(st, t)
+	if !ok || l.Kind != pluginLink || t.Identity == "" || in.Action != "install" && in.Action != "remove" ||
+		(in.ExpectedVersion == nil) != (in.InstalledVersion == nil) {
+		targetInvalid(w)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	group := readLink(ctx, l, st.AgentRes.Active())
+	i := slices.IndexFunc(group.Bots, func(b linkBot) bool {
+		return b.Target == t && b.Online && !b.Conflict && b.Skill != "" && b.Skill != "conflict"
+	})
+	if i < 0 {
+		targetInvalid(w)
+		return
+	}
+	versions := group.Bots[i].SkillVersions
+	// 页面给出了版本时，插件更新、回退或其他设备抢先安装都会使本次操作失效。
+	// 旧页面没有传版本时，仍把刚读到的两项交给插件在写入时再次核对。
+	if in.ExpectedVersion != nil && (*in.ExpectedVersion == "" || *in.ExpectedVersion != versions.SkillLatest || *in.InstalledVersion != versions.SkillVersion) {
+		targetInvalid(w)
+		return
+	}
+	if current, ok := s.connection(s.st.Get(), t); !ok || current != l {
+		targetInvalid(w)
+		return
+	}
+	result, err := hermes.New(l.URL, l.Key).SetResourceSkill(ctx, t.Instance, t.Profile, t.Identity, in.Action, versions)
+	if current, ok := s.connection(s.st.Get(), t); err != nil || !ok || current != l {
+		targetInvalid(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *agentRes) addLink(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Kind, URL, Key, Base string }
 	if !readJSON(w, r, &in) {

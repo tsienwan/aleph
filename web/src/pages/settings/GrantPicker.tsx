@@ -5,7 +5,7 @@ import { BotFace, randomFace } from "../../components/BotFace";
 import { Sheet } from "../../components/Sheet";
 import { t, tError } from "../../i18n";
 import type { Grant } from "../../resourceAccess";
-import { assistantFaces, directPath, panelPath, sameTarget, type Assistant, type Directory, type DirectDirectory, type ResourceTarget } from "../../resourcePair";
+import { assistantFaces, directPath, grantLabel, panelPath, sameTarget, type Assistant, type Directory, type DirectDirectory, type ResourceTarget } from "../../resourcePair";
 import { AssistantFace } from "./AssistantFace";
 import { AddHermesLink, DirectHermes } from "./DirectHermes";
 import { DressSheet, DutyField, Making, NameField, PersonaField } from "../agent/BotParts";
@@ -44,11 +44,7 @@ export function GrantPicker({ grants, onPick, onClose, panel }: {
   const list = read && !error && data?.targets;
   const choose: Pick = (choice) => {
     // 同名助手也能区分。主机名只显示在目标栏，避免关闭主机功能后泄露。
-    const used = new Set(grants.map((g) => g.name.toLowerCase()));
-    const title = Array.from(choice.name.trim()).slice(0, 40).join("");
-    let name = title;
-    for (let i = 2; used.has(name.toLowerCase()); i++) name = Array.from(title).slice(0, 36).join("") + " " + i;
-    onPick({ ...choice, name });
+    onPick({ ...choice, name: grantLabel(choice.name, grants) });
   };
   if (list) for (const a of list) {
     if (![place(a), a.name, a.profile, a.profile ? "" : t("默认助手")].join(" ").toLowerCase().includes(query.trim().toLowerCase())) continue;

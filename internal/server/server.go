@@ -223,6 +223,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	ib.resources = ar
 	o.loop(ar.reconcile)
 	api.HandleFunc("GET /api/v1/settings/indexer/links", ar.links)
+	api.HandleFunc("POST /api/v1/settings/skills/aleph-resources", au.fresh(ar.setResourceSkill))
 	api.HandleFunc("POST /api/v1/settings/indexer/links", au.fresh(ar.addLink))
 	api.HandleFunc("DELETE /api/v1/settings/indexer/links/{id}", au.fresh(ar.removeLink))
 	api.HandleFunc("POST /api/v1/settings/indexer/grants", au.fresh(ar.editGrant))

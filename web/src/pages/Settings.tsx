@@ -29,6 +29,7 @@ import type { Lumibox } from "./settings/LumiboxPane";
 import { MemoryPane } from "./settings/MemoryPane";
 import { MetaPane } from "./settings/MetaPane";
 import { NotifyPane } from "./settings/NotifyPane";
+import { SkillsPane } from "./settings/SkillsPane";
 import { SunnyPane } from "./settings/SunnyPane";
 import type { SunnyConf } from "./settings/SunnyPane";
 import { UpdatePane } from "./settings/UpdatePane";
@@ -56,9 +57,8 @@ interface Summary {
 
 // useSummaries 是目录上每一项的状态和一行小字。哪一项改过（rev 变了）就重新读一遍。
 // 第一次还没读到时，连没连上先照启动信息写（on），不用等每个接口都回来（Codex 要现场去问节点）。
-function useSummaries(lb: Lumibox | undefined, on: Boot["services"], rev: number): Record<SectionId, Summary> {
+function useSummaries(lb: Lumibox | undefined, on: Boot["services"], rev: number, ix: IndexerConf | null): Record<SectionId, Summary> {
   const meta = useLatest<{ tmdb: boolean }>("/settings/meta", rev);
-  const ix = useLatest<IndexerConf>("/settings/indexer", rev);
   const sunny = useLatest<SunnyConf>("/settings/sunny", rev);
   const hermes = useLatest<HermesSettings>("/settings/hermes", rev);
   const claw = useLatest<OpenClawSettings>("/settings/openclaw", rev);
@@ -87,6 +87,7 @@ function useSummaries(lb: Lumibox | undefined, on: Boot["services"], rev: number
     },
     sunny: sunny ? { sub: !pref("show") ? t("没显示") : sunny.connected ? sunny.model : t("还不会聊天") } : { wait: true },
     shortcuts: {},
+    skills: {},
     ledger: {},
     memory: {},
     lumibox: {
@@ -171,7 +172,8 @@ export default function Settings() {
   const settings = saved ?? (loaded.read ? loaded.data : null);
   const [rev, setRev] = useState(0);
   const bump = () => setRev((r) => r + 1);
-  const sums = useSummaries((saved ?? loaded.data)?.lumibox, boot?.demo ? undefined : boot?.services, rev);
+  const indexer = useLatest<IndexerConf>("/settings/indexer", rev);
+  const sums = useSummaries((saved ?? loaded.data)?.lumibox, boot?.demo ? undefined : boot?.services, rev, indexer);
   const version = boot?.version ?? "…";
 
   // 换到另一项时回到顶上（手机上从目录点进来、电脑上切换左边的目录）
@@ -188,6 +190,9 @@ export default function Settings() {
 
   let pane: ReactNode;
   switch (id) {
+    case "skills":
+      pane = <SkillsPane indexer={indexer} onSaved={bump} />;
+      break;
     case "shortcuts":
       pane = <Suspense fallback={null}><ShortcutsPane /></Suspense>;
       break;

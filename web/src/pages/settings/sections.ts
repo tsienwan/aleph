@@ -1,5 +1,5 @@
 import { shortcutDevice } from "../../shortcuts";
-import { Layers, Wallet, Activity, Archive, Bell, BookHeart, CircleArrowUp, Globe, PackageSearch, ShieldCheck, SlidersHorizontal, Smile } from "lucide-react";
+import { Layers, Wallet, Activity, Archive, Bell, BookHeart, CircleArrowUp, Globe, PackageSearch, Puzzle, ShieldCheck, SlidersHorizontal, Smile } from "lucide-react";
 import { CodexLogo, HermesLogo, HostowerLogo, LumiboxLogo, OpenClawLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { t } from "../../i18n";
@@ -17,6 +17,7 @@ export type SectionId =
   | "indexer"
   | "meta"
   | "hermes"
+  | "skills"
   | "openclaw"
   | "codex"
   | "hostower"
@@ -94,6 +95,13 @@ const sections: SectionDef[] = [
     group: agents,
     label: () => "Hermes",
     lead: () => t("接上以后就能在 Agent 页和 Hermes 聊天；它要做危险的事时会先停下来问你。"),
+  },
+  {
+    id: "skills",
+    icon: Puzzle,
+    group: agents,
+    label: () => t("技能库"),
+    has: () => ["aleph-resources", "Hermes", t("资源搜索")],
   },
   {
     id: "openclaw",

@@ -1,12 +1,45 @@
-import type { GrantMode } from "./resourceAccess";
+import type { Grant, GrantMode } from "./resourceAccess";
 
 export interface ResourceTarget {
   url: string; host: string; instance: string; profile: string;
   kind?: "plugin" | "dashboard"; endpoint?: string; identity?: string;
 }
+export type SkillState = "available" | "installed" | "conflict" | "disabled" | "update";
+export interface DirectBot {
+  target: ResourceTarget;
+  name: string;
+  online: boolean;
+  conflict?: boolean;
+  skill?: SkillState;
+  skill_version?: string;
+  skill_latest?: string;
+}
 export interface DirectGroup {
   id: string; kind: "plugin" | "dashboard"; url: string; problem?: "endpoint" | "unavailable";
-  bots: { target: ResourceTarget; name: string; online: boolean; conflict?: boolean }[];
+  bots: DirectBot[];
+}
+
+// 只在插件明确支持、目标与本组一致时允许操作。旧版未返回技能状态时不能推断为未安装。
+export type SkillAction = "install" | "remove";
+
+// 老插件只识别原来的请求。新插件同时比对已装版本和将安装的版本，避免操作过期的列表。
+export function skillRequest(bot: DirectBot, action: SkillAction) {
+  const { target, skill_latest, skill_version } = bot;
+  return skill_latest
+    ? { target, action, expected_version: skill_latest, installed_version: skill_version ?? "" }
+    : { target, action };
+}
+
+export function skillActions(group: DirectGroup, bot: DirectBot): SkillAction[] {
+  const { target, skill } = bot;
+  if (group.kind !== "plugin" || group.problem || target.kind !== group.kind || target.host !== group.id ||
+    target.url !== group.url || !target.instance || !target.identity || !target.endpoint || !bot.online || bot.conflict) return [];
+  switch (skill) {
+    case "available": case "disabled": return ["install"];
+    case "installed": return ["remove"];
+    case "update": return ["install", "remove"];
+    default: return [];
+  }
 }
 export interface DirectDirectory { groups: DirectGroup[]; base: string }
 export const directPath = "/settings/indexer/links";
@@ -39,6 +72,15 @@ export function assistantFaces(directory?: Directory | null) {
 export function sameTarget(a: ResourceTarget | undefined, b: ResourceTarget) {
   return a?.url === b.url && a.kind === b.kind && a.endpoint === b.endpoint && a.identity === b.identity &&
     a.host === b.host && a.instance === b.instance && (a.profile || "") === b.profile;
+}
+
+// 名字只用于显示，重名时给建议名加序号，不能将同名助手当成已授权的目标。
+export function grantLabel(value: string, grants: Grant[]) {
+  const used = new Set(grants.map((g) => g.name.toLowerCase()));
+  const title = Array.from(value.trim()).slice(0, 40).join("");
+  let name = title;
+  for (let i = 2; used.has(name.toLowerCase()); i++) name = Array.from(title).slice(0, 36).join("") + " " + i;
+  return name;
 }
 
 export function pairOrigin(address: string) {

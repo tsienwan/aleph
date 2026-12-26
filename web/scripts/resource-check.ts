@@ -49,7 +49,7 @@ assert.equal(reviewState({ ...req, state: "unknown" }, { ...req, state: "unknown
 console.log("✓ 助手授权、请求变更、过期与重复确认检查通过");
 
 // 新窗口只有通过来源、窗口引用、协议版本和本轮目标的全部检查，才能触发一次签发。
-const { assistantFaces, pairOrigin, pairResource, sameTarget } = await import("../src/resourcePair.ts");
+const { assistantFaces, grantLabel, pairOrigin, pairResource, sameTarget, skillActions, skillRequest } = await import("../src/resourcePair.ts");
 const { randomBytes } = await import("node:crypto");
 const panel = "https://panel.example.com";
 const target = { url: panel, host: "web-1", instance: "hermes-a", profile: "" };
@@ -60,6 +60,64 @@ for (const change of [{ url: "https://test.example.com" }, { host: "web-2" }, { 
 const direct = { ...target, kind: "plugin", endpoint: "https://media.example.com/agent-resources", identity: "writer" };
 // 同一助手编号可重复出现在不同主机和实例。头像只用于展示，不改变授权目标。
 const writer = { ...direct, host: "direct", instance: "verified", profile: "writer" };
+const existing = [{ name: "Mira", target: writer }, { name: "mira 2", target: { ...writer, identity: "other" } }];
+assert.equal(grantLabel(" mira ", existing), "mira 3");
+assert.equal(grantLabel("小禾", existing), "小禾");
+assert.equal(grantLabel("禾".repeat(41), existing), "禾".repeat(40));
+assert.deepEqual(existing.filter((g) => sameTarget(g.target, writer)), [existing[0]]);
+for (const patch of [{ instance: "other" }, { identity: "new" }, { endpoint: "https://other.example.com/agent-resources" }]) {
+  assert.equal(existing.some((g) => sameTarget(g.target, { ...writer, ...patch })), false);
+}
+// 技能只对直连插件的确切目标开放。默认 Hermes 使用空编号，不能拿已授权或同名的其他实例代替。
+const skillBot = { target: writer, online: true, name: "写作", skill: "available" };
+const skillGroup = { id: writer.host, url: writer.url, kind: writer.kind, bots: [skillBot] };
+assert.deepEqual(skillActions(skillGroup, skillBot), ["install"]);
+assert.deepEqual(skillActions(skillGroup, { ...skillBot, target: { ...writer, profile: "" } }), ["install"]);
+assert.deepEqual(skillActions(skillGroup, { ...skillBot, skill: "installed" }), ["remove"]);
+assert.deepEqual(skillActions(skillGroup, { ...skillBot, skill: "disabled" }), ["install"]);
+assert.deepEqual(skillActions(skillGroup, { ...skillBot, skill: "update" }), ["install", "remove"]);
+for (const patch of [{ skill: undefined }, { skill: "unknown" }, { skill: "conflict" }, { conflict: true }, { online: false }]) {
+  assert.deepEqual(skillActions(skillGroup, { ...skillBot, ...patch }), []);
+}
+for (const patch of [{ id: "other" }, { url: "https://other.example.com" }, { kind: "dashboard" }, { problem: "endpoint" }]) {
+  assert.deepEqual(skillActions({ ...skillGroup, ...patch }, skillBot), []);
+}
+for (const patch of [{ instance: "" }, { identity: "" }, { endpoint: "" }]) {
+  assert.deepEqual(skillActions(skillGroup, { ...skillBot, target: { ...writer, ...patch } }), []);
+}
+// 未报告版本时不补猜版本。已安装的旧版本必须和目标版本一起带回。
+assert.deepEqual(skillRequest(skillBot, "install"), { target: writer, action: "install" });
+const offered = { ...skillBot, skill_latest: "1.0.0" };
+assert.deepEqual(skillRequest(offered, "install"), {
+  target: writer, action: "install", expected_version: "1.0.0", installed_version: "",
+});
+const upgrade = { ...offered, skill: "update", skill_version: "0.9.0" };
+for (const action of ["install", "remove"]) {
+  assert.deepEqual(skillRequest(upgrade, action), {
+    target: writer, action, expected_version: "1.0.0", installed_version: "0.9.0",
+  });
+}
+const { filterSkills, skillUsage } = await import("../src/skillCatalog.ts");
+const installedSkill = { ...offered, skill: "installed", target: { ...writer, instance: "second" } };
+const skillGroups = [
+  { ...skillGroup, bots: [upgrade, { ...skillBot, skill: "conflict" }] },
+  { ...skillGroup, bots: [{ ...upgrade }, installedSkill] },
+  { ...skillGroup, problem: "unavailable", bots: [{ ...upgrade, target: { ...writer, instance: "third" } }] },
+];
+const counts = skillUsage(skillGroups, (b) => b.skill);
+assert.equal(counts.installed, 2);
+assert.equal(counts.update, true);
+assert.deepEqual(counts.examples, [upgrade, installedSkill]);
+assert.equal(skillUsage([{ ...skillGroup, bots: [{ ...upgrade, online: false }] }], (b) => b.skill).update, false);
+const catalog = [
+  { id: "find-files", title: "搜索", summary: "查资源", installed: 2, update: true },
+  { id: "files", title: "文件", summary: "单独搜索", installed: 5, update: false },
+  { id: "notes", title: "笔记", summary: "记录", installed: 0, update: false },
+];
+assert.deepEqual(filterSkills(catalog, "all", "  搜索  FIND "), [catalog[0]]);
+assert.deepEqual(filterSkills(catalog, "installed", ""), catalog.slice(0, 2));
+assert.deepEqual(filterSkills(catalog, "update", "FILES"), [catalog[0]]);
+assert.deepEqual(filterSkills(catalog, "update", "记录"), []);
 const card = { ...target, profile: writer.profile, name: "作者", online: true, face: "burst.amber" };
 const directory = { url: panel, direct: { host: target.host, instance: target.instance, bridge: writer.instance },
   targets: [card, { ...card, host: "web-2", face: "ball.ink" }, { ...card, instance: "hermes-b", face: "drop.teal" }] };

@@ -1,0 +1,193 @@
+/* 先浏览技能，再选择安装位置。按设置内容区的可用宽度分列。 */
+.skill-catalog {
+  container-type: inline-size;
+  margin-top: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.skill-controls, .skill-filters, .skill-meta, .skill-count, .skill-update, .skill-faces {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.skill-controls {
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+  align-items: stretch;
+}
+
+.skill-filters { flex-wrap: wrap; gap: 6px; }
+.skill-filters button {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 24px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--dim);
+  background: var(--card);
+}
+.skill-filters button[aria-pressed="true"] { color: var(--bg); background: var(--text); }
+.skill-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.skill-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto;
+  gap: 12px 14px;
+  align-items: center;
+  color: var(--text);
+  text-align: start;
+  background: var(--card);
+  border-radius: 20px;
+  padding: 18px 16px;
+  min-width: 0;
+  transition: background-color .16s var(--ease);
+}
+.skill-art {
+  align-self: start;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex: none;
+}
+.skill-resource-icon { display: block; width: 100%; height: 100%; }
+.skill-card:not(:only-child) .skill-copy { align-self: start; }
+.skill-copy { min-width: 0; display: grid; gap: 4px; }
+.skill-copy strong { font-size: 16px; line-height: 1.4; font-weight: 650; }
+.skill-copy > span { color: var(--dim); font-size: 14px; line-height: 1.55; text-wrap: pretty; }
+.skill-next { grid-area: 1 / 3 / span 2; color: var(--dim); }
+.skill-meta {
+  grid-column: 2;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: 22px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.skill-count { gap: 7px; }
+.skill-faces { flex: none; padding-inline-start: 4px; }
+.skill-faces > span {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  background: var(--pop);
+  border: 1.5px solid var(--card);
+  border-radius: 50%;
+  margin-inline-start: -5px;
+}
+.skill-pick, .skill-update { color: var(--acc-text); font-weight: 600; gap: 4px; }
+.skill-empty {
+  padding: 44px 12px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--dim);
+}
+.skill-empty button { min-height: 40px; }
+@media (hover: hover) {
+  .skill-card:hover { background: color-mix(in srgb, var(--text) 4%, var(--card)); }
+}
+@container (min-width: 600px) {
+  .skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .skill-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .skill-card:only-child {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto;
+    gap: 16px;
+    padding: 20px;
+  }
+  .skill-card:only-child .skill-next { grid-area: 1 / 4; }
+  .skill-card:only-child .skill-meta { grid-column: 3; max-width: 185px; justify-content: end; }
+  .skill-controls { flex-direction: row-reverse; align-items: center; justify-content: space-between; }
+  .skill-controls .grant-filter { flex: 1 1 180px; max-width: 280px; }
+  .skill-filters { margin-inline-end: auto; }
+}
+
+/* 技能详情按连接分组。每一行只操作对应实例里的助手。 */
+.skill-catalog > .sheet:has(> .sheet-body > .skill-library):has(~ .sheet[open]) { visibility: hidden; }
+.skill-library {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.skill-library :is(h3, h4, p) { margin: 0; }
+.skill-library p:not(.form-error) { color: var(--dim); font-size: 14px; line-height: 1.6; }
+.skill-library > p:not(.skill-note, .form-error) { padding: 16px; border-radius: 16px; background: var(--chip); }
+.skill-library svg { flex: none; }
+.skill-example {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 10px 13px 15px;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--acc-text) 8%, var(--pop));
+}
+.skill-example > div { display: grid; gap: 4px; flex: 1; }
+.skill-example strong { font-size: 13px; color: var(--acc-text); font-weight: 600; }
+.skill-example span { font-size: 15px; line-height: 1.55; text-wrap: balance; }
+.skill-example .copy-btn { flex: none; width: 38px; height: 38px; justify-content: center; color: var(--acc-text); }
+.skill-example .copy-btn svg { width: 17px; height: 17px; }
+.skill-library .skill-note { padding-inline: 2px; text-wrap: pretty; }
+.skill-toolbar, .skill-toolbar > div, .skill-toolbar button, .skill-group h4, .skill-row, .skill-actions, .skill-installed {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.skill-group { padding-inline: 14px; border-radius: 17px; background: var(--chip); }
+.skill-group h4 small, .skill-name small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--dim);
+}
+.skill-toolbar button { color: var(--acc-text); font-size: 14px; font-weight: 600; min-height: 40px; }
+.skill-toolbar { margin: 0 0 -6px 2px; gap: 4px 10px; flex-wrap: wrap; }
+.skill-toolbar h3 { font-size: 15px; margin-inline-end: auto; line-height: 1.5; }
+.skill-toolbar button { gap: 5px; }
+.skill-toolbar .icon-btn { min-width: 38px; color: var(--dim); justify-content: center; }
+.skill-group h4 { padding: 14px 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.skill-group h4 svg { color: var(--dim); }
+.skill-available {
+  margin-inline-start: auto;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 450;
+  flex-shrink: 0;
+  max-width: 46%;
+  text-align: end;
+}
+.skill-available, .skill-installed, .skill-upgrade { font-variant-numeric: tabular-nums; }
+.skill-upgrade { color: var(--acc-text); font-weight: 550; }
+.skill-group p { padding-bottom: 14px; }
+.skill-row {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+}
+.skill-name { min-width: 0; flex: 1 1 78px; }
+.skill-name strong { display: block; font-size: 15px; font-weight: 600; line-height: 1.4; }
+.skill-name small { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 10px; }
+.skill-name small:empty { display: none; }
+.skill-installed { gap: 3px; color: var(--ok); font-weight: 550; }
+.skill-actions { gap: 4px 8px; margin-inline-start: auto; flex-wrap: wrap; justify-content: end; }
+.skill-actions button { min-height: 38px; white-space: normal; font-size: 14px; font-weight: 600; }
+.skill-actions .btn { padding-inline: 16px; }
+.skill-access { display: inline-flex; align-items: center; gap: 5px; color: var(--acc-text); padding: 0 6px; }
+.skill-remove { color: var(--dim); padding: 0 6px; }

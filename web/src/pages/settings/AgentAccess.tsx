@@ -24,20 +24,22 @@ const describe = (mode: GrantMode) => modes.find((x) => x.key === mode)!;
 const grantName = (g: Grant) => g.id === "legacy" && g.name === "原有授权" ? t("原有授权") : g.name || t("原有授权");
 
 type Editor = { grant?: Grant; choice?: Choice };
+type FocusedGrant = { editor: Editor; face?: string; onClose: () => void };
 type Action = "POST" | "PUT" | "DELETE" | "rotate";
 
 // 一位助手一份授权。密钥只传给一次性的配对窗口，不放进设置或浏览器缓存。
-export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (c: IndexerConf) => void }) {
+export function AgentAccess({ conf, onChange, focused }: { conf: IndexerConf; onChange: (c: IndexerConf) => void; focused?: FocusedGrant }) {
   const grants = conf.grants ?? [];
   const [selecting, setSelecting] = useState(false);
   const pairing = useRef<AbortController | null>(null);
   useEffect(() => () => pairing.current?.abort(), []);
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const panel = useGrantPanel(selecting || !!editor?.choice?.target || grants.some((g) => !!g.target?.profile));
+  const [editor, setEditor] = useState<Editor | null>(focused?.editor ?? null);
+  const panel = useGrantPanel(!focused && (selecting || !!editor?.choice?.target || grants.some((g) => !!g.target?.profile)));
   const [secret, setSecret] = useState<{ key: string; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
+  const closeEditor = () => { setEditor(null); focused?.onClose(); };
   const open = (grant?: Grant) => {
     setError(null);
     if (!grant) setSelecting(true);
@@ -76,7 +78,7 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
         }, ctl.signal);
         // 取消发生在签发请求途中时，服务器可能已完成写入。重新读列表，不再尝试发送密钥。
         if (issuing && !issued) {
-          setEditor(null);
+          closeEditor();
           toast.error(t("配对中断，旧权限可能仍有效。请核对当前授权，必要时重新配对。"));
           const fresh = await get<IndexerConf>("/settings/indexer").catch(() => null);
           if (fresh) onChange(fresh);
@@ -90,10 +92,10 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
         if (ok) toast.ok(t("配对成功。请在新的会话里试搜。"));
         else toast.error(t("授权已保存，配对尚未确认。请在 Hostower 检查请求，必要时重新配对。"));
       } else await update();
-      setEditor(null);
+      closeEditor();
     } catch (e) {
       if ((e as { code?: string }).code === "resource_grant_stale") {
-        setEditor(null);
+        closeEditor();
         toast.error((e as Error).message);
         const fresh = await get<IndexerConf>("/settings/indexer").catch(() => null);
         if (fresh) onChange(fresh);
@@ -106,6 +108,12 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
     }
   };
 
+  const form = editor && <GrantEditor {...editor}
+    face={focused?.face ?? panel.faceOf(editor.choice?.target ?? editor.grant?.target) ?? editor.choice?.face}
+    busy={busy} error={error} onClose={() => { if (!lock.current || pairing.current) { pairing.current?.abort(); closeEditor(); } }} run={run}
+    onBack={!focused && !editor.grant ? () => { closeEditor(); setError(null); setSelecting(true); } : undefined} />;
+  // 技能库已经选定实例和智能体，关闭表单时留在原处，不能在编辑途中切换目标。
+  if (focused) return form;
   return (
     <>
       <div className="grant-head">
@@ -145,9 +153,7 @@ export function AgentAccess({ conf, onChange }: { conf: IndexerConf; onChange: (
         setSelecting(false);
         setEditor({ choice });
       }} />}
-      {editor && <GrantEditor {...editor} face={panel.faceOf(editor.choice?.target ?? editor.grant?.target) ?? editor.choice?.face}
-        busy={busy} error={error} onClose={() => { if (!lock.current || pairing.current) { pairing.current?.abort(); setEditor(null); } }} run={run}
-        onBack={!editor.grant ? () => { setEditor(null); setError(null); setSelecting(true); } : undefined} />}
+      {form}
       {secret && <KeySheet pairing title={secret.title} name="aleph_resources" path="/agent-resources" secret={secret.key} onClose={() => setSecret(null)} />}
     </>
   );

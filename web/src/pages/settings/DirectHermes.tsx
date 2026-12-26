@@ -54,8 +54,8 @@ export function DirectHermes({ directory, grants, query, choose, refresh, faceOf
   </>;
 }
 
-export function AddHermesLink({ base, onClose, onAdded }: { base?: string; onClose: () => void; onAdded: () => void }) {
-  const [kind, setKind] = useState<"dashboard" | "plugin">("dashboard");
+export function AddHermesLink({ base, onClose, onAdded, pluginOnly }: { base?: string; onClose: () => void; onAdded: () => void; pluginOnly?: boolean }) {
+  const [kind, setKind] = useState<"dashboard" | "plugin">(pluginOnly ? "plugin" : "dashboard");
   const [url, setURL] = useState("");
   const [address, setAddress] = useState(base || location.origin);
   const [key, setKey] = useState("");
@@ -74,12 +74,12 @@ export function AddHermesLink({ base, onClose, onAdded }: { base?: string; onClo
   return <Sheet title={t("连接 Hermes")} keep quiet onClose={() => !busy && onClose()}>
     <form className="set-form grant-form grant-create" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <fieldset disabled={busy}>
-        <div className="link-kind">
+        {!pluginOnly && <div className="link-kind">
           {(["dashboard", "plugin"] as const).map((x) => <button type="button" key={x} aria-pressed={kind === x}
             onClick={() => { if (x !== kind) { setKind(x); setKey(""); setURL(""); setError(""); } }}>
             {x === "dashboard" ? t("控制台") : t("直连插件")}
           </button>)}
-        </div>
+        </div>}
         <p className="set-note">{dashboard ? t("独立部署可使用控制台的专用令牌。它拥有管理权限，请只连接可信实例。") :
           t("请先在 Hermes 启用 aleph-link，并允许下方的 Aleph 地址。")}</p>
         <label className="field"><span>{dashboard ? t("控制台地址") : t("接口地址")}</span>
