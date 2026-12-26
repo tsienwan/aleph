@@ -1,6 +1,9 @@
 // 德语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "核对下载资源": "Download prüfen",
+  "请只输入资源名，不含链接或隐私信息，最多 100 个字。": "Gib nur den Namen ein, ohne Links oder persönliche Daten (max. 100 Zeichen).",
+  "未找到唯一匹配的资源。请从当前结果中选择，再确认下载。": "Keine eindeutige Übereinstimmung. Wähle ein Ergebnis aus und bestätige dann den Download.",
   "截图或输入，记录收支": "Per Bild oder Text buchen",
   "打字或语音，直接聊": "Schreiben oder diktieren",
   "查看日程与待办": "Termine und Aufgaben",

@@ -134,11 +134,11 @@ function doing(m: { text: string; tools?: ToolUse[] }, mate: (x: string) => stri
 }
 
 // Bubbles 是它说的话：一条回复按段落拆成几个气泡；发布草稿有自己的卡片，不再套一层底色。
-export function Bubbles({ text }: { text: string }) {
+export function Bubbles({ text, live }: { text: string; live?: boolean }) {
   const parts = useMemo(() => bubbles(text), [text]);
   return parts.map((x, i) => (
     <div key={i} className={`bub${isDraft(x) ? " bub-bare" : x.length > 400 || /^\s*(\||`{3}|~{3})/m.test(x) ? " bub-wide" : ""}`}>
-      <Markdown text={x} renderBlock={renderResourceTable} />
+      <Markdown text={x} renderBlock={(block, key, next) => renderResourceTable(block, key, next, live)} />
     </div>
   ));
 }
@@ -192,7 +192,7 @@ export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: stri
   return (
     <div className="reply" data-mark={m.at ? `a${m.at}` : undefined}>
       <Steps think={m.think} thought={m.thought} tools={m.tools ?? []} live={live} />
-      {text.trim() && <Bubbles text={text} />}
+      {text.trim() && <Bubbles text={text} live={live} />}
       {!!m.made?.length && <MadeFiles made={m.made} at={m.at ?? 0} />}
       {stopped && !m.error && <Fail calm text={t("已停止")} onRetry={onRetry} recheck={recheck} />}
       {bad && <Fail calm={stopped} text={m.error || t("没有做成")} onRetry={onRetry} recheck={recheck} />}

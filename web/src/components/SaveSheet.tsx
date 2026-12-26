@@ -16,6 +16,7 @@ import { Sheet, toast } from "./Sheet";
 // SaveItem 是要下载的那一条：搜到的资源带编号，粘贴的链接带网址。tidy 是 old 时 Lumibox 还不会整理名字。
 export interface SaveItem {
   recommended?: string;
+  facts?: string; // 从会话打开时，展示本次手动搜索返回的来源和大小。
   id?: string;
   link?: string;
   title: string; // 资源原来的名字；磁力链没带名字时是空的
@@ -82,7 +83,9 @@ const noLibrary: Record<string, string> = { comic: k("还没有选漫画的目�
 
 // SaveSheet 是按“下载”之前的那个弹窗：先核对是哪一部，看清楚会存成什么、存到哪里，再交给 Lumibox。
 // 名字只画一次：三秒内核对好了直接画结果，没回来就先画资源名里的，之后到的只改状态行。
-export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose: () => void; onSaved: () => void }) {
+export function SaveSheet({ item, onClose, onSaved, onExpired }: {
+  item: SaveItem; onClose: () => void; onSaved: () => void; onExpired?: () => void;
+}) {
   const lang = useLang();
   const plain = item.tidy === "old";
   const [work, setWork] = useState(item.guess.kind);
@@ -156,7 +159,7 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
         const e = err as Error & { code?: string };
         if (e.code === "resource_gone") {
           toast.error(e.message);
-          return onClose();
+          return (onExpired ?? onClose)();
         }
         setBusy(false);
         setChecking(false);
@@ -188,7 +191,9 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
       setBusy(false);
       setChecking(false);
       setPicking((p) => p !== false && null);
-      toast.error((err as Error).message);
+      const e = err as Error & { code?: string };
+      toast.error(e.message);
+      if (e.code === "resource_gone") onExpired?.();
     }
   };
 
@@ -197,6 +202,7 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
   const go = async () => {
     if (!ready || sending) return;
     setSending(true);
+    const n = seq.current;
     const save = plain ? undefined : view!.save;
     try {
       if (item.id) await send("POST", `/resources/${encodeURIComponent(item.id)}/download`, { dst: d.dst, save });
@@ -208,6 +214,11 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
     } catch (err) {
       const e = err as Error & { code?: string; match?: Match };
       setSending(false);
+      if (e.code === "resource_gone" && onExpired) {
+        toast.error(e.message);
+        if (seq.current === n) onExpired();
+        return;
+      }
       if (e.match) {
         show(e.match);
         setMoved(e.code === "folder_changed");
@@ -251,8 +262,12 @@ export function SaveSheet({ item, onClose, onSaved }: { item: SaveItem; onClose:
   );
 
   return (
-    <Sheet title={t("下载")} sub={item.title ? breakable(item.title) : undefined} quiet wide onClose={onClose}>
+    <Sheet title={t("下载")} sub={!item.facts && item.title ? breakable(item.title) : undefined} quiet wide onClose={onClose}>
       <div className="save">
+        {item.facts && <div className="resource-pick-summary">
+          <strong><bdi>{breakable(item.title)}</bdi></strong>
+          <span>{item.facts}</span>
+        </div>}
         {plain ? (
           <p className="save-old">{t("现在的 Lumibox 还不能整理名字，这次按原来的名字存。更新 Lumibox 后就能整理。")}</p>
         ) : (

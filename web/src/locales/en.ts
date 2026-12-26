@@ -1,6 +1,9 @@
 // 英文词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
+  "核对下载资源": "Check download",
+  "请只输入资源名，不含链接或隐私信息，最多 100 个字。": "Enter only a resource name, up to 100 characters. Leave out links and personal information.",
+  "未找到唯一匹配的资源。请从当前结果中选择，再确认下载。": "No unique match. Choose a result below before confirming your download.",
   "截图或输入，记录收支": "Log a screenshot or text",
   "打字或语音，直接聊": "Type or dictate a message",
   "查看日程与待办": "See events and tasks",

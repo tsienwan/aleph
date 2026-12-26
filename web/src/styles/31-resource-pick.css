@@ -1,0 +1,81 @@
+/* 从会话核对资源时，标题和来源要能完整换行；确认页沿用同一组层次。 */
+.resource-pick-search {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.resource-pick-search input {
+  min-width: 0;
+}
+
+.resource-pick-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.resource-pick-note svg,
+.resource-pick-list svg {
+  flex: none;
+}
+
+.resource-pick-list,
+.save > .resource-pick-summary {
+  flex: none;
+  border-radius: var(--r-sm);
+  background: var(--chip);
+}
+
+.resource-pick-list > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: transparent;
+  color: var(--dim);
+  text-align: start;
+  cursor: pointer;
+}
+
+.resource-pick-list > button + button {
+  border-top: 1px solid var(--line);
+}
+
+.resource-pick-list > button:is(:hover, :focus-visible, :active) {
+  border-radius: var(--r-sm);
+  background: var(--chip);
+  color: var(--text);
+}
+
+.resource-pick-summary {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.resource-pick-summary strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.resource-pick-summary > span {
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.save > .resource-pick-summary {
+  padding: 12px 14px;
+}

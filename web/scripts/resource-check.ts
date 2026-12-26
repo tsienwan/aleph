@@ -1,6 +1,7 @@
 // 只读授权不能夹带目录。确认操作要针对用户刚看到的内容，过期、被处理或提交不明时都不能再确认。
 import assert from "node:assert/strict";
 import { folderChoices, folderGroups, grantInput, reviewState, toggleFolder } from "../src/resourceAccess.ts";
+import { matchResource, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
 
 const draft = { name: "  星河 ", mode: "confirm", dirs: ["/视频"], limit: 3 };
 assert.deepEqual(grantInput({ ...draft, mode: "search" }), { name: "星河", mode: "search", dirs: [], limit: 10 });
@@ -200,3 +201,38 @@ for (const stop of ["success", "cancel", "timeout", "closed", "abort"]) {
   assert(!receive && !tick);
 }
 console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过");
+
+// 会话里的助手回复不能当下载凭证。重新搜索时只用安全的标题，并且只接受唯一可核对的新结果。
+{
+  const name = "ubuntu-24.04.1-desktop-amd64.iso";
+  const row = { rank: "1", name, size: "5.8 GB", source: "示例索引", seeds: "61", note: "未核实" };
+  const item = { title: name, source: row.source, size: Math.round(5.81 * 1024 ** 3), seeders: 2, id: "fresh" };
+  assert.equal(resourceQuery("  " + name), name);
+  assert.equal(resourceQuery("星海 第三季 (2026)"), "星海 第三季 (2026)");
+  assert.equal(resourceQuery("星".repeat(100)), "星".repeat(100));
+  for (const q of ["", "星".repeat(101), "A\nB", "a\u202eb", "foo\u200bbar", "https://example.com", "magnet:?xt=urn",
+    "index.example", "example。com", "test@example.com", "user＠example", "192.0.2.4", "secret key", "API-key",
+    "api%2Fkey", "files.internal", "123.4567.8901", "123_4567_8901", "凭据 token", "密钥", "0000 0000 0000", "a".repeat(16), "/目录/文件", "x\\y"]) {
+    assert.equal(resourceQuery(q), "");
+  }
+  assert.equal(matchResource(row, [item]), item);
+  assert.equal(matchResource({ ...row, size: "5,8 GiB" }, [item]), item);
+  const small = { ...item, size: 1.5 * 1024 ** 2 };
+  for (const size of ["1,500 MB", "1.500 MB"]) {
+    assert.equal(matchResource({ ...row, size }, [small, { ...item, size: 1500 * 1024 ** 2 }]), null);
+  }
+  assert.equal(matchResource(row, []), null);
+  assert.equal(matchResource(row, [item, { ...item, id: "different", size: item.size + 1, seeders: 61 }]), null);
+  for (const changed of [{ title: name.toUpperCase() }, { title: "ubuntu.iso" }, { source: "另一来源" }, { source: "" },
+    { size: 0 }, { size: 5_800_000_000 }, { size: -1 }, { size: 6 * 1024 ** 3 }]) {
+    assert.equal(matchResource(row, [{ ...item, ...changed }]), null);
+  }
+  for (const size of ["", "—", "5.8", "6 GB", "5.8 MB", "约 5.8 GB"]) assert.equal(matchResource({ ...row, size }, [item]), null);
+  for (const source of ["", "—", "来源不明", "unknown", "示例…"]) {
+    assert.equal(matchResource({ ...row, source }, [{ ...item, source }]), null);
+  }
+  for (const title of ["https://example.com", "foo…", "a".repeat(16)]) {
+    assert.equal(matchResource({ ...row, name: title }, [{ ...item, title }]), null);
+  }
+}
+console.log("✓ 会话资源名隐私筛选和手动下载重新核对检查通过");
