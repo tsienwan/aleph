@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.19.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.20.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -61,7 +61,9 @@ Klicke mit der rechten Maustaste auf eine Datei oder einen Ordner oder halte den
 
 **Kurzbefehle und Haushaltsbuch**
 
-Unter **Einstellungen → Kurzbefehlsammlung** findest du auf unterstützten Apple-Geräten eine Anleitung für jede Aufgabe. Aleph liefert keine installierbaren Vorlagen mit. Um einen Kurzbefehl hinzuzufügen, gib einen vertrauenswürdigen iCloud-Freigabelink an oder erstelle ihn einmal von Hand in der App „Kurzbefehle“. [Ansicht auf dem Smartphone](docs/images/en/shortcuts-phone.png)
+Öffne auf einem unterstützten Apple-Gerät **Einstellungen → Kurzbefehlsammlung**. Speichere unter **Einrichten** einen vertrauenswürdigen iCloud-Freigabelink, wähle **Kurzbefehl laden** und bestätige das Hinzufügen in der App „Kurzbefehle“. Aleph enthält Anleitungen zum manuellen Erstellen, aber keine installierbaren Vorlagen. Prüfe vor dem Senden den Avatar und den Instanznamen des Empfängers.
+
+[Einrichtung am Computer](docs/images/en/shortcut-setup.png) · [Empfänger am Smartphone](docs/images/en/shortcut-recipient-phone.png) · [Sammlung am Smartphone](docs/images/en/shortcuts-phone.png)
 
 Du kannst für jede Aufgabe, die Nachrichten sendet, einen Empfänger auswählen. Wenn du in Hostower Agenten anlegen darfst, kann dein Hauptagent einen Spezialisten vorschlagen. Prüfe den Vorschlag, passe die Einstellungen an und beantrage die Freigabe. Sobald der neue Agent online ist, entscheidest du, ob er die Aufgabe übernehmen soll.
 
@@ -70,6 +72,12 @@ Gib unter **Einstellungen → Mein Haushaltsbuch** einen Betrag ein oder füge d
 | **Kurzbefehlsammlung** | **Einnahmen, Ausgaben und Saldo** |
 | --- | --- |
 | ![Kurzbefehlsammlung](docs/images/en/shortcuts.png) | ![Einnahmen, Ausgaben und Saldo](docs/images/en/ledger.png) |
+
+**Fähigkeiten für Hermes**
+
+Unter **Einstellungen → Fähigkeiten → Ressourcen finden und speichern** wählst du die Hermes-Instanz und den Assistenten aus. Dort kannst du die Fähigkeit installieren, aktualisieren oder entfernen. Jede Instanz benötigt eine direkte Verbindung mit einem kompatiblen `aleph-link`-Plugin, das die verfügbare Version bestimmt. Du kannst die Zugriffsrechte schon vor dem Update bearbeiten. Installation und Entfernung ändern sie nicht.
+
+[Sammlung am Computer](docs/images/en/skills.png) · [Sammlung am Smartphone](docs/images/en/skills-phone.png) · [Verwaltung pro Assistent](docs/images/en/skill-details.png) · [Details am Smartphone](docs/images/en/skill-details-phone.png)
 
 **Assistentenzugriff**
 
@@ -89,6 +97,12 @@ Beim Löschen eines direkten Hermes-Chats werden standardmäßig auch die Sitzun
 Vergib unter **Download-Suche** für jeden Assistenten einen eigenen Schlüssel. Neue Schlüssel erlauben zunächst nur die Suche, auch ohne Lumibox. Für Downloads wählst du **Jedes Mal fragen** oder **Automatisch speichern** und legst Ordner und Stundenlimit fest. Du kannst jeden Schlüssel einzeln ersetzen oder widerrufen. Schlüssel aus v0.13.0 erlauben weiterhin direktes Speichern, bis du die Berechtigung änderst. Unter **Downloads → Speicheranfragen** kannst du Anfragen annehmen oder ablehnen. Meldet Aleph im selben Ordner einen ähnlichen Download, auch von einem anderen Assistenten, musst du zustimmen. Prüfe bei unklarem Ergebnis zuerst die Downloads.
 
 Lege bevorzugte Ordner für Filme, Serien, Anime, Comics und Romane fest. Öffne bei der Bestätigung das Ordnermenü. Die Empfehlung steht vor den übrigen freigegebenen Ordnern. Du kannst für jeden Download einen anderen Ordner wählen. Gibt es mehrere Ordner und weder eine Empfehlung noch eine Auswahl, wähle vor dem Bestätigen einen aus.
+
+**Downloads im Chat bestätigen**
+
+Bei **Jedes Mal fragen** kannst du in der Karte unter der Antwort einen Ordner auswählen und den Download bestätigen oder ablehnen. Bei delegierten Aufgaben gelten die Rechte, Ordner und Limits des ausführenden Assistenten. Die Karte und **Downloads → Speicheranfragen** bleiben synchron. Kann Aleph die Anfrage keinem Chat sicher zuordnen, bearbeitest du sie unter Downloads.
+
+[Karte am Computer](docs/images/en/download-card.png) · [Karte am Smartphone](docs/images/en/download-card-phone.png) · [Ähnliche Downloads am Smartphone prüfen](docs/images/en/requests-phone.png)
 
 ![Einen ähnlichen Download prüfen](docs/images/en/requests.png)
 

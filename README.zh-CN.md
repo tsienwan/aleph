@@ -10,7 +10,7 @@ Aleph 是你自己那些服务的入口。内容和文件来自 [Lumibox](https:
 
 名字取自希伯来字母表的第一个字母，也取自那篇同名小说：从一个点看到一切。
 
-当前版本：**v0.19.0**（见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。还没有做过外部安全评审。
+当前版本：**v0.20.0**（见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。还没有做过外部安全评审。
 
 **搭配其他服务使用**
 
@@ -61,7 +61,9 @@ Aleph 可以直接搜索 Prowlarr 并保存到 Lumibox，无需运行 Hermes。�
 
 **快捷指令和账本**
 
-在支持的 Apple 设备上打开**设置 → 快捷指令库**，每条指令都有操作说明。Aleph 没有内置可直接安装的模板。要添加到系统，可填入自己信任的 iCloud 共享链接，或按提示在“快捷指令”里手动创建一次。[查看手机版](docs/images/zh-CN/shortcuts-phone.png)
+在支持的 Apple 设备上打开 **设置 → 快捷指令库**。在 **添加与设置** 里保存可信的 iCloud 共享链接，点 **获取快捷指令**，再到系统里确认添加。Aleph 没有预装模板，也可以按说明手动创建。给智能体发消息前，可通过头像和实例名核对接收人。
+
+[桌面设置](docs/images/zh-CN/shortcut-setup.png) · [手机选择接收人](docs/images/zh-CN/shortcut-recipient-phone.png) · [手机版指令库](docs/images/zh-CN/shortcuts-phone.png)
 
 会发送消息的指令可以分别指定接收人。Hostower 允许你创建智能体时，主智能体可以建议把任务交给专门的助手。你可以先查看建议、修改设定，再提交审批。新助手上线后，由你决定是否把这项任务交给它。
 
@@ -70,6 +72,12 @@ Aleph 可以直接搜索 Prowlarr 并保存到 Lumibox，无需运行 Hermes。�
 | **快捷指令库** | **收入、支出和结余** |
 | --- | --- |
 | ![快捷指令库](docs/images/zh-CN/shortcuts.png) | ![收入、支出和结余](docs/images/zh-CN/ledger.png) |
+
+**Hermes 技能**
+
+打开 **设置 → 技能库 → 资源搜索与保存**，选中 Hermes 实例和助手，即可安装、更新或移除技能。每个实例都需要直连支持技能管理的 `aleph-link` 插件，可安装版本由各自的插件提供。更新前也能管理助手权限。安装和移除技能都不会改变授权。
+
+[桌面技能库](docs/images/zh-CN/skills.png) · [手机技能库](docs/images/zh-CN/skills-phone.png) · [按助手管理](docs/images/zh-CN/skill-details.png) · [手机详情](docs/images/zh-CN/skill-details-phone.png)
 
 **助手授权**
 
@@ -89,6 +97,12 @@ Aleph 可以直接搜索 Prowlarr 并保存到 Lumibox，无需运行 Hermes。�
 在 **资源搜索** 里给每位助手单独发一把密钥，默认只搜索，无需连接 Lumibox。允许下载时，选 **逐次确认** 或 **自动保存**，再指定目录和每小时上限。每把密钥都能单独更换或撤销。v0.13.0 的原有密钥仍可直接保存，直到你更改授权。在 **下载任务 → 保存请求** 里可以确认或拒绝，若 Aleph 检测到同一目录有相似下载（包括其他助手的请求），即使是自动保存也要你确认。结果不明时先核对下载任务，以免重复提交。
 
 可以为电影、剧集、动漫、漫画和小说分别指定首选目录。逐次确认时，Aleph 会把推荐项排在最上方。点目录展开所有授权选项，每条资源可以单独改选。多目录且没有推荐或指定位置时，先选目录才能确认。
+
+**在会话里确认下载**
+
+选择 **逐次确认** 后，可以在回复下方的卡片里选目录，确认或拒绝下载。委派给其他助手时，使用实际接单助手的权限、目录和额度。卡片与 **下载任务 → 保存请求** 同步。若 Aleph 无法核实请求来自哪条会话，请在下载任务里处理。
+
+[桌面卡片](docs/images/zh-CN/download-card.png) · [手机卡片](docs/images/zh-CN/download-card-phone.png) · [手机查看相似下载](docs/images/zh-CN/requests-phone.png)
 
 ![确认是否另存相似下载](docs/images/zh-CN/requests.png)
 

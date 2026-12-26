@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.19.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.20.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -61,7 +61,9 @@ Faites un clic droit ou un appui long sur un fichier ou un dossier. Au clavier, 
 
 **Raccourcis et livre de comptes**
 
-Sur un appareil Apple compatible, ouvrez **Réglages → Bibliothèque de raccourcis** pour consulter les instructions de chaque tâche. Aleph ne fournit pas de modèles prêts à installer. Pour ajouter un raccourci, indiquez un lien de partage iCloud de confiance ou créez-le une seule fois dans l’app Raccourcis en suivant les instructions. [Voir sur mobile](docs/images/en/shortcuts-phone.png)
+Sur un appareil Apple compatible, ouvrez **Réglages → Bibliothèque de raccourcis**. Dans **Configuration**, enregistrez un lien de partage iCloud de confiance, choisissez **Obtenir le raccourci** et confirmez dans Raccourcis. Aleph fournit les instructions de création manuelle sans inclure de modèles prêts à installer. Vérifiez l’avatar et l’instance du destinataire avant l’envoi.
+
+[Configuration sur ordinateur](docs/images/en/shortcut-setup.png) · [Destinataire sur mobile](docs/images/en/shortcut-recipient-phone.png) · [Bibliothèque sur mobile](docs/images/en/shortcuts-phone.png)
 
 Vous pouvez choisir un destinataire pour chaque tâche qui envoie des messages. Si Hostower vous autorise à créer des agents, votre agent principal peut suggérer un spécialiste. Examinez sa proposition, modifiez les réglages puis demandez l’approbation. Une fois le nouvel agent en ligne, vous décidez de lui confier ou non cette tâche.
 
@@ -70,6 +72,12 @@ Dans **Réglages → Mon livre de comptes**, saisissez une opération ou collez 
 | **Bibliothèque de raccourcis** | **Recettes, dépenses et solde** |
 | --- | --- |
 | ![Bibliothèque de raccourcis](docs/images/en/shortcuts.png) | ![Recettes, dépenses et solde](docs/images/en/ledger.png) |
+
+**Compétences pour Hermes**
+
+Dans **Réglages → Bibliothèque de compétences → Rechercher et enregistrer**, choisissez l’instance Hermes et l’assistant pour installer, mettre à jour ou retirer la compétence. Chaque instance nécessite une connexion directe avec un module `aleph-link` compatible qui fournit la version disponible. Vous pouvez gérer les accès avant la mise à jour. L’installation et le retrait ne modifient pas les autorisations.
+
+[Bibliothèque sur ordinateur](docs/images/en/skills.png) · [Bibliothèque sur mobile](docs/images/en/skills-phone.png) · [Gestion par assistant](docs/images/en/skill-details.png) · [Détails sur mobile](docs/images/en/skill-details-phone.png)
 
 **Accès des assistants**
 
@@ -89,6 +97,12 @@ Par défaut, supprimer une conversation directe avec Hermes supprime aussi la se
 Dans **Recherche de téléchargements**, créez une clé par assistant. Par défaut, elle permet uniquement la recherche, même sans Lumibox. Pour les téléchargements, choisissez **Toujours demander** ou **Enregistrement automatique**, puis définissez les dossiers et la limite horaire. Chaque clé peut être remplacée ou révoquée séparément. Les clés de la v0.13.0 conservent le droit d’enregistrer directement tant que vous ne le modifiez pas. Dans **Téléchargements → Demandes d’enregistrement**, acceptez ou refusez chaque demande. Si Aleph signale un téléchargement similaire dans le même dossier, même pour un autre assistant, votre accord est requis. En cas de doute, vérifiez les téléchargements avant de réessayer.
 
 Choisissez un dossier favori pour les films, les séries, les animations, les BD et les romans. Lors de la validation, ouvrez le menu des dossiers autorisés. Le dossier recommandé apparaît en tête. Chaque ressource peut avoir sa propre destination. Si plusieurs dossiers sont disponibles sans choix ni recommandation, sélectionnez-en un avant de confirmer.
+
+**Confirmer un téléchargement dans la conversation**
+
+Avec **Toujours demander**, choisissez le dossier dans la fiche sous la réponse, puis confirmez ou refusez le téléchargement. En cas de délégation, les droits, dossiers et limites de l’assistant chargé de la tâche s’appliquent. La fiche reste synchronisée avec **Téléchargements → Demandes d’enregistrement**. Si Aleph ne peut pas vérifier la conversation d’origine, traitez la demande dans Téléchargements.
+
+[Fiche sur ordinateur](docs/images/en/download-card.png) · [Fiche sur mobile](docs/images/en/download-card-phone.png) · [Vérifier un téléchargement similaire sur mobile](docs/images/en/requests-phone.png)
 
 ![Vérification d’un téléchargement similaire](docs/images/en/requests.png)
 

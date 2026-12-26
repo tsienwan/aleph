@@ -10,7 +10,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 
 名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
 
-目前版本：**v0.19.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
+目前版本：**v0.20.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
 
 **搭配其他服務使用**
 
@@ -61,7 +61,9 @@ Aleph 可直接搜尋 Prowlarr 並儲存至 Lumibox，無須執行 Hermes。使�
 
 **捷徑與帳本**
 
-在支援的 Apple 裝置上開啟**設定 → 捷徑資料庫**，每個捷徑都有操作說明。Aleph 沒有內建可直接安裝的範本。要加入系統，可填入自己信任的 iCloud 分享連結，或依照指示在「捷徑」中手動建立一次。[查看手機版](docs/images/zh-CN/shortcuts-phone.png)
+在支援的 Apple 裝置上開啟 **設定 → 捷徑資料庫**。在 **加入與設定** 儲存可信任的 iCloud 分享連結，點選 **取得捷徑**，再到系統中確認加入。Aleph 沒有內建範本，也可以依照說明手動建立。傳送訊息前，可透過頭像與執行個體名稱確認接收的智慧體。
+
+[桌面版設定](docs/images/zh-CN/shortcut-setup.png) · [手機選擇接收者](docs/images/zh-CN/shortcut-recipient-phone.png) · [手機版捷徑資料庫](docs/images/zh-CN/shortcuts-phone.png)
 
 會傳送訊息的捷徑可分別指定接收者。若 Hostower 允許你建立智慧體，主要智慧體可以建議將任務交給專屬助手。你可以先查看建議、修改設定，再送出審核。新助手上線後，由你決定是否將這項任務交給它。
 
@@ -70,6 +72,12 @@ Aleph 可直接搜尋 Prowlarr 並儲存至 Lumibox，無須執行 Hermes。使�
 | **捷徑資料庫** | **收入、支出和結餘** |
 | --- | --- |
 | ![捷徑資料庫](docs/images/zh-CN/shortcuts.png) | ![收入、支出和結餘](docs/images/zh-CN/ledger.png) |
+
+**Hermes 技能**
+
+開啟 **設定 → 技能庫 → 資源搜尋與儲存**，選擇 Hermes 執行個體與助手，即可安裝、更新或移除技能。每個執行個體都需要直接連線至支援技能管理的 `aleph-link` 外掛，可安裝版本由各自的外掛提供。更新前也能管理助手權限。安裝與移除技能都不會改變授權。
+
+[桌面版技能庫](docs/images/zh-CN/skills.png) · [手機版技能庫](docs/images/zh-CN/skills-phone.png) · [依助手管理](docs/images/zh-CN/skill-details.png) · [手機版詳細資料](docs/images/zh-CN/skill-details-phone.png)
 
 **助手授權**
 
@@ -89,6 +97,12 @@ Aleph 可直接搜尋 Prowlarr 並儲存至 Lumibox，無須執行 Hermes。使�
 在 **資源搜尋** 裡為每個助手各發一把金鑰，預設僅搜尋，不必連接 Lumibox。允許下載時，選擇 **逐次確認** 或 **自動儲存**，再指定資料夾和每小時上限。每把金鑰都能單獨更換或撤銷。v0.13.0 的原有金鑰仍可直接儲存，直到你變更授權。在 **下載任務 → 儲存請求** 裡可以確認或拒絕，若 Aleph 偵測到同一資料夾有相似下載（包括其他助手的請求），即使是自動儲存也要你確認。結果不明時請先核對下載任務，以免重複提交。
 
 可為電影、影集、動漫、漫畫和小說分別指定偏好目錄。逐次確認時，Aleph 會把推薦項目排在最上方。按一下目錄展開所有授權選項，每筆資源都能單獨改選。若有多個目錄，卻沒有推薦或指定位置，請先選目錄再確認。
+
+**在對話中確認下載**
+
+選擇 **逐次確認** 後，可以在回覆下方的卡片選擇目錄，確認或拒絕下載。委派給其他助手時，會使用實際執行任務的助手的權限、目錄與額度。卡片與 **下載任務 → 儲存請求** 同步。若 Aleph 無法確認請求來自哪個對話，請在下載任務中處理。
+
+[桌面版卡片](docs/images/zh-CN/download-card.png) · [手機版卡片](docs/images/zh-CN/download-card-phone.png) · [在手機上檢查相似下載](docs/images/zh-CN/requests-phone.png)
 
 ![確認是否另存相似下載](docs/images/zh-CN/requests.png)
 

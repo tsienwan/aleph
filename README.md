@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.19.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.20.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -61,7 +61,9 @@ Right-click a file or folder, or press and hold on a touchscreen. The same menu 
 
 **Shortcuts and the ledger**
 
-Open **Settings → Shortcut library** on a supported Apple device. Aleph includes setup instructions for each task. To install a system shortcut, supply an iCloud link you trust or follow the steps once in Apple Shortcuts. Aleph ships without installable templates. [See the phone layout](docs/images/en/shortcuts-phone.png)
+Open **Settings → Shortcut library** on a supported Apple device. In **Setup**, save a trusted iCloud share link, then choose **Get Shortcut** and confirm in Shortcuts. Aleph includes instructions for creating each shortcut manually. It ships without installable templates. Use the avatar and instance name to check the recipient.
+
+[Setup on desktop](docs/images/en/shortcut-setup.png) · [Recipient on phone](docs/images/en/shortcut-recipient-phone.png) · [Phone library](docs/images/en/shortcuts-phone.png)
 
 Choose a recipient for each task that sends messages. If Hostower allows you to create agents, your main agent can suggest a specialist. Review the proposal, edit the settings and request approval. Once the new agent is online, you decide whether to assign it the task.
 
@@ -70,6 +72,12 @@ In **Settings → My ledger**, type an entry or paste text extracted from a scre
 | **Shortcut library** | **Income, expenses and balance** |
 | --- | --- |
 | ![Shortcut library](docs/images/en/shortcuts.png) | ![Income, expenses and balance](docs/images/en/ledger.png) |
+
+**Hermes skills**
+
+Open **Settings → Skill library → Find and save resources**. Choose the Hermes instance and assistant to install, update or remove the skill. Each instance needs a direct connection with a compatible `aleph-link` plugin and offers its own version. You can manage access before updating. Installing or removing the skill leaves permissions unchanged.
+
+[Desktop library](docs/images/en/skills.png) · [Phone library](docs/images/en/skills-phone.png) · [Assistant settings](docs/images/en/skill-details.png) · [Phone settings](docs/images/en/skill-details-phone.png)
 
 **Assistant access**
 
@@ -89,6 +97,12 @@ Deleting a direct Hermes chat also deletes its session and branches by default. 
 Under **Download search**, give each assistant its own key. New keys default to search only, even without Lumibox. To allow downloads, choose **Ask each time** or **Automatic saving**, then set folders and an hourly limit. You can rotate or revoke each key separately. Existing v0.13.0 keys keep direct access until you change it. Open **Downloads → Save requests** to approve or reject a request. If Aleph flags a similar download in the same folder, even from another assistant, you must approve it. If the outcome is unclear, check Downloads before trying again.
 
 Set a preferred folder for movies, series, anime, comics and novels. When reviewing a request, open the folder menu to see all allowed folders, with the recommendation first. Each resource can go to a different folder. If several folders are available and none is suggested or selected, pick one before confirming.
+
+**Review downloads in chat**
+
+With **Ask each time**, choose a folder and approve or decline the download in the reply. Delegated requests use the permissions, folders and limits of the assistant that handles them. The card and **Downloads → Save requests** stay in sync. If Aleph cannot verify the originating chat, review the request in Downloads.
+
+[Desktop card](docs/images/en/download-card.png) · [Phone card](docs/images/en/download-card-phone.png) · [Similar download on phone](docs/images/en/requests-phone.png)
 
 ![Reviewing a similar download](docs/images/en/requests.png)
 
