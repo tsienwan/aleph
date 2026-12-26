@@ -156,6 +156,7 @@ func files(names ...string) (out []lumibox.Entry) {
 func infoHarness(t *testing.T, d *drive) *lb {
 	t.Helper()
 	a, h := infoLB(t)
+	t.Cleanup(a.waitInfo)
 	h.connect(d.URL)
 	if err := h.st.Update(func(s *store.State) {
 		s.Meta.TMDBKey = "good-key"
@@ -164,6 +165,18 @@ func infoHarness(t *testing.T, d *drive) *lb {
 		t.Fatal(err)
 	}
 	return a
+}
+
+// 补资料可能继续预取人物照片。先等补全任务，再等图片写盘，避免读取请求记录或清理临时目录时还在写。
+func (a *lb) waitInfo() {
+	for _, f := range []*flights{&a.fills, &a.pics.fly} {
+		f.mu.Lock()
+		pending := slices.Collect(maps.Values(f.m))
+		f.mu.Unlock()
+		for _, done := range pending {
+			<-done
+		}
+	}
 }
 
 func call(h http.HandlerFunc, method, target string, body any) *httptest.ResponseRecorder {
@@ -246,6 +259,7 @@ func TestMovieInfo(t *testing.T) {
 	a := infoHarness(t, d)
 	a.choose(t, "video", "/影视", "雾港来信 (2021)", "tmdb", "movie:900001")
 	it := a.openItem(t, "video", "/影视", "雾港来信 (2021)")
+	a.waitInfo()
 	in := it.Info
 	if it.Title != "雾港来信" || it.Description != "一封信。" || in.OverviewLang != "zh-TW" || in.Original != "Fog Harbor Letters" || in.Minutes != 112 || !slices.Equal(in.Countries, []string{"JP"}) ||
 		in.Rating != 8.1 || in.SourceID != "movie:900001" || in.Fill || len(in.Episodes) != 0 {
@@ -288,6 +302,7 @@ func TestShowInfo(t *testing.T) {
 	a := infoHarness(t, d)
 	a.choose(t, "video", "/影视", "群星渡口 (2023)", "tmdb", "tv:900002")
 	in := a.openItem(t, "video", "/影视", "群星渡口 (2023)").Info
+	a.waitInfo()
 	if e := in.Episodes["Season 01/群星渡口 S01E01.mkv"]; e.Title != "灯塔" || e.About != "第 1 集的简介" || e.Date != "2023-01-01" || e.Minutes != 45 {
 		t.Fatalf("第一集不对：%+v", e)
 	}
