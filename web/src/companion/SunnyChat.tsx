@@ -1,3 +1,4 @@
+import { useCharacter, nameOf } from "./characters";
 import { ArrowUp, Bot, Ellipsis, History, Square, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -27,6 +28,7 @@ const CHIPS: Record<Cat, string[]> = {
 const flip = (above: number, below: number, need: number) => above < need && below > above;
 
 export function SunnyChat({ ready, eye, mode, side, kind }: { ready: boolean; eye: boolean; mode: string; side: Side; kind: Cat }) {
+  const castName = nameOf(useCharacter());
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -220,11 +222,11 @@ export function SunnyChat({ ready, eye, mode, side, kind }: { ready: boolean; ey
   const card = ready && (shown.length > 0 || now !== null || error);
 
   return (
-    <div className="sunny-chat" data-side={side} data-kind={kind} ref={box} role="group" aria-label={t("和小葵说话")}>
+    <div className="sunny-chat" data-side={side} data-kind={kind} ref={box} role="group" aria-label={t("和{name}说话", { name: castName })}>
       {consent ? (
-        <div className="sunny-card" role="alertdialog" aria-label={t("让小葵看你正在看的内容？")}>
+        <div className="sunny-card" role="alertdialog" aria-label={t("让{name}看你正在看的内容？", { name: castName })}>
           <div className="sunny-text" ref={note}>
-            <strong>{t("让小葵看你正在看的内容？")}</strong>
+            <strong>{t("让{name}看你正在看的内容？", { name: castName })}</strong>
             <p>{kind === "comic" ? t("你和她聊天、她自己找话说的时候，你正翻到的这一页会发给你给她接的看图模型。后面的页不会发。") : t("你和她聊天时，刚放过的字幕或刚读过的正文（最多两分钟或 1500 字）会发给你给她接的模型。后面的情节不会发，设置、文件和主机里的内容也不会发。")}</p>
           </div>
           <div className="sunny-card-acts">
@@ -342,8 +344,8 @@ export function SunnyChat({ ready, eye, mode, side, kind }: { ready: boolean; ey
           ref={input}
           rows={1}
           maxLength={500}
-          placeholder={t("跟小葵说点什么…")}
-          aria-label={t("跟小葵说点什么…")}
+          placeholder={t("跟{name}说点什么…", { name: castName })}
+          aria-label={t("跟{name}说点什么…", { name: castName })}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

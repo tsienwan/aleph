@@ -17,7 +17,7 @@ const s = (key: string, tone?: Tone, topic?: Topic): Said => ({ key, tone, topic
 
 export const LINES = {
   // 第一次见面（挥着手说）
-  intro: [s(k("我叫小葵，记住啦？"), "happy"), s(k("你好，我是小葵！"), "happy")],
+  intro: [s(k("我叫{name}，记住啦？"), "happy"), s(k("你好，我是{name}！"), "happy")],
   // 当天第一次见面，按时段（空对话页上方已经有“早上好”这类问候，那里改用 greetPlain）
   morning: [s(k("早呀，今天也见面了。"), "happy"), s(k("我已经醒啦。"))],
   noon: [s(k("中午啦，我在这儿。"))],

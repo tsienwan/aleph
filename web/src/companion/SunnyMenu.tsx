@@ -1,3 +1,4 @@
+import { useCharacter, nameOf } from "./characters";
 import { BookHeart, Check, Smile, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
@@ -18,6 +19,7 @@ const PLACES: { mode: Mode; side?: Side; label: string }[] = [
 ];
 
 export function SunnyMenu({ anchor, mode, side, onClear, onClose }: { anchor: HTMLElement; mode: string; side: Side; onClear?: () => void; onClose: () => void }) {
+  const castName = nameOf(useCharacter());
   const navigate = useNavigate();
   // 菜单先收起来，她再走过去；用键盘选的，焦点跟到她身上，不然聊天框一收就不知道在哪了
   const go = (f: () => void) => () => {
@@ -57,7 +59,7 @@ export function SunnyMenu({ anchor, mode, side, onClear, onClose }: { anchor: HT
     </div>
   );
   // 她这一层的字和框都盖在页面上，弹窗开着时会整层让开；菜单放到最外面，不跟着藏起来
-  return createPortal(<DropMenu anchor={anchor} near={anchor.closest<HTMLElement>(".sunny-cap") ?? anchor} label={t("更多")} title={t("小葵")} className="sunny-menu" side="left" top={top} items={items} onClose={onClose} />, document.body);
+  return createPortal(<DropMenu anchor={anchor} near={anchor.closest<HTMLElement>(".sunny-cap") ?? anchor} label={t("更多")} title={castName} className="sunny-menu" side="left" top={top} items={items} onClose={onClose} />, document.body);
 }
 
 // Place 是一小块屏幕，画着她在哪：站着是整个人，探头是边上露出半个头，收起来只剩边上的小把手。

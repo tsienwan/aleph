@@ -1,4 +1,4 @@
-import { ChevronRight, Flower2, KeyRound, MessageCircle } from "lucide-react";
+import { ChevronRight, KeyRound, MessageCircle } from "lucide-react";
 import { useState } from "react";
 import { authChanged, send, useGet } from "../../api";
 import { setPref, usePref } from "../../companion/prefs";
@@ -8,6 +8,7 @@ import { Sheet, toast } from "../../components/Sheet";
 import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { SunnyEye } from "./SunnyEye";
+import { CharacterPicker } from "./CharacterPicker";
 import { SunnySky } from "./SunnySky";
 import { Disconnect, ErrorLine, Fact, FormActions, Label, Prices, RadioCards, ResourceNameNote, ServiceHead, Status, Switch, Tile } from "./parts";
 import { bailianURL, otherTip, priced, regions, vendors } from "./vendors";
@@ -126,15 +127,7 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
   return (
     <>
       <Label>{t("现在的角色")}</Label>
-      <div className="set-group">
-        <div className="set-row">
-          <Tile icon={Flower2} />
-          <span className="row-text">
-            <strong>{t("小葵")}</strong>
-            <span>{t("头上别着向日葵的女孩")}</span>
-          </span>
-        </div>
-      </div>
+      <CharacterPicker />
       <Label>{t("这台设备")}</Label>
       <div className="set-group">
         <Row p="show" title={t("显示角色")} hint={t("和 Agent 对话时站在输入框上，跟着 Agent 的进度做动作；点一下会有反应")} />

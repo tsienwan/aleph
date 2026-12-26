@@ -1,3 +1,5 @@
+import { character, onCharacter } from "./characters";
+import { wardrobe } from "./wardrobe";
 // 小葵（英文名 Sunny）的身体：一个 3D 角色。在 Agent 对话页站在输入框上沿，在别的页面待在自己的一小块画布里（位置由 ctl.ts 管）。three.js 播放 glb 里的动作（每条 NLA 轨一个动画），动作之间交叉淡入。
 // 动作、表情时间表、回看这些数值都是在 Blender 里对着模型量好的，改之前先逐帧看过效果。
 // 头发和包的摆动已经在 Blender 里按动作烘进关键帧，这里不实时算。
@@ -142,6 +144,8 @@ export class Sunny {
   private full = false; // 所有动作都下完了
   private cur: THREE.AnimationAction | null = null;
   private curName = "";
+  private cast?: ReturnType<typeof wardrobe>;
+  private detachCast?: () => void;
   private bones: Record<string, THREE.Object3D> = {};
   private sitMorph: [THREE.Mesh, number][] = [];
   // 小道具：平时的包、打开的包和它的盖子、记笔记的小本子和铅笔。没有这几个的旧模型也能用
@@ -440,6 +444,13 @@ export class Sunny {
     this.body = body;
     const mixer = new THREE.AnimationMixer(gltf.scene);
     this.mixer = mixer;
+    this.cast = wardrobe(gltf.scene);
+    this.selectCharacter();
+    this.detachCast = onCharacter(() => {
+      this.chat.cancel(); // 清掉上个角色的自我介绍和排队的台词。
+      this.selectCharacter();
+      this.wake();
+    });
     this.learn(clips(moves));
     this.resize();
     this.X = this.homeX();
@@ -508,6 +519,7 @@ export class Sunny {
     window.removeEventListener("pointerup", this.onUp);
     window.removeEventListener("scroll", this.onHide);
     this.mo2.disconnect();
+    this.detachCast?.();
     this.chat.dispose();
     // ImageBitmap 不会被自动回收，要自己 close；不然在手机上反复进出几次会把显存和 WebGL 上下文耗光
     const close = (t: THREE.Texture | null | undefined) => {
@@ -625,6 +637,7 @@ export class Sunny {
       else if (/read|file|memory|list|view|open/.test(t)) Object.assign(w, { work_bag: 44, work_palm: 24 });
       else if (/write|edit|patch|note|todo|plan/.test(t)) Object.assign(w, { work_palm: 50 });
       else if (/exec|shell|terminal|bash|command|code|python|run/.test(t)) Object.assign(w, { peek: 56 });
+      if (!this.cast?.hasBag) delete w.work_bag;
       if (this.lastWork in w) w[this.lastWork] *= 0.15;
       const next = first ? "work_fist" : (pick(w) as Pose);
       const stay = first ? 1900 : next === "work_fist" ? 3900 : 9000 + Math.random() * 7000;
@@ -714,7 +727,20 @@ export class Sunny {
     })();
   }
 
+  private selectCharacter() {
+    const id = character();
+    this.cast?.change(id);
+    if (this.cast?.hasBag) return;
+    // 正在翻包或上一段翻包还在淡出时，立即移除整段姿势和包内道具。
+    this.bagOpen = 0;
+    if (this.curName === "work_bag") this.play("work_lookout", 0);
+    this.acts.work_bag?.stop();
+    this.showProps(0);
+  }
+
   private play(name: Pose, fade = FADE) {
+    // 抽取动作后可能还要等上一个姿势收尾，等待期间也能切换角色。
+    if (name === "work_bag" && !this.cast?.hasBag) name = "work_lookout";
     const next = this.acts[name];
     // 这个动作还没下完：先站着
     if (!next) return void (name !== "idle" && !this.full && this.play(name.startsWith("held") ? "held_good" : "idle", fade));
@@ -1234,6 +1260,7 @@ export class Sunny {
     // 坐在沿上、被拎着、探着头时脚下没有地面，不画影子
     this.shadow.material.opacity = this.form === "held" || this.peeking ? 0 : 1 - Math.min(1, this.drop / SIT_DROP);
     this.chat.tick(now);
+    this.cast?.step(this.mixer!.time, this.curName);
     this.faceFrame(now);
     this.idleTick(now);
   }
@@ -1244,7 +1271,7 @@ export class Sunny {
     const on = (n: Pose) => (this.acts[n]?.isRunning() ? (this.acts[n] as THREE.AnimationAction).getEffectiveWeight() : 0);
     if (note) note.visible = on("work_palm") > 0.6;
     if (!flap || !inner) return;
-    const want = on("work_bag") > 0.7 ? 1 : 0;
+    const want = this.cast?.hasBag && on("work_bag") > 0.7 ? 1 : 0;
     this.bagOpen = Math.max(0, Math.min(1, this.bagOpen + (want ? dt / 0.4 : -dt / 0.3)));
     const k = this.bagOpen * this.bagOpen * (3 - 2 * this.bagOpen);
     inner.visible = k > 0;

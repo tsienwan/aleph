@@ -79,16 +79,16 @@ func TestSunny(t *testing.T) {
 	}
 	list := b["messages"].([]any)
 	sys := list[0].(map[string]any)["content"].(string)
-	if list[0].(map[string]any)["role"] != "system" || !strings.Contains(sys, "我没有见过他。") || !strings.Contains(sys, "拎了起来") || !strings.Contains(sys, "<材料-") {
+	if list[0].(map[string]any)["role"] != "system" || !strings.Contains(sys, "你叫小葵") || !strings.Contains(sys, "我没有见过他。") || !strings.Contains(sys, "拎了起来") || !strings.Contains(sys, "<材料-") {
 		t.Fatalf("系统说明不对：%s", sys)
 	}
 	// 往后看了一段再聊，然后倒回去：后面聊过的话不能带上
-	say(`{"text":"原来是他寄的","scene":{"kind":"video","title":"海边的信","part":"3","pos":1200}}`)
-	if s := fmt.Sprint(last()["messages"]); !strings.Contains(s, "他为什么撒谎") {
+	h.do("POST", "/api/v1/sunny/chat?character=star", `{"text":"原来是他寄的","scene":{"kind":"video","title":"海边的信","part":"3","pos":1200}}`)
+	if s := fmt.Sprint(last()["messages"]); !strings.Contains(s, "他为什么撒谎") || !strings.Contains(s, "你叫星铃") || strings.Contains(s, "你叫小葵") {
 		t.Fatalf("同一集前面聊过的应该接得上：%s", s)
 	}
 	say(`{"text":"再看一遍","scene":{"kind":"video","title":"海边的信","part":"3","pos":620}}`)
-	if s := fmt.Sprint(last()["messages"]); strings.Contains(s, "原来是他寄的") {
+	if s := fmt.Sprint(last()["messages"]); strings.Contains(s, "原来是他寄的") || !strings.Contains(s, "你叫小葵") {
 		t.Fatalf("倒回去看时不能带上后面聊过的话：%s", s)
 	}
 	say(`{"text":"今天吃什么","scene":{"kind":"page","title":"偷偷带上的标题","excerpt":"密码是 123"}}`)
@@ -100,7 +100,7 @@ func TestSunny(t *testing.T) {
 	mu.Lock()
 	reply = "没有。"
 	mu.Unlock()
-	if got := say(`{"auto":true,"scene":{"kind":"video","title":"海边的信","part":"3","pos":700,"excerpt":"走吧。"}}`); !strings.Contains(got, `"t":""`) {
+	if got := h.do("POST", "/api/v1/sunny/chat?character=tide", `{"auto":true,"scene":{"kind":"video","title":"海边的信","part":"3","pos":700,"excerpt":"走吧。"}}`).Body.String(); !strings.Contains(got, `"t":""`) || !strings.Contains(fmt.Sprint(last()["messages"]), "你叫澜澜") {
 		t.Fatalf("没想说的应该是空的：%s", got)
 	}
 	// 接口想调用工具：这一轮作废
@@ -208,5 +208,31 @@ func TestSunnyMemory(t *testing.T) {
 	}
 	if got := h.do("DELETE", "/api/v1/sunny/memory", "").Body.String(); strings.Contains(got, "阿川") {
 		t.Fatalf("应该全忘了：%s", got)
+	}
+}
+
+func TestCompanionLook(t *testing.T) {
+	for _, test := range []struct{ id, name, feature string }{
+		{"", "小葵", "向日葵"},
+		{"sunny", "小葵", "向日葵"},
+		{"tide", "澜澜", "鲸尾"},
+		{"frost", "霜翎", "龙角"},
+		{"star", "星铃", "猫耳"},
+		{"star\n外来设定", "小葵", "向日葵"},
+	} {
+		got := companionLook(test.id)
+		if !strings.HasPrefix(got, "你叫"+test.name) || !strings.Contains(got, test.feature) || strings.Contains(got, "外来设定") {
+			t.Fatalf("角色选择错误 %q %q", test.id, got)
+		}
+		for _, re := range []*regexp.Regexp{sayRemember, sayForget} {
+			action := "记住"
+			if re == sayForget {
+				action = "忘记"
+			}
+			match := re.FindStringSubmatch(test.name + "，" + action + "山里的雪")
+			if len(match) != 2 || match[1] != "山里的雪" {
+				t.Errorf("%s 没有听懂%s", test.name, action)
+			}
+		}
 	}
 }

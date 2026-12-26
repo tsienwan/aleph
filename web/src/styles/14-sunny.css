@@ -810,3 +810,27 @@ body:has(.sunny-cap) .agent-main > .composer {
     animation: none;
   }
 }
+
+/* 角色卡片使用实时模型同一视角的缩略图，选择时不启动额外的三维画布。 */
+.cast-picker .cast-flower { width:36px; height:36px; flex:none; border-radius:11px; background:var(--chip); object-fit:cover; }
+.cast-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:clamp(6px,2vw,12px); padding:6px 14px 12px; }
+.cast-options button {
+  display:flex; flex-direction:column; align-items:center; gap:6px; position:relative; border-radius:15px;
+  min-width:0; padding:5px 2px 9px; background:var(--chip); font-size:13px; font-weight:550; color:var(--text);
+}
+.cast-options small { font-size:11px; line-height:1.35; color:var(--dim); font-weight:500; margin-top:-3px; }
+.cast-options img { width:100%; max-width:112px; aspect-ratio:1; object-fit:contain; }
+.cast-options button[aria-pressed=true] { background:var(--acc-soft); color:var(--acc-text); box-shadow:inset 0 0 0 1.5px var(--acc-fill); }
+.cast-options i { display:grid; place-items:center; position:absolute; right:4px; top:4px; background:var(--acc-fill); color:white; width:17px; height:17px; border-radius:50%; }
+.cast-picker p { margin:0; padding:0 15px 14px; font-size:13px; color:var(--dim); line-height:1.6; }
+@media(max-width:360px){.cast-options small{font-size:10px}.cast-options{padding-inline:9px;gap:5px}.cast-options button{font-size:12px}}
+
+/* 默认站位与设置项错开。手机靠边探头时只让开右侧开关，保留头像一排的宽度。 */
+@media (min-width: 1050px) {
+  .set-split:has(.cast-picker) {
+    grid-template-columns: minmax(280px,1fr) minmax(0,720px) minmax(82px,1fr);
+  }
+}
+@media (max-width: 1049px) {
+  .set-pane:has(.cast-picker) .set-switch { margin-right: 22px; }
+}

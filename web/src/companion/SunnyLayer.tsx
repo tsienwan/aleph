@@ -1,3 +1,4 @@
+import { character, useCharacter, nameOf } from "./characters";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation } from "react-router-dom";
 import { get } from "../api";
@@ -15,6 +16,7 @@ import type { WeatherData } from "./weather";
 // 小葵的浮动层：盖满屏幕但不接收点击，只有她身上那块透明按钮（收起时是边上的小把手）和聊天框能点。
 // 放在路由外面，换页面时她还是她。chat 是有没有给她接上聊天用的模型，eye 是有没有接上看图的。
 export function SunnyLayer({ chat, eye }: { chat: boolean; eye: boolean }) {
+  const castName = nameOf(useCharacter());
   const layer = useRef<HTMLDivElement>(null);
   const hit = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
@@ -70,11 +72,13 @@ export function SunnyLayer({ chat, eye }: { chat: boolean; eye: boolean }) {
         if (kind === "comic" ? !eye || !pref("pages") || !drawn(sceneNow(false)) : !pref("context")) return;
       } else if (now - last < 600_000 || now - active > 300_000 || now - active < 20_000) return;
       last = now;
+      const speaker = character();
       wonder().then((s) => {
         if (!s) return;
         // 等她想好，空档可能已经过了：再等几秒的空档，等不到就算了
         let tries = 0;
         const say = () => {
+          if (character() !== speaker) return;
           if (kind === "video" && !quietAt(video.currentTime, 1.6) && tries++ < 16) return void window.setTimeout(say, 500);
           if (tries <= 16) ctl.say(s);
         };
@@ -89,7 +93,7 @@ export function SunnyLayer({ chat, eye }: { chat: boolean; eye: boolean }) {
     };
   }, [chat, eye, kind, player.video]);
 
-  const label = view.mode === "tucked" ? t("叫小葵出来") : t("和小葵说话");
+  const label = view.mode === "tucked" ? t("叫{name}出来", { name: castName }) : t("和{name}说话", { name: castName });
   return (
     <div className="sunny-layer" ref={layer} onKeyDown={(e) => e.stopPropagation()}>
       {/* 按键停在这里：在她身上按空格、方向键，不要让视频暂停、漫画翻页 */}

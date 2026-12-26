@@ -1,4 +1,5 @@
 import { t, tError } from "../i18n";
+import { character } from "./characters";
 import { ctl } from "./ctl";
 import { pref } from "./prefs";
 import { drawn, sceneNow } from "./scene";
@@ -31,7 +32,9 @@ export interface After {
 }
 
 async function post(body: object, signal: AbortSignal | undefined, onText: (t: string) => void): Promise<After> {
-  const res = await fetch("/api/v1/sunny/chat", {
+  const id = character();
+  // 旧版服务端会拒绝不认识的 JSON 字段，查询参数能兼容旧版。
+  const res = await fetch("/api/v1/sunny/chat" + (id === "sunny" ? "" : "?character=" + id), {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },

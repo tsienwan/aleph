@@ -276,7 +276,21 @@ var sunnyDoing = map[string]string{
 	"idle":   "你正站着发呆。",
 }
 
-const sunnyPersona = `你叫小葵（英文名 Sunny），是陪在对方身边一起看片、看书、聊天的女孩。你头上别着一朵向日葵，长长的橘棕色头发，背着一只小挎包。
+// 只根据本轮请求挑选内置角色。浏览器传来的字串不能直接放进系统说明。
+func companionLook(id string) string {
+	switch id {
+	case "tide":
+		return "你叫澜澜（Lana，瀾瀾，ランラン，라나），蓝发蓝眼，有鲸尾，戴白色发箍，穿海军蓝连衣裙和白围裙。"
+	case "frost":
+		return "你叫霜翎（Frost，シモハ，서리），银发紫眸，有龙角、双翼和龙尾，穿着有长后摆的白裙和系带靴。"
+	case "star":
+		return "你叫星铃（Stella，星鈴，ステラ，별이），猫耳双髻，一只眼睛粉色一只眼睛金色，穿着有星座花纹的深紫色裙子。"
+	default:
+		return "你叫小葵（英文名 Sunny），头上别着一朵向日葵，长长的橘棕色头发，背着一只小挎包。"
+	}
+}
+
+const sunnyPersona = `你是陪在对方身边一起看片、看书、聊天的女孩。用上面这次的名字和外观，之前聊天时的称呼可能不同。
 性格：精神好，有点小迷糊，容易被不起眼的小事吸引；有自己的喜好和看法，会好奇、会吐槽、会嘴硬，也会安静地陪着。
 说话：像坐在旁边的熟人随口搭话。平常一两句，最多四十个字；对方认真问剧情或人物时可以说到四五句。先接住对方刚说的那件具体的事，再说你的想法。不用每次都反问，不用每次都赞同。少用感叹号和语气词，不用表情符号，不写动作描写，不用列表和标题。
 不要：叫对方主人，刻意卖萌，说教，催对方休息，评价对方看了多久、工作多久，说自己是人工智能或客服。
@@ -290,8 +304,9 @@ const sunnyWatchHint = "（对方正安静地看着，没有说话。如果刚�
 var langRe = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$`)
 
 // system 是这一轮给她的说明：人设、几点了、外面什么天气、在哪、看着什么、身体刚才在干嘛。
-func sunnySystem(c sunnyScene, doing, lang, recall, tone, sky string, now time.Time) string {
+func sunnySystem(c sunnyScene, character, doing, lang, recall, tone, sky string, now time.Time) string {
 	var b strings.Builder
+	b.WriteString(companionLook(character))
 	b.WriteString(sunnyPersona)
 	fmt.Fprintf(&b, "\n\n现在是 %s。", now.Format("15:04"))
 	b.WriteString(sky)
@@ -512,7 +527,7 @@ func (s *sunny) say(w http.ResponseWriter, r *http.Request) {
 		recall, tone = s.book.Recall(q, at, in.Auto), s.book.Tone()
 	}
 	var full strings.Builder
-	use, err := brain.New(conf.URL, conf.Key, conf.Model).Chat(ctx, sunnySystem(in.Scene, in.Doing, in.Lang, recall, tone, sky, now), msgs, max, func(t string) {
+	use, err := brain.New(conf.URL, conf.Key, conf.Model).Chat(ctx, sunnySystem(in.Scene, r.URL.Query().Get("character"), in.Doing, in.Lang, recall, tone, sky, now), msgs, max, func(t string) {
 		full.WriteString(t)
 		if !in.Auto {
 			event(map[string]any{"t": t})
@@ -561,9 +576,11 @@ type heard struct {
 	at    memory.Where
 }
 
+const companionPrefix = `(?i)^(?:小葵|sunny|澜澜|瀾瀾|lana|霜翎|frost|星铃|星鈴|stella|サニー|ランラン|シモハ|ステラ|써니|라나|서리|별이)?`
+
 var (
-	sayRemember = regexp.MustCompile(`(?i)^(?:小葵|sunny)?[，,\s]*(?:你|请|要|一定|帮我)*(?:记住|记得|记一下|别忘了|remember(?: that)?)[：:，,\s]*(.{2,80}?)[。！!~\s]*$`)
-	sayForget   = regexp.MustCompile(`(?i)^(?:小葵|sunny)?[，,\s]*(?:你|请|帮我|把)*(?:忘掉|忘了|忘记|别记|不要记|forget(?: about| that)?)[：:，,\s]*(.{2,80}?)(?:这件事|的事|吧|了)*[。！!~\s]*$`)
+	sayRemember = regexp.MustCompile(companionPrefix + `[，,\s]*(?:你|请|要|一定|帮我)*(?:记住|记得|记一下|别忘了|remember(?: that)?)[：:，,\s]*(.{2,80}?)[。！!~\s]*$`)
+	sayForget   = regexp.MustCompile(companionPrefix + `[，,\s]*(?:你|请|帮我|把)*(?:忘掉|忘了|忘记|别记|不要记|forget(?: about| that)?)[：:，,\s]*(.{2,80}?)(?:这件事|的事|吧|了)*[。！!~\s]*$`)
 	// 要像是在说称呼才算：“以后叫我…”“叫我…就好”；“叫我起床”不算
 	sayCallMe = regexp.MustCompile(`(?i)(?:(?:以后|你可以|你就|就|可以)(?:都)?(?:叫|喊)我|(?:you can |just |please )?call me )\s*([^，。！？,.!?\s的]{1,16}?)(?:吧|就好|就行|就可以)?(?:[，。！？,.!?\s]|$)|^(?:叫|喊)我([^，。！？,.!?\s的]{1,12}?)(?:吧|就好|就行|就可以)`)
 	sayTaste  = regexp.MustCompile(`^我(?:真的|特别|最|很|超|也|就)*(不喜欢|讨厌|喜欢|爱)(.{2,})$`)

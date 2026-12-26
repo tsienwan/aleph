@@ -1,3 +1,4 @@
+import type { Character } from "./characters";
 import modelURL from "./assets/sunny.glb?url";
 import mainURL from "./assets/moves-main.bin?url";
 import moreURL from "./assets/moves-more.bin?url";
@@ -15,5 +16,9 @@ export const mainMoves = () => load(mainURL);
 export const moreMoves = () => load(moreURL);
 
 // 模型还没到时先放一张静态图（几 KB）占住她的位置。图是 220×210 的画布截下来的：身高 96，脚底在正中间、离底边 44。
-export const still = { stand: standURL, "edge-left": leftURL, "edge-right": rightURL } as Record<string, string | undefined>;
+const base: Record<string, string | undefined> = { stand: standURL, "edge-left": leftURL, "edge-right": rightURL };
+const costumes = import.meta.glob<string>("./assets/still/*-*.webp", { eager: true, query: "?url", import: "default" });
+export function still(id: Character, pose: string) {
+  return id === "sunny" ? base[pose] : costumes["./assets/still/" + id + "-" + pose + ".webp"];
+}
 export const STILL = { w: 220, h: 210, ground: 44, tall: 96 };

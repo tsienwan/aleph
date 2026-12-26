@@ -1,3 +1,4 @@
+import { character, nameOf } from "./characters";
 // 小葵什么时候说话、说什么。规则：
 // 低频、短促；Agent 出字时不说；你在打字、翻历史、开菜单时不说；不排队，现在不能说的话直接丢掉；
 // 她记得自己刚才在做什么（戳她时接着说），也记得你今天来过没有。不读对话内容，本机只存几个时间。
@@ -399,7 +400,7 @@ export class Chatter {
     if (!pick) return false;
     const go = () => {
       const b = this.body.where();
-      const ok = this.voice.say({ text: t(pick.key), prio, tone: pick.tone }, performance.now(), b.x + b.ox, b.W, b.CH);
+      const ok = this.voice.say({ text: t(pick.key, { name: nameOf(character()) }), prio, tone: pick.tone }, performance.now(), b.x + b.ox, b.W, b.CH);
       if (ok) said?.();
       return ok;
     };

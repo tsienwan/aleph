@@ -1,3 +1,4 @@
+import { character, onCharacter } from "./characters";
 import { haptic } from "../haptics";
 import { STILL, mainMoves, modelFile, still } from "./files";
 import type { Context } from "./chatter";
@@ -116,6 +117,7 @@ class Ctl {
     layer.prepend(this.stage);
     const off = [
       onPrefs(() => this.refresh()),
+      onCharacter(() => { if (!this.sunny) this.refresh(); }),
       this.on(window, "resize", () => this.settle(false)),
       this.on(document, "fullscreenchange", () => this.check()),
       this.on(hit, "pointerdown", this.down),
@@ -484,7 +486,7 @@ class Ctl {
   private poster(t: { x: number; y: number; form: Form }) {
     // 会话页刚打开、输入框还没出来：她多半是要站到输入框上的，先不在边上闪一下
     const early = !this.perch && location.pathname === "/agent" && (window.innerWidth >= 900 || new URLSearchParams(location.search).has("c"));
-    const url = !this.sunny && !early && this.wanted() && !this.blocked && (this.spot.mode !== "tucked" || this.chat) ? still[t.form] : undefined;
+    const url = !this.sunny && !early && this.wanted() && !this.blocked && (this.spot.mode !== "tucked" || this.chat) ? still(character(), t.form) : undefined;
     const old = this.img;
     if (!url) {
       old?.remove(); // 模型的第一帧已经画好了（applyDock），一起换，不会两个她叠着
