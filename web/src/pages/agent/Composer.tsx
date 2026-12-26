@@ -13,6 +13,7 @@ import { toast } from "../../components/Sheet";
 import { k, t, tError } from "../../i18n";
 import { MAX_TEXT, length } from "./hochat";
 import type { Member } from "./hochat";
+import { atChatEnd, showLastLine, watchKeyboard } from "./keyboard";
 import { Group, Menu, Option } from "./Menu";
 import { EFFORTS, MAX_FILE, MAX_FILES, fileURL, isImage, size } from "./Messages";
 import { PersonFace } from "./PersonFace";
@@ -170,11 +171,16 @@ export function Composer({
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [drag, setDrag] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => watchKeyboard(box.current), []);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    const follow = document.activeElement === el && window.innerWidth < 900 && atChatEnd();
+    const height = el.style.height;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    if (document.activeElement === el) showLastLine(el);
+    if (follow && height !== el.style.height) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, [text]);
   // 换了话题：写着的记在原来那个名下，换上这个的。输入框一直是同一个，手机键盘不会收起来
   const at = useRef(id);

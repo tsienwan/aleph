@@ -376,7 +376,7 @@
 .talk-foot {
   position: sticky;
   z-index: 4;
-  bottom: var(--composer-b);
+  bottom: var(--chat-bottom);
   flex: none;
   order: 1; /* 在输入框后面，这样滚到最下面时位置也不变 */
   height: 0;
@@ -516,6 +516,21 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+
+/* 小屏弹出键盘后，和横屏一样只留一行，避免头像遮住最后一条消息。 */
+.main[data-chat-compact] .talk-hero {
+  padding-top: 0;
+}
+
+.main[data-chat-compact] .talk-hero .p-face {
+  display: none;
+}
+
+.main[data-chat-compact] .talk-hero .talk-name {
+  min-height: 42px;
+  margin-top: 0;
+  border-radius: 21px;
 }
 
 /* 手机横着拿：上下都很窄，只留返回、名字、更多这一行 */

@@ -4,6 +4,7 @@
 
 ## v0.20.2
 
+- **Keep the chat field in view when the phone keyboard opens.** The composer follows the visible area on first focus without resetting the selection. Wrapping to a new line keeps the last message in view when you’re at the end of the conversation.
 - **See all resource matches at once.** Chat tables now show every result without a control for expanding internal IDs. Row numbers and notes remain visible on phones and desktops. Copying the reply preserves any IDs in the original text.
 
 Handle pending save requests before restarting Aleph. Restarting expires them. Existing grants and download settings carry over.
