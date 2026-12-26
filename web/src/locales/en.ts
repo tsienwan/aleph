@@ -71,6 +71,7 @@ const en: Record<string, string> = {
   "最后添加“打开 URL”，填入下面的地址。": "Finish with Open URLs and enter the address below.",
   "添加与设置": "Setup",
   "获取快捷指令": "Get Shortcut",
+  "在系统中确认添加": "Confirm in Shortcuts",
   "请粘贴快捷指令的 iCloud 共享链接。": "Paste an iCloud sharing link for a shortcut.",
   "请选中地址后手动复制。": "Select the address and copy it manually.",
   "输入或粘贴内容": "Enter or paste text",

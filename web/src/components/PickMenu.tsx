@@ -10,6 +10,7 @@ import { giveBack, popAt, POPS, walk } from "./menu";
 export interface PickOption<K extends string> {
   key: K;
   label: string;
+  leading?: ReactNode;
   sub?: string;
   group?: string; // 选项多时分成几组：同一组的挨着放，第一项上面写组名
 }
@@ -77,6 +78,7 @@ export function PickMenu<K extends string>({ title, className, label, disabled, 
                   pop.current?.close();
                 }}
               >
+                {o.leading}
                 <span className="lang-name">
                   {o.label}
                   {o.sub && <small>{o.sub}</small>}

@@ -71,6 +71,7 @@ const dict: Record<string, string> = {
   "最后添加“打开 URL”，填入下面的地址。": "Füge zuletzt „URLs öffnen“ mit der folgenden Adresse hinzu.",
   "添加与设置": "Einrichten",
   "获取快捷指令": "Kurzbefehl laden",
+  "在系统中确认添加": "In Kurzbefehle bestätigen",
   "请粘贴快捷指令的 iCloud 共享链接。": "Füge den iCloud-Freigabelink eines Kurzbefehls ein.",
   "请选中地址后手动复制。": "Markiere die Adresse und kopiere sie manuell.",
   "输入或粘贴内容": "Text eingeben oder einfügen",

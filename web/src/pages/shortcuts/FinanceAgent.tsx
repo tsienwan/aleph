@@ -5,8 +5,9 @@ import { PickMenu } from "../../components/PickMenu";
 import { toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import type { Action } from "../../shortcuts";
+import { PeerFace } from "../agent/PersonFace";
 import { instruction } from "../agent/proposal";
-import { deliver, resolveReceiver, roster, unavailable, type Roster } from "./receivers";
+import { deliver, resolveReceiver, roster, unavailable, type Receiver, type Roster } from "./receivers";
 import { taskNames } from "./tasks";
 import type { Entry } from "./ledgerData";
 import { categoryNames, entryTypes, paymentNames, accountNames } from "./ledgerLabels";
@@ -26,16 +27,31 @@ function useRoster() {
   return { list, refresh: () => { setList(null); setRev((v) => v + 1); } };
 }
 
+function ReceiverFace({ target }: { target?: Receiver }) {
+  if (!target) return <Bot size={24} aria-hidden />;
+  return <PeerFace kind={target.peer?.kind ?? "hermes"} bot={target.peer?.profile ? target : undefined} size={32} />;
+}
+
+function ReceiverLabel({ label, sub }: { label: string; sub?: string }) {
+  return <span className="sc-recipient">{label}{sub && <small>{sub}</small>}</span>;
+}
+
 export function FinancePicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const { list } = useRoster();
   const label = t("接收智能体");
-  const main = t("跟随主智能体");
   const selected = resolveReceiver(list, value);
+  const main = list?.main;
+  const options = [
+    { key: "", label: t("跟随主智能体"), sub: main && [main.name, main.location].filter(Boolean).join(" · "), leading: <ReceiverFace target={main} /> },
+    ...(list?.bots ?? []).filter((b) => b.online).map((b) => ({ key: b.id, label: b.name, sub: b.location, leading: <ReceiverFace target={b} /> })),
+  ];
+  const choice = options.find((o) => o.key === value);
   return <div className="sc-picker">
     <span>{label}</span>
-    <PickMenu title={label} label={label} className="sc-choice" value={value} onPick={onChange}
-      options={[{ key: "", label: main, sub: list?.main?.title }, ...(list?.bots ?? []).filter((b) => b.online).map((b) => ({ key: b.id, label: b.title }))]}>
-      <Bot size={17} aria-hidden /><span>{value ? selected?.title || (list ? t("不可用") : "…") : main}</span><ChevronDown size={15} aria-hidden />
+    <PickMenu title={label} label={label} className="sc-choice" value={value} onPick={onChange} options={options}>
+      <ReceiverFace target={selected} />
+      <ReceiverLabel label={choice?.label ?? (list ? t("不可用") : "…")} sub={choice?.sub} />
+      <ChevronDown size={16} aria-hidden />
     </PickMenu>
     {list && !selected?.online && <small>{unavailable()}</small>}
   </div>;
@@ -73,7 +89,11 @@ export function Dispatch({ agent, task, text, disabled }: { agent: string; task:
       <summary>{t("发送前预览")}</summary>
       <pre>{body}</pre>
     </details>}
-    <div><span>{target?.online ? (agent ? target.title : t("主智能体 · {name}", { name: target.title })) : list ? unavailable() : "…"}</span>
+    <div>
+      {target?.online ? <div className="sc-receiver">
+        <ReceiverFace target={target} />
+        <ReceiverLabel label={agent ? target.name : t("主智能体 · {name}", { name: target.name })} sub={target.location} />
+      </div> : <span>{list ? unavailable() : "…"}</span>}
       {list && !target?.online ? <button type="button" className="btn btn-soft" onClick={refresh}>{t("刷新")}</button> :
       <button type="button" className="btn btn-primary" disabled={busy || !target?.online || disabled || !text.trim()} onClick={submit}><Send size={15} />{t("发送")}</button>}
     </div>

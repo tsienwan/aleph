@@ -6,7 +6,7 @@ import { hoKey, peerQuery, samePeer } from "../agent/hochat";
 
 export type Options = { items: Record<Action, { agent: string; link: string }> };
 export const optionsPath = "/settings/shortcuts";
-export interface Receiver { id: string; title: string; peer?: Peer; online: boolean }
+export interface Receiver { id: string; name: string; location?: string; face?: string; peer?: Peer; online: boolean }
 export interface Roster { canCreate?: boolean; directory?: Directory; main?: Receiver; bots: Receiver[] }
 
 // 会话清单只按主机、服务和智能体编号区分。同一主机若有多个容器，无论哪个在线，都不代为挑选。
@@ -31,12 +31,12 @@ export function rosterOf(list: HoAgent[], set: boolean, panel: string, directory
     const home = a.kind === "hermes" && (a.profile || a.container) ? homes[0] : undefined;
     const id = JSON.stringify([panel, a.host, home?.instance ?? "", a.kind, a.profile || ""]);
     const name = a.name || a.title || a.profile || a.kind;
-    const title = name + " · " + a.host + (home ? " / " + home.instance : "");
-    const r = { id, title, peer: peerQuery(a), online: a.online && (!home || home.online) };
+    const location = a.host + (home ? " / " + home.instance : "");
+    const r = { id, name, location, face: a.face, peer: peerQuery(a), online: a.online && (!home || home.online) };
     if (a.profile) bots.push(r);
     if (leads.length === 1 && a.lead) main = r;
   }
-  if (!set && !leads.length && hermes) main = { id: JSON.stringify(["direct", hermes]), title: "Hermes", online: true };
+  if (!set && !leads.length && hermes) main = { id: JSON.stringify(["direct", hermes]), name: "Hermes", online: true };
   return { main, bots, directory: panel && directory?.url === panel ? directory : undefined };
 }
 

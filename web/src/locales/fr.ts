@@ -71,6 +71,7 @@ const dict: Record<string, string> = {
   "最后添加“打开 URL”，填入下面的地址。": "Ajoutez « Ouvrir les URL » avec l’adresse ci-dessous.",
   "添加与设置": "Configuration",
   "获取快捷指令": "Obtenir le raccourci",
+  "在系统中确认添加": "Confirmez dans Raccourcis",
   "请粘贴快捷指令的 iCloud 共享链接。": "Collez le lien de partage iCloud du raccourci.",
   "请选中地址后手动复制。": "Sélectionnez l’adresse et copiez-la manuellement.",
   "输入或粘贴内容": "Saisir ou coller du texte",

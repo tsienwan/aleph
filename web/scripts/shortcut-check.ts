@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { peerQuery, samePeer } from "../src/pages/agent/hochat.ts";
 import { readTemplate, specialistBlock, suggestionOf } from "../src/pages/agent/specialistData.ts";
 import { applePlatform, shortcutLink, actionOf, iCloudLink } from "../src/shortcuts.ts";
 
@@ -24,7 +25,18 @@ assert.equal(shortcutLink("chat", "https://example.com"), "https://example.com/s
 assert.equal(shortcutLink("bill", "https://example.com"), "https://example.com/settings/shortcuts?run=bill");
 const url = "https://www.icloud.com/shortcuts/" + "a".repeat(32);
 assert.equal(iCloudLink(url), url);
-for (const s of [url + "/more", url + "?q=a", url.replace(".com", ".com.example.com"), "javascript:alert(0)"]) assert.equal(iCloudLink(s), "");
+assert.equal(iCloudLink("  " + url.replace("icloud", "iCloud") + "\n"), url);
+for (const s of [
+  "", url.slice(0, -1), url + "0", url + "/more", url + "?q=a", url + "#note",
+  url.replace(".com", ".com.example.com"), url.replace(".com", ".com@example.com"),
+  url.replace("https:", "http:"), "shortcuts://run-shortcut?name=example", "javascript:alert(0)",
+]) assert.equal(iCloudLink(s), "");
+
+// 接收智能体的名称和头像用于显示。即使两台主机上设置完全一样，也只按选中的主机和智能体寻址。
+const recipient = { host: "a", kind: "hermes", profile: "assistant", name: "小禾", face: "ball.ink" };
+assert.deepEqual(peerQuery(recipient), { host: "a", kind: "hermes", profile: "assistant" });
+assert.equal(samePeer(recipient, { ...recipient, host: "b" }), false);
+assert.equal(samePeer(recipient, { ...recipient, face: "cloud.teal" }), true);
 
 // 只有完整提问才可以折叠模板，单独的标记、缺少正文或另一项任务均不能匹配。
 const note = "只有需要长期分工时才建议新建。\n[aleph-task:bill]";
