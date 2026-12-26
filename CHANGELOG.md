@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.20.1
+
+- **Compare search results in chat.** Aleph now asks assistants to show multiple matches in a table, including results from delegated searches. The five columns show the row number, name, seeders, size and source. You can ask for another format.
+- **Review older replies.** Aleph also recognizes lists with a seeder count, name, size, source and candidate ID. Expand the IDs when needed. Notes stay with each result. Lists with incomplete entries keep their original layout.
+- **Read the same columns on a phone.** On narrow screens, swipe within the table while the row number stays visible. Escaped vertical bars in file names no longer split table cells.
+
+Before restarting, handle any pending save requests. The restart expires them. This patch leaves grants and download confirmation rules unchanged. If you are upgrading from v0.19.0, also follow the backup and migration instructions under v0.20.0.
+
 ## v0.20.0
 
 **Before upgrading from v0.19.0**, finish reviewing pending save requests. They expire when Aleph restarts. Stop Aleph, back up the entire data directory or volume and keep the original `ALEPH_KEY` if set. Aleph upgrades `news.json` from format 7 to 8. Existing tasks stay in Downloads without being attached to past chats. To roll back, restore the full backup with the original key.

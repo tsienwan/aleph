@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.20.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.20.1** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -76,6 +76,8 @@ Gib unter **Einstellungen → Mein Haushaltsbuch** einen Betrag ein oder füge d
 **Fähigkeiten für Hermes**
 
 Unter **Einstellungen → Fähigkeiten → Ressourcen finden und speichern** wählst du die Hermes-Instanz und den Assistenten aus. Dort kannst du die Fähigkeit installieren, aktualisieren oder entfernen. Jede Instanz benötigt eine direkte Verbindung mit einem kompatiblen `aleph-link`-Plugin, das die verfügbare Version bestimmt. Du kannst die Zugriffsrechte schon vor dem Update bearbeiten. Installation und Entfernung ändern sie nicht.
+
+Bei mehreren Treffern bittet Aleph den Assistenten, Nummer, Name, Seeder, Größe und Quelle in einer Tabelle zu vergleichen. Das gilt auch für Ergebnisse anderer Assistenten. Auf schmalen Bildschirmen kannst du in der Tabelle seitlich wischen. Die Nummer bleibt links sichtbar. Ältere Listen im passenden Format erscheinen ebenfalls als Tabelle. Die Treffer-IDs kannst du bei Bedarf einblenden.
 
 [Sammlung am Computer](docs/images/en/skills.png) · [Sammlung am Smartphone](docs/images/en/skills-phone.png) · [Verwaltung pro Assistent](docs/images/en/skill-details.png) · [Details am Smartphone](docs/images/en/skill-details-phone.png)
 
