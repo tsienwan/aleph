@@ -167,6 +167,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/random", a.random)
 	api.HandleFunc("GET /api/v1/history", a.history)
 	api.HandleFunc("POST /api/v1/history", a.setHistory)
+	registerLedger(o, api)
 	api.HandleFunc("GET /api/v1/media", a.media)
 	api.HandleFunc("GET /api/v1/cover", a.cover)
 	api.HandleFunc("GET /api/v1/item", a.item)

@@ -543,12 +543,13 @@ type Upgrade struct {
 
 // Store 是打开的设置。可以并发使用。
 type Store struct {
-	path string
-	aead cipher.AEAD
-	mem  cipher.AEAD // 小葵的记忆另用一把钥匙
-	snap cipher.AEAD // 本机快照也另用一把
-	mu   sync.RWMutex
-	s    State
+	path   string
+	aead   cipher.AEAD
+	mem    cipher.AEAD // 小葵的记忆另用一把钥匙
+	snap   cipher.AEAD // 本机快照也另用一把
+	ledger ledgerStore // 账本与设置分开加密、加锁
+	mu     sync.RWMutex
+	s      State
 
 	noHosts bool // 部署时禁用了主机，见 DisableHosts
 }
@@ -598,6 +599,9 @@ func Open(dir, secret string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "config.json"), aead: aead, mem: mem, snap: snap, s: fresh()}
+	if s.ledger.key, err = derive("aleph ledger v1"); err != nil {
+		return nil, err
+	}
 
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
