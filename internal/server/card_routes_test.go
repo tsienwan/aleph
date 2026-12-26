@@ -213,6 +213,41 @@ func directDownloadRoutes(t *testing.T, mode string) {
 	}
 }
 
+func TestSearchOnlyTableHint(t *testing.T) {
+	e := newAgentEnv(t, "")
+	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Aleph-Resource-Table") != "1" || r.Header.Get("X-Aleph-Reply") != "" {
+			t.Error("只搜索时只应传递表格提示")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"chat":{"id":"ch-1","mine":true}}`)
+	}))
+	defer panel.Close()
+	h := store.Hermes{URL: "https://example.com", Key: store.NewID()}
+	if err := e.st.Update(func(st *store.State) {
+		st.Hermes = h
+		st.Hosts = true
+		st.Hostower = store.Hostower{URL: panel.URL, ChatToken: store.NewID()}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := &agentRes{st: e.st}
+	id := "c_" + (store.NewID() + store.NewID())[:24]
+	ch := store.Chat{Agent: "hermes", ID: id, Session: "aleph-" + id}
+	const team = "委派\nEOF\n"
+	if a.directGuide(ch, h, "first", true, team) != team {
+		t.Fatal("未配对时不应附加说明")
+	}
+	e.bindCardMode(t, store.ResourceTarget{URL: panel.URL, Host: "web-2", Instance: "books", Profile: "search"}, "search")
+	got := a.directGuide(ch, h, "next", true, team)
+	if strings.Count(got, resourceTableHint) != 2 || strings.Contains(got, "reply_to") || strings.Contains(got, "save_resource") || len(a.routes.active) != 0 {
+		t.Fatal("只搜索时主助手和委派范例应只有排版提示，不应分配位置码")
+	}
+	if w := e.do("POST", "/api/v1/hostower/chats", `{"text":"找镜像","agents":[{"host":"web-1","kind":"hermes","profile":"main"}]}`); w.Code != 200 {
+		t.Fatal("发送失败", w.Code, w.Body)
+	}
+}
+
 // 用真实 Aleph 会话端点和 MCP 入口验证经 Hostower 委派。两处目标故意使用同一个 profile。
 func TestLinkedDownloadRoutes(t *testing.T) {
 	for _, tc := range []struct {

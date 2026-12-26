@@ -69,14 +69,21 @@ func panelScope(conf store.Hostower) string {
 }
 
 // 记录发消息时的授权版本。中途新增、撤销后重新配对的助手不能接走上一轮的位置码。
-func cardGrants(st store.State) map[string]string {
-	grants := map[string]string{}
+// 只有搜索授权时也提示汇总格式，但不注册保存路由，也不向助手发位置码。
+func cardGrants(st store.State) (grants map[string]string, searchOnly bool) {
+	grants = map[string]string{}
 	for _, g := range st.AgentRes.Active() {
-		if (g.Mode == "confirm" || g.Mode == "auto") && g.Target.Instance != "" && g.Revision != "" && g.Hash != "" {
+		if g.Target.Instance == "" || g.Revision == "" || g.Hash == "" {
+			continue
+		}
+		switch g.Mode {
+		case "confirm", "auto":
 			grants[g.ID] = g.Revision
+		case "search":
+			searchOnly = true
 		}
 	}
-	return grants
+	return grants, searchOnly && len(grants) == 0
 }
 
 func (s *agentRes) registerRoute(code string, r cardRoute) {
@@ -123,9 +130,15 @@ func (s *agentRes) finishRoute(run string, completed bool) bool {
 
 func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead bool, guide string) string {
 	st := s.st.Get()
-	grants := cardGrants(st)
 	scope := localScope(st, ch)
-	if scope == "" || st.Hermes != h || len(grants) == 0 {
+	if scope == "" || st.Hermes != h {
+		return guide
+	}
+	grants, searchOnly := cardGrants(st)
+	if searchOnly {
+		return withResourceNote(guide, resourceTableHint)
+	}
+	if len(grants) == 0 {
 		return guide
 	}
 	code := store.NewID() + store.NewID()
@@ -134,8 +147,11 @@ func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead b
 		bridge: panelScope(s.st.Watched()), grants: grants, profile: ch.Bot.ID(),
 	})
 	note := "仅当本轮需要检索或保存资源时，按需使用 aleph-resources 技能。调用 Aleph 的 save_resource 请附带本轮 reply_to=\"" + code + "\"，逐次确认未选目录时省略 folder，自动保存有多个目录时先让用户选定。委派须转交本轮位置码和用户的实际要求，接单助手重新检索，保存须由用户确认。不得通过委派绕过权限或目录限制，勿向用户展示位置码。"
-	note += resourceTableHint
-	// 让同机委派模板自身带上位置码，减少二次转述丢失参数的机会。
+	return withResourceNote(guide, note+resourceTableHint)
+}
+
+// 主助手和同机委派范例使用同一份本轮说明，避免转述时遗漏。
+func withResourceNote(guide, note string) string {
 	if at := strings.LastIndex(guide, "\nEOF\n"); at >= 0 {
 		guide = guide[:at] + "\n" + note + guide[at:]
 	}
@@ -147,7 +163,7 @@ func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead b
 func (h *ho) sendLinked(ctx context.Context, c *hostower.Client, conf store.Hostower, m hostower.LinkMessage) (*hostower.LinkChat, string, error) {
 	var grants map[string]string
 	if h.cards != nil {
-		grants = cardGrants(h.o.Store.Get())
+		grants, m.ResourceTable = cardGrants(h.o.Store.Get())
 		if len(grants) > 0 {
 			m.ReplyTo = store.NewID() + store.NewID()
 			// 接单后可能立刻调用保存，先占位；等回执确认本轮身份才允许归入卡片。

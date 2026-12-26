@@ -212,15 +212,16 @@ func (v *LinkChat) Stuck() bool {
 // LinkMessage 是要发出去的一条消息。Chat 为空就新开一个会话，这时 Agents 是选的助手（Peer.Key）。
 // To 是群聊里只要哪几个回答；空的是都回答。
 type LinkMessage struct {
-	ReplyTo  string   `json:"-"` // 只经请求头传递，不写入对话。
-	Chat     string   `json:"chat,omitempty"`
-	Agents   []string `json:"agents,omitempty"`
-	To       []string `json:"to,omitempty"`
-	Text     string   `json:"text"`
-	Write    bool     `json:"write"`
-	Provider string   `json:"provider,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	Effort   string   `json:"effort,omitempty"`
+	ReplyTo       string   `json:"-"` // 只经请求头传递，不写入对话。
+	ResourceTable bool     `json:"-"` // 只提示搜索结果格式，不请求回传实例。
+	Chat          string   `json:"chat,omitempty"`
+	Agents        []string `json:"agents,omitempty"`
+	To            []string `json:"to,omitempty"`
+	Text          string   `json:"text"`
+	Write         bool     `json:"write"`
+	Provider      string   `json:"provider,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	Effort        string   `json:"effort,omitempty"`
 }
 
 // ErrNoLink 表示那边没有会话入口：版本太旧，或者这个地址不是 Hostower。
@@ -638,8 +639,12 @@ func (c *Client) linkDo(ctx context.Context, hc *http.Client, method, path strin
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.chat)
-	if m, ok := body.(LinkMessage); ok && m.ReplyTo != "" {
-		req.Header.Set("X-Aleph-Reply", m.ReplyTo)
+	if m, ok := body.(LinkMessage); ok {
+		if m.ReplyTo != "" {
+			req.Header.Set("X-Aleph-Reply", m.ReplyTo)
+		} else if m.ResourceTable {
+			req.Header.Set("X-Aleph-Resource-Table", "1")
+		}
 	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
