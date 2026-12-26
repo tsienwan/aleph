@@ -49,6 +49,20 @@ var newsMigrations = []func(raw map[string]any){
 		}
 		raw["owners"], raw["charges"] = owners, charges
 	},
+	// 7 → 8：旧投递和任务都没有经过核对的消息来源，不能事后按时间或标题猜测。
+	func(raw map[string]any) {
+		owners, _ := raw["owners"].(map[string]any)
+		for _, row := range owners {
+			owner, _ := row.(map[string]any)
+			delete(owner, "card")
+		}
+		deliveries, _ := raw["deliveries"].(map[string]any)
+		for _, row := range deliveries {
+			d, _ := row.(map[string]any)
+			owner, _ := d["owner"].(map[string]any)
+			delete(owner, "card")
+		}
+	},
 }
 
 var newsVersion = len(newsMigrations) + 1

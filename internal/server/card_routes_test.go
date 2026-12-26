@@ -1,0 +1,293 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+func (e *agentEnv) bindCardTarget(t *testing.T, target store.ResourceTarget) {
+	t.Helper()
+	id, key := e.issue("检索员", "confirm", 10)
+	e.key = key
+	if err := e.st.Update(func(st *store.State) {
+		for i := range st.AgentRes.Grants {
+			g := &st.AgentRes.Grants[i]
+			if g.ID == id {
+				g.Target = target
+				g.Dirs = []string{"/示例/镜像", "/示例/资料"}
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+func (e *agentEnv) chatCards(t *testing.T, id string) []downloadCard {
+	t.Helper()
+	w := e.do("GET", "/api/v1/resources/chats/"+id, "")
+	var out struct{ Items []downloadCard }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Items == nil || strings.Contains(w.Body.String(), e.key) || strings.Contains(w.Body.String(), "scope") {
+		t.Fatalf("读取会话卡片失败 %d", w.Code)
+	}
+	return out.Items
+}
+
+// 两个真实的 HTTP 会话同时请同一个助手检索同名文件。给模型的本轮说明经 MCP 传回，绝不从回复文字生成确认卡。
+func TestDirectDownloadRoutes(t *testing.T) {
+	e := newAgentEnv(t, "")
+	e.seed(1)
+	e.items[0]["title"] = "example-desktop.iso"
+	codes := make(chan string, 2)
+	done := make(chan struct{})
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/v1/runs"):
+			var msg struct {
+				Instructions string
+				Input        json.RawMessage
+			}
+			if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
+				t.Error(err)
+			}
+			m := regexp.MustCompile(`reply_to="([0-9a-f]{32})"`).FindStringSubmatch(msg.Instructions)
+			if len(m) != 2 || !strings.Contains(msg.Instructions, "aleph-resources") || strings.Contains(string(msg.Input), "reply_to") {
+				t.Error("临时位置码应该只出现在本轮说明里")
+				w.WriteHeader(400)
+				return
+			}
+			codes <- m[1]
+			w.WriteHeader(202)
+			fmt.Fprintf(w, `{"run_id":"run-%s","status":"started"}`, store.NewID())
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(200)
+			w.(http.Flusher).Flush()
+			select {
+			case <-done:
+			case <-r.Context().Done():
+				return
+			}
+			fmt.Fprint(w, "data: {\"event\":\"message.delta\",\"delta\":\"等待确认\"}\n\ndata: {\"event\":\"run.completed\"}\n\n")
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer gate.Close()
+	defer func() {
+		select {
+		case <-done:
+		default:
+			close(done)
+		}
+	}()
+	instance := store.NewID() + store.NewID()
+	target := store.ResourceTarget{Kind: pluginLink, URL: gate.URL, Host: directLink, Endpoint: "https://media.example.com/agent-resources", Instance: instance, Identity: store.NewID() + store.NewID(), Profile: "search"}
+	if err := e.st.Update(func(st *store.State) {
+		st.Hermes = store.Hermes{URL: gate.URL, Key: store.NewID()}
+		st.HermesBinding = store.HermesBinding{Base: gate.URL, Endpoint: target.Endpoint, ID: store.NewID() + store.NewID(), Instance: instance}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.bindCardTarget(t, target)
+	type sent struct{ Chat, Run string }
+	send := func(body string) (sent, string) {
+		w := e.do("POST", "/api/v1/chats/send", body)
+		var v sent
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Run == "" {
+			t.Fatalf("发送聊天失败：%d %s", w.Code, w.Body)
+		}
+		return v, <-codes
+	}
+	a, ca := send(`{"text":"帮忙找镜像，委派给队友，保存目录稍后定"}`)
+	b, cb := send(`{"bot":{"profile":"search","name":"检索员"},"text":"我要同一份文件"}`)
+	if ca == cb {
+		t.Fatal("不同话题的位置码不能相同")
+	}
+	save := func(code string) string {
+		ids := e.find("desktop")
+		if len(ids) != 1 {
+			t.Fatal("没有搜到测试资源")
+		}
+		msg, ok := e.tool("save_resource", map[string]any{"id": ids[0], "reply_to": code})
+		if !ok {
+			t.Fatal(msg)
+		}
+		return msg
+	}
+	if msg := save(cb); !strings.Contains(msg, "原会话") || len(e.chatCards(t, a.Chat)) != 0 {
+		t.Fatal("目录确认串到了别的会话", msg)
+	}
+	if msg := save(ca); !strings.Contains(msg, "原会话") {
+		t.Fatal(msg)
+	}
+	aa, bb := e.chatCards(t, a.Chat), e.chatCards(t, b.Chat)
+	if len(aa) != 1 || len(bb) != 1 || aa[0].Turn != a.Run || bb[0].Turn != b.Run || aa[0].ID == bb[0].ID || aa[0].Dst != "" || e.sent() != 0 {
+		t.Fatal("卡片未精确关联到原始轮次")
+	}
+	if v := e.do("POST", requestsPath+"/"+aa[0].ID+"/folder", `{"dst":"/示例/资料"}`); v.Code != 200 {
+		t.Fatal(v.Code, v.Body)
+	}
+	updated := e.chatCards(t, a.Chat)[0]
+	if updated.Card != aa[0].Card || updated.ID == aa[0].ID || updated.Dst != "/示例/资料" || e.chatCards(t, b.Chat)[0].Dst != "" {
+		t.Fatal("改目录后应保留归属、轮换审批编号")
+	}
+	if w := e.do("POST", requestsPath+"/"+updated.ID+"/approve", "{}"); w.Code != 200 || e.sent() != 1 {
+		t.Fatal("未能按审批提交", w.Code, w.Body)
+	}
+	if e.do("POST", requestsPath+"/"+aa[0].ID+"/approve", "{}").Code == 200 || e.sent() != 1 {
+		t.Fatal("旧页面不可再次提交")
+	}
+	close(done)
+	for _, v := range []sent{a, b} {
+		until := time.Now().Add(4 * time.Second)
+		for {
+			ch, _ := e.chats.Get(v.Chat)
+			if len(ch.Messages) == 2 && ch.Messages[1].Run == v.Run {
+				break
+			}
+			if time.Now().After(until) {
+				t.Fatal("结束后的回答丢失卡片锚点")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if msg := save(ca); strings.Contains(msg, "原会话") || len(e.chatCards(t, a.Chat)) > 1 {
+		t.Fatal("已结束的话题不能被重放")
+	}
+	if len(e.chatCards(t, b.Chat+"?hostower=1")) != 0 {
+		t.Fatal("直连与面板命名空间必须隔离")
+	}
+}
+
+// 用真实 Aleph 会话端点和 MCP 入口验证经 Hostower 委派。两处目标故意使用同一个 profile。
+func TestLinkedDownloadRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name, peer  string
+		lead, match bool
+	}{
+		{"delegated", "first", true, true},
+		{"different", "first", false, false},
+		{"own", "books", false, true},
+		{"legacy", "", true, false},
+		{"cancelled", "books", false, false},
+		{"replaced", "books", false, false},
+		{"ended-self", "books", true, false},
+		{"ended-peer", "books", false, true},
+		{"ended-remote", "first", true, true},
+		{"future", "books", false, false},
+		{"expired", "books", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newAgentEnv(t, "")
+			e.seed(1)
+			code := make(chan string, 1)
+			token := store.NewID()
+			host := "web-1"
+			if tc.peer == "books" {
+				host = "web-2"
+			}
+			const turn = "2026-01-02T00:00:00.123Z"
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "POST /chatlink/v1/chats":
+					k := r.Header.Get("X-Aleph-Reply")
+					code <- k
+					if len(k) != 32 {
+						t.Error("没有位置码")
+					}
+					// 模拟工具先到、Hostower 回执稍后到。
+					time.Sleep(40 * time.Millisecond)
+					fmt.Fprintf(w, `{"chat":{"id":"ch-1","lead":%t,"mine":true,"peers":[{"host":%q,"kind":"hermes","instance":%q,"profile":"main"}],"turns":[{"at":%q,"text":"找镜像","replies":[{"host":%q,"kind":"hermes","profile":"main","state":"running","request":"rq_1"}]}]}}`, tc.lead, host, tc.peer, turn, host)
+				case "GET /chatlink/v1/chats/ch-1":
+					state, req := "running", "rq_1"
+					if tc.name == "cancelled" {
+						state = "cancelled"
+					}
+					if tc.name == "replaced" {
+						req = "rq_2"
+					}
+					var end string
+					delay, done := map[string]time.Duration{
+						"ended-self": -time.Second, "ended-peer": -time.Second, "ended-remote": -time.Second,
+						"future": time.Hour, "expired": -3 * time.Minute,
+					}[tc.name]
+					if done {
+						state = "ok"
+						end = fmt.Sprintf(`,"end":%q`, time.Now().Add(delay).Format(time.RFC3339Nano))
+					}
+					fmt.Fprintf(w, `{"id":"ch-1","turns":[{"at":%q,"replies":[{"host":%q,"kind":"hermes","profile":"main","state":%q,"request":%q%s}]}]}`, turn, host, state, req, end)
+				case "GET /chatlink/v1/agents":
+					if r.URL.Query().Get("resources") != "1" {
+						t.Error("没有核对目标清单")
+					}
+					fmt.Fprint(w, `{"resourceTargets":[{"host":"web-2","instance":"books","profile":"search","online":true}]}`)
+				default:
+					t.Error("未预期的接口", r.URL.Path)
+					w.WriteHeader(404)
+				}
+			}))
+			defer s.Close()
+			if err := e.st.Update(func(st *store.State) { st.Hosts = true; st.Hostower = store.Hostower{URL: s.URL, ChatToken: token} }); err != nil {
+				t.Fatal(err)
+			}
+			profile := "search"
+			if tc.name == "ended-self" {
+				profile = "main"
+			}
+			e.bindCardTarget(t, store.ResourceTarget{URL: s.URL, Host: "web-2", Instance: "books", Profile: profile})
+			id := e.find("镜像")[0]
+			sent := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				sent <- e.do("POST", "/api/v1/hostower/chats", fmt.Sprintf(`{"text":"找镜像","agents":[{"host":%q,"kind":"hermes","profile":"main"}]}`, host))
+			}()
+			var k string
+			select {
+			case k = <-code:
+			case resp := <-sent:
+				t.Fatal("发送失败", resp.Code, resp.Body)
+			case <-time.After(3 * time.Second):
+				t.Fatal("未送达")
+			}
+			msg, ok := e.tool("save_resource", map[string]any{"id": id, "reply_to": k})
+			w := <-sent
+			if w.Code != 200 || strings.Contains(w.Body.String(), k) || strings.Contains(w.Body.String(), `"instance"`) || !ok || strings.Contains(msg, "原会话") != tc.match || e.sent() != 0 {
+				t.Fatal("发送和保存的归属异常", w.Code, msg)
+			}
+			cards := e.chatCards(t, "ch-1?hostower=1")
+			if tc.match {
+				if len(cards) != 1 || cards[0].Turn != turn {
+					t.Fatal("缺少本轮卡片")
+				}
+			} else if len(cards) != 0 {
+				t.Fatal("不应把这份授权关联到会话")
+			}
+			if len(e.chatCards(t, "ch-1")) != 0 {
+				t.Fatal("跨命名空间")
+			}
+			if err := e.st.Update(func(st *store.State) { st.Hostower.ChatToken = store.NewID() }); err != nil {
+				t.Fatal(err)
+			}
+			if len(e.chatCards(t, "ch-1?hostower=1")) != 0 {
+				t.Fatal("切换面板连接后看到另一连接的保存请求")
+			}
+		})
+	}
+}
+
+func TestRouteCapacity(t *testing.T) {
+	s := &agentRes{}
+	for i := range 290 {
+		s.registerRoute(fmt.Sprint(i), cardRoute{origin: store.CardOrigin{Scope: "same", Turn: fmt.Sprint(i)}})
+	}
+	if len(s.routes.active) != 256 || s.routes.active["289"].origin.Turn != "289" || s.routes.active["288"].origin.Turn != "288" {
+		t.Fatal("新委派丢失")
+	}
+}

@@ -548,6 +548,7 @@ export interface Made {
 }
 
 export interface ChatMessage {
+  run?: string;
   id?: string; // 自己发的这一条的编号，发的时候起的
   role: "user" | "assistant";
   text: string;

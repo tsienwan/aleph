@@ -28,12 +28,13 @@ const (
 // Peer 是会话里的一个助手：哪台主机上的哪一种。Profile 非空是那个 Hermes 里的一个智能体，Name、Face 是它的名字和头像。
 // Host 是主机的真名；Alias 是它的别名，只用来显示，只有会话列表里的带着。
 type Peer struct {
-	Host    string `json:"host"`
-	Alias   string `json:"alias,omitempty"`
-	Kind    string `json:"kind"`
-	Profile string `json:"profile,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Face    string `json:"face,omitempty"`
+	Instance string `json:"instance,omitempty"` // 仅发送本轮消息时由 Hostower 核实，用后移除。
+	Host     string `json:"host"`
+	Alias    string `json:"alias,omitempty"`
+	Kind     string `json:"kind"`
+	Profile  string `json:"profile,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Face     string `json:"face,omitempty"`
 }
 
 // Key 是 Hostower 认助手的写法：主机/种类，智能体后面再接它的编号。
@@ -211,6 +212,7 @@ func (v *LinkChat) Stuck() bool {
 // LinkMessage 是要发出去的一条消息。Chat 为空就新开一个会话，这时 Agents 是选的助手（Peer.Key）。
 // To 是群聊里只要哪几个回答；空的是都回答。
 type LinkMessage struct {
+	ReplyTo  string   `json:"-"` // 只经请求头传递，不写入对话。
 	Chat     string   `json:"chat,omitempty"`
 	Agents   []string `json:"agents,omitempty"`
 	To       []string `json:"to,omitempty"`
@@ -636,6 +638,9 @@ func (c *Client) linkDo(ctx context.Context, hc *http.Client, method, path strin
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.chat)
+	if m, ok := body.(LinkMessage); ok && m.ReplyTo != "" {
+		req.Header.Set("X-Aleph-Reply", m.ReplyTo)
+	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

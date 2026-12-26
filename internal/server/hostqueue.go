@@ -258,7 +258,7 @@ func (h *ho) step(ln *hostLine, again bool) (sent bool, miss *refusal, over bool
 	h.mu.Lock()
 	ln.unsure, ln.turns = q.ID, len(v.Turns)
 	h.mu.Unlock()
-	_, _, err = c.Send(ctx, hostower.LinkMessage{Chat: ln.id, To: q.To, Text: q.Text, Write: q.Write, Provider: q.Provider, Model: q.Model, Effort: q.Effort})
+	_, _, err = h.sendLinked(ctx, c, conf, hostower.LinkMessage{Chat: ln.id, To: q.To, Text: q.Text, Write: q.Write, Provider: q.Provider, Model: q.Model, Effort: q.Effort})
 	if err == nil {
 		return true, nil, h.sentOut(ln, q)
 	}

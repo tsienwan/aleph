@@ -50,7 +50,8 @@ type ToolUse struct {
 
 // Message 是一条聊天消息。Role 是 user 或 assistant；Error 是这一轮失败的原因。
 type Message struct {
-	ID      string       `json:"id,omitempty"` // user 的这一条的编号，页面给的：没收到回应又发一次时，靠它认出已经收下了
+	Run     string       `json:"run,omitempty"` // 只在这一轮最后一条回答上标明，用来对齐下载卡片。
+	ID      string       `json:"id,omitempty"`  // user 的这一条的编号，页面给的：没收到回应又发一次时，靠它认出已经收下了
 	Role    string       `json:"role"`
 	Text    string       `json:"text"`
 	Think   string       `json:"think,omitempty"` // 模型给出的思考过程

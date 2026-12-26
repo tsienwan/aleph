@@ -24,6 +24,7 @@ import (
 const hostsTTL = 4 * time.Second
 
 type ho struct {
+	cards   *agentRes
 	o       Options
 	reading sync.Mutex // 同一时间只去 Hostower 读一次；拿着它的时候才联网，mu 只护着下面几项，不会等网络
 	mu      sync.Mutex

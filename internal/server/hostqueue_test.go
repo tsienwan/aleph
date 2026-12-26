@@ -279,18 +279,25 @@ func TestFarQueueHeld(t *testing.T) {
 	soon(t, "没有接着发", func() bool { return slices.Equal(f.texts(), []string{"一", "二", "五"}) })
 
 	// 读会话一直出错：试几次就停
-	f.set(func() { f.fail["GET /chats/ch-1"] = 500 })
-	soon(t, "一直在重试", func() bool {
-		n := f.asked()
-		time.Sleep(5 * linkPoll)
-		return f.asked() == n
+	// 收到上一条消息时队列可能还在落盘。先等到确实发生重试，再检查是否停住。
+	f.set(func() {
+		n = f.calls
+		f.fail["GET /chats/ch-1"] = 500
 	})
+	soon(t, "没有重试到上限", func() bool { return f.asked() >= n+linkMisses })
+	time.Sleep(5 * linkPoll)
+	if got := f.asked() - n; got != linkMisses {
+		t.Fatalf("读会话失败后请求了 %d 次，应该是 %d 次", got, linkMisses)
+	}
 	f.set(func() { delete(f.fail, "GET /chats/ch-1") })
 	h.farHeld("hostower_error")
 	// 会话在那边删了
-	f.set(func() { f.fail["GET /chats/ch-1"] = 404 })
+	f.set(func() {
+		n = f.calls
+		f.fail["GET /chats/ch-1"] = 404
+	})
 	h.far("POST", "/ch-1/queue/go", "")
-	time.Sleep(5 * linkPoll)
+	soon(t, "没有读取已删除的会话", func() bool { return f.asked() > n })
 	f.set(func() { delete(f.fail, "GET /chats/ch-1") })
 	h.farHeld("hostower_gone")
 

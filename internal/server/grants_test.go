@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -217,6 +218,11 @@ func testResourceReceipt(t *testing.T, code int) {
 		fmt.Fprint(w, `{"task":57,"created_at":12345}`)
 	})
 	mux.HandleFunc("POST /api/v1/fs/offline", func(w http.ResponseWriter, r *http.Request) {
+		if n, err := io.Copy(io.Discard, r.Body); err != nil || n == 0 {
+			t.Errorf("未完整收到下载请求，收到 %d 字节，错误 %v", n, err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		delivered.Add(1)
 		requestKey.Store(r.Header.Get("Idempotency-Key"))
 		if code != 0 {

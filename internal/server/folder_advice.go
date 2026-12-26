@@ -113,7 +113,7 @@ func libraryRecommendations(libs store.Libraries) map[string]string {
 // 隐去一条敏感路径不应让另一条目录成为新的推荐。
 func safeRecommendation(kind string, g store.ResourceGrant, st store.State) string {
 	d := recommendFolder(kind, g.Dirs, g.Preferred, st.Lumibox.Libraries)
-	if d == "" || len(displayFolders([]string{d}, st.Indexer.Key, st.Lumibox.Token)) == 0 {
+	if !resourceDirAllowed(st.Lumibox, d) || len(displayFolders([]string{d}, st.Indexer.Key, st.Lumibox.Token)) == 0 {
 		return ""
 	}
 	return d

@@ -39,14 +39,16 @@ type approval struct {
 	grant       store.ResourceGrant
 	candidate   found
 	fingerprint string
+	card        *store.DownloadCard
 }
 
 // 只有待确认的请求能换目录。可选的是这一份授权的根目录，不是整理名字后的最终路径。
 func (p approval) view() requestView {
 	v := p.requestView
 	if p.State == "pending" {
-		v.Dst, v.Dirs = p.deal.dst, slices.Clone(p.grant.Dirs)
+		v.Dst, v.Dirs = p.deal.dst, slices.Clone(v.Dirs)
 	} else {
+		v.Dirs = nil
 		v.Recommended = ""
 	}
 	return v
@@ -66,26 +68,51 @@ func (s *agentRes) refreshSimilarLocked(now time.Time, fingerprints ...string) {
 }
 
 func (s *agentRes) purgeLocked(now time.Time) {
-	active := s.st.AgentRes().Active()
-	current := s.st.Lumibox().Connection
+	var expired []string
+	for id, at := range s.sent {
+		if now.Sub(at) >= agentWindow {
+			expired = append(expired, s.fingerprints[id])
+			s.releaseLocked(id)
+		}
+	}
+	if len(s.approvals) == 0 {
+		return
+	}
+	// 卡片与任务页都会轮询。一批请求只读一次设置，避免逐项复制阅读进度等无关数据。
+	st := s.st.Get()
+	active := st.AgentRes.Active()
+	current := st.Lumibox
 	for id, v := range s.approvals {
 		if v.State == "submitting" {
 			continue
 		}
 		f := v.candidate
-		if current != v.connection || !f.agent || f.grant != v.GrantID || f.revision != v.grant.Revision || !s.rs.valid(f, now) ||
+		dirs := resourceDirs(current, v.grant.Dirs)
+		if current.Connection != v.connection || len(dirs) == 0 || !f.agent || f.grant != v.GrantID || f.revision != v.grant.Revision || !f.validFor(st.Indexer, now) ||
 			!slices.ContainsFunc(active, func(g store.ResourceGrant) bool {
 				return g.ID == v.GrantID && g.ID == v.grant.ID && g.Revision == v.grant.Revision && g.Hash != "" && g.Hash == v.grant.Hash &&
 					g.Mode == v.grant.Mode && (g.Mode == "confirm" || g.Mode == "auto") &&
-					slices.Equal(g.Dirs, v.grant.Dirs) && (slices.Contains(g.Dirs, v.deal.dst) ||
+					slices.Equal(g.Dirs, v.grant.Dirs) && (slices.Contains(dirs, v.deal.dst) ||
 					v.deal.dst == "" && g.Mode == "confirm" && len(g.Dirs) > 1)
 			}) {
+			s.endCardLocked(v, "expired")
+			expired = append(expired, v.fingerprint)
 			delete(s.approvals, id)
+		} else if !slices.Equal(dirs, v.Dirs) {
+			// 权限变化时，即使失去的只是未选目录，旧页面也不能沿用原来的审批编号。
+			v.ID, v.Dirs = store.NewID()+store.NewID(), dirs
+			if !slices.Contains(dirs, v.Recommended) {
+				v.Recommended = ""
+			}
+			s.approvals[id] = v
 		}
+	}
+	if len(expired) > 0 {
+		s.refreshSimilarLocked(now, expired...)
 	}
 }
 
-func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, connection, recommended string) string {
+func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, connection, recommended string, card *store.DownloadCard) string {
 	s.rs.mu.Lock()
 	defer s.rs.mu.Unlock()
 	s.purgeLocked(time.Now())
@@ -98,24 +125,34 @@ func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, co
 	if count >= agentPerHour || g.Limit > 0 && count >= g.Limit || len(s.approvals) >= 64 {
 		return "等待确认的任务太多，请用户先在 Aleph 处理。"
 	}
-	if !s.rs.valid(f, time.Now()) {
+	conf := s.st.Lumibox()
+	dirs := resourceDirs(conf, g.Dirs)
+	if !s.rs.valid(f, time.Now()) || conf.Connection != connection || len(dirs) == 0 || d.dst != "" && !slices.Contains(dirs, d.dst) {
 		return "候选已失效，请重新选择。"
 	}
+	if !slices.Contains(dirs, recommended) {
+		recommended = ""
+	}
 	v := requestView{ID: store.NewID() + store.NewID(), GrantID: g.ID, Name: g.Name, Title: tidy(f.Title, 300), Source: tidy(f.Source, 80), Size: f.Size,
-		Recommended: recommended,
-		Folder:      d.folder(), Filename: tidy(d.name, 300), Expires: f.exp.Unix(), State: "pending", at: time.Now().Unix()}
+		Recommended: recommended, Dirs: dirs,
+		Folder: d.folder(), Filename: tidy(d.name, 300), Expires: f.exp.Unix(), State: "pending", at: time.Now().Unix()}
+	where := "下载任务页"
+	if card != nil {
+		v.Title, v.Source = card.Title, card.Source
+		where = "原会话或下载任务页"
+	}
 	// 没选目录时不作同目录去重。预览采用推荐目录时，按实际目录重新核对。
 	fp := ""
 	if d.dst != "" {
 		fp = resourceFingerprint(connection, d.dst, f)
 	}
-	s.approvals[id] = approval{requestView: v, deal: d, connection: connection, grant: g, candidate: f, fingerprint: fp}
+	s.approvals[id] = approval{requestView: v, deal: d, connection: connection, grant: g, candidate: f, fingerprint: fp, card: card}
 	s.refreshSimilarLocked(time.Now(), fp)
 	delete(s.rs.m, id)
 	if d.dst == "" {
-		return "等待所有者在 Aleph 的下载任务页选择保存目录并确认，尚未提交给 Lumibox。请勿重复提交。"
+		return "等待所有者在 Aleph 的" + where + "选择保存目录并确认，尚未提交给 Lumibox。请勿重复提交。"
 	}
-	return "等待所有者在 Aleph 的下载任务页确认，尚未提交给 Lumibox。请勿重复提交。"
+	return "等待所有者在 Aleph 的" + where + "确认，尚未提交给 Lumibox。请勿重复提交。"
 }
 
 func (s *agentRes) requestList() []requestView {
@@ -171,7 +208,7 @@ func (s *agentRes) requestFolder(w http.ResponseWriter, r *http.Request) {
 		requestStale(w)
 		return
 	}
-	if in.Dst == "" || cleanDir(in.Dst) != in.Dst || !slices.Contains(p.grant.Dirs, in.Dst) {
+	if in.Dst == "" || cleanDir(in.Dst) != in.Dst || !slices.Contains(p.Dirs, in.Dst) || !resourceDirAllowed(conf, in.Dst) {
 		writeErr(w, 400, "bad_path", "请选择这份授权允许的完整目录。")
 		return
 	}
@@ -181,7 +218,7 @@ func (s *agentRes) requestFolder(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if !l.Write || conf.ReadOnly {
+	if !resourceWritable(l) {
 		writeErr(w, 403, "lumibox_forbidden", "Lumibox 不允许写入这个目录。")
 		return
 	}
@@ -209,7 +246,7 @@ func (s *agentRes) replaceFolder(ctx context.Context, result, id string, cl *lum
 	s.purgeLocked(now)
 	p, ok := s.approvals[result]
 	if !ok || p.ID != id || p.State != "pending" || ctx.Err() != nil ||
-		!s.rs.a.currentConnection(cl, p.connection) || s.st.Lumibox().ReadOnly || !slices.Contains(p.grant.Dirs, d.dst) {
+		!s.rs.a.currentConnection(cl, p.connection) || !resourceDirAllowed(s.st.Lumibox(), d.dst) || !slices.Contains(p.Dirs, d.dst) {
 		return requestView{}, false
 	}
 	old := p.fingerprint
@@ -232,6 +269,7 @@ func (s *agentRes) pending(id string, reject bool) (string, approval) {
 	for result, p := range s.approvals {
 		if p.ID == id && p.State == "pending" {
 			if reject {
+				s.endCardLocked(p, "rejected")
 				delete(s.approvals, result)
 				delete(s.rs.m, result)
 				s.refreshSimilarLocked(time.Now(), p.fingerprint)

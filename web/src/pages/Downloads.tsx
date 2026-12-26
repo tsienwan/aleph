@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, CloudDownload, TriangleAlert, X } from "lucide-react";
-import { send, useGet } from "../api";
+import { get, send } from "../api";
 import type { DownloadsData, Task } from "../api";
 import { Empty, Page, Pill, Section } from "../components/ui";
 import { detailPath } from "../components/Cover";
@@ -9,8 +9,10 @@ import { filesLink, humanSize, join } from "../files";
 import { breakable } from "../components/SaveSheet";
 import { Sheet, ask, toast } from "../components/Sheet";
 import { k, t } from "../i18n";
+import { useNetRev } from "../net";
 import { offlineSupported, remove, useSaved } from "../offline";
 import { ResourceRequests } from "./downloads/ResourceRequests";
+import { announceReview } from "./downloads/reviewFeed";
 
 const stateLabel: Record<Task["state"], string> = {
   waiting: k("排队中"),
@@ -157,24 +159,58 @@ function SavedList() {
   );
 }
 
-// Downloads 是下载页：上面是存在这台设备上的作品，下面是 Lumibox 的离线下载任务；
-// 还有没结束的任务时每 3 秒刷新一次，页面在后台时不刷新。
-export default function Downloads() {
+// 自动保存、其他设备快速审批都可能没有可观察的待确认阶段。空闲时也要定期核对任务。
+// 上次读取结束后再计时，避免慢连接被反复打断。操作后立即重读，丢弃操作之前的回包。
+function useDownloadTasks() {
+  const net = useNetRev();
   const [rev, setRev] = useState(0);
-  const { data, error } = useGet<DownloadsData>("/offline", rev);
-  const active = data?.tasks.some((x) => x.state === "waiting" || x.state === "running") ?? false;
+  const [data, setData] = useState<DownloadsData | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const ctl = new AbortController();
+    let timer = 0;
+    let reading = false;
+    const visible = () => document.visibilityState === "visible";
+    const load = async () => {
+      window.clearTimeout(timer);
+      if (reading || !visible()) return;
+      reading = true;
+      let ms = 10000;
+      try {
+        const next = await get<DownloadsData>("/offline", ctl.signal);
+        if (ctl.signal.aborted) return;
+        setData(next);
+        setError("");
+        if (next.tasks.some((x) => x.state === "waiting" || x.state === "running")) ms = 3000;
+      } catch (e) {
+        if (!ctl.signal.aborted) setError((e as Error).message);
+      } finally {
+        reading = false;
+        if (!ctl.signal.aborted && visible()) timer = window.setTimeout(load, ms);
+      }
+    };
+    void load();
+    window.addEventListener("focus", load);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      ctl.abort();
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", load);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [net, rev]);
+  return { data, error, refresh: () => setRev((n) => n + 1) };
+}
+
+// 下载页上面是存在这台设备上的作品，下面是 Lumibox 的离线下载任务。
+export default function Downloads() {
+  const { data, error, refresh } = useDownloadTasks();
   const saved = useSaved();
 
   // 看过这一页，铃铛里“下载完成”的那几条就不用再提了
   useEffect(() => {
     send("POST", "/inbox/read", { what: "downloads" }).catch(() => null);
   }, []);
-
-  useEffect(() => {
-    if (!active) return;
-    const id = window.setInterval(() => document.visibilityState === "visible" && setRev((n) => n + 1), 3000);
-    return () => window.clearInterval(id);
-  }, [active]);
 
   const [open, setOpen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -191,7 +227,7 @@ export default function Downloads() {
       toast.error((err as Error).message);
     }
     setBusy(false);
-    setRev((n) => n + 1);
+    announceReview();
   };
   const drop = async (x: Task) => {
     const message = cleanupWarning(x)
@@ -224,7 +260,7 @@ export default function Downloads() {
 
   return (
     <Page title={t("下载任务")}>
-      <ResourceRequests onChange={() => setRev((n) => n + 1)} />
+      <ResourceRequests onChange={refresh} />
       <SavedList />
       {saved.length > 0 && offlineSupported() ? <Section title={t("Lumibox 离线下载")}>{tasks}</Section> : tasks}
       {picked && <TaskSheet x={picked} busy={busy} onRetry={() => act("POST", `/offline/${picked.id}/retry`)} onDrop={() => drop(picked)} onClose={() => setOpen(null)} />}

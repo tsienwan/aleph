@@ -6,6 +6,7 @@ import type { HoAgent, HoChat, HoReply, HoTurn, Made, Peer } from "../../api";
 import { t } from "../../i18n";
 import { hostName, isBusy, isOpen, moving, peerKey, peerQuery, samePeer, stateKind, swapKey } from "./hochat";
 import { MadeFiles } from "./Made";
+import { DownloadSlot } from "../downloads/ChatDownloads";
 import { Bubbles, Fail, Live, Under, UserMsg } from "./Messages";
 import { SpecialistReply } from "./Specialist";
 import { Ticker } from "./Ticker";
@@ -213,6 +214,7 @@ export function HostowerThread({ hs, onRetry, children }: { hs: Hostower; onRetr
             {x.replies.map((r) => (
               <Reply key={peerKey(r)} chat={chat} peers={peers} turn={i} r={r} agents={agents} group={group} onRetry={last && onRetry ? () => onRetry(x, r) : undefined} />
             ))}
+            <DownloadSlot turn={x.at} />
           </div>
         );
       }),

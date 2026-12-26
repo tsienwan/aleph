@@ -225,27 +225,53 @@
   color: var(--acc-text);
 }
 
-.review-detail > strong {
+.review-summary {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.review-summary > strong {
   font-size: 17px;
   line-height: 1.45;
 }
-
+.review-summary > span {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+}
+.review-summary > span > span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.review-summary > span > span::before {
+  content: "·";
+  margin-inline-end: 8px;
+}
 .review-detail dl {
   display: grid;
-  grid-template-columns: minmax(60px, 28%) minmax(0, 1fr);
-  gap: 12px;
-  padding: 16px;
-  margin: 16px 0;
-  border-radius: 14px;
-  background: var(--chip);
-  font-size: 14px;
+  grid-template-columns: fit-content(32%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 12px;
+  margin: 12px 0 16px;
+  color: var(--dim);
+  font-size: 13px;
   line-height: 1.5;
 }
-
 .review-detail dd {
   margin: 0;
-  word-break: keep-all;
-  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
+.review-detail dd bdi { color: var(--text); }
+.review-detail .sheet-actions .btn {
+  max-width: 100%;
+  min-height: 40px;
+  padding-block: 8px;
+  white-space: normal;
+  text-align: center;
 }
 
 .review-note {
@@ -475,8 +501,6 @@
 .dst-row > strong { font-size: 14px; font-weight: 550; }
 .review-folder { margin: 16px 0; }
 .review-folder .folder-explain { margin-top: 8px; }
-.review-detail dl { align-items: baseline; }
-.review-detail dd { text-wrap: wrap; }
 .destination { min-width: 0; }
 .destination-list {
   border-radius: 14px;
@@ -542,3 +566,115 @@
   .sheet:has(> .sheet-body > .grant-access),
   .sheet-body:has(> .grant-access) { max-height: min(92dvh, var(--room, 100dvh)); }
 }
+
+/* 与回答并列展示。目录项沿用下载页的层次，避免窄屏上把完整路径塞进操作栏。 */
+:is(.said, .turn):last-of-type .reply:has(+ .save-cards) .reply-acts { opacity: 1; }
+.save-cards {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  width: min(100%, 460px);
+  margin-block: 8px;
+}
+.save-card {
+  min-width: 0;
+  padding: 12px 16px 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.save-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px -8px 4px 0;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+}
+.save-card-head > bdi {
+  min-width: 0;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line-2);
+}
+.save-card-status, .save-card-head a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.save-card-status { color: var(--text); }
+.save-card-head a {
+  flex: none;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  color: var(--dim);
+}
+.save-card-head a:active { background: var(--chip); }
+@media (hover: hover) {
+  .save-card-head a:hover { background: var(--chip); color: var(--text); }
+}
+.save-card:is([data-state="pending"], [data-state="running"]) .save-card-status svg { color: var(--acc-text); }
+.save-card:is([data-state="uncertain"], [data-state="failed"], [data-state="stale"]) .save-card-status,
+.save-card-error { color: var(--warn); }
+.save-card[data-state="succeeded"] .save-card-status { color: var(--ok); }
+.save-card .review-summary > strong { font-size: 16px; }
+.save-card .review-folder { margin: 12px 0; }
+.save-card .review-change,
+.save-card .folder-choice { padding-inline: 12px; gap: 8px; }
+/* 展开目录后给审批操作、输入框和小葵留出空间。 */
+.save-card .destination-list { scroll-margin-bottom: calc(var(--composer-b, var(--dock)) + min(260px, 34dvh)); }
+.agent-sunny .save-card .destination-list { scroll-margin-bottom: calc(var(--composer-b) + min(400px, 48dvh)); }
+.save-card .sheet-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.save-card .sheet-actions .btn { min-width: 84px; }
+.save-card .sheet-actions:empty { display: none; }
+.save-card-place, .save-card-error {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.save-card-place span {
+  max-width: 35%;
+  flex: none;
+  color: var(--dim);
+}
+.save-transfer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.save-transfer small {
+  font-size: inherit;
+  color: var(--dim);
+  margin-inline-end: auto;
+}
+.save-transfer progress {
+  flex-basis: 100%;
+  width: 100%;
+  height: 5px;
+  border-radius: 4px;
+  background: var(--line-2);
+  accent-color: var(--acc-fill);
+  border: none;
+  overflow: hidden;
+}
+.save-transfer progress::-webkit-progress-bar { background: transparent; }
+.save-transfer progress::-webkit-progress-value { background-color: var(--acc-fill); }
+.save-transfer progress::-moz-progress-bar { background-color: var(--acc-fill); }

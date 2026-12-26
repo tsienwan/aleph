@@ -45,6 +45,7 @@ import type { Waiting } from "./agent/Queue";
 import { TalkHead, merged } from "./agent/TalkHead";
 import { lostNote, rereadModels, useHoChat, useHoList } from "./agent/useHostower";
 import { useRun } from "./agent/useRun";
+import { ChatDownloads, DownloadSlot } from "./downloads/ChatDownloads";
 
 // 和 Agent 聊天，按“和谁聊”排：直接连在 Aleph 上的 Hermes、OpenClaw、Codex，Hermes 里的智能体，还有经 Hostower 聊的各台主机上的助手。
 // 左边一人一行，和同一个人的几个会话是几个话题。手机上列表和对话是两屏，电脑上左右两栏。
@@ -310,6 +311,13 @@ export default function Agent() {
   // 新内容出来时，如果本来就在底部附近，跟着滚到整页最底下，最后几行才不会被输入框挡住。
   const thread = useRef<HTMLDivElement>(null);
   const near = useRef(true);
+  // 切换话题时回到页首的滚动事件可能晚到。新会话真正画出来时重新跟到底部，后续刷新才沿用阅读位置。
+  const loadedTopic = hs.chat ? hoKey(hs.chat.id) : chat?.id;
+  useLayoutEffect(() => {
+    if (!loadedTopic) return;
+    near.current = true;
+    window.scrollTo({ top: document.documentElement.scrollHeight });
+  }, [loadedTopic]);
   useEffect(() => {
     const onScroll = () => {
       near.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 240;
@@ -644,6 +652,7 @@ export default function Agent() {
             {m.role === "user" && m.at > 0 && (!old || m.at - old.at > 3600) && <time className="stamp">{stampOf(m.at)}</time>}
             {m.role === "assistant" && m.state === "completed" && !m.error && old?.role === "user" && !old.draft && m.text.includes("aleph-specialist")
               ? <SpecialistReply question={old.text} text={m.text}>{bubble}</SpecialistReply> : bubble}
+            {m.role === "assistant" && m.run && <DownloadSlot turn={m.run} />}
           </div>
         );
       }),
@@ -703,23 +712,26 @@ export default function Agent() {
         {(opening || (nobody && !ready)) && !problem && <Loading />}
         {fresh && person && !mute && <Welcome p={person} lone={hl.leadSet === false} onPick={(text) => setSeed({ text, n: Date.now() })} />}
         {nobody && ready && noOne}
-        <SpecialistSource source={source} topic={current} open={newBot}>
-          <MadeSlot.Provider value={madeSlot}>
-            <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar}>
-              {viaHo && queue}
-            </HostowerThread>
-            <Speaker.Provider value={speaker}>
-              <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
-              {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
-              {(run || running) && (
-                <DraftSlot.Provider value={slotLive}>
-                  <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
-                </DraftSlot.Provider>
-              )}
-              {!viaHo && queue}
-            </Speaker.Provider>
-          </MadeSlot.Provider>
-        </SpecialistSource>
+        <ChatDownloads chat={viaHo ? hs.chat?.id : chat?.agent === "hermes" ? chat.id : undefined} hostower={viaHo} active={viaHo ? hs.running || hs.moving : running} onGrow={grow}>
+          <SpecialistSource source={source} topic={current} open={newBot}>
+            <MadeSlot.Provider value={madeSlot}>
+              <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar}>
+                {viaHo && queue}
+              </HostowerThread>
+              <Speaker.Provider value={speaker}>
+                <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
+                {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
+                {(run || running) && (
+                  <DraftSlot.Provider value={slotLive}>
+                    <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
+                    {runID && <DownloadSlot turn={runID} />}
+                  </DraftSlot.Provider>
+                )}
+                {!viaHo && queue}
+              </Speaker.Provider>
+            </MadeSlot.Provider>
+          </SpecialistSource>
+        </ChatDownloads>
         {live && <ApprovalCard key={live.approval?.id} run={live} onError={setError} grow={grow} />}
         {live && !live.approval && <QuestionCard key={live.question?.id} run={live} onError={setError} />}
         {problem && (

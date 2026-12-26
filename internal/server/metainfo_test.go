@@ -55,9 +55,9 @@ func newDrive(t *testing.T, dirs map[string][]lumibox.Entry) *drive {
 			return
 		}
 		b, _ := json.Marshal(items)
-		perms := `["write","delete"]`
+		perms := `["write","delete","offline"]`
 		if d.noDel {
-			perms = `["write"]`
+			perms = `["write","offline"]`
 		}
 		fmt.Fprintf(w, `{"path":"","write":%v,"perms":%s,"items":%s}`, !d.noWrite, perms, b)
 	})

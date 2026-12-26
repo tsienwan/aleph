@@ -188,6 +188,11 @@ func (s *resources) look(ctx context.Context, q string, agent bool) ([]resourceV
 }
 func (s *resources) lookFor(ctx context.Context, q string, agent bool, g store.ResourceGrant) ([]resourceView, error) {
 	start := s.a.o.Store.Get()
+	return s.lookIn(ctx, q, agent, g, &start)
+}
+
+// 用同一份设置发起查询和标注搜索来源，避免查询中途换了索引时标错。
+func (s *resources) lookIn(ctx context.Context, q string, agent bool, g store.ResourceGrant, start *store.State) ([]resourceView, error) {
 	conf := start.Indexer
 	if conf.URL == "" {
 		return nil, errNoIndexer
@@ -287,7 +292,11 @@ func (s *resources) download(w http.ResponseWriter, r *http.Request) {
 
 // valid 报告搜到的一条还能不能用：没过期，资源索引的设置也没换过。
 func (s *resources) valid(f found, now time.Time) bool {
-	return !now.After(f.exp) && f.from == s.a.o.Store.Get().Indexer
+	return f.validFor(s.a.o.Store.Get().Indexer, now)
+}
+
+func (f found) validFor(indexer store.Indexer, now time.Time) bool {
+	return !now.After(f.exp) && f.from == indexer
 }
 
 // fetch 取回磁力链或者种子文件，放进 p。

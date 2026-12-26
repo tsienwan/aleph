@@ -250,6 +250,8 @@ func (r *run) done() bool {
 }
 
 type chat struct {
+	cards    *agentRes
+	leadNote func(*store.Bot) string
 	o        Options
 	att      *attachments
 	mu       sync.Mutex
@@ -806,6 +808,10 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
 		c.wrapUp(ru)
 		return err
 	}
+	if c.cards != nil {
+		lead := c.leadNote != nil && c.leadNote(ch.Bot) != ""
+		turn.Guide = c.cards.directGuide(ch, h, ru.view.ID, lead, turn.Guide)
+	}
 	cl := hermes.NewBot(h.URL, h.Key, ch.Bot.ID())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -948,6 +954,9 @@ func (c *chat) wrapUp(ru *run) {
 		l.Text, l.Made = x.Text, x.made
 	}
 	last := &legs[len(legs)-1]
+	if c.cards != nil && c.cards.finishRoute(v.ID, v.State == "completed") {
+		last.Run = v.ID
+	}
 	v.Text, v.Tools, v.made = last.Text, last.Tools, last.Made
 	if last.Think = v.Think; v.Think != "" {
 		last.Thought = v.Thought

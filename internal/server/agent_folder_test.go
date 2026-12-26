@@ -62,6 +62,168 @@ func (e *agentEnv) changeFolder(id, dst string, status int) requestView {
 	return p
 }
 
+func TestResourceWriteAccessBeforeSaving(t *testing.T) {
+	for _, mode := range []string{"auto", "confirm"} {
+		t.Run(mode, func(t *testing.T) {
+			e := newAgentEnv(t, "")
+			e.seed(1)
+			if mode == "confirm" {
+				e.items[0]["title"] = "未标明类型"
+				e.folderGrant()
+			} else {
+				_, e.key = e.issue("书房", mode, 2)
+			}
+			id := e.find("片子")[0]
+			var fetched atomic.Bool
+			e.onFetch = func() { fetched.Store(true) }
+			if err := e.st.Update(func(st *store.State) { st.Lumibox.ReadOnly = true }); err != nil {
+				t.Fatal(err)
+			}
+			msg := e.saveID(id)
+			if fetched.Load() || e.sent() != 0 || len(e.queue()) != 0 || !strings.Contains(msg, "不允许写入") {
+				t.Fatalf("只读连接不能取种、投递或保留待确认请求，取种=%t，投递=%d，审批=%d", fetched.Load(), e.sent(), len(e.queue()))
+			}
+		})
+	}
+	t.Run("folder", func(t *testing.T) {
+		v, _ := newAgentSaving(t, &shelfOfWorks{})
+		v.d.noWrite = true
+		msg, _ := v.save("系统镜像.zip", "/软件", nil)
+		if !strings.Contains(msg, "不允许写入") || len(v.l.sent()) != 0 {
+			t.Fatal("目录明确不可写时不能自动保存")
+		}
+	})
+}
+
+func TestResourceFolderWriteAndOffline(t *testing.T) {
+	e := newAgentEnv(t, "")
+	e.seed(1)
+	mux := http.NewServeMux()
+	var revoked atomic.Bool
+	mux.HandleFunc("GET /api/v1/fs/list", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("path") == folderA && !revoked.Load() {
+			fmt.Fprint(w, `{"write":true,"perms":["write","offline"],"items":[]}`)
+			return
+		}
+		fmt.Fprint(w, `{"write":true,"perms":["write"],"items":[]}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	if err := e.st.SetLumibox(store.Lumibox{URL: srv.URL, Token: store.NewID()}); err != nil {
+		t.Fatal(err)
+	}
+	e.folderGrant()
+	var fetched atomic.Bool
+	e.onFetch = func() { fetched.Store(true) }
+	id := e.find("片子")[0]
+	if msg, _ := e.tool("save_resource", map[string]any{"id": id, "folder": folderB}); !strings.Contains(msg, "不允许写入") || len(e.queue()) != 0 {
+		t.Fatal("仅允许普通写入时不能发起离线下载")
+	}
+	p := e.queueIn(id, folderA)
+	e.changeFolder(p.ID, folderB, 403)
+	if q := e.queue(); len(q) != 1 || q[0].ID != p.ID || q[0].Dst != folderA {
+		t.Fatal("改选无权离线下载的目录不应改变审批")
+	}
+	revoked.Store(true)
+	if r := e.do("POST", requestsPath+"/"+p.ID+"/approve", ""); r.Code != 502 || !strings.Contains(r.Body.String(), "lumibox_forbidden") || fetched.Load() {
+		t.Fatalf("确认时离线权限已撤销，不能取种，得到 %d", r.Code)
+	}
+}
+
+func TestResourceFolderScope(t *testing.T) {
+	e := newAgentEnv(t, "")
+	e.seed(1)
+	e.folderGrant()
+	s := e.again()
+	h := cardWorld(t, s)
+	o := store.CardOrigin{Scope: store.NewID(), Turn: store.NewID()}
+	cardSave(t, s, e.key, o, "")
+	base := oneCard(t, s, o, "pending")
+	if base.Dst != folderA || base.Recommended != folderA || cardDo(h, base.ID, "folder", folderB) != 200 {
+		t.Fatal("未限定范围时可以改选其他目录")
+	}
+	selected := oneCard(t, s, o, "pending")
+	limit := func(paths ...string) {
+		t.Helper()
+		if err := e.st.Update(func(st *store.State) { st.Lumibox.Scopes = paths }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, root := range []string{"/", "/视频"} {
+		limit(root)
+		if row := oneCard(t, s, o, "pending"); row.ID != selected.ID {
+			t.Fatal("令牌的上层范围仍覆盖所有已授权的目录，不应更换审批编号")
+		}
+	}
+	limit(folderA+"/子目录", folderB)
+	row := oneCard(t, s, o, "pending")
+	if row.ID == selected.ID || row.Card != selected.Card || row.Recommended != "" || row.Dst != folderB || !slices.Equal(row.Dirs, []string{folderB}) {
+		t.Fatal("范围缩小后只保留有权限的已选目录，并更新审批")
+	}
+	if q := s.requestList(); len(q) != 1 || q[0].ID != row.ID || cardDo(h, selected.ID, "approve", "") != 409 || cardDo(h, row.ID, "folder", folderA) != 400 {
+		t.Fatal("旧页面不能审批，不能选超出范围的上级目录")
+	}
+	msg, _ := e.tool("find_resources", map[string]any{"query": "片子"})
+	if strings.Contains(msg, folderA) || !strings.Contains(msg, folderB) {
+		t.Fatal("搜索不能提示超出范围的目录")
+	}
+	id := resID.FindStringSubmatch(msg)[1]
+	if msg, _ := e.tool("save_resource", map[string]any{"id": id, "folder": "/不存在"}); strings.Contains(msg, folderA) {
+		t.Fatal("目录选择错误时不能提示超出范围的目录")
+	}
+	if msg := e.saveID(id); !strings.Contains(msg, "选择保存目录") {
+		t.Fatal("失去推荐目录后，不能自动改存其他目录")
+	}
+	if q := e.queue(); len(q) != 1 || q[0].Dst != "" || q[0].Recommended != "" || !slices.Equal(q[0].Dirs, []string{folderB}) {
+		t.Fatal("未选目录的请求仍需用户明确选择")
+	}
+	limit("/视频/电")
+	if cardDo(h, row.ID, "approve", "") != 409 || e.sent() != 0 || len(e.queue()) != 0 {
+		t.Fatal("路径前缀相同不代表授权，原请求应失效")
+	}
+	oneCard(t, s, o, "expired")
+}
+
+func TestResourceWriteAccessChanged(t *testing.T) {
+	for _, tc := range []struct {
+		mode  string
+		scope bool
+	}{
+		{"auto", false}, {"confirm", false}, {"auto", true}, {"confirm", true},
+	} {
+		t.Run(fmt.Sprintf("%s/scope=%t", tc.mode, tc.scope), func(t *testing.T) {
+			e := newAgentEnv(t, "")
+			e.seed(1)
+			_, e.key = e.issue("书房", tc.mode, 2)
+			id := e.find("片子")[0]
+			var fetched atomic.Bool
+			e.onFetch = func() {
+				fetched.Store(true)
+				if err := e.st.Update(func(st *store.State) {
+					if tc.scope {
+						st.Lumibox.Scopes = []string{folderB}
+					} else {
+						st.Lumibox.ReadOnly = true
+					}
+				}); err != nil {
+					t.Error(err)
+				}
+			}
+			if tc.mode == "confirm" {
+				p := e.queueIn(id, folderA)
+				if w := e.do("POST", requestsPath+"/"+p.ID+"/approve", ""); w.Code != 409 {
+					t.Fatalf("取种时失去目录写权限，应让旧审批失效，得到 %d", w.Code)
+				}
+			} else {
+				e.saveID(id)
+			}
+			if !fetched.Load() || e.sent() != 0 || len(e.queue()) != 0 {
+				t.Fatal("取种时失去写入权限，不得继续投递或重新开放旧请求")
+			}
+		})
+	}
+}
+
 func TestResourceFolderSwitch(t *testing.T) {
 	e := newAgentEnv(t, `["/别处"]`)
 	e.seed(2)

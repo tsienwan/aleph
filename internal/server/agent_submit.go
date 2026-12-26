@@ -27,6 +27,33 @@ func (s *agentRes) dirs(g store.ResourceGrant) []string {
 	return nil
 }
 
+// 令牌可以在不换连接的情况下变成只读或缩小范围。旧令牌没限定目录时沿用助手的授权。
+func resourceDirAllowed(conf store.Lumibox, dst string) bool {
+	return !conf.ReadOnly && dst != "" && (len(conf.Scopes) == 0 || slices.ContainsFunc(conf.Scopes, func(scope string) bool {
+		return scope != "" && within(dst, scope)
+	}))
+}
+
+// 列表只过滤本地已知的限制，不逐一请求远端；改选和提交时再查目标目录的实际权限。
+func resourceDirs(conf store.Lumibox, dirs []string) []string {
+	if conf.ReadOnly {
+		return nil
+	}
+	if len(conf.Scopes) == 0 || slices.Contains(conf.Scopes, "/") {
+		return dirs
+	}
+	denied := func(d string) bool { return !resourceDirAllowed(conf, d) }
+	if slices.ContainsFunc(dirs, denied) {
+		return slices.DeleteFunc(slices.Clone(dirs), denied)
+	}
+	return dirs
+}
+
+func resourceWritable(l lumibox.Listing) bool {
+	// 兼容只提供 write 的服务；返回权限明细时还须允许离线下载。
+	return l.Write && (l.Perms == nil || slices.Contains(l.Perms, "offline"))
+}
+
 var (
 	errAgentLimit    = errors.New("本小时下载额度已用完，请稍后再确认。")
 	errAgentRenaming = errors.New("目标文件夹正在改名，请稍后再确认。")
@@ -72,11 +99,6 @@ func (s *agentRes) reserve(id string, now time.Time, g store.ResourceGrant, dst 
 	}
 	if !ok || !f.agent || f.grant != g.ID || f.revision != g.Revision || !s.rs.valid(f, now) {
 		return no("没有这个编号，或者过期了。只收 find_resources 一小时内给过的编号，不收网址和磁力链；重新搜一次再存。")
-	}
-	for k, at := range s.sent {
-		if now.Sub(at) >= agentWindow {
-			s.releaseLocked(k)
-		}
 	}
 	if _, ok := s.sent[id]; ok {
 		return no("这一条已经交过了，不会重复下。进度用 list_downloads 看。")
@@ -132,6 +154,12 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 	if conf.URL == "" || g.Mode == "search" || dst == "" && !choose || !c.still() {
 		return stale()
 	}
+	denied := func() (string, bool, error) {
+		return "Lumibox 不允许写入这个目录。", true, &lumibox.Error{Status: http.StatusForbidden}
+	}
+	if choose && len(resourceDirs(conf, g.Dirs)) == 0 || !choose && !resourceDirAllowed(conf, dst) {
+		return denied()
+	}
 	f, similar, msg, err := s.reserve(id, time.Now(), g, dst, approved)
 	if err != nil {
 		return msg, true, err
@@ -140,11 +168,15 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 	defer func() {
 		s.rs.mu.Lock()
 		defer s.rs.mu.Unlock()
+		fp := s.fingerprints[id]
 		if !done {
 			s.releaseLocked(id)
 		}
 		if pending, exists := s.approvals[id]; approved != nil && exists && pending.ID == approved.ID {
 			if done || errors.Is(result, errDownloadStale) {
+				if !done {
+					s.endCardLocked(pending, "expired")
+				}
 				delete(s.approvals, id)
 				delete(s.rs.m, id)
 			} else {
@@ -152,6 +184,10 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 				s.approvals[id] = pending
 				s.purgeLocked(time.Now())
 			}
+		}
+		if !done && fp != "" {
+			// 取种或提交失败时，其他会话可能已经看到这次临时占位的重复提醒。
+			s.refreshSimilarLocked(time.Now(), fp)
 		}
 	}()
 	// 只对待确认请求计算一次，保留最初的建议。无推荐时只排队，绝不拿第一项替代选择。
@@ -166,15 +202,28 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 	valid := func() bool {
 		now := s.st.Lumibox()
 		dirs := s.dirs(g)
-		return c.still() && s.rs.valid(f, time.Now()) && (slices.Contains(dirs, dst) || choose && dst == "" && slices.Equal(dirs, g.Dirs)) &&
-			now.Connection == conf.Connection && now.URL == conf.URL && now.Token == conf.Token
+		if !c.still() || !s.rs.valid(f, time.Now()) || now.Connection != conf.Connection || now.URL != conf.URL || now.Token != conf.Token {
+			return false
+		}
+		if choose && dst == "" {
+			return slices.Equal(dirs, g.Dirs) && len(resourceDirs(now, dirs)) > 0
+		}
+		return slices.Contains(dirs, dst) && resourceDirAllowed(now, dst)
 	}
 	if !valid() {
 		return stale()
 	}
+	// 改目录和最终审批会轮换请求编号；卡片始终属于创建请求时的那一轮。
+	var card *store.DownloadCard
+	if approved != nil {
+		card = approved.card
+	} else if c.origin.Scope != "" && c.origin.Turn != "" {
+		card = &store.DownloadCard{CardOrigin: c.origin, ID: store.NewID() + store.NewID(), Revision: g.Revision, At: time.Now().UnixMicro(),
+			Title: resourceText(f.Title, 300, f.from.Key, conf.Token), Source: resourceText(f.Source, 80, f.from.Key, conf.Token), Size: f.Size}
+	}
 	// 推荐仅用于预览。原本没有推荐，或推荐目录已不可用，仍可由所有者在页面上选其他目录。
 	waitForChoice := func() (string, bool, error) {
-		return s.enqueue(id, g, f, deal{}, conf.Connection, ""), true, nil
+		return s.enqueue(id, g, f, deal{}, conf.Connection, "", card), true, nil
 	}
 	if dst == "" {
 		return waitForChoice()
@@ -204,11 +253,11 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 		}
 		return "没有存成：" + why(err), false, err
 	}
-	if choose && !l.Write && !conf.ReadOnly {
-		return waitForChoice()
-	}
-	if (approved != nil || g.Mode == "confirm") && (conf.ReadOnly || !l.Write) {
-		return "Lumibox 不允许写入这个目录。", true, &lumibox.Error{Status: http.StatusForbidden}
+	if !resourceWritable(l) {
+		if choose {
+			return waitForChoice()
+		}
+		return denied()
 	}
 	d, unavailable := s.dealFor(ctx, f, dst, l.Items)
 	if !valid() {
@@ -228,11 +277,16 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 			return stale()
 		}
 	} else if g.Mode == "confirm" || similar {
-		return s.enqueue(id, g, f, d, conf.Connection, recommended), true, nil
+		return s.enqueue(id, g, f, d, conf.Connection, recommended, card), true, nil
 	}
 	s.rs.mu.Lock()
 	owner := store.TaskOwner{Grant: s.owners[id], Fingerprint: s.fingerprints[id]}
 	s.rs.mu.Unlock()
+	if card != nil {
+		saved := *card
+		saved.Folder, saved.Filename = d.folder(), resourceText(d.name, 300, f.from.Key, conf.Token)
+		owner.Card = &saved
+	}
 	p := parcel{title: f.Title, agent: true, deal: d, owner: owner, valid: valid}
 	if err := f.fetch(ctx, &p); err != nil {
 		return "没有存成：" + why(err), true, errAgentFetch

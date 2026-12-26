@@ -388,10 +388,11 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 		}
 		m.To = append(m.To, p.Key())
 	}
-	c, base := h.link(w)
-	if c == nil {
+	conf, ok := h.linkConfig(w)
+	if !ok {
 		return
 	}
+	c, base := hostower.New(conf.URL, "", conf.ChatToken), conf.URL
 	// 页面断开了也要等到结果：消息这时候多半已经发出去了。
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 40*time.Second)
 	defer cancel()
@@ -412,7 +413,7 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 		h.linkQueue(w, ln, q, in.First, true)
 		return
 	}
-	v, warn, err := c.Send(ctx, m)
+	v, warn, err := h.sendLinked(ctx, c, conf, m)
 	if err != nil {
 		if status, _ := linkWhy(err); status == http.StatusConflict && in.Chat != "" && h.queue != nil {
 			h.linkQueue(w, ln, q, false, false)

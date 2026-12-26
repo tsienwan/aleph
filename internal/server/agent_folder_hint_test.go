@@ -4,11 +4,46 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tsienwan/aleph/internal/store"
 )
+
+// 挂载名可以是另一家网盘。助手从查找结果拿到授权路径，提交请求时可以留待用户选择。
+func TestAgentMountedFolderRequest(t *testing.T) {
+	e := newAgentEnv(t, "")
+	e.seed(1)
+	e.items[0]["title"] = "example-desktop.iso"
+	id, key := e.issue("检索", "confirm", 10)
+	e.key = key
+	dirs := []string{"/示例网盘/镜像", "/示例网盘/资料"}
+	body, _ := json.Marshal(map[string]any{"name": "检索", "mode": "confirm", "limit": 10, "dirs": dirs})
+	if w := e.do("PUT", grantsPath+"/"+id, string(body)); w.Code != http.StatusOK {
+		t.Fatal("设置挂载目录失败", w.Code)
+	}
+	code, tools := e.post("/agent-resources", key, "", toolsList)
+	if code != http.StatusOK || len(tools) > 1700 || !strings.Contains(tools, "Lumibox") || !strings.Contains(tools, "Omit folder") || strings.Contains(tools, dirs[0]) {
+		t.Fatal("工具说明应解释 Lumibox 的目录选择方式，不应把目录写入工具清单")
+	}
+	text, ok := e.tool("find_resources", map[string]any{"query": "example-desktop"})
+	for _, part := range []string{"Lumibox", "挂载", "授权", "save_resource", "可省略 folder", "保存请求", dirs[0], dirs[1]} {
+		if !ok || !strings.Contains(text, part) {
+			t.Fatalf("逐次确认的检索结果缺少 %q", part)
+		}
+	}
+	match := resID.FindStringSubmatch(text)
+	if len(match) != 2 {
+		t.Fatal("找不到资源编号")
+	}
+	msg := e.saveID(match[1])
+	requests := e.queue()
+	if len(requests) != 1 || requests[0].State != "pending" || requests[0].Dst != "" ||
+		!slices.Equal(requests[0].Dirs, dirs) || !strings.Contains(msg, "尚未提交给 Lumibox") || e.sent() != 0 {
+		t.Fatal("未选择目录只能排队等待所有者确认，不得投递下载")
+	}
+}
 
 // 页面上的媒体库、另外一份授权可以有不同的目录。只显示这把密钥能用的。
 func TestAgentFolderHintsByGrant(t *testing.T) {
@@ -55,6 +90,9 @@ func TestAgentFolderHintsByGrant(t *testing.T) {
 		t.Fatal("唯一目录可以省略，但仍须等待批准")
 	}
 	_, e.key = e.issue("只读", "search", 3)
+	if code, tools := e.post("/agent-resources", e.key, "", toolsList); code != http.StatusOK || strings.Contains(tools, "Lumibox") || strings.Contains(tools, "save_resource") {
+		t.Fatal("只读授权的工具说明不得暗示可以查询目录或下载")
+	}
 	text, ok = e.tool("find_resources", query)
 	if !ok || !strings.Contains(text, "只有查找权限") || strings.Contains(text, "目录") ||
 		strings.Contains(text, "/视频/") || strings.Contains(text, "/甲/") || strings.Contains(text, "/乙/") {

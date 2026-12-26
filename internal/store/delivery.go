@@ -9,9 +9,61 @@ import (
 
 // TaskOwner 关联授权和下载时刻，不能只凭任务编号认人。
 type TaskOwner struct {
-	Grant       string `json:"grant"`
-	Created     int64  `json:"created,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
+	Grant       string        `json:"grant"`
+	Created     int64         `json:"created,omitempty"`
+	Fingerprint string        `json:"fingerprint,omitempty"`
+	Card        *DownloadCard `json:"card,omitempty"`
+}
+
+// CardOrigin 只记实例与会话的组合摘要、发起这一轮的消息编号。没有可靠来源的下载不挂到聊天记录。
+type CardOrigin struct {
+	Scope string `json:"scope"`
+	Turn  string `json:"turn"`
+}
+
+// DownloadCard 随回执从待核对记录一起转到任务归属，不能靠任务名或助手名找回。
+// 不保存审批编号、候选、授权密钥或下载链接。
+type DownloadCard struct {
+	CardOrigin
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+	At       int64  `json:"at"`
+	Title    string `json:"title"`
+	Source   string `json:"source"`
+	Size     int64  `json:"size"`
+	Folder   string `json:"folder"`
+	Filename string `json:"filename,omitempty"`
+}
+
+// CardReceipt 的 Key 只供服务端核对未收到回执的投递。已收到回执时只认该任务及其原始创建时刻。
+type CardReceipt struct {
+	DownloadCard
+	Grant, Key    string
+	Task, Created int64
+}
+
+// CardReceipts 在同一把锁下取当前会话的两种记录，核对回执时不会漏掉或重复。
+func (n *News) CardReceipts(connection, scope string) []CardReceipt {
+	if connection == "" || scope == "" {
+		return nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []CardReceipt
+	for key, d := range n.s.Deliveries {
+		if c := d.Owner.Card; c != nil && d.Connection == connection && c.Scope == scope {
+			out = append(out, CardReceipt{DownloadCard: *c, Grant: d.Owner.Grant, Key: key})
+		}
+	}
+	for k, o := range n.s.Owners {
+		if o.Card == nil || o.Card.Scope != scope || n.s.Origins[k] != connection || n.s.Agent[k] <= 0 {
+			continue
+		}
+		if id, err := strconv.ParseInt(k, 10, 64); err == nil && id > 0 {
+			out = append(out, CardReceipt{DownloadCard: *o.Card, Grant: o.Grant, Task: id, Created: o.Created})
+		}
+	}
+	return out
 }
 
 // Delivery 在发送前落盘。只留查询回执、恢复命名计划所需的信息，不留下载地址、种子和令牌。

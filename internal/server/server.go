@@ -59,7 +59,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	a := newLB(o)
 	hw := newHO(o)
 	ch := newChat(o)
-	ch.team = hw.guide
+	ch.team, ch.leadNote = hw.guide, hw.leadNote
 	su := newSunny(o)
 	au := newAuthn(o)
 
@@ -218,6 +218,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/names/ask", rs.ask)
 	api.HandleFunc("POST /api/v1/resources/{id}/download", rs.download)
 	ar := newAgentRes(rs)
+	ch.cards, hw.cards = ar, ar
+	api.HandleFunc("GET /api/v1/resources/chats/{id}", ar.chatDownloads)
 	ib.resources = ar
 	o.loop(ar.reconcile)
 	api.HandleFunc("GET /api/v1/settings/indexer/links", ar.links)

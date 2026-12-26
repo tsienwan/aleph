@@ -34,11 +34,12 @@ func SearchOnly(base, apiKey, agentKey string) (http.Handler, error) {
 		return nil, errors.New("请配置单独的搜索凭据和助手密钥")
 	}
 	hash := hashAgentKey(agentKey)
-	grant := store.ResourceGrant{ID: hashAgentKey("search/" + hash)[:16], Mode: "search", Limit: agentPerHour}
+	// 只读中继的旧版握手最多接受 10。它没有保存工具，不应跟随完整实例的下载额度变化。
+	grant := store.ResourceGrant{ID: hashAgentKey("search/" + hash)[:16], Mode: "search", Limit: 10}
 	client := indexer.New(base, apiKey, indexer.Prowlarr)
 	var budget searchLimiter
 	tool := findTool(func(c mcpCall) (string, bool) {
-		return budget.findWith(c, func(q string) ([]resourceView, error) {
+		return budget.findWith(c, indexer.Prowlarr, func(q string) ([]resourceView, error) {
 			ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
 			defer cancel()
 			items, err := client.Search(ctx, q)
@@ -52,7 +53,7 @@ func SearchOnly(base, apiKey, agentKey string) (http.Handler, error) {
 					Seeders: it.Seeders, Source: resourceText(it.Source, 60, apiKey, agentKey), At: it.At})
 			}
 			return out, nil
-		})
+		}, nil)
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/agent-resources", &mcp{name: "aleph-resources", tools: []mcpTool{tool}, grant: func(got string) (store.ResourceGrant, bool) {
