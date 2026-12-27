@@ -1349,21 +1349,32 @@
 
 .proactive-hours {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
   align-items: end;
   gap: 12px;
   padding: 0 14px 14px;
 }
 
 .proactive-hours .field {
+  min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
 
-.proactive-hours input {
+/* iOS 时间框按列宽排版，避免原生控件的固有宽度挤进相邻列。 */
+.proactive-hours input[type="time"] {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
   min-width: 0;
+  max-width: 100%;
+  margin: 0;
   padding-inline: 8px;
   font-variant-numeric: tabular-nums;
+}
+
+.proactive-hours input::-webkit-date-and-time-value {
+  text-align: center;
 }
 
 .proactive-zone {
