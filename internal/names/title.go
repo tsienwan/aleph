@@ -31,6 +31,20 @@ func (g *Guess) add(t string) {
 	g.Titles = append(g.Titles, t)
 }
 
+// 并列译名里有中文时，优先用它查资料和起文件夹名，原名、音译仍按原顺序备用。
+func (g *Guess) preferHan() {
+	if len(g.Titles) < 2 || g.Doubt(DoubtTitle) {
+		return
+	}
+	for i, t := range g.Titles {
+		if hasCJK(t) && !hasKanaOrHangul(t) {
+			copy(g.Titles[1:i+1], g.Titles[:i])
+			g.Titles[0] = t
+			return
+		}
+	}
+}
+
 // cut 找出一段里的片名：第一处文字到它后面的第一处标记。lead 说明文字前面已经有过标记。
 func (r *release) cut(s *seg, yearAt int) (a, b int, lead bool) {
 	i, k := s.a, 0
@@ -67,6 +81,17 @@ func (r *release) cut(s *seg, yearAt int) (a, b int, lead bool) {
 	return i, end, lead
 }
 
+// 片名后常用斜杠或方括号分隔演职员信息，不能把这些文字当成中文译名。
+func credit(s string) bool {
+	if i := strings.IndexAny(s, " :："); i > 0 {
+		switch s[:i] {
+		case "主演", "导演", "導演", "演员", "演員", "配音":
+			return true
+		}
+	}
+	return strings.HasSuffix(s, "主演")
+}
+
 // titles 找片名。
 func (r *release) titles(g *Guess, year, yearAt int) {
 	type piece struct {
@@ -81,6 +106,10 @@ func (r *release) titles(g *Guess, year, yearAt int) {
 		p := &ps[i]
 		p.a, p.b, p.lead = r.cut(s, yearAt)
 		if p.a == p.b {
+			continue
+		}
+		if i > 0 && !s.sure && (s.slash > 0 || len(inside) > 0) && credit(r.text(p.a, p.b)) {
+			p.a = p.b
 			continue
 		}
 		switch {
@@ -101,6 +130,13 @@ func (r *release) titles(g *Guess, year, yearAt int) {
 		}
 	}
 	text := func(i int) string { return r.text(ps[i].a, ps[i].b) }
+	// 括号外的斜杠和竖线已经分段，括号里的斜杠到 aliases 才拆。
+	parallel := false
+	aliases := func(i int) {
+		p := ps[i]
+		parallel = parallel || r.segs[i].slash > 0 || slices.Contains(r.f[p.a:p.b], '/')
+		r.aliases(g, p.a, p.b, year)
+	}
 	// 片名后面另起的一段外文名：雾港来信[国语].Fog.Harbor.Letters.2021
 	foreign := func(from int) {
 		for i := from; i < len(r.segs); i++ {
@@ -118,13 +154,13 @@ func (r *release) titles(g *Guess, year, yearAt int) {
 	}
 	switch {
 	case sure >= 0:
-		r.aliases(g, ps[sure].a, ps[sure].b, year)
+		aliases(sure)
 		foreign(sure + 1)
 	case outside >= 0:
 		if len(inside) > 0 && inside[0] == 0 && !r.groupLike(&r.segs[0]) {
 			// 【群星渡口】Ferry of Stars S01E01：开头括号里是中文名。“ - 05”是字幕组的写法，括号里的是组名
 			if t := text(0); hasCJK(t) && !hasCJK(text(outside)) && !r.dashed() {
-				r.aliases(g, ps[0].a, ps[0].b, year)
+				aliases(0)
 			}
 		}
 		first, joined := outside, ""
@@ -133,7 +169,7 @@ func (r *release) titles(g *Guess, year, yearAt int) {
 			if s.bracket || i > first && (s.slash == 0 || ps[i].a == ps[i].b || ps[i].lead) {
 				break
 			}
-			r.aliases(g, ps[i].a, ps[i].b, year)
+			aliases(i)
 			if i > first && s.tight && hasCJK(text(i)) == hasCJK(text(i-1)) {
 				// 命运/零点：是两个名字，还是名字里本来就有斜杠
 				g.doubt(DoubtTitle)
@@ -150,7 +186,7 @@ func (r *release) titles(g *Guess, year, yearAt int) {
 		}
 	case len(inside) > 0:
 		main, rival := r.pickInside(inside, text)
-		r.aliases(g, ps[main].a, ps[main].b, year)
+		aliases(main)
 		if next := main + 1; slices.Contains(inside, next) {
 			if t := text(next); len(g.Titles) == 1 && hasCJK(t) != hasCJK(g.Titles[0]) && (hasCJK(t) || len(strings.Fields(t)) >= 2) {
 				g.add(t)
@@ -161,12 +197,15 @@ func (r *release) titles(g *Guess, year, yearAt int) {
 			g.add(text(rival))
 		}
 	case leading >= 0:
-		r.aliases(g, ps[leading].a, ps[leading].b, year)
+		aliases(leading)
 		if len(g.Titles) > 0 && strings.Trim(g.Titles[0], "0123456789") == "" {
 			g.doubt(DoubtTitle) // 第二集.2021
 		}
 	}
 
+	if parallel {
+		g.preferHan()
+	}
 	if yearAt >= 0 && r.years == 1 && len(g.Titles) > 0 && r.f[max(yearAt-1, 0)] != '(' && r.f[max(yearAt-1, 0)] != '[' {
 		for i := range ps {
 			if ps[i].b == yearAt && ps[i].a < yearAt {
@@ -242,9 +281,51 @@ func (r *release) dashed() bool {
 	return found
 }
 
+// [发布者][1080p] 片名：发布者不一定带“字幕组”等字样。中间必须只有规格，
+// 而且后面确实另有片名。隔着年份、季集时仍按 [片名][年份] 的写法处理。
+func (r *release) taggedGroup(next int) bool {
+	first := &r.segs[0]
+	if next < 2 || len(first.marks) != 0 {
+		return false
+	}
+	video := false
+	for i := 1; i < next; i++ {
+		s := &r.segs[i]
+		if !s.bracket || !r.meta(s) {
+			return false
+		}
+		for _, m := range s.marks {
+			if m.kind != mTag {
+				return false
+			}
+			video = video || m.tag.class == cVideo && !m.tag.weak && !m.tag.soft
+		}
+	}
+	label := r.text(first.a, first.b)
+	if !video || hasCJK(label) || !hasLatin(label) {
+		return false
+	}
+	// 有并列译名时即使组名有空格也认。否则要防止把 [片名][1080p] REPACKED 认反。
+	s := &r.segs[next]
+	if slices.Contains(r.f[s.a:s.b], '/') || next+1 < len(r.segs) && r.segs[next+1].slash > 0 && !r.meta(&r.segs[next+1]) {
+		return true
+	}
+	if len(strings.Fields(label)) != 1 {
+		return false
+	}
+	// [片名][1080p][ABC-Raws][S01E03]：集号也可能跟在发布组后面。
+	title := r.text(s.a, s.b)
+	words := strings.Fields(title)
+	if s.bracket && len(words) == 1 && strings.Contains(title, "-") && r.groupLike(s) {
+		return false
+	}
+	return r.series || hasCJK(title) || len(words) > 1 ||
+		slices.ContainsFunc(s.marks, func(m mark) bool { return m.kind == mYear || m.kind == mMovie })
+}
+
 // bracketFirst：片名在括号里、括号之间又夹着年份和集数时，后面括号外的字不是片名（[雾港来信][2021]某某主演）。
 func (r *release) bracketFirst(in, out int) bool {
-	if r.groupLike(&r.segs[in]) {
+	if r.groupLike(&r.segs[in]) || in == 0 && r.taggedGroup(out) {
 		return false
 	}
 	for i := in + 1; i < out; i++ {
@@ -265,6 +346,9 @@ func (r *release) pickInside(in []int, text func(int) string) (main, rival int) 
 		return in[0], -1
 	}
 	a, b := in[0], in[1]
+	if a == 0 && r.taggedGroup(b) {
+		return b, -1
+	}
 	for i := a + 1; i < b; i++ {
 		for _, m := range r.segs[i].marks {
 			if m.tag.class != cGenre && !r.groupLike(&r.segs[a]) {
@@ -353,6 +437,9 @@ func (r *release) aliases(g *Guess, a, b, year int) {
 	for i := a + 1; i < b-1; i++ {
 		if r.f[i] == '/' && !(isDigit(r.f[i-1]) && isDigit(r.f[i+1])) {
 			r.aliases(g, a, i, year)
+			if !g.Kind.Book() && credit(r.text(i+1, b)) {
+				return
+			}
 			r.aliases(g, i+1, b, year)
 			if hasCJK(r.text(a, i)) == hasCJK(r.text(i+1, b)) && isText(r.f[i-1]) && isText(r.f[i+1]) {
 				g.add(t)
@@ -474,14 +561,15 @@ func tail(w string) bool {
 	return utf8.RuneCountInString(w) <= 3 && strings.Trim(strings.ToUpper(w), "IVX") == "" || len(w) <= 2 || tailWords[strings.ToLower(w)]
 }
 
+func hasKanaOrHangul(s string) bool {
+	return strings.ContainsFunc(s, func(c rune) bool { return c >= 0x3041 && c <= 0x30fe || c >= 0xac00 && c <= 0xd7a3 })
+}
+
 // kana 分开并排写的中文名和日文名、韩文名：雾港来信.霧の港。
 func (r *release) kana(g *Guess, words []string, whole string, dotted, cjk bool) {
-	native := func(s string) bool {
-		return strings.ContainsFunc(s, func(c rune) bool { return c >= 0x3041 && c <= 0x30fe || c >= 0xac00 && c <= 0xd7a3 })
-	}
-	if cjk && len(words) > 1 && !native(words[0]) && find([]rune(words[0]), movieWords) < 0 && utf8.RuneCountInString(words[0]) >= 2 {
+	if cjk && len(words) > 1 && !hasKanaOrHangul(words[0]) && find([]rune(words[0]), movieWords) < 0 && utf8.RuneCountInString(words[0]) >= 2 {
 		for i := 1; i < len(words); i++ {
-			if !native(words[i]) {
+			if !hasKanaOrHangul(words[i]) {
 				continue
 			}
 			a, b := strings.Join(words[:i], " "), strings.Join(words[i:], " ")

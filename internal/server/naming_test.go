@@ -224,6 +224,7 @@ func TestMatchVideo(t *testing.T) {
 		{name: "月下庭园 第二季 第1集 1080p", state: matchOK, id: "33", folder: "月下庭园", first: "月下庭园 S02E01", season: 2, episode: 1},                       // 只有第二季的条目：不写年份
 		{name: "Snow.Line.2020.1080p.mkv", state: matchOK, id: "34", folder: "雪线 (2020)", y: 2020},
 		{name: "无名海岸.2022.1080p.WEB-DL", state: matchNone, folder: "无名海岸 (2022)", y: 2022},
+		{name: "[Abota][1080p] Nameless Coast Movie - Sailing / 无名海岸剧场版 启航 / Wu Ming Hai An Movie: Qi Hang", state: matchNone, folder: "无名海岸剧场版 启航", first: "无名海岸剧场版 启航"},
 		{name: "离线地图工具 v2.3 x64", state: matchOther},
 	} {
 		v := m.ask(c.name, "/影视", nil)

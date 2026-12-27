@@ -165,6 +165,39 @@ func (v *saving) get(id string, body map[string]any) *httptest.ResponseRecorder 
 
 const testMagnet = "magnet:?xt=urn:btih:aa"
 
+// 发布组、画质排在译名之前。索引保留原题，资料核对和实际落盘都用片名。
+func TestSaveTranslatedMovie(t *testing.T) {
+	const title = "纸鸢物语剧场版 海之彼岸"
+	const raw = "[Abota][1080p] Paper Kite Story Movie - Beyond the Sea / " + title + " / Zhi Yuan Wu Yu Movie: Hai Zhi Bi An"
+	v, site := newSaving(t, &shelfOfWorks{tmdb: []tmdbWork{{id: 1, year: 2021, zh: title}}})
+	v.mux.HandleFunc("GET /api/v1/search", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode([]map[string]any{{"title": raw, "protocol": "torrent", "magnetUrl": testMagnet}})
+	})
+	items, err := v.s.look(t.Context(), "纸鸢物语", false)
+	if err != nil || len(items) != 1 || items[0].Title != raw || items[0].Guess.Target().Title != title {
+		t.Fatalf("搜索结果：%+v，%v", items, err)
+	}
+	id := items[0].ID
+	quick := v.ask("", "/影视", map[string]any{"id": id, "quick": true})
+	if quick.State != matchRules || quick.Save.Title != title || quick.Save.Folder != title || site.count("") != 0 {
+		t.Fatalf("本地预览：%+v", quick)
+	}
+	// 原题没写年份，即使查到同名电影也要让人选，不能擅自把资料库的年份写进目录。
+	view := v.ask("", "/影视", map[string]any{"id": id})
+	if view.State != matchMaybe || len(view.Results) != 1 || view.Results[0].ID != "movie:1" ||
+		view.Save.ID != "" || view.Save.Title != title || view.Save.Folder != title || len(v.l.sent()) != 0 {
+		t.Fatalf("核对后的预览：%+v", view)
+	}
+	rec := v.get(id, map[string]any{"dst": "/影视", "save": view.Save})
+	want := `links {"dst":"/影视/` + title + `","place":{"kind":"movie","name":"` + title + `","label":"1080p"},"urls":["` + testMagnet + `"]}`
+	if got := v.l.sent(); rec.Code != http.StatusOK || len(got) != 1 || got[0] != want {
+		t.Fatalf("提交：%d %s，收到 %s", rec.Code, rec.Body, got)
+	}
+	if p := v.plan(1); p.Title != title || p.Path() != "/影视/"+title || v.a.news.TaskName(v.a.o.Store.Lumibox().Connection, 1) != title {
+		t.Fatalf("下载任务：%+v", p)
+	}
+}
+
 // 从核对到提交走一遍：每种资源交给 Lumibox 的样子和记下的计划。
 func TestSaveAs(t *testing.T) {
 	works := &shelfOfWorks{
