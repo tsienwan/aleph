@@ -56,18 +56,19 @@ func (p Peer) query() url.Values {
 
 // ChatAgent 是可以选来聊天的一个助手。
 type ChatAgent struct {
-	Host      string `json:"host"`
-	Alias     string `json:"alias,omitempty"` // 主机的别名，只用来显示
-	Kind      string `json:"kind"`
-	Profile   string `json:"profile,omitempty"` // Hermes 里的智能体
-	Face      string `json:"face,omitempty"`
-	Title     string `json:"title"`
-	Name      string `json:"name"`
-	Duty      string `json:"duty"`
-	Container bool   `json:"container"`
-	Online    bool   `json:"online"`
-	Lead      bool   `json:"lead"`     // 主 Agent
-	CanWrite  bool   `json:"canWrite"` // 能不能放开改文件
+	ProactiveID string `json:"proactive_id,omitempty"`
+	Host        string `json:"host"`
+	Alias       string `json:"alias,omitempty"` // 主机的别名，只用来显示
+	Kind        string `json:"kind"`
+	Profile     string `json:"profile,omitempty"` // Hermes 里的智能体
+	Face        string `json:"face,omitempty"`
+	Title       string `json:"title"`
+	Name        string `json:"name"`
+	Duty        string `json:"duty"`
+	Container   bool   `json:"container"`
+	Online      bool   `json:"online"`
+	Lead        bool   `json:"lead"`     // 主 Agent
+	CanWrite    bool   `json:"canWrite"` // 能不能放开改文件
 }
 
 // ChatModel 是一个助手能用的一个模型。Efforts 为 null 是不知道能调哪几档，空列表是调不了。
@@ -145,16 +146,17 @@ type LinkSwitch struct {
 // LinkTurn 是发出去的一条消息和各个助手的回复。Summary 表示这一条是让一个助手汇总上一条的几份回复；
 // To 是群聊里点了名的那几个（Peer.Key），空的是都回答；Auto 是定时工作到点自动发的。
 type LinkTurn struct {
-	At       time.Time   `json:"at"`
-	Text     string      `json:"text"`
-	Write    bool        `json:"write"`
-	Provider string      `json:"provider"`
-	Model    string      `json:"model"`
-	Effort   string      `json:"effort"`
-	Summary  bool        `json:"summary"`
-	To       []string    `json:"to,omitempty"`
-	Auto     bool        `json:"auto,omitempty"`
-	Replies  []LinkReply `json:"replies"`
+	Proactive bool        `json:"proactive,omitempty"`
+	At        time.Time   `json:"at"`
+	Text      string      `json:"text"`
+	Write     bool        `json:"write"`
+	Provider  string      `json:"provider"`
+	Model     string      `json:"model"`
+	Effort    string      `json:"effort"`
+	Summary   bool        `json:"summary"`
+	To        []string    `json:"to,omitempty"`
+	Auto      bool        `json:"auto,omitempty"`
+	Replies   []LinkReply `json:"replies"`
 }
 
 // LinkWait 是一个在等批准的请求。

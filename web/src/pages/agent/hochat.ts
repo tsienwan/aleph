@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AgentKind, HoAgent, HoChat, HoModels, HoSwitch, ModelPick, Peer } from "../../api";
+import type { Person } from "./people";
 
 // 会话页里只算不画的部分；构建时用 scripts/hochat-check.ts 检查。
 
@@ -27,6 +28,21 @@ export function parsePeer(s: string | null): Peer | null {
 export const hostName = (p: Peer, known: Peer[] | null) => (known?.find((x) => x.host === p.host) ?? p).alias || p.host;
 // peerQuery 是地址里指明是哪个助手的几个参数。
 export const peerQuery = (p: Peer) => ({ host: p.host, kind: p.kind, ...(p.profile && { profile: p.profile }) });
+
+// 合并只表示一起展示。经 Hostower 聊过的同名助手可能在同一主机的另一实例，
+// 不能把它的话题转成直连授权。合并后只从实际的直连话题进入，交给后端核对。
+// 经 Hostower 时保留主机真名与智能体编号，不能用别名、显示名或单独的编号代替。
+export function proactivePath(p: Pick<Person, "agent" | "bot" | "peers" | "gone"> | undefined, current: string | null): string | undefined {
+  if (!p || !current || p.gone || p.peers.length > 1) return;
+  if (p.agent === "hermes") {
+    if (hoID(current) !== null || (current === "new" && p.peers.length)) return;
+    const id: Record<string, string> = current !== "new" ? { chat: current } : { bot: p.bot?.profile ?? "" };
+    return "/proactive?" + new URLSearchParams(id);
+  }
+  const peer = p.peers[0];
+  if (!p.agent && peer?.kind === "hermes" && peer.host)
+    return "/proactive?" + new URLSearchParams(peerQuery(peer));
+}
 
 export const MAX_TEXT = 4000; // Hostower 一条消息最长多少字
 export const length = (s: string) => [...s].length;
@@ -293,6 +309,6 @@ export function pickNow(c: Choices | null, p: ModelPick, sure: boolean): ReturnT
 
 // lastPick 是会话里上一条用的模型和思考强度；汇总那种不算，它是单独选的。
 export function lastPick(c: HoChat): ModelPick {
-  const x = c.turns.findLast((x) => !x.summary);
+  const x = c.turns.findLast((x) => !x.summary && !x.proactive);
   return x ? { provider: x.provider, model: x.model, effort: x.effort } : {};
 }

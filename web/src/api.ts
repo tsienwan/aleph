@@ -520,6 +520,7 @@ export interface HoTurn {
   effort: string;
   summary: boolean; // 让一个助手汇总上一条的几份回复
   auto?: boolean; // 定时工作到点自动发的
+  proactive?: boolean; // 智能体主动发来的，没有用户提问
   replies: HoReply[];
 }
 
@@ -549,6 +550,7 @@ export interface Made {
 
 export interface ChatMessage {
   run?: string;
+  proactive?: boolean;
   id?: string; // 自己发的这一条的编号，发的时候起的
   role: "user" | "assistant";
   text: string;

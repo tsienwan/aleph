@@ -50,7 +50,7 @@ export function useHoList(on: boolean) {
   const [leadSet, setLeadSet] = useKept<boolean | undefined>("ho.lead", undefined); // 那边指定过主 Agent 没有；旧一点的版本不说
 
   const listAsked = useRef(0);
-  const load = useCallback(() => {
+  const load = useCallback((quiet = false) => {
     const me = ++listAsked.current;
     get<{ chats: HoBrief[]; groups: Record<string, string> }>("/hostower/chats").then(
       (d) => {
@@ -59,7 +59,7 @@ export function useHoList(on: boolean) {
         setGroups(d.groups);
         setTrouble(null);
       },
-      (e: Error) => me === listAsked.current && setTrouble(e.message),
+      (e: Error) => !quiet && me === listAsked.current && setTrouble(e.message),
     );
   }, [setList, setGroups]);
   const loadAgents = useCallback(
@@ -93,16 +93,18 @@ export function useHoList(on: boolean) {
     window.addEventListener(netBack, both);
     document.addEventListener("visibilitychange", back);
     return () => {
+      listAsked.current++;
       window.removeEventListener(netBack, both);
       document.removeEventListener("visibilitychange", back);
     };
   }, [on, load, loadAgents]);
   const waiting = !!list?.some((x) => x.open.length > 0);
+  const hermes = !!list?.some((x) => x.peers.length === 1 && x.peers[0].kind === "hermes");
   useEffect(() => {
-    if (!on || !waiting) return;
-    const timer = window.setInterval(() => visible() && load(), 10_000);
+    if (!on || (!waiting && !hermes)) return;
+    const timer = window.setInterval(() => visible() && load(!waiting), waiting ? 10_000 : 60_000);
     return () => window.clearInterval(timer);
-  }, [on, waiting, load]);
+  }, [on, waiting, hermes, load]);
 
   // merge 把 Hostower 里的这个助手和直接连着的合并，或者分开
   const merge = (p: Peer, own: boolean) =>
@@ -274,6 +276,13 @@ export function useHoChat({ on, agents, load: loadList, list, trouble }: HoList,
 
   // ---------- 模型、思考强度、改文件 ----------
   const brief = list?.find((x) => x.id === id) ?? null; // 内容还没取回来时，标题先用列表里的
+  // 智能体自己发来的消息只有列表先知道。已在轮询中的话题沿用原来的节奏。
+  useEffect(() => {
+    const seen = last.current;
+    if (!id || seen?.id !== id || !brief || isBusy(seen) || moving(seen)) return;
+    // 列表按最后一轮的时间排序，空会话才回退到创建时间。
+    if (Date.parse(brief.at) > Date.parse(seen.turns.at(-1)?.at ?? seen.at)) again.current?.(true);
+  }, [id, brief]);
   const peers = chat ? (brief?.peers ?? chat.peers) : id ? none : fresh; // 列表里的带着主机的别名，单独读的没有
   const { choices, sure } = useModels(brief?.peers ?? peers, on); // 列表里写着和谁聊的，不用等会话读到再去问
   const key = chat ? chat.id : peers.map(peerKey).sort().join("+");

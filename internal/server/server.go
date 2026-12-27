@@ -154,6 +154,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 
 	// 推送通知，见 push.go。
 	pu := newPusher(o, ib)
+	registerProactive(api, au, ch, hw, pu)
 	ch.onDone = pu.agentDone
 	o.loop(pu.watch)
 	api.HandleFunc("GET /api/v1/push", pu.get)

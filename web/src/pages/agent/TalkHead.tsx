@@ -1,4 +1,4 @@
-import { BookMarked, ChevronDown, ChevronLeft, CircleUserRound, Combine, Crown, Ellipsis, FileDown, MessagesSquare, PencilLine, Search, SquarePen, Trash2 } from "lucide-react";
+import { BookMarked, ChevronDown, ChevronLeft, CircleUserRound, Combine, Crown, Ellipsis, FileDown, MessageCircleMore, MessagesSquare, PencilLine, Search, SquarePen, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { toast } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
@@ -22,6 +22,7 @@ export interface TalkActs {
   find: () => void;
   library: () => void;
   profile: () => void;
+  proactive?: () => void;
   rename: () => void;
   remove: () => void;
   merge?: () => void; // 和 Hostower 里的同一个合并
@@ -44,6 +45,7 @@ export function TalkHead({ p, where, now, title, url, busy, files, unread, names
   const more: DropItem[] = p
     ? [
         { icon: CircleUserRound, label: p.peers.length > 1 ? (names && !p.gone ? t("群名和成员") : t("群成员")) : t("查看资料"), act: acts.profile },
+        ...(acts.proactive ? [{ icon: MessageCircleMore, label: t("主动沟通"), act: acts.proactive }] : []),
         ...(real && (!far || (names && url)) ? [{ icon: PencilLine, label: t("重命名话题"), act: acts.rename }] : []),
         ...(real && far && !names && url ? [{ icon: PencilLine, label: t("重命名话题"), side: "Hostower", href: url }] : []),
         ...(!wide && topics.length > 1 ? [{ icon: MessagesSquare, label: t("话题"), side: String(topics.length), act: () => hero.current?.querySelector("button")?.click() }] : []),

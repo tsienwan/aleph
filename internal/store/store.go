@@ -188,6 +188,8 @@ var migrations = []func(raw map[string]any){
 	},
 	// 29 → 30：原来的 Hermes 连接仍属手动配置，只有在本机验证后才可以接管。
 	func(raw map[string]any) { delete(raw, "hermes_binding") },
+	// 30 → 31：主动沟通逐个开启，已有助手不会自行启用。
+	func(raw map[string]any) { delete(raw, "proactive") },
 }
 
 var formatVersion = len(migrations) + 1
@@ -472,6 +474,7 @@ type State struct {
 	Hosts         bool            `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
 	Hermes        Hermes          `json:"hermes"`
 	HermesBinding HermesBinding   `json:"hermes_binding,omitzero"`
+	Proactive     []Proactive     `json:"proactive,omitempty"`
 	ResourceLinks []ResourceLink  `json:"resource_links,omitempty"`
 	LinkPending   []LinkOperation `json:"link_pending,omitempty"`
 	Providers     map[string]bool `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
@@ -634,6 +637,7 @@ func Open(dir, secret string) (*Store, error) {
 }
 
 func clone(s State) State {
+	s.Proactive = slices.Clone(s.Proactive)
 	s.Auth.Passkeys = slices.Clone(s.Auth.Passkeys)
 	s.Auth.Sessions = slices.Clone(s.Auth.Sessions)
 	s.Auth.Recovery = slices.Clone(s.Auth.Recovery)
@@ -702,6 +706,14 @@ func (s *Store) UpdateChecked(fn func(*State) error) error {
 		}
 	}
 	next.AgentRes.trimPreferred()
+	// 换地址、换凭据、解除绑定后不能沿用旧授权。同名的新连接也要重新开启。
+	if len(next.Proactive) > 0 {
+		direct := s.s.Hermes.URL != next.Hermes.URL || s.s.Hermes.Key != next.Hermes.Key || s.s.HermesBinding != next.HermesBinding
+		remote := s.s.Hostower.URL != next.Hostower.URL || s.s.Hostower.ChatToken != next.Hostower.ChatToken
+		next.Proactive = slices.DeleteFunc(next.Proactive, func(p Proactive) bool {
+			return p.Host == "" && direct || p.Host != "" && (remote || p.Host == next.Hermes.Host)
+		})
+	}
 	next.Version = formatVersion
 	if err := s.save(next); err != nil {
 		return err
@@ -713,7 +725,10 @@ func (s *Store) UpdateChecked(fn func(*State) error) error {
 // ResetLogin 清掉登录用的一切，回到首次设置（启动参数 -reset-login）。通知也不再发给以前的设备，让 Agent 找资源的密钥也作废：
 // 会这样从头来过的，多半是怀疑有别人进来过。
 func (s *Store) ResetLogin() error {
-	return s.Update(func(st *State) { st.Auth, st.Push.Subs, st.AgentRes = Auth{}, nil, AgentRes{Dirs: st.AgentRes.Dirs} })
+	return s.Update(func(st *State) {
+		st.Auth, st.Push.Subs, st.AgentRes = Auth{}, nil, AgentRes{Dirs: st.AgentRes.Dirs}
+		st.Proactive = nil
+	})
 }
 
 // CheckSession 只认网页会话。即便摘要相同，受限的记账登录也不能拿到网页权限。

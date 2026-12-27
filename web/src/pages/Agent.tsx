@@ -25,7 +25,7 @@ import { EditBot, useEditsAway } from "./agent/EditBot";
 import { GroupSheet, LibrarySheet, ProfileSheet, useLibrary } from "./agent/Extras";
 import { FindBar } from "./agent/FindBar";
 import type { FindIn } from "./agent/FindBar";
-import { botKey, hoID, hoKey, keyOf, leadKey, mentioned, peerKey, samePeer } from "./agent/hochat";
+import { botKey, hoID, hoKey, keyOf, leadKey, mentioned, peerKey, proactivePath, samePeer } from "./agent/hochat";
 import { HostowerThread } from "./agent/HostowerThread";
 import { HostowerTools } from "./agent/HostowerTools";
 import { MadeSlot, useMade } from "./agent/Made";
@@ -39,6 +39,7 @@ import type { Person } from "./agent/people";
 import { PeopleList } from "./agent/PeopleList";
 import type { Hit } from "./agent/PeopleList";
 import { PeerFace, faceOf } from "./agent/PersonFace";
+import { ProactiveSheet, ProactiveStamp } from "./agent/Proactive";
 import { Queue } from "./agent/Queue";
 import { SpecialistReply, SpecialistSource, type Proposal } from "./agent/Specialist";
 import type { Waiting } from "./agent/Queue";
@@ -165,17 +166,20 @@ export default function Agent() {
   const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
   const [draft, setDraft] = useState<Platform | "">("");
   const [find, setFind] = useState<(FindIn & { at: string }) | null>(null); // 在聊天中查找；at 是在哪个话题里
-  const [sheet, setSheet] = useState<"library" | "profile" | "edit" | "group" | "rename" | "remove" | null>(null);
+  const [sheet, setSheet] = useState<"library" | "profile" | "edit" | "group" | "rename" | "remove" | { proactive: string } | null>(null);
+  const proactive = proactivePath(person, current);
   const pick = picks[slot] ?? savedPick(slot);
 
   const setPick = (p: ModelPick) => {
     setPicks((x) => ({ ...x, [slot]: p }));
     localStorage.setItem(pickKey(slot), JSON.stringify(p));
   };
-  const loadList = useCallback(() => {
+  const listAsked = useRef(0);
+  const loadList = useCallback((quiet = false) => {
+    const me = ++listAsked.current;
     get<{ chats: ChatSummary[] }>("/chats").then(
-      (d) => setList(d.chats),
-      (e: Error) => setError(e.message),
+      (d) => me === listAsked.current && setList(d.chats),
+      (e: Error) => !quiet && me === listAsked.current && setError(e.message),
     );
   }, [setList]);
 
@@ -211,7 +215,27 @@ export default function Agent() {
 
   useEffect(() => {
     if (connected) loadList();
+    return () => {
+      listAsked.current++;
+    };
   }, [connected, loadList]);
+
+  // 主动消息没有浏览器发起的事件流。前台只定期读列表，正在看的话题确有新消息才取全文。
+  useEffect(() => {
+    if (!hermes) return;
+    const refresh = () => document.visibilityState === "visible" && loadList(true);
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [hermes, loadList]);
+  useEffect(() => {
+    const c = now.current.chat;
+    if (!c || c.id !== current || now.current.run || (c.agent ?? "hermes") !== "hermes") return;
+    if (list?.some((x) => x.id === c.id && x.updated > c.updated)) loadChat(c.id);
+  }, [list, current, loadChat]);
 
   // 断网以后又连上：列表和开着的会话都重新读一遍
   useEffect(() => {
@@ -234,14 +258,14 @@ export default function Agent() {
   useEffect(() => {
     setError(null);
     owed.current = "";
-    setSheet((x) => (x === "rename" || x === "remove" ? null : x)); // 改名、删除问的是刚才那个话题
+    setSheet((x) => (x === "rename" || x === "remove" || typeof x === "object" ? null : x)); // 不把上个话题的操作带过来
     if (born.current !== current) {
       born.current = ""; // 只在刚发出去那一下有用：以后再回到它就是普通的换话题
       setDraft(""); // 新话题发出第一条后换到它的编号：不算换话题，草稿开关不复位
     }
     if (!current || current === "new" || hoID(current)) return setView(() => NOTHING);
     if (chat?.id !== current) loadChat(current);
-    // 只在换会话时读；同一个会话的更新由回答结束时触发。
+    // 换会话时读；同一个会话的更新由回答结束或列表变化触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spot, loadChat]);
 
@@ -610,7 +634,7 @@ export default function Agent() {
   const passing = !!runID && !!run && !running && run.state !== "failed" && !!chat?.queue?.some((q) => !q.told);
   const messages = chat?.messages;
   // 还没出现在会话里的几条。前面没有别的时，第一条就是正在发的那条，其余的排在它后面
-  const fresher = (o: Out) => (viaHo ? !hs.chat?.queue?.some((q) => q.id === o.id) && !hs.chat?.turns.slice(o.n).some((x) => !x.auto && x.text.trim() === o.text) : !chat || !has(chat, o.id));
+  const fresher = (o: Out) => (viaHo ? !hs.chat?.queue?.some((q) => q.id === o.id) && !hs.chat?.turns.slice(o.n).some((x) => !x.auto && !x.proactive && x.text.trim() === o.text) : !chat || !has(chat, o.id));
   const mine = outs.filter((o) => (o.at === spot || o.at === (chat?.id ?? (hs.chat ? hoKey(hs.chat.id) : ""))) && fresher(o));
   const line = (viaHo ? hs.chat?.queue : chat?.queue) ?? NO_LINE;
   const going = running || hs.running || line.length > 0;
@@ -644,13 +668,14 @@ export default function Agent() {
     () =>
       messages?.map((m, i) => {
         const old = messages[i - 1];
-        const ask = i === messages.length - 1 && !running && m.role === "assistant" ? messages.slice(0, i).findLast((x) => x.role === "user") : undefined;
+        const ask = i === messages.length - 1 && !running && m.role === "assistant" && !m.proactive ? messages.slice(0, i).findLast((x) => x.role === "user") : undefined;
         const recheck = ask && confirmOf(ask.text);
         const bubble = <Bubble m={m} onRetry={ask && !recheck ? () => again.current.mine(ask) : undefined} recheck={recheck} />;
         return (
           <div key={i} className="said">
             {m.role === "user" && m.at > 0 && (!old || m.at - old.at > 3600) && <time className="stamp">{stampOf(m.at)}</time>}
-            {m.role === "assistant" && m.state === "completed" && !m.error && old?.role === "user" && !old.draft && m.text.includes("aleph-specialist")
+            {m.proactive && <ProactiveStamp at={m.at} />}
+            {m.role === "assistant" && !m.proactive && m.state === "completed" && !m.error && old?.role === "user" && !old.draft && m.text.includes("aleph-specialist")
               ? <SpecialistReply question={old.text} text={m.text}>{bubble}</SpecialistReply> : bubble}
             {m.role === "assistant" && m.run && <DownloadSlot turn={m.run} />}
           </div>
@@ -703,6 +728,7 @@ export default function Agent() {
           find: () => setFind({ at: current, word: "" }),
           library: () => setSheet("library"),
           profile: () => setSheet("profile"),
+          proactive: proactive ? () => setSheet({ proactive }) : undefined,
           rename: () => setSheet("rename"),
           remove: () => setSheet("remove"),
           merge: twin && (() => void hl.merge(twin, true).then((ok) => ok && toast.ok(merged(twin.kind)))),
@@ -833,6 +859,9 @@ export default function Agent() {
         />
       )}
       {sheet === "profile" && person && <ProfileSheet key={person.key} p={person} onName={hl.names ? hl.nameGroup : undefined} onEdit={hl.canEdit && !person.gone ? () => setSheet("edit") : undefined} onClose={() => setSheet(null)} />}
+      {person && proactive && typeof sheet === "object" && sheet?.proactive === proactive && (
+        <ProactiveSheet key={proactive} p={person} path={proactive} onClose={() => setSheet(null)} />
+      )}
       {editing && <EditBot key={jobKey(editing)} card={editing} onDone={edited} onClose={() => setSheet(null)} />}
       {sheet === "library" && person && (
         <LibrarySheet

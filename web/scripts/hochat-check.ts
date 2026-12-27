@@ -1,5 +1,5 @@
 // 会话页里那些纯函数的检查：构建时用 Node 直接跑。
-import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hermesDeleteOption, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, samePeer, seeTopics, stateKind, swapKey, timed } from "../src/pages/agent/hochat.ts";
+import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hermesDeleteOption, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, proactivePath, samePeer, seeTopics, stateKind, swapKey, timed } from "../src/pages/agent/hochat.ts";
 
 import { blocks } from "../src/md.ts";
 import { resourceIntro, resourceRows } from "../src/resourceRows.ts";
@@ -58,6 +58,25 @@ eq("不接管有附加字段、残缺行或尚未生成完的内容", [
 eq("会话编号", [hoID("h.ch-1"), hoID("ch-1"), hoID("new"), hoID(null), hoID(hoKey("a.b"))], ["ch-1", null, null, null, "a.b"]);
 eq("删除直连助手会话要交回原目标", [hermesDeleteOption({ agent: "hermes", hermes_target: "unverified:a" }), hermesDeleteOption({ agent: "hermes" })], ["?hermes=unverified%3Aa", "?hermes="]);
 eq("其他会话不向 Hermes 发删除请求", [hermesDeleteOption({ agent: "hermes" }, true), hermesDeleteOption({ agent: "codex" }), hermesDeleteOption({ agent: "openclaw" })], [null, null, null]);
+const bot = { profile: "read", name: "阅读" };
+const direct = { agent: "hermes" as const, peers: [], gone: false };
+const peer = { ...bot, host: "a/b", kind: "hermes", alias: "家" };
+const other = { ...peer, host: "a/c" };
+const via = { peers: [peer], gone: false };
+eq("主动沟通按直连实例或已有会话核对", [
+  proactivePath(direct, "new"), proactivePath({ ...direct, bot }, "ch-1"),
+  proactivePath({ ...direct, bot }, "new"), proactivePath({ ...direct, bot, peers: [peer] }, "h.ch-2"),
+], ["/proactive?bot=", "/proactive?chat=ch-1", "/proactive?bot=read", undefined]);
+eq("同主机的合并联系人仅从已存在的直连话题授权", [
+  proactivePath({ ...direct, bot, peers: [peer] }, "new"), proactivePath({ ...direct, bot, peers: [peer] }, "ch-3"),
+], [undefined, "/proactive?chat=ch-3"]);
+eq("主动沟通不混淆同名主机和同编号智能体", [
+  proactivePath(via, "h.ch-1"), proactivePath({ ...via, peers: [other] }, "new"), proactivePath({ ...via, peers: [{ host: "a/b", kind: "hermes" }] }, "new"),
+], ["/proactive?host=a%2Fb&kind=hermes&profile=read", "/proactive?host=a%2Fc&kind=hermes&profile=read", "/proactive?host=a%2Fb&kind=hermes"]);
+eq("主动沟通不向群、已删除对象和其他助手开放", [
+  proactivePath({ ...via, peers: [peer, other] }, "new"), proactivePath({ ...via, gone: true }, "h.ch-1"),
+  proactivePath({ ...direct, agent: "codex" }, "ch-1"), proactivePath({ ...via, peers: [{ ...peer, kind: "openclaw" }] }, "new"),
+].every((x) => x === undefined), true);
 eq("主机名里有斜杠", parsePeer(peerKey({ host: "a/b", kind: "claude" })), { host: "a/b", kind: "claude" });
 eq("智能体带着编号", parsePeer(peerKey({ host: "a/b", kind: "hermes", profile: "xhs-1", name: "不记" })), { host: "a/b", kind: "hermes", profile: "xhs-1" });
 eq("同一个 Hermes 里的两个智能体不是同一个", [samePeer({ host: "a", kind: "hermes", profile: "x" }, { host: "a", kind: "hermes" }), samePeer({ host: "a", kind: "hermes", profile: "x" }, { host: "a", kind: "hermes", profile: "x", name: "改了名" })], [false, true]);
@@ -66,11 +85,12 @@ eq("记坏了的助手", ["", "web-1", "/claude", "web-1/", null].map(parsePeer)
 eq("一个表情算一个字", length("好👍"), 2);
 eq("不认识的状态算没做成", ["pending", "running", "ok", "denied", "lost", "新的", "constructor"].map(stateKind), ["wait", "run", "ok", "calm", "bad", "bad", "bad"]);
 
-const chat = (...turns: { s: string[]; model?: string; summary?: boolean }[]) =>
-  ({ id: "c", turns: turns.map((x) => ({ text: "", provider: "", model: x.model ?? "", effort: "", summary: !!x.summary, replies: x.s.map((state) => ({ state })) })), waiting: [] }) as never;
+const chat = (...turns: { s: string[]; model?: string; summary?: boolean; proactive?: boolean }[]) =>
+  ({ id: "c", turns: turns.map((x) => ({ text: "", provider: "", model: x.model ?? "", effort: "", summary: !!x.summary, proactive: x.proactive, replies: x.s.map((state) => ({ state })) })), waiting: [] }) as never;
 eq("还有一个没答完", [isBusy(chat({ s: ["ok"] }, { s: ["ok", "running"] })), isBusy(chat({ s: ["ok", "failed"] })), isBusy(null)], [true, false, false]);
 eq("最后一条的结果", [["ok", "ok"], ["ok", "failed"], ["ok", "denied"], []].map((s) => outcome(chat({ s: ["failed"] }, { s }))), ["done", "failed", "stopped", "stopped"]);
 eq("沿用上一条的模型，汇总不算", lastPick(chat({ s: ["ok"], model: "a" }, { s: ["ok"], model: "b", summary: true })).model, "a");
+eq("主动消息不会改掉用户选的模型", lastPick(chat({ s: ["ok"], model: "a" }, { s: ["ok"], model: "b", proactive: true })).model, "a");
 const far = (elapsed: number, since?: number) => ({ id: "c", turns: [{ replies: [{ host: "a", kind: "x", request: "r", state: "running", elapsed, since }] }] }) as never;
 const sinceOf = (c: ReturnType<typeof timed>) => c.turns[0].replies[0].since;
 eq("从收到时往回推，只往早改", [sinceOf(timed(far(3000), null, 10_000)), sinceOf(timed(far(3000), far(0, 6000), 10_000)), sinceOf(timed(far(3000), far(0, 8000), 10_000))], [7000, 6000, 7000]);

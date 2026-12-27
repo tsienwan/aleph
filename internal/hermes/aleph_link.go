@@ -23,11 +23,12 @@ type LinkProfile struct {
 	URL   string `json:"url"`
 }
 type LinkDirectory struct {
-	Version  int           `json:"version"`
-	Instance string        `json:"instance"`
-	Binding  string        `json:"binding,omitempty"`
-	URL      string        `json:"url"`
-	Targets  []LinkProfile `json:"targets"`
+	Proactive bool          `json:"proactive,omitempty"`
+	Version   int           `json:"version"`
+	Instance  string        `json:"instance"`
+	Binding   string        `json:"binding,omitempty"`
+	URL       string        `json:"url"`
+	Targets   []LinkProfile `json:"targets"`
 }
 
 var linkID = regexp.MustCompile("^[a-f0-9]{32}$")

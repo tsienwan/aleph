@@ -798,6 +798,7 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
 		return nil
 	}
 	turn.Guide = madeGuide
+	quoteProactive(ch, &turn)
 	if c.team != nil {
 		turn.Guide += c.team(ch.Bot, ch.ID)
 	}

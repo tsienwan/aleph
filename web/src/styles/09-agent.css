@@ -1303,3 +1303,120 @@
   text-wrap: balance;
 }
 
+/* 头像直接参与标题排版，去掉通用图标的玻璃底框，给皇冠留出上沿。 */
+.head-icon:has(> .p-face) {
+  display: contents;
+}
+
+.head-icon > .p-face:has(.lead-mark) {
+  margin-top: 6px;
+}
+
+.head-icon:has(> .p-face) + .head-text {
+  overflow-wrap: anywhere;
+}
+
+.pop-sheet:has(> .sheet-body > .proactive),
+.pop-sheet > .sheet-body:has(> .proactive) {
+  max-height: min(92dvh, var(--room, 100dvh));
+}
+
+.proactive {
+  flex: none;
+}
+
+.proactive .set-row {
+  min-height: 50px;
+}
+
+.proactive label.set-row {
+  padding-block: 12px;
+  cursor: pointer;
+}
+
+.proactive .set-foot {
+  overflow-wrap: anywhere;
+}
+
+.proactive-next {
+  display: block;
+}
+
+.proactive .sheet-actions,
+.proactive .form-error {
+  margin-top: 16px;
+}
+
+.proactive-hours {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  padding: 0 14px 14px;
+}
+
+.proactive-hours .field {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.proactive-hours input {
+  min-width: 0;
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.proactive-zone {
+  min-height: 40px;
+  padding-inline: 6px;
+  color: var(--acc-text);
+}
+
+.proactive-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.proactive-topics button {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--chip);
+  font-size: 14px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.proactive-topics button > span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--dim);
+  border-radius: 50%;
+}
+
+.proactive-topics button[aria-pressed="true"] {
+  background: var(--acc-soft);
+}
+
+.proactive-topics button[aria-pressed="true"] > span {
+  background: var(--acc-text);
+  border-color: transparent;
+  color: var(--pop);
+}
+
+.proactive-stamp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+

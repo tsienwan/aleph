@@ -156,6 +156,7 @@ func (h *ho) linkAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	hosts, out := h.o.Store.AgentHosts(), make([]agent, len(list))
 	for i, a := range list {
+		a.ProactiveID = "" // 只在服务器核对投递目标时使用
 		out[i] = agent{ChatAgent: a, Own: a.Host != "" && hosts[a.Kind] == a.Host}
 		if a.Profile != "" {
 			out[i].URL = base + "/agents?view=bot&id=" + url.QueryEscape(a.Host+"/"+a.Profile)

@@ -12,6 +12,7 @@ import { SpecialistReply } from "./Specialist";
 import { Ticker } from "./Ticker";
 import { peerName, tellApart } from "./names";
 import { stampOf } from "./people";
+import { ProactiveStamp } from "./Proactive";
 import { PeerFace, faceOf } from "./PersonFace";
 import type { Hostower } from "./useHostower";
 
@@ -85,7 +86,7 @@ function Reply({ chat, peers, turn, r, agents, group, onRetry }: { chat: HoChat;
   const face = (size: number, busy = false) => <PeerFace kind={who.kind} bot={faceOf(who, agents)} size={size} mood={busy ? "busy" : undefined} />;
   const where = group && tellApart(who, peers, agents);
   const request = chat.turns[turn];
-  const canSuggest = !group && !request.summary && !request.auto && request.replies.length === 1 &&
+  const canSuggest = !group && !request.summary && !request.auto && !request.proactive && request.replies.length === 1 &&
     chat.peers.length === 1 && samePeer(chat.peers[0], r) && r.text?.includes("aleph-specialist");
   const answer = <Bubbles text={r.text} />;
   const asked = r.asked?.map((id) => peerName({ host: r.host, kind: r.kind, profile: id }, agents)).join(t("、"));
@@ -133,6 +134,7 @@ function Reply({ chat, peers, turn, r, agents, group, onRetry }: { chat: HoChat;
 
 // Said 是你说的话；到点自己发的定时工作不是你说的，画成中间一小段。
 function Said({ turn, at }: { turn: HoTurn; at: number }) {
+  if (turn.proactive) return <ProactiveStamp at={Date.parse(turn.at) / 1000} />;
   if (turn.auto)
     return (
       <div className="said-auto" data-mark={`t${at}`}>
@@ -206,10 +208,10 @@ export function HostowerThread({ hs, onRetry, children }: { hs: Hostower; onRetr
     () =>
       chat?.turns.map((x, i) => {
         const sec = Date.parse(x.at) / 1000;
-        const last = i === chat.turns.length - 1 && !isBusy(chat) && !moving(chat) && !x.summary; // 下一条马上就发的先不放“再试一次”，不然冒出来一下又收回去，下面的跟着跳
+        const last = i === chat.turns.length - 1 && !isBusy(chat) && !moving(chat) && !x.summary && !x.proactive; // 下一条马上就发的先不放“再试一次”，不然冒出来一下又收回去，下面的跟着跳
         return (
           <div key={i} className="turn">
-            {!x.auto && (i === 0 || sec - Date.parse(chat.turns[i - 1].at) / 1000 > 3600) && <time className="stamp">{stampOf(sec)}</time>}
+            {!x.auto && !x.proactive && (i === 0 || sec - Date.parse(chat.turns[i - 1].at) / 1000 > 3600) && <time className="stamp">{stampOf(sec)}</time>}
             <Said turn={x} at={i} />
             {x.replies.map((r) => (
               <Reply key={peerKey(r)} chat={chat} peers={peers} turn={i} r={r} agents={agents} group={group} onRetry={last && onRetry ? () => onRetry(x, r) : undefined} />

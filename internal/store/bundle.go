@@ -118,6 +118,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
 	st.Auth, st.Recall, st.AgentRes = Auth{}, Recall{}, AgentRes{}
 	st.ResourceLinks, st.LinkPending = nil, nil
+	st.Proactive = nil
 	if st.HermesBinding.ID != "" {
 		st.Hermes, st.HermesBinding, st.Providers = Hermes{}, HermesBinding{}, nil
 	}
@@ -303,6 +304,8 @@ func (d Data) Restore(p *Packed) error {
 		*st = clone(p.config)
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
 		st.ResourceLinks, st.LinkPending = was.ResourceLinks, was.LinkPending
+		// 不从备份恢复主动发送权限。更换历史后由用户重新开启。
+		st.Proactive = nil
 		// 不从备份导入部署关系，也不覆盖本机已有的绑定。
 		if was.HermesBinding.ID != "" || st.HermesBinding.ID != "" {
 			st.Hermes, st.Providers = was.Hermes, was.Providers
