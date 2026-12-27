@@ -575,6 +575,14 @@
   resize: vertical;
 }
 
+@media (any-pointer: coarse) {
+  .draft-done input,
+  .draft-field input,
+  .draft-field textarea {
+    font-size: 16px;
+  }
+}
+
 .draft-fields:disabled input,
 .draft-fields:disabled textarea {
   opacity: 0.75;

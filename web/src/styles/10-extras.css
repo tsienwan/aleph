@@ -239,6 +239,13 @@
   font: inherit;
 }
 
+/* 和主搜索框一样，在聚焦前就用 16px，避免 iPhone 放大整个弹窗。 */
+@media (any-pointer: coarse) {
+  .meta-search input {
+    font-size: 16px;
+  }
+}
+
 .meta-list {
   display: grid;
   flex: 1;
