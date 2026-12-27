@@ -140,14 +140,15 @@ func fakeLumibox(t *testing.T) *httptest.Server {
 const testPassword = "test-only-password"
 
 type harness struct {
-	t      *testing.T
-	h      http.Handler
-	au     *authn
-	su     *sunny
-	st     *store.Store
-	chats  *store.Chats
-	dir    string
-	cookie *http.Cookie // 登录后的会话
+	t        *testing.T
+	h        http.Handler
+	au       *authn
+	su       *sunny
+	st       *store.Store
+	chats    *store.Chats
+	dir      string
+	cookie   *http.Cookie // 登录后的会话
+	setupOTP string       // 保留首次设置真正提交的动态码，避免跨时间步时把新码当作重放。
 }
 
 // newBare 返回还没有做首次设置的服务。
@@ -186,7 +187,8 @@ func login(h *harness) {
 	rec := h.do("POST", "/api/v1/auth/setup/begin", `{"code":"`+h.au.setupCode+`","password":"`+testPassword+`"}`)
 	var out struct{ Secret string }
 	json.Unmarshal(rec.Body.Bytes(), &out)
-	rec = h.do("POST", "/api/v1/auth/setup/finish", `{"code":"`+auth.TOTPCode(out.Secret, auth.TOTPStep(time.Now()))+`"}`)
+	h.setupOTP = auth.TOTPCode(out.Secret, auth.TOTPStep(time.Now()))
+	rec = h.do("POST", "/api/v1/auth/setup/finish", `{"code":"`+h.setupOTP+`"}`)
 	if rec.Code != http.StatusOK || len(rec.Result().Cookies()) != 1 {
 		h.t.Fatalf("首次设置失败：%d %s", rec.Code, rec.Body)
 	}
@@ -249,8 +251,8 @@ func TestLogin(t *testing.T) {
 		return h.do("POST", "/api/v1/auth/login", `{"password":"`+password+`","code":"`+code+`"}`).Code
 	}
 	now := auth.TOTPStep(time.Now())
-	// 首次设置用掉了当前这一步的码，同一个码不能再用。
-	if got := login(testPassword, auth.TOTPCode(secret, now)); got != http.StatusForbidden {
+	// 首次设置用过的码不能再用。
+	if got := login(testPassword, h.setupOTP); got != http.StatusForbidden {
 		t.Fatalf("用过的动态码应该被拒绝，得到 %d", got)
 	}
 	if got := login("wrong-password", auth.TOTPCode(secret, now+1)); got != http.StatusForbidden {
@@ -375,8 +377,8 @@ func TestStepUp(t *testing.T) {
 	if got := verify("000000"); got != http.StatusForbidden {
 		t.Fatalf("错的动态码应该被拒绝，得到 %d", got)
 	}
-	// 首次设置用掉了当前这一步的码，不能再拿来验证。
-	if got := verify(auth.TOTPCode(secret, now)); got != http.StatusForbidden {
+	// 首次设置用过的码不能再拿来验证。
+	if got := verify(h.setupOTP); got != http.StatusForbidden {
 		t.Fatalf("用过的动态码应该被拒绝，得到 %d", got)
 	}
 	if got := verify(auth.TOTPCode(secret, now+1)); got != http.StatusOK {
