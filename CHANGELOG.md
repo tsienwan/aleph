@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.23.2
+
+- **Downloads from chat.** The dialog shows the title, source and size of the row you chose. For long or multilingual titles, Aleph can search with a shorter name. It checks the full title, source and size before opening the confirmation screen. If there is no unique match, you choose from the results.
+- **Keyboards for all four companions.** Each companion now types on a matching keyboard with keys that move under her fingers. A brief look around with both feet on the ground replaces the repeated tiptoe animation.
+
+Back up the data directory and any separately configured key before upgrading. Handle pending download and ledger confirmations first. They expire on restart.
+
 ## v0.23.1
 
 - **Quiet hours on phones.** The start and end times in Proactive messages now fit side by side without overlapping. On narrower screens, the fields stack so both times stay readable.
