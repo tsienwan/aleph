@@ -3,6 +3,7 @@ import { wardrobe } from "./wardrobe";
 import { antics } from "./antics";
 import { gags } from "./gags";
 import { buildFlair } from "./flair";
+import { buildKeyboard } from "./keyboard";
 import { comicEyes, reactions } from "./reactions";
 // 小葵（英文名 Sunny）的身体：一个 3D 角色。在 Agent 对话页站在输入框上沿，在别的页面待在自己的一小块画布里（位置由 ctl.ts 管）。three.js 播放 glb 里的动作（每条 NLA 轨一个动画），动作之间交叉淡入。
 // 动作、表情时间表、回看这些数值都是在 Blender 里对着模型量好的，改之前先逐帧看过效果。
@@ -67,7 +68,6 @@ const FACE_LOOPS: Record<string, [number, Face][][]> = {
   held_limp: [[[54, "drowsy"]], [[16, "drowsy"], [40, "blink_calm"], [54, "drowsy"]], [[20, "drowsy"], [36, "yawn_small"], [54, "blink_calm"]]],
   wait_rock: [[[80, "neutral"]], [[14, "neutral"], [34, "shut"], [80, "neutral"]], [[30, "neutral"], [46, "talk"], [54, "neutral"], [66, "talk"], [80, "neutral"]]],
   work_bag: [[[42, "work"], [48, "blink"], [68, "talk"], [90, "work"]], [[46, "work"], [68, "sad"], [90, "work"]], [[48, "work"], [70, "neutral"], [90, "work"]]],
-  work_lookout: [[[26, "neutral"], [37, "work"], [58, "neutral"], [60, "blink"], [86, "neutral"], [97, "work"], [120, "neutral"]], [[24, "neutral"], [50, "open"], [120, "neutral"]]],
   work_palm: [[[38, "work"], [42, "blink"], [58, "neutral"], [70, "shut"], [90, "work"]], [[40, "work"], [68, "talk"], [90, "work"]]],
   work_fist: [[[5, "neutral"], [9, "shut"], [16, "happy"], [21, "shut"], [36, "happy"], [42, "shut"], [60, "neutral"]], [[4, "work"], [15, "open"], [21, "work"], [40, "happy"], [60, "neutral"]]],
 };
@@ -133,7 +133,7 @@ function cspImages(parser: GLTFParser) {
   return { name: "aleph_csp_images" };
 }
 
-type Pose = "idle" | "walk" | "run" | "sit" | "wave" | "think" | "poked" | "cheer" | "sad" | "peek" | "ask" | "yawn" | HeldPose | "land" | "work_bag" | "work_lookout" | "work_palm" | "work_fist" | "work_snoop" | "work_aha" | "wait_rock" | IdlePose | "poke_nuzzle" | "poke_ticklish";
+type Pose = "idle" | "walk" | "run" | "sit" | "wave" | "think" | "poked" | "cheer" | "sad" | "peek" | "ask" | "yawn" | HeldPose | "land" | "work_bag" | "work_palm" | "work_fist" | "work_snoop" | "work_aha" | "wait_rock" | IdlePose | "poke_nuzzle" | "poke_ticklish";
 // 空闲时的小动作：看云、扶扶发夹、伸懒腰、脚尖画圈
 type IdlePose = "idle_sky" | "idle_clip" | "idle_stretch" | "idle_toe" | "idle_sneeze" | "idle_dizzy";
 
@@ -151,6 +151,7 @@ export class Sunny {
   private curName = "";
   private cast?: ReturnType<typeof wardrobe>;
   private flair?: ReturnType<typeof buildFlair>;
+  private keyboard?: ReturnType<typeof buildKeyboard>;
   private eyes?: ReturnType<typeof comicEyes>;
   private detachCast?: () => void;
   private bones: Record<string, THREE.Object3D> = {};
@@ -648,10 +649,10 @@ export class Sunny {
     }
     for (;;) {
       const t = this.tool.toLowerCase();
-      const w: Record<string, number> = { peek: 30, work_bag: 14, work_lookout: 14, work_palm: 14 };
+      const w: Record<string, number> = { peek: 30, work_bag: 14, work_palm: 24 };
       const searching = /search|web|browse|fetch|find|grep|glob|navigate|crawl/.test(t);
       const writing = /write|edit|patch|note|todo|plan/.test(t);
-      if (searching) Object.assign(w, { work_lookout: 48, work_bag: 34 });
+      if (searching) Object.assign(w, { work_palm: 36, work_bag: 34 });
       else if (/read|file|memory|list|view|open/.test(t)) Object.assign(w, { work_bag: 44, work_palm: 24 });
       else if (writing) Object.assign(w, { work_palm: 50 });
       else if (/exec|shell|terminal|bash|command|code|python|run/.test(t)) Object.assign(w, { peek: 56 });
@@ -667,16 +668,13 @@ export class Sunny {
         this.play("idle", 0.22);
         if (!(await this.sleep(220, g))) return;
       }
-      this.lastWork = next;
       if (next === "work_snoop" || next === "work_aha") {
         // 工具运行时间不定。短动作只演一次，结束后安静工作，工具中断时立即让位。
         this.nextReaction = performance.now() + 30000;
         this.play(next, .28);
-        const after = next === "work_snoop" ? "work_lookout" : "work_palm";
+        const after = next === "work_snoop" ? "peek" : "work_palm";
         await this.done(next, g, after);
         if (g !== this.gen || this.dead) return;
-        // 下轮按真正停留的姿势降权，避免先放下手又立刻重复同一个动作。
-        this.lastWork = after;
       } else this.play(next, 0.32);
       if (!(await this.sleep(stay, g))) return;
     }
@@ -763,14 +761,14 @@ export class Sunny {
     if (this.cast?.hasBag) return;
     // 正在翻包或上一段翻包还在淡出时，立即移除整段姿势和包内道具。
     this.bagOpen = 0;
-    if (this.curName === "work_bag") this.play("work_lookout", 0);
+    if (this.curName === "work_bag") this.play("work_palm", 0);
     this.acts.work_bag?.stop();
     this.showProps(0);
   }
 
   private play(name: Pose, fade = FADE) {
     // 抽取动作后可能还要等上一个姿势收尾，等待期间也能切换角色。
-    if (name === "work_bag" && !this.cast?.hasBag) name = "work_lookout";
+    if (name === "work_bag" && !this.cast?.hasBag) name = "work_palm";
     const next = this.acts[name];
     // 这个动作还没下完：先站着
     if (!next) return void (name !== "idle" && !this.full && this.play(name.startsWith("held") ? "held_good" : "idle", fade));
@@ -780,6 +778,8 @@ export class Sunny {
     else if (this.cur) this.cur.stop();
     this.cur = next;
     this.curName = name;
+    // 短动作收尾或切换无挎包的角色后，按实际停留的工作姿势降权，避免马上重复。
+    if (name === "peek" || name === "work_palm" || name === "work_bag") this.lastWork = name;
     this.sinceSwitch = 0;
     this.host.dataset.pose = name; // 只给自动测试和调试看：现在在做哪个动作、站在哪
     this.host.dataset.x = String(Math.round(this.X));
@@ -1304,6 +1304,13 @@ export class Sunny {
   private showProps(dt: number) {
     const { sunny_bagflap: flap, sunny_bagin: inner, sunny_note: note } = this.props;
     const on = (n: Pose) => (this.acts[n]?.isRunning() ? (this.acts[n] as THREE.AnimationAction).getEffectiveWeight() : 0);
+    // 手臂就位后才摆出键盘，切走立即收起，避免过渡时穿过手腕。
+    const typing = this.curName === "peek" && on("peek") >= .99;
+    if (typing && !this.keyboard && this.body) this.keyboard = buildKeyboard(this.body);
+    if (this.keyboard) {
+      this.keyboard.mesh.visible = typing;
+      if (typing && this.cur && this.cast) this.keyboard.step(this.cur.time, this.cast.id, this.calm ? 1 : this.sinceSwitch);
+    }
     if (note) note.visible = on("work_palm") > 0.6;
     if (!flap || !inner) return;
     const want = this.cast?.hasBag && on("work_bag") > 0.7 ? 1 : 0;
