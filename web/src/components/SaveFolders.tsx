@@ -13,7 +13,7 @@ export function FolderName({ path }: { path: string }) {
   const at = path.lastIndexOf("/");
   return <span className="folder-path" title={path}>
     <strong><bdi>{path.slice(at + 1) || "/"}</bdi></strong>
-    {path !== "/" && <small><bdi>{path.slice(0, at) || "/"}</bdi></small>}
+    {at > 0 && <small><bdi>{path.slice(0, at)}</bdi></small>}
   </span>;
 }
 

@@ -2,6 +2,10 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.25.1
+
+- **Clearer folder labels on phones and desktops.** Top-level folders now show just the name, centered vertically. Nested folders still show the parent path on a second line. Selecting the root itself shows a single `/`. Save paths are unchanged.
+
 ## v0.25.0
 
 - **Follow a series in chat.** Send `Follow 《Star River》` and review the folder and starting episode. Aleph starts after the latest episode when known. Continuous numbering supports episodes like `EP288` without a season tag. Simplified Chinese commands also let you check progress, edit, pause, resume or cancel subscriptions.

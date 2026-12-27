@@ -62,13 +62,12 @@ export function DirList({ dirs, onRemove, onAdd, addLabel }: { dirs: string[]; o
       {dirs.map((d) => {
         const cut = d.lastIndexOf("/");
         const leaf = d.slice(cut + 1) || "/";
-        const parent = cut > 0 ? d.slice(0, cut) : "/";
         return (
           <li key={d} className="set-dir" title={d}>
             <FolderOpen size={18} strokeWidth={1.8} className="set-dir-icon" aria-hidden />
             <span className="set-dir-text">
               <strong className="ellipsis">{leaf}</strong>
-              <span className="ellipsis">{parent}</span>
+              {cut > 0 && <span className="ellipsis">{d.slice(0, cut)}</span>}
             </span>
             <button type="button" className="set-dir-x" aria-label={t("移除 {dir}", { dir: d })} title={t("移除 {dir}", { dir: d })} onClick={() => onRemove(d)}>
               <X size={16} strokeWidth={2} aria-hidden />
