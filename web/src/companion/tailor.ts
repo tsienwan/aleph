@@ -1,5 +1,14 @@
 import * as THREE from "three";
 
+// 只在裁衣时调整上衣前片，门襟、滚边和衣饰随布料一起移动。领口、肩头、腰封不变。
+export function fitFront(x: number, y: number, z: number): [number, number] | undefined {
+  if (y <= .397 || y >= .513 || z <= .033 || Math.abs(x) >= .117) return;
+  const { smoothstep } = THREE.MathUtils;
+  const rise = smoothstep(y, .397, .456) * (1 - smoothstep(y, .456, .513));
+  const ease = rise * smoothstep(z, .033, .086) * (1 - smoothstep(Math.abs(x), .081, .117));
+  return [x * (1 + .05 * ease), z + .009 * ease];
+}
+
 // 在小葵骨架的绑定空间里裁剪。每件衣物共用一张索引表、一份顶点色和原来的骨架。
 export type Weights = [string, number][];
 export class Tailor {

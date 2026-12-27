@@ -7,14 +7,7 @@ const portraits = import.meta.glob<string>("../../companion/assets/still/portrai
 
 export function CharacterPicker() {
   const selected = useCharacter();
-  const details = {
-    sunny: t("头上别着向日葵的女孩"), tide: t("戴着海蓝发结的鲸尾女孩"),
-    frost: t("银发紫眸的小白龙"), star: t("头戴星饰的异瞳猫耳女孩"),
-  };
   return <div className="set-group cast-picker">
-    <div className="set-row">
-      <span className="row-text"><strong>{nameOf(selected)}</strong><span>{details[selected]}</span></span>
-    </div>
     <div className="cast-options" role="group" aria-label={t("现在的角色")}>
       {characters.map((id) => <button key={id} type="button" aria-pressed={selected === id} onClick={() => chooseCharacter(id)}>
         <img alt="" src={portraits["../../companion/assets/still/portrait-" + id + ".webp"]} />

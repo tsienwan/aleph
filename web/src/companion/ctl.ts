@@ -321,6 +321,8 @@ class Ctl {
         const s = (made = new m.Sunny(this.stage, calmQuery.matches));
         await s.load(files);
         if (stale()) return s.dispose();
+        // 下载期间实例还没交给监听器，补上此时系统实际的动效偏好。
+        s.calm = calmQuery.matches;
         this.sunny = s;
         this.fails = 0;
         s.setSky(this.sky);

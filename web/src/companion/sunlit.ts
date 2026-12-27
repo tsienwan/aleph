@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fitFront } from "./tailor";
 
 // 用绑定姿势定位褶纹。坐下时裙片会做形变，花边和双线仍沿用原贴图，避免游动。
 const pigment = `
@@ -52,6 +53,10 @@ export function sunlit(mesh: THREE.SkinnedMesh): void {
       const c = channel[skinIndex.getX(i)];
       if (c < 0 || (c === 0 && position.getY(i) > .38)) continue;
       mask[4 * i + c] = 255;
+      if (c === 3) {
+        const front = fitFront(position.getX(i), position.getY(i), position.getZ(i));
+        if (front) position.setXYZ(i, front[0], position.getY(i), front[1]);
+      }
     }
     geometry.setAttribute("sunMask", new THREE.BufferAttribute(mask, 4, true));
   }

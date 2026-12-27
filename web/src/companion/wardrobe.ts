@@ -74,8 +74,9 @@ function artwork(id: Costume) {
       vec3 c = sRGBTransferOETF(vec4(diffuseColor.rgb,1.)).rgb;
       float lum = dot(c,vec3(.32,.54,.14));
       float mask = smoothstep(.21,.33,c.r-c.b);
-      if(vCostume.y < .69 && abs(vCostume.x) < .134 && vCostume.z > .004) {
-        mask *= smoothstep(.083,.126,c.g-c.b);
+      if(vCostume.y < .69 && abs(vCostume.x) < .105 && vCostume.z > .004) {
+        // 下颌阴影与暖发色相近，避免侧面染上发梢的渐变色。
+        mask *= smoothstep(.083,.126,c.g-c.b) * smoothstep(.598,.624,vCostume.y);
       }
       vec3 hair = mix(${ink},${mid},smoothstep(.27,.714,lum));
       float bangs = smoothstep(.035,.127,vCostume.z) * (1. - smoothstep(.61,.795,vCostume.y));
@@ -176,11 +177,11 @@ export function wardrobe(rig: THREE.Object3D) {
       };
     }
   }
-  function step(time: number, action: string) {
+  function step(time: number, action: string, elapsed: number) {
     if (!trails) return;
     if (hat) deflectLocks(hat);
     dress?.step();
-    trails.step(time, action);
+    trails.step(time, action, elapsed);
   }
-  return { change, step, get hasBag() { return previous === "sunny"; } };
+  return { change, step, get id() { return previous; }, get hasBag() { return previous === "sunny"; } };
 }

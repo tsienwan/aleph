@@ -9,6 +9,9 @@ const { smoothstep } = THREE.MathUtils;
 // 以髋骨为原点，正 X 是角色的左侧。尾根从裙后探出，再绕过奔跑时后踢的鞋跟。
 // 尾、鳍、翼膜和细棱共用一份带顶点色的几何体，打光沿弧线分布。
 function shape(id: Shape) {
+  const axis: THREE.Vector3[] = [];
+  const attachments: number[] = [];
+  let spacing = 0, circumference = 0;
   const xyz: number[] = [], colors: number[] = [], indices: number[] = [];
   const vertex = (p: THREE.Vector3, c: THREE.Color) => {
     colors.push(c.r, c.g, c.b);
@@ -26,6 +29,7 @@ function shape(id: Shape) {
     const fur = id === "star" && color(0x6666af), fork = surface === "fork";
     for (let i = 0; i <= steps; i++) {
       const t = i / steps, center = curve.getPoint(t), tangent = curve.getTangent(t);
+      if (origin === 0) { axis.push(center); spacing = detail; circumference = sides; }
       const width = new THREE.Vector3(-tangent.y, tangent.x, 0).normalize();
       const depth = new THREE.Vector3().crossVectors(tangent, width);
       const k = Math.min(rings.length - 2, Math.floor(i / detail));
@@ -120,7 +124,9 @@ function shape(id: Shape) {
         const surface = (u: number, v: number, light: number) => {
           const p = a.clone().lerp(b, u).lerp(c.clone().lerp(d, u), v);
           p.z += (j < 8 ? 1 : -1) * .0005;
-          return vertex(p, tint.clone().multiplyScalar(light));
+          const index = vertex(p, tint.clone().multiplyScalar(light));
+          attachments[index] = i + v;
+          return index;
         };
         const corner = surface(.5, .1, 1.02), left = surface(.04, .52, .79), right = surface(.96, .52, .79);
         const ridge = surface(.5, .82, 1.1), tip = surface(.5, .96, .72);
@@ -132,8 +138,10 @@ function shape(id: Shape) {
     for (let i = 12; i <= 27; i += 2) {
       const p = point(i, 0), next = point(i + 1, 0);
       const s = .017 - (i - 12) * .00055;
+      const start = xyz.length / 3;
       sweep([[p.x, p.y - .009, p.z, s, s * .48], [p.x + .004, p.y, p.z, s * .86, s * .4],
         [next.x, p.y + s * .84, next.z, .001]], 0x8783ab, 0xfefaff, 7, 2);
+      for (let j = start; j < xyz.length / 3; j++) attachments[j] = i + .5;
     }
     // 末端的叶状尖鳞向上反卷，两侧保留短小分叉。
     sweep([[.35, -.137, -.122, .007], [.362, -.118, -.12, .013, .01],
@@ -185,7 +193,71 @@ function shape(id: Shape) {
   geo.setAttribute("position", position);
   geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
-  return { geo, position, rest: position.array.slice(), wingStart };
+  const rest = position.array.slice();
+  return { geo, position, rest, wingStart, tail: tailRig(id, axis, spacing, circumference, attachments, rest, wingStart) };
+}
+
+// 每个控制环分别指定奔跑时向后转、向上抬和落座收尾的角度。鳍和尾棘随末段转动。
+const curves: Record<Shape, [number, number, number][]> = {
+  tide: [[0, 8, 0], [4, 13, 6], [22, 30, 28], [84, 6, 36], [109, -1, 33], [120, -6, 19]],
+  frost: [[0, 8, 0], [4, 13, 6], [20, 30, 26], [55, 14, 29], [77, 4, 25], [103, -2, 18],
+    [137, 6, 0], [149, 5, -12], [142, 6, -21]],
+  star: [[0, 8, 0], [4, 13, 6], [21, 30, 23], [78, 8, 31], [108, 6, 32], [125, 12, 25],
+    [135, 24, 11], [132, 22, -2], [120, 22, -10], [111, 17, -13], [103, 15, -15], [98, 14, -16]],
+};
+
+// 只在换装时记录截面。每帧沿中心线逐节转动，同一圈顶点共用变换，不按脚跟位置拉长尾身。
+function tailRig(id: Shape, axis: THREE.Vector3[], detail: number, sides: number, attachments: number[], rest: THREE.TypedArray, end: number) {
+  const last = axis.length - 1;
+  const v = new THREE.Vector3(), q = new THREE.Quaternion(), angles = new THREE.Euler();
+  const curve = curves[id];
+  const deg = PI / 180;
+  const chain = axis.map((p, i) => {
+    const j = Math.min(curve.length - 2, Math.floor(i / detail)), f = i / detail - j;
+    const value = (k: number) => THREE.MathUtils.lerp(curve[j][k], curve[j + 1][k], f) * deg;
+    const d = v.subVectors(axis[Math.min(i + 1, last)], axis[Math.max(0, i - 1)]);
+    const yaw = Math.atan2(d.x, -d.z);
+    return { p, yaw, unroll: new THREE.Quaternion().setFromEuler(angles.set(0, yaw, 0)),
+      turn: value(0), lift: value(1), fold: value(2), rot: new THREE.Quaternion(), pos: new THREE.Vector3() };
+  });
+  // 鲸尾两翼和龙尾尖鳞各自固定在末环。背棘和鳞面按造型时的实际位置在两环间插值。
+  const joint = new Uint8Array(end / 3), blend = new Float32Array(joint.length);
+  for (let i = 0; i < joint.length; i++) {
+    const row = attachments[i] ?? Math.min(last, Math.floor(i / sides));
+    joint[i] = Math.floor(row);
+    blend[i] = row - joint[i];
+  }
+  const current = new THREE.Vector3(), adjacent = new THREE.Vector3();
+  return (out: THREE.TypedArray, seconds: number, move: number, sit: number, hang: number, lift: number, swing: number, hips: THREE.Object3D) => {
+    const spin = 2 * hips.quaternion.y;
+    const bounce = THREE.MathUtils.clamp((.274 - hips.position.y) / .018, -1, 1);
+    current.copy(axis[0]);
+    for (let i = 0; i <= last; i++) {
+      const link = chain[i], t = i / last, weight = smoothstep(t, .14, .97);
+      const wave = sin(seconds * (id === "star" ? 3.2 : 2.4) - t * 2.1);
+      const wag = (id === "star" ? .24 : id === "tide" ? .12 : .09) * wave;
+      const yaw = link.turn * move + weight * (wag * (1 - .65 * move) - .65 * spin + swing);
+      const pitch = link.lift * move + link.fold * sit + weight * (
+        lift + .085 * sin(seconds * 2.8 - 2.3 * t) + .053 * move * bounce - hang * (id === "tide" ? .015 : .075) + (id === "tide" ? .064 * (1 - move) : 0));
+      const bank = id === "tide" ? weight * (-.36 * move + .82 * sit + .09 * wave) : 0;
+      link.rot.setFromEuler(angles.set(pitch, yaw - link.yaw, bank, "YXZ")).multiply(link.unroll);
+      if (i) {
+        const prev = chain[i - 1];
+        q.slerpQuaternions(prev.rot, link.rot, .5);
+        current.add(v.subVectors(link.p, prev.p).applyQuaternion(q));
+      }
+      link.pos.copy(current).sub(v.copy(link.p).applyQuaternion(link.rot));
+    }
+    for (let i = 0; i < end; i += 3) {
+      const j = joint[i / 3], k = blend[i / 3], link = chain[j];
+      v.fromArray(rest, i).applyQuaternion(link.rot).add(link.pos);
+      if (k) {
+        const next = chain[j + 1];
+        v.lerp(adjacent.fromArray(rest, i).applyQuaternion(next.rot).add(next.pos), k);
+      }
+      v.toArray(out, i);
+    }
+  };
 }
 
 export function buildTrails(rig: THREE.Object3D, id: Shape) {
@@ -195,17 +267,16 @@ export function buildTrails(rig: THREE.Object3D, id: Shape) {
     return joint;
   };
   const hips = bone("hips"), spine = bone("spine"), chest = bone("chest");
-  const foot = bone("leftFoot"), left = bone("leftHand"), right = bone("rightHand");
+  const left = bone("leftHand"), right = bone("rightHand");
   const group = new THREE.Group();
   group.name = "trail-" + id;
-  const { geo, position, rest, wingStart } = shape(id);
+  const { geo, position, rest, wingStart, tail } = shape(id);
   const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   mesh.frustumCulled = false;
   group.add(mesh);
   hips.add(group);
 
   const v = new THREE.Vector3(), q = new THREE.Quaternion();
-  const calf = foot.parent!, thigh = calf.parent!;
   // 取手腕在胸骨坐标中的位置。抬手和向后甩臂时先把相应一侧的膜翼收向后背。
   function open(hand: THREE.Object3D) {
     v.copy(hand.position);
@@ -214,37 +285,32 @@ export function buildTrails(rig: THREE.Object3D, id: Shape) {
     }
     return 1 - .5 * Math.max(smoothstep(v.y, -.078, -.061), smoothstep(-v.z, .02, .04));
   }
-  let last = -1, motion = 0;
-  function step(seconds: number, action: string) {
+  let last = -1, drive = 0, motion = 0, hang = 0, lift = 0, swing = 0;
+  function step(seconds: number, action: string, elapsed = 0) {
     const dt = seconds - last;
-    const target = action === "run" ? 1 : action === "walk" ? .4 : 0;
-    motion += (target - motion) * (last < 0 || dt < 0 || dt > .5 ? 1 : 1 - Math.exp(-dt * 11));
+    const target = action === "run" ? 1 : action === "walk" ? .72 : 0;
+    const reset = last < 0 || dt < 0 || dt > .5;
+    const blend = reset ? 1 : 1 - Math.exp(-dt * 10);
+    // 两级阻尼的解析解，避免刚起跑和急停的第一帧突然甩尾。暂停或切换模型时直接归位。
+    const rate = dt * 12;
+    const decay = reset ? 0 : Math.exp(-rate);
+    motion = target + (motion - target + rate * (drive - target)) * decay;
+    drive = target + (drive - target) * decay;
+    hang += ((action.startsWith("held_") ? 1 : 0) - hang) * blend;
     last = seconds;
-
-    // 跟随髋高自动收尾，坐下、起立和落地的混合期间也连续。转身时越靠近尾梢越滞后。
-    const sit = 1 - smoothstep(hips.position.y, .13, .282);
-    // 直接量左脚相对髋骨的后摆。动作交接时，即使奔跑的权重已经减弱也能让开。
-    const heel = v.copy(foot.position).applyQuaternion(calf.quaternion).add(calf.position)
-      .applyQuaternion(thigh.quaternion).add(thigh.position);
-    const kick = smoothstep(-heel.z, .07, .15);
-    const { x, y, z, w } = hips.quaternion;
-    const fx = 2 * (x * y + z * w), fy = 1 - 2 * (x * x + z * z), fz = 2 * (y * z - x * w);
+    // 跟着吸气、探头和抬手做配重，动作被打断时也柔和收回。猫尾轻快，龙尾稍沉。
+    const beat = elapsed * 30;
+    let up = 0, turn = 0;
+    if (action === "idle_sneeze") up = .33 * smoothstep(beat, 33, 40) * (1 - smoothstep(beat, 41, 53));
+    if (action === "work_aha") up = .29 * smoothstep(beat, 25, 37) * (1 - smoothstep(beat, 57, 76));
+    if (action === "work_snoop") turn = .25 * sin(elapsed * 1.48);
+    if (action === "idle_dizzy") turn = -.3 * sin(elapsed * 5.4);
+    const response = id === "star" ? 1.25 : id === "tide" ? 1 : .8;
+    lift += (up * response - lift) * blend;
+    swing += (turn * response - swing) * blend;
+    const sit = (1 - smoothstep(hips.position.y, .158, .29)) * (1 - motion);
     const a = position.array;
-    for (let i = 0; i < wingStart; i += 3) {
-      const px = rest[i], py = rest[i + 1], pz = rest[i + 2];
-      const k = smoothstep(px - pz * .75, .115, .405);
-      const sway = .103 * sin(seconds * 2.42 - k * 1.45) + .042 * sin(seconds * 4.2 - k * 2.25);
-      const yaw = k * (sway + motion * .44), c = cos(yaw), s = sin(yaw);
-      const u = px * c + (pz + .19) * s;
-      const d = -.19 + (pz + .19) * c - px * s - .06 * kick * smoothstep(-pz, .14, .222);
-      let h = py + k * (.012 * sin(seconds * 2.9 - k * 1.3) + motion * (.039 + .017 * sin(seconds * 11.78 - k)));
-      h += sit * (id === "tide" ? .167 : .119) * smoothstep(px - pz * .75, .10, .285);
-      const clearance = hips.position.y + fx * u + fy * h + fz * d;
-      if (clearance < .023 && fy > .3) h += (.023 - clearance) / fy;
-      a[i] = u;
-      a[i + 1] = h;
-      a[i + 2] = d;
-    }
+    tail(a, seconds, motion, sit, hang, lift, swing, hips);
     if (id === "frost") {
       const l = open(left), r = open(right);
       q.multiplyQuaternions(spine.quaternion, chest.quaternion);

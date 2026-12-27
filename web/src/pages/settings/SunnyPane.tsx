@@ -126,7 +126,6 @@ export function SunnyPane({ onSaved }: { onSaved: () => void }) {
 
   return (
     <>
-      <Label>{t("现在的角色")}</Label>
       <CharacterPicker />
       <Label>{t("这台设备")}</Label>
       <div className="set-group">

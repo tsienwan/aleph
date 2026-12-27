@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Costume } from "./characters";
-import { Tailor, type Weights } from "./tailor";
+import { Tailor, fitFront, type Weights } from "./tailor";
 
 type Point = [number, number, number];
 type Path = (u: number) => Point;
@@ -49,7 +49,9 @@ export function buildBodice(rig: THREE.Object3D, id: Costume): THREE.Group {
   const base = sailor ? blue : frost ? pearl : violet;
   const shade = (a: number) => .79 + .18 * cos(a + .45) + .045 * cos(3 * a + 1);
   function vertex([x, y, z]: Point, c: number, l = 1, weights?: Weights) {
-    return cloth.vertex(x / 1000, y / 1000, z / 1000, c, l, weights ?? trunk(y));
+    // 只有随躯干的衣片需要放量，手臂、皮肤和独立固定的扣饰保留原位。
+    const front = !weights && c !== skin ? fitFront(x / 1000, y / 1000, z / 1000) : undefined;
+    return cloth.vertex(front?.[0] ?? x / 1000, y / 1000, front?.[1] ?? z / 1000, c, l, weights ?? trunk(y));
   }
   function grid(cols: number, rows: number, point: (u: number, v: number) => number, loop = true) {
     let last: number[] = [];
@@ -90,18 +92,19 @@ export function buildBodice(rig: THREE.Object3D, id: Costume): THREE.Group {
       cloth.tri(vertex(p, c, .77 * light, w), vertex(q, c, .78 * light, w), vertex(middle, c, 1.35 * light, w));
     });
   }
-  function star([x, y, z]: Point, r: number, points = 4, w?: Weights) {
+  function star([x, y, z]: Point, r: number, points = 4, w?: Weights, seat?: (y: number) => number) {
     const tips = Array.from({ length: 2 * points }, (_, i): Point => {
       const a = i * Math.PI / points;
       const size = i % 2 ? (points === 5 ? .5 : .37) * r : r;
-      return [x + size * sin(a), y + size * cos(a) * (points === 5 ? 1 : 1.17), z];
+      const ty = y + size * cos(a) * (points === 5 ? 1 : 1.17);
+      return [x + size * sin(a), ty, seat ? seat(ty) : z];
     });
     if (r < 5) {
       facet(tips, [x, y, z + r * .44], gold, w);
       return;
     }
     const outer = tips.map(p => vertex(p, 0xad6b46, .8, w));
-    const inset = tips.map(([tx, ty]): Point => [mix(tx, x, .14), mix(ty, y, .14), z + r * .10]);
+    const inset = tips.map(([tx, ty, tz]): Point => [mix(tx, x, .14), mix(ty, y, .14), tz + r * .10]);
     cloth.join(outer, inset.map(p => vertex(p, gold, 1.2, w)));
     facet(inset, [x, y, z + r * .47], 0xffda8a, w);
     facet(tips, [x, y, z - r * .37], 0xc58a57, w);
@@ -167,39 +170,74 @@ export function buildBodice(rig: THREE.Object3D, id: Costume): THREE.Group {
           pearl, .83 + .23 * fold * sin(Math.PI * v) + .08 * v);
       }, false);
       piping(t => body(s * (1.03 - .12 * t), 398 + 115 * t, 5), 12, 1.1, 0x9297b6);
-      const collar = (u: number, v: number, pad = 0) => body(s * (.055 + 1.03 * u + .26 * v),
-        479 + u * 32 + v * (50 - 29 * u), 12 + pad + 4 * sin(v * Math.PI));
-      grid(16, 7, (u, v) => vertex(collar(u, v), blue, .78 + .18 * u + .17 * sin(v * Math.PI)), false);
+      // 水手领由颈侧向胸针翻下。外缘的白条随翻折逐渐收窄，在锚扣下合拢。
+      const collar = (u: number, v: number, pad = 0): Point => {
+        const crest = sin(u * Math.PI);
+        const x = mix(3 + 77 * u, 23 + 17 * u, v);
+        const y = mix(497 + 34 * u - 6 * crest, 552 + 2 * u, v);
+        const z = mix(119 - 63 * u ** 2, 59 - 43 * u, v);
+        return [s * x, y, z + 9 * sin(v * Math.PI) + pad];
+      };
+      grid(16, 8, (u, v) => vertex(collar(u, v), blue, .88 + .2 * u - .18 * v + .1 * sin(v * Math.PI)), false);
       piping(t => collar(t, 0, .5), 16, 1.4, navy);
-      piping(t => collar(t, .18, 1.8), 18, 2.1, white);
+      piping(t => collar(t, .14, 1.8), 18, 2.2, white);
+      piping(t => collar(0, t, 1), 10, 1.25, navy);
+      grid(16, 3, (u, v) => {
+        const [x, y, z] = collar(u, 1);
+        const a = .78 + 1.26 * u;
+        const [bx, by, bz] = body(s * a, 528, 2);
+        return vertex([mix(x, bx, v), mix(y, by, v), mix(z, bz, v)], navy, .82 + .18 * u);
+      }, false);
+      // 翻领与肩部缝合，侧缝接续前片的白边。
+      const turn: Path = t => {
+        const [x, y, z] = collar(1, .14, 1.8);
+        return [x - s * (10 * t + 24 * t * t), y + 2 * t, z - 49 * t];
+      };
+      grid(10, 4, (u, v) => {
+        const [x, y, z] = turn(u);
+        const [bx, by, bz] = collar(1, v);
+        return vertex([mix(x, bx, v), mix(y - 3, by, v), mix(z, bz, v)], blue, .98 - .22 * u);
+      }, false);
+      piping(turn, 10, 2.2, white);
       // 深蓝立体领结，领带两端向外翻折。
       const bow = (u: number, v: number): Point => {
         const f = sin(u * Math.PI), trim = Math.sqrt(1 - .38 * (2 * v - 1) ** 6);
         return [s * (7 + 50 * u + 3 * sin(v * Math.PI) + 10 * u ** 3 * (trim - 1)),
-          468 + (v - .5) * (13 + 28 * u + 19 * f - 4 * u ** 10),
-          128 - 25 * u + 13 * f + 5 * cos(v * tau)];
+          479 + (v - .5) * (14 + 35 * u + 17 * f - 4 * u ** 10),
+          126 - 19 * u + 9 * f - 6 * (1 - u) * cos(v * tau)];
       };
       grid(10, 8, (u, v) => {
         const pleat = cos(v * tau) * (1 - u);
-        return vertex(bow(u, v), blue, .58 + .41 * pleat + .28 * sin(u * Math.PI) + .22 * v);
+        return vertex(bow(u, v), blue, .61 + .39 * pleat + .27 * u + .15 * v - .31 * (1 - u) * cos(v * tau * 2));
       }, false);
       for (const edge of [0, 1]) piping(t => bow(t, edge), 8, 1.15, navy);
       piping(t => bow(1, t), 8, 1.1, navy);
       const tail = (u: number, v: number): Point => [s * (6 + 14 * v + u * (10 + 26 * v)),
-        463 - 55 * v + 17 * u * v, 124 - 11 * v + 4 * sin(u * Math.PI) - 11 * u * v];
+        474 - 57 * v + 17 * u * v, 124 - 11 * v + 4 * sin(u * Math.PI) - 11 * u * v];
       grid(7, 9, (u, v) => vertex(tail(u, v), blue, .6 + .36 * sin(Math.PI * u) - .22 * (1 - v)), false);
       for (const edge of [0, 1]) piping(t => tail(edge, t), 6, 1.1, navy);
       piping(u => tail(u, 1), 7, 1.2, navy);
-      piping(t => [s * 16 * t, 452 + 11 * t * t, 144 - t * 2], 8, 2.6, gold);
-      facet([[s * 12, 465, 143], [s * 19, 470, 142], [s * 18, 459, 142]], [s * 16, 464, 146], gold);
+      piping(t => [s * 16 * t, 463 + 11 * t * t, 144 - t * 2], 8, 2.6, gold);
+      facet([[s * 12, 476, 143], [s * 19, 481, 142], [s * 18, 470, 142]], [s * 16, 475, 146], gold);
     }
-    grid(32, 3, (u, v) => vertex(body(tau * u, 522 + 11 * v, 3), blue, shade(tau * u)));
-    piping(u => body(.66 * (u - .5), 506 + 5 * sin(Math.PI * u), 6), 14, 2.2, navy);
-    bead([0, 467, 121], 16, 18, 19, navy);
-    bead([0, 467, 140], 4, 6, 5, gold);
-    piping(t => [0, 451 + t * 33, 144 - 5 * t], 5, 2.7, gold);
-    piping(t => [19 * (t - .5), 475, 141], 2, 2.2, gold);
-    piping(t => [5 * sin(t * tau), 487 + 5 * cos(t * tau), 139], 14, 2, gold);
+    // 后领在两侧包住后颈，藏在翻领内侧，避免转头时露出断面。
+    grid(40, 4, (u, v) => {
+      const a = .69 + (tau - 1.38) * u;
+      return vertex(body(a, 516 + 41 * v, 3 + v * 2), blue, .72 + .2 * v);
+    }, false);
+    // 内衬包在翻领下面，圆弧双线在 V 形开口中露出，保留颈前的缺口。
+    const bib = (u: number, v: number): Point => {
+      const a = u * 2 - 1;
+      return [a * (35 - 9 * v), mix(484, 540 - 11 * a * a, v), 111 - 43 * v - 7 * a * a + 5 * sin(Math.PI * v)];
+    };
+    grid(16, 6, (u, v) => vertex(bib(u, v), white, .92 + .08 * v), false);
+    for (const v of [.86, 1]) piping(t => bib(t, v), 16, v === 1 ? 1.9 : 1.2, navy);
+    bead([0, 480, 120], 16, 20, 20, navy);
+    bead([0, 497, 129], 8, 8, 10, navy);
+    bead([0, 478, 140], 4, 6, 5, gold);
+    piping(t => [0, 462 + t * 33, 144 - 5 * t], 5, 2.7, gold);
+    piping(t => [19 * (t - .5), 486, 141], 2, 2.2, gold);
+    piping(t => [5 * sin(t * tau), 498 + 5 * cos(t * tau), 139], 14, 2, gold);
   } else {
     // 弧形荷叶领、腰封和侧缝按裙子前后曲度收拢。
     if (frost) {
@@ -241,18 +279,22 @@ export function buildBodice(rig: THREE.Object3D, id: Costume): THREE.Group {
         return body(a, mix(bottom(a) + 1, 415, t), 5);
       }, 11, 1.15, gold);
       grid(6, 10, (u, v) => {
-        const a = s * mix(frost ? .71 + u * .31 : .52 + u * .49, frost ? .78 + u * .38 : .23 + u * .61, v);
-        return vertex(body(a, mix(458, 523, v), 2), frost ? pearl : 0x655d80, .8 + .19 * sin(u * Math.PI));
+        const a = s * mix(frost ? .71 + u * .31 : .42 + u * .35, frost ? .78 + u * .38 : .18 + u * .58, v);
+        return vertex(body(a, mix(458, 523, v), 2), frost ? pearl : 0x574e71, .8 + .19 * sin(u * Math.PI));
       }, false);
       if (frost) piping(t => body(s * mix(1.02, 1.16, t), mix(466, 519, t), 3), 12, 1.4, silver);
     }
     if (frost) {
       // 银色包边的立领，两侧是折成扇形的翻边。
-      grid(96, 4, (u, v) => {
-        const a = tau * u, f = sin(16 * a);
-        return vertex(body(a, 517 + v * (24 + f * 2.5), 3 + 6 * v + 3 * f), pearl, .87 + .21 * f);
+      const frill = (a: number, v: number) => {
+        const fold = cos(14 * a);
+        return body(a, 516 + v * (32 + 3.5 * fold), 5 + v * (7 + 4 * fold));
+      };
+      grid(112, 5, (u, v) => {
+        const a = tau * u, f = cos(14 * a);
+        return vertex(frill(a, v), pearl, .86 + .21 * f + .08 * v);
       });
-      piping(t => body(tau * t, 531, 10), 48, 1.2, silver);
+      piping(t => frill(t * tau, 1), 112, 1, 0x9892ac);
       for (const s of [-1, 1]) {
         grid(20, 6, (u, v) => {
           const pleat = cos(tau * 3 * u);
@@ -260,6 +302,15 @@ export function buildBodice(rig: THREE.Object3D, id: Costume): THREE.Group {
           const y = mix(509, 536 - 6 * u + 2 * pleat, v);
           return vertex(body(a, y, 8 + 5 * v + 2 * pleat), pearl, .78 + .15 * pleat + .1 * v);
         }, false);
+        // 一道小扇贝边从花托沿肩带垂下，在胸前的荷叶边收口。
+        const lace = (u: number, v: number): Point => {
+          const scallop = Math.sqrt(.5 - .5 * cos(tau * 5 * u));
+          const x = 15 + 44 * u + 3 * sin(u * Math.PI);
+          return facing(s * x, 519 - 31 * u + (5 + 4 * scallop) * v, 7 + 3 * v + scallop);
+        };
+        grid(40, 3, (u, v) => vertex(lace(u, v), pearl, .81 + .24 * v - .07 * cos(tau * 5 * u)), false);
+        piping(t => lace(t, 1), 40, 1, 0x9990ad);
+        piping(t => lace(t, 0), 24, 1.2, silver);
         // 两层嫩绿绸缎在花底折返，上层略向外翻。
         const ribbon = (u: number, t: number, lower: boolean): Point => {
           const x = lower ? mix(.45 + u * 10, .45 + u * 14, t) + u * sin(t * Math.PI)
@@ -290,7 +341,11 @@ export function buildBodice(rig: THREE.Object3D, id: Costume): THREE.Group {
         piping(u => petal(u, 1), 6, 1.05, 0xa49ab9);
       }
       facet([facing(-6, 480, 20), facing(0, 460, 19), facing(6, 480, 20)], facing(0, 474, 23), white);
-      // 低矮镶座顺着领口曲面，底托跟随衣料的蒙皮。
+      // 镶座底面贴合领口，正面略向上倾，避免宝石随领口一起躺平。
+      function jewel(x: number, y: number, d: number): Point {
+        const base = facing(x, y, 0);
+        return [x, y, mix(base[2], 86 - (y - 514) * .23, unit(d / 14)) + d];
+      }
       const setting = [
         [17, 21, 1, 0x796f90], [18, 21, 14, 0x736883], [16.8, 20, 18, silver],
         [15, 18, 21, white], [12.7, 15.5, 22, 0x394f55], [11.5, 14, 23, 0x1d7e65],
@@ -298,10 +353,10 @@ export function buildBodice(rig: THREE.Object3D, id: Costume): THREE.Group {
       ];
       grid(28, setting.length - 1, (u, v) => {
         const [w, h, d, c] = setting[Math.round(v * (setting.length - 1))];
-        return vertex(facing(w * sin(u * tau), 514 + h * .93 * cos(u * tau), d), c, .92 + .24 * cos(u * tau + .7));
+        return vertex(jewel(w * sin(u * tau), 514 + h * .93 * cos(u * tau), d), c, .92 + .24 * cos(u * tau + .7));
       });
-      bead(facing(-3.5, 519, 27), 2.6, 3.4, 1.7, 0xf5fffa);
-      bead(facing(5, 509, 26), 1.3, 1.6, 1.6, 0xe1fffa);
+      bead(jewel(-3.5, 519, 27), 2.6, 3.4, 1.7, 0xf5fffa);
+      bead(jewel(5, 509, 26), 1.3, 1.6, 1.6, 0xe1fffa);
       const charm: Point[] = [[0, 415, 119], [8, 404, 119], [0, 395, 119], [-8, 404, 119]];
       facet(charm, [0, 404, 124], pearl);
       for (const [i, p] of charm.entries()) {
@@ -310,19 +365,43 @@ export function buildBodice(rig: THREE.Object3D, id: Costume): THREE.Group {
       }
       bead([0, 393, 120], 3.5, 3.8, 3.5, silver);
     } else {
-      grid(36, 7, (u, v) => {
-        const a = tau * u, y = mix(512 - 16 * cos(a) ** 10, 539, v);
-        return vertex(body(a, y, 4), plum, shade(a));
-      });
-      piping(u => body(tau * u, 539, 4), 36, 1.3, gold);
+      // 窄立领贴着颈侧绕到前面，中央留 V 形缺口。星扣压在两片翻领相接处。
+      const band = (a: number, v: number) => {
+        const dip = Math.max(0, cos(a)) ** 7;
+        // 在锁骨转折处加一圈顶点，领座下缘贴入肩带，上缘贴颈。
+        const y = v < .25 ? mix(520 - 3 * dip, 524, v * 4) : mix(524, 557 - 10 * dip, (v - .25) / .75);
+        return body(a, y, 1.25 + v);
+      };
+      grid(56, 8, (u, v) => vertex(band(tau * u, v), plum, shade(tau * u)));
+      piping(u => band(tau * u, 1), 64, 1.65, gold);
       for (const s of [-1, 1]) {
-        const lapel: Point[] = [[0, 500, 113], [s * 26, 520, 88], [s * 52, 505, 86], [s * 32, 484, 111]];
-        facet(lapel, [s * 27, 502, 110], violet);
-        for (const k of [0, 2]) piping(t => lapel[k].map((x, i) => mix(x, lapel[3][i], t)) as Point, 4, 1.8, gold);
+        // 从颈圈翻到肩带，沿肩颈的弧度收放裁片。内角在星扣下相接。
+        const lapel = (u: number, v: number, pad = 0): Point => {
+          const y0 = 544 - 24 * u ** 3;
+          const y = mix(y0, 519 - 17 * u - 2 * sin(u * Math.PI), v);
+          const x0 = body(.018 + 1.27 * u, y0, 4)[0];
+          const x = mix(x0, 1 + 29 * u, v);
+          const a = Math.asin(unit(x / body(Math.PI / 2, y, 4)[0]));
+          return body(s * a, y, 4 + .8 * sin(Math.PI * v) + pad);
+        };
+        grid(32, 12, (u, v) => vertex(lapel(u, v), violet, .61 + .32 * v + .12 * sin(Math.PI * u)), false);
+        piping(t => lapel(t, 0, .6), 32, 1.15, plum);
+        for (const edge of [0, 1]) {
+          const path = (t: number, d: number) => {
+            const v = t * (1 - d);
+            // 肩头曲率较大，缩小金线的内缩量，让两段金线在领尖相接。
+            const inset = (v: number) => d * (.12 + .32 * v);
+            return edge ? lapel(1 - inset(v), v, .8) : lapel(t * (1 - inset(1 - d)), 1 - d, .8);
+          };
+          piping(t => path(t, 0), 16, 1.35, 0x191632);
+          piping(t => path(t, .16), 16, 1.36, gold);
+        }
         for (let j = 1; j < 4; j++) star(facing(s * j * 13, 429 + j * 6, 3), 2.7);
       }
-      bead([0, 498, 108], 8, 9, 12, gold);
-      star([0, 500, 118], 20);
+      // 星扣背面沿颈前弧面弯折，整颗共用扣座权重，随颈根转动。
+      const clasp = trunk(525);
+      bead([0, 525, 70], 8, 9, 6, gold, clasp);
+      star([0, 525, 74], 18, 4, clasp, y => body(0, y, 7)[2]);
       star([0, 427, 113], 6, 5);
       for (const y of [389, 408]) {
         const path: Path = t => body((t - .5) * .57, y - 4 * sin(t * Math.PI), 7);

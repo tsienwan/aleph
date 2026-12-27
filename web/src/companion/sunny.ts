@@ -1,5 +1,9 @@
 import { character, onCharacter } from "./characters";
 import { wardrobe } from "./wardrobe";
+import { antics } from "./antics";
+import { gags } from "./gags";
+import { buildFlair } from "./flair";
+import { comicEyes, reactions } from "./reactions";
 // 小葵（英文名 Sunny）的身体：一个 3D 角色。在 Agent 对话页站在输入框上沿，在别的页面待在自己的一小块画布里（位置由 ctl.ts 管）。three.js 播放 glb 里的动作（每条 NLA 轨一个动画），动作之间交叉淡入。
 // 动作、表情时间表、回看这些数值都是在 Blender 里对着模型量好的，改之前先逐帧看过效果。
 // 头发和包的摆动已经在 Blender 里按动作烘进关键帧，这里不实时算。
@@ -35,9 +39,10 @@ const SPEED = { walk: 0.57 * Math.sin(YAW.walk), run: 2.0 * Math.sin(YAW.run) };
 const LOOK_BACK = { walk: 0.55, run: 0.55 }; // 头往镜头回看身体转角的这么多
 // 回看时后发不该跟着整片甩过来：发根跟头，往下每节把回看抵消一部分，到发梢全抵消
 const HAIR_UNLOOK: [string[], number[]] = [["hairB0", "hairBL1", "hairBR1", "hairBL2", "hairBR2"], [0, 0.35, 0.7, 1.0]];
-const ONCE = new Set(["wave", "poked", "cheer", "sad", "yawn", "held_kick", "held_plead", "held_stiff", "land", "idle_sky", "idle_clip", "idle_stretch", "idle_toe", "poke_nuzzle", "poke_ticklish"]);
+const ONCE = new Set([...Object.keys(reactions), "wave", "poked", "cheer", "sad", "yawn", "held_kick", "held_plead", "held_stiff", "land", "idle_sky", "idle_clip", "idle_stretch", "idle_toe", "poke_nuzzle", "poke_ticklish"]);
 // 一次性动作的表情时间表：[到第几帧为止（30fps，从 0 数）, 表情]
 const FACE_TIMELINE: Record<string, [number, Face][]> = {
+  ...reactions,
   wave: [[8, "neutral"], [11, "half"], [14, "shut"], [55, "happy"], [59, "shut"], [62, "half"], [999, "neutral"]],
   cheer: [[7, "neutral"], [10, "half"], [13, "shut"], [43, "happy"], [48, "shut"], [52, "half"], [999, "neutral"]],
   poked: [[1, "neutral"], [8, "blink_calm"], [25, "talk"], [28, "half"], [999, "neutral"]], // 先吓得闭眼，再睁大眼愣一下
@@ -128,9 +133,9 @@ function cspImages(parser: GLTFParser) {
   return { name: "aleph_csp_images" };
 }
 
-type Pose = "idle" | "walk" | "run" | "sit" | "wave" | "think" | "poked" | "cheer" | "sad" | "peek" | "ask" | "yawn" | HeldPose | "land" | "work_bag" | "work_lookout" | "work_palm" | "work_fist" | "wait_rock" | IdlePose | "poke_nuzzle" | "poke_ticklish";
+type Pose = "idle" | "walk" | "run" | "sit" | "wave" | "think" | "poked" | "cheer" | "sad" | "peek" | "ask" | "yawn" | HeldPose | "land" | "work_bag" | "work_lookout" | "work_palm" | "work_fist" | "work_snoop" | "work_aha" | "wait_rock" | IdlePose | "poke_nuzzle" | "poke_ticklish";
 // 空闲时的小动作：看云、扶扶发夹、伸懒腰、脚尖画圈
-type IdlePose = "idle_sky" | "idle_clip" | "idle_stretch" | "idle_toe";
+type IdlePose = "idle_sky" | "idle_clip" | "idle_stretch" | "idle_toe" | "idle_sneeze" | "idle_dizzy";
 
 export class Sunny {
   private host: HTMLElement;
@@ -145,6 +150,8 @@ export class Sunny {
   private cur: THREE.AnimationAction | null = null;
   private curName = "";
   private cast?: ReturnType<typeof wardrobe>;
+  private flair?: ReturnType<typeof buildFlair>;
+  private eyes?: ReturnType<typeof comicEyes>;
   private detachCast?: () => void;
   private bones: Record<string, THREE.Object3D> = {};
   private sitMorph: [THREE.Mesh, number][] = [];
@@ -221,8 +228,12 @@ export class Sunny {
     return this.calmOn;
   }
   set calm(v: boolean) {
+    const changed = this.calmOn !== v;
     this.calmOn = v;
     this.chat.calm = v;
+    if (!changed || !this.mixer || this.dead) return;
+    if (this.mood === "tool" && this.face === "work") this.perform((g) => this.working(g));
+    else if (v && this.mood === "idle" && this.curName in reactions) this.perform(async () => this.play("idle", .2));
   }
 
   constructor(host: HTMLElement, calm: boolean) {
@@ -415,6 +426,7 @@ export class Sunny {
         if (old.map) this.faceTex.neutral = old.map;
         mesh.renderOrder = 2;
         this.farEye(m);
+        this.eyes = comicEyes(m);
       }
       old.dispose();
       mesh.frustumCulled = false;
@@ -452,6 +464,9 @@ export class Sunny {
       this.wake();
     });
     this.learn(clips(moves));
+    this.learn(antics(gltf.scene));
+    this.learn(gags(gltf.scene));
+    this.flair = buildFlair(gltf.scene);
     this.resize();
     this.X = this.homeX();
     this.play("idle", 0);
@@ -520,6 +535,7 @@ export class Sunny {
     window.removeEventListener("scroll", this.onHide);
     this.mo2.disconnect();
     this.detachCast?.();
+    this.flair?.dispose();
     this.chat.dispose();
     // ImageBitmap 不会被自动回收，要自己 close；不然在手机上反复进出几次会把显存和 WebGL 上下文耗光
     const close = (t: THREE.Texture | null | undefined) => {
@@ -616,38 +632,49 @@ export class Sunny {
     }
   }
 
-  // 工具在跑：先挑一个和工具对得上的（搜东西就张望、翻包，写东西就记笔记，刚开工握拳鼓劲），
+  // 工具在跑：先挑一个和工具对得上的（搜东西就张望、翻包，写东西就记笔记），
   // 同一个工具跑久了隔十几秒换一个，不连着重复。换之前手先放下来，免得从一个姿势直接扫到另一个
   private tool = "";
   setTool(name: string) {
     this.tool = name;
   }
   private lastWork: Pose = "peek";
+  private nextReaction = 0;
   private async working(g: number) {
     this.face = "work";
     if (this.calm) {
       this.play("peek", 0.35);
       return this.until(g);
     }
-    let first = Math.random() < 0.35;
     for (;;) {
       const t = this.tool.toLowerCase();
-      const w: Record<string, number> = { peek: 30, work_bag: 14, work_lookout: 14, work_palm: 14, work_fist: 5 };
-      if (/search|web|browse|fetch|find|grep|glob|navigate|crawl/.test(t)) Object.assign(w, { work_lookout: 48, work_bag: 34 });
+      const w: Record<string, number> = { peek: 30, work_bag: 14, work_lookout: 14, work_palm: 14 };
+      const searching = /search|web|browse|fetch|find|grep|glob|navigate|crawl/.test(t);
+      const writing = /write|edit|patch|note|todo|plan/.test(t);
+      if (searching) Object.assign(w, { work_lookout: 48, work_bag: 34 });
       else if (/read|file|memory|list|view|open/.test(t)) Object.assign(w, { work_bag: 44, work_palm: 24 });
-      else if (/write|edit|patch|note|todo|plan/.test(t)) Object.assign(w, { work_palm: 50 });
+      else if (writing) Object.assign(w, { work_palm: 50 });
       else if (/exec|shell|terminal|bash|command|code|python|run/.test(t)) Object.assign(w, { peek: 56 });
+      if (performance.now() >= this.nextReaction) {
+        w.work_snoop = searching ? 67 : 10;
+        w.work_aha = writing ? 38 : 17;
+      }
       if (!this.cast?.hasBag) delete w.work_bag;
       if (this.lastWork in w) w[this.lastWork] *= 0.15;
-      const next = first ? "work_fist" : (pick(w) as Pose);
-      const stay = first ? 1900 : next === "work_fist" ? 3900 : 9000 + Math.random() * 7000;
-      first = false;
+      const next = pick(w) as Pose;
+      const stay = 9000 + Math.random() * 7000;
       if (this.curName !== "idle") {
         this.play("idle", 0.22);
         if (!(await this.sleep(220, g))) return;
       }
       this.lastWork = next;
-      this.play(next, 0.32);
+      if (next === "work_snoop" || next === "work_aha") {
+        // 工具运行时间不定。短动作只演一次，结束后安静工作，工具中断时立即让位。
+        this.nextReaction = performance.now() + 30000;
+        this.play(next, .28);
+        await this.done(next, g, next === "work_snoop" ? "work_lookout" : "work_palm");
+        if (g !== this.gen || this.dead) return;
+      } else this.play(next, 0.32);
       if (!(await this.sleep(stay, g))) return;
     }
   }
@@ -761,14 +788,14 @@ export class Sunny {
     await this.done(name, g);
   }
 
-  /** done 等一个一次性动作播完；没被打断时交回待机。 */
-  private async done(name: Pose, g: number) {
+  /** done 等一个一次性动作播完；没被打断时直接过渡到后续姿势。 */
+  private async done(name: Pose, g: number, after: Pose = "idle") {
     const a = this.acts[name];
     if (!a) return this.nextFrame();
     // 播完时 three.js 会把它停在最后一帧（paused）；被打断时 gen 会变
     do await this.nextFrame();
     while (g === this.gen && !this.dead && a.isRunning());
-    if (g === this.gen) this.play("idle", 0.3);
+    if (g === this.gen && !this.dead) this.play(after, 0.3);
   }
 
   /** sleep 等一段时间；中途被打断返回 false。 */
@@ -850,13 +877,14 @@ export class Sunny {
     }
     // 站着时的小动作：不和上一次的重复
     if (r < (this.composer ? 0.5 : 0.8)) {
-      const w: Record<string, number> = { wave: 14, idle_sky: 24, idle_clip: 18, idle_stretch: 20, idle_toe: 24 };
-      if (this.lastIdle in w) w[this.lastIdle] = 0;
+      const w: Record<string, number> = { wave: 14, idle_sky: 24, idle_clip: 18, idle_stretch: 20, idle_toe: 24, idle_sneeze: 15, idle_dizzy: 10 };
+      if (this.lastIdle in reactions) { delete w.idle_sneeze; delete w.idle_dizzy; }
+      if (this.lastIdle in w) delete w[this.lastIdle];
       const next = pick(w) as Pose;
       this.lastIdle = next;
       this.perform(async (g) => {
         await this.once(next, 0.25, g);
-        if (g === this.gen && (next === "wave" || Math.random() < 0.4)) this.chat.act("waved");
+        if (g === this.gen && !(next in reactions) && (next === "wave" || Math.random() < 0.4)) this.chat.act("waved");
       });
     } else if (r < 0.62 || !this.composer)
       this.perform(async (g) => {
@@ -1260,8 +1288,9 @@ export class Sunny {
     // 坐在沿上、被拎着、探着头时脚下没有地面，不画影子
     this.shadow.material.opacity = this.form === "held" || this.peeking ? 0 : 1 - Math.min(1, this.drop / SIT_DROP);
     this.chat.tick(now);
-    this.cast?.step(this.mixer!.time, this.curName);
+    this.cast?.step(this.mixer!.time, this.curName, this.cur?.time ?? 0);
     this.faceFrame(now);
+    this.flair?.step(this.curName, this.cur ? this.cur.time / this.cur.getClip().duration : 0, this.calm, this.cast!.id);
     this.idleTick(now);
   }
 
@@ -1373,6 +1402,7 @@ export class Sunny {
         }
       }
     }
+    this.eyes?.(this.curName, this.faceTex[f] ? f : "neutral", this.calm);
     const t = this.faceTex[f] ?? this.faceTex.neutral;
     if (t && this.faceMat.map !== t) this.faceMat.map = t;
   }
