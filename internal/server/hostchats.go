@@ -423,7 +423,7 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 		h.linkQueue(w, ln, q, in.First, true)
 		return
 	}
-	v, warn, err := h.sendLinked(ctx, c, conf, m)
+	v, warn, err := h.sendLinked(ctx, c, conf, m, true)
 	if err != nil {
 		if status, _ := linkWhy(err); status == http.StatusConflict && in.Chat != "" && h.queue != nil {
 			h.linkQueue(w, ln, q, false, false)

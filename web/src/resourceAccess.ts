@@ -1,5 +1,6 @@
 // 资源授权、单次保存请求的接口约定。密钥只在新建和换钥的响应里出现，不属于授权列表。
 import type { ResourceTarget } from "./resourcePair";
+import type { SaveAs, WorkKind } from "./saving";
 
 export type GrantMode = "search" | "confirm" | "auto";
 export const destinationTypes = ["movie", "series", "anime", "comic", "novel"] as const;
@@ -33,10 +34,27 @@ export interface ResourceRequest {
   dirs?: string[];
   recommended?: string;
   filename: string;
+  naming?: {
+    search?: { title: string; year?: number; season?: number; scope?: string };
+    save: SaveAs;
+    poster?: string;
+    overview?: string;
+    existing?: boolean;
+    file?: string;
+    season_dir?: string;
+    pack?: boolean;
+    edited?: boolean;
+    taken?: boolean;
+    child?: string;
+  };
   expires: number;
   state: "pending" | "uncertain" | "submitting";
   similar: boolean;
 }
+
+// 一次改一项。只发送作品编号或用户手写的名字，不能替换原资源或提交图片地址。
+export type ReviewEdit = { child: string } | { reset: true } | { save: SaveAs; lang: string } |
+  { pick: { source: string; id: string }; kind?: WorkKind; lang: string };
 
 export const reviewPath = "/downloads?review=1";
 export const reviewChanged = "aleph:resource-requests";
@@ -87,7 +105,8 @@ export function grantInput(value: GrantInput): GrantInput | null {
 
 // 确认的只能是打开弹窗时看到的那一份。列表刷新期间即使编号未变，目标或内容变了也要重新打开。
 export function reviewState(shown: ResourceRequest, current: ResourceRequest | undefined, now: number) {
-  if (!current || (Object.keys(shown) as (keyof ResourceRequest)[]).some((key) => key !== "dirs" && shown[key] !== current[key])) return "stale";
+  if (!current || (Object.keys(shown) as (keyof ResourceRequest)[]).some((key) => key !== "dirs" && key !== "naming" && shown[key] !== current[key])) return "stale";
+  if (JSON.stringify(shown.naming) !== JSON.stringify(current.naming)) return "stale";
   // 每次轮询都是新的数组，按路径对比；权限范围变化时不复用旧的确认。
   if (shown.dst !== current.dst || shown.recommended !== current.recommended || shown.dirs?.length !== current.dirs?.length ||
     shown.dirs?.some((dir, i) => dir !== current.dirs?.[i])) return "stale";

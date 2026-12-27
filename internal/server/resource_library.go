@@ -50,6 +50,7 @@ type libraryScan struct {
 	dirs      map[string][]lumibox.Entry
 	fail      map[string]error
 	index     map[string]map[string][]libraryEntry
+	owners    map[string]map[string][]owner
 	active    []store.Plan
 	episodes  map[episodeFile]epNo
 	favorites []store.Favorite
@@ -155,8 +156,25 @@ func (s *libraryScan) matches(ctx context.Context, dir string, t names.Target) (
 	var matches []libraryEntry
 	for _, v := range s.index[key][names.Key(t.Title)] {
 		if v.season != nil && (t.Season == nil || *t.Season != *v.season) ||
-			t.Year != 0 && v.year != 0 && v.year != t.Year || t.Kind == names.Movie && t.Year != v.year ||
+			t.Year != 0 && v.year != 0 && v.year != t.Year ||
 			t.Kind.Book() && v.author != t.Author && !names.SameAuthor(v.author, t.Author) {
+			continue
+		}
+		// 无年份的剧集目录仍可能有明确的作品年份。按选目录时同样的资料判断，
+		// 避免旧版单集让另一版的追更误以为已入库。每次扫描只按根目录读一遍。
+		if t.Kind == names.Series && t.Year != 0 && v.IsDir && v.year == 0 {
+			if s.owners == nil {
+				s.owners = make(map[string]map[string][]owner)
+			}
+			if _, ok := s.owners[dir]; !ok {
+				s.owners[dir] = s.a.shelfOf(dir, nil).own
+			}
+			if slices.ContainsFunc(s.owners[dir][v.Name], func(o owner) bool { return o.media != "video" || o.conflicts(t, "", "") }) {
+				continue
+			}
+		}
+		// 电影的最外层目录允许只写片名。只有目录名完全一致时才进去核对文件名中的年份。
+		if t.Kind == names.Movie && t.Year != v.year && !(v.IsDir && v.year == 0 && strings.EqualFold(v.Name, names.Clean(t.Title))) {
 			continue
 		}
 		matches = append(matches, v)
@@ -206,7 +224,7 @@ func addEpisodes(list []int, from, to int) []int {
 	return list
 }
 
-func (scan *libraryScan) inspect(s *libraryStatus, t names.Target, want string, files []lumibox.Entry, flat int) bool {
+func (scan *libraryScan) inspect(s *libraryStatus, t names.Target, want string, files []lumibox.Entry, flat, year int) bool {
 	found := false
 	for _, f := range files {
 		if f.IsDir || !validName(f.Name) || strings.HasPrefix(f.Name, ".") {
@@ -243,10 +261,15 @@ func (scan *libraryScan) inspect(s *libraryStatus, t names.Target, want string, 
 				continue
 			}
 		} else {
-			g := names.Parse(f.Name, nil)
-			if !strings.EqualFold(versionRe.ReplaceAllString(stem, ""), t.Folder()) &&
-				(g.Kind != names.Movie || !g.Matches(t.Title) || g.Year != 0 && g.Year != t.Year) {
-				continue
+			if !strings.EqualFold(versionRe.ReplaceAllString(stem, ""), t.File()) {
+				// 目录不带年份时，只认带有完整片名和年份的标准文件名。
+				if year == 0 && t.Year != 0 {
+					continue
+				}
+				g := names.Parse(f.Name, nil)
+				if g.Kind != names.Movie || !g.Matches(t.Title) || g.Year != 0 && g.Year != t.Year {
+					continue
+				}
 			}
 			s.Downloaded, found = true, true
 		}
@@ -259,7 +282,20 @@ func (scan *libraryScan) inspect(s *libraryStatus, t names.Target, want string, 
 	return found
 }
 
-func (s *libraryScan) check(ctx context.Context, dirs []string, t names.Target, quality string) (libraryStatus, error) {
+// 显式指定剧集目录后，已入库、正在下载和回执不明的记录都核对同一目录。
+// 缺少目录记录时仍按可能是同一任务处理，不能自动重试。
+func libraryFolder(t names.Target, style string) string {
+	if t.Kind != names.Series || style == "" {
+		return ""
+	}
+	return (saveAs{FolderStyle: style}).standardFolder(t)
+}
+
+func otherPlanFolder(folder string, p store.Plan) bool {
+	return folder != "" && p.Folder != "" && !strings.EqualFold(p.Folder, folder)
+}
+
+func (s *libraryScan) check(ctx context.Context, dirs []string, t names.Target, quality, style string) (libraryStatus, error) {
 	var result libraryStatus
 	if t.Kind == names.Other || names.Key(t.Title) == "" || t.Loose || t.SeasonTo != nil && t.Kind == names.Series {
 		return result, errLibraryUnknown
@@ -272,6 +308,8 @@ func (s *libraryScan) check(ctx context.Context, dirs []string, t names.Target, 
 	}
 	var failure error
 	year := t.Year
+	// 剧集文件名通常不带年份。显式分版本建目录时，别把另一个目录里的同集当作已有。
+	folder := libraryFolder(t, style)
 	for _, dir := range dirs {
 		rows, err := s.matches(ctx, dir, t)
 		if err != nil {
@@ -279,6 +317,9 @@ func (s *libraryScan) check(ctx context.Context, dirs []string, t names.Target, 
 			continue
 		}
 		for _, row := range rows {
+			if folder != "" && (!row.IsDir || !strings.EqualFold(row.Name, folder)) {
+				continue
+			}
 			entries := []lumibox.Entry{row.Entry}
 			full := path.Join(dir, row.Name)
 			if row.IsDir {
@@ -292,7 +333,7 @@ func (s *libraryScan) check(ctx context.Context, dirs []string, t names.Target, 
 			if row.season != nil {
 				flat = *row.season
 			}
-			hit := s.inspect(&result, t, quality, entries, flat)
+			hit := s.inspect(&result, t, quality, entries, flat, row.year)
 			if t.Kind == names.Series {
 				for _, e := range entries {
 					if !e.IsDir || !validName(e.Name) {
@@ -304,7 +345,7 @@ func (s *libraryScan) check(ctx context.Context, dirs []string, t names.Target, 
 							failure = err
 							continue
 						}
-						hit = s.inspect(&result, t, quality, files, season) || hit
+						hit = s.inspect(&result, t, quality, files, season, row.year) || hit
 					}
 				}
 			}
@@ -322,7 +363,7 @@ func (s *libraryScan) check(ctx context.Context, dirs []string, t names.Target, 
 		}
 	}
 	for _, p := range s.active {
-		if p.Dst == "" || !slices.Contains(dirs, p.Dst) || p.Kind != string(t.Kind) || !names.Same(p.Title, t.Title) {
+		if p.Dst == "" || otherPlanFolder(folder, p) || !slices.Contains(dirs, p.Dst) || p.Kind != string(t.Kind) || !names.Same(p.Title, t.Title) {
 			continue
 		}
 		if !s.demo && p.Created <= 0 {
@@ -356,7 +397,7 @@ func (s *libraryScan) check(ctx context.Context, dirs []string, t names.Target, 
 }
 
 // checkLibrary 订阅等后台操作只查指定目录。读不到目录、任务或连接已切换都必须停下来，不能当作没有。
-func (a *lb) checkLibrary(ctx context.Context, c *lumibox.Client, connection, dst string, t names.Target, quality string) (libraryStatus, error) {
+func (a *lb) checkLibrary(ctx context.Context, c *lumibox.Client, connection, dst string, t names.Target, quality, style string) (libraryStatus, error) {
 	cfg := a.o.Store.Lumibox()
 	if c == nil || connection == "" || cfg.Connection != connection || !a.currentConnection(c, connection) {
 		return libraryStatus{}, errDownloadStale
@@ -365,12 +406,13 @@ func (a *lb) checkLibrary(ctx context.Context, c *lumibox.Client, connection, ds
 	if err != nil {
 		return libraryStatus{}, err
 	}
+	folder := libraryFolder(t, style)
 	for _, d := range a.news.Deliveries() {
-		if p := d.Plan; d.Connection == connection && p != nil && p.Dst == dst && p.Kind == string(t.Kind) && names.Same(p.Title, t.Title) {
+		if p := d.Plan; d.Connection == connection && p != nil && !otherPlanFolder(folder, *p) && p.Dst == dst && p.Kind == string(t.Kind) && names.Same(p.Title, t.Title) {
 			return libraryStatus{}, errLibraryUnknown
 		}
 	}
-	status, err := s.check(ctx, []string{dst}, t, quality)
+	status, err := s.check(ctx, []string{dst}, t, quality, style)
 	if !a.currentConnection(c, connection) {
 		return libraryStatus{}, errDownloadStale
 	}
@@ -401,14 +443,16 @@ func (a *lb) libraryPreview(ctx context.Context, items []resourceView, save *sav
 		}
 		g := item.Guess
 		t := correctedTarget(g, a.news.Correction(correctionKey(cfg, g, scan.demo)))
+		style := ""
 		if save != nil {
+			style = save.FolderStyle
 			t = save.target(g.Ext)
 		}
 		dirs := scan.cfg.Libraries.Of(mediaOf(t.Kind))
 		if dst != "" && !slices.Contains(dirs, dst) {
 			dirs = append(slices.Clone(dirs), dst)
 		}
-		status, _ := scan.check(ctx, dirs, t, g.Quality)
+		status, _ := scan.check(ctx, dirs, t, g.Quality, style)
 		if status.Exact() || len(status.Episodes)+len(status.Pending) != 0 {
 			out[item.ID] = status
 		}
@@ -437,7 +481,7 @@ func (s *resources) library(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, code, msg)
 			return
 		}
-		title, cats, ok := s.titled(w, in.ID, in.Name)
+		title, cats, _, ok := s.titled(w, in.ID, in.Name)
 		if !ok {
 			return
 		}

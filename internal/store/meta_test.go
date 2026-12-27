@@ -84,7 +84,7 @@ func TestUpgradeInfos(t *testing.T) {
 	os.WriteFile(index+".tmp", []byte(`{"version":2,"ite`), 0o600)
 	checkOld(t, openInfos(t, data), pics)
 	after, _ := os.ReadFile(index)
-	if bytes.Equal(before, after) || !strings.HasPrefix(string(after), `{"version":2`) {
+	if bytes.Equal(before, after) || !strings.HasPrefix(string(after), `{"version":3`) {
 		t.Fatalf("没有升级：%s", after)
 	}
 	list, _ := os.ReadDir(filepath.Join(data, "meta"))

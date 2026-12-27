@@ -1,4 +1,4 @@
-import { Bell, BellPlus, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CloudDownload, Inbox, LoaderCircle, Pause, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Bell, BellPlus, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CloudDownload, Inbox, LoaderCircle, Pause, Pencil, Play, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { send, useGet } from "../../api";
@@ -9,9 +9,9 @@ import { Page } from "../../components/ui";
 import { humanSize } from "../../files";
 import { ago, k, t } from "../../i18n";
 import { reviewPath } from "../../resourceAccess";
-import { kindLabel } from "../../saving";
+import { Switch } from "../settings/parts";
 import { FollowEditor, FollowSetup } from "./FollowButton";
-import { bindingWarning, followApi, followsApi, followsPath, grantLabel, localLabel, type Follow, type FollowResult, type FollowsData } from "./followData";
+import { bindingWarning, followApi, followFilters, followsApi, followsPath, grantLabel, localLabel, namingSummary, type Follow, type FollowGrant, type FollowResult, type FollowsData } from "./followData";
 import { announceReview, useReviewFeed } from "./reviewFeed";
 
 export function FollowEntry() {
@@ -59,8 +59,6 @@ function FollowCard({ item: x, data, refresh, edit, preview }: {
   const open = opened === x.checked;
   const busy = x.busy || !!working;
   const checking = x.busy || working === "check";
-  const filters = [t(kindLabel[x.kind]), x.year, x.season && t("第 {n} 季", { n: x.season }),
-    x.from && t("从第 {n} 集起", { n: x.from }), x.quality && x.quality + "p+", x.keyword].filter(Boolean).join(" · ");
   const next = !x.paused && !x.stale && !checking && x.next > 0;
   const expand = () => {
     setOpened(open ? null : x.checked);
@@ -108,8 +106,9 @@ function FollowCard({ item: x, data, refresh, edit, preview }: {
       </span>
     </header>
     <div className="follow-meta">
-      <p><bdi>{filters}</bdi> · {t("每 {n} 小时", { n: x.interval })}</p>
+      <p><bdi>{followFilters(x)}</bdi> · {t("每 {n} 小时", { n: x.interval })}</p>
       <p><bdi>{who}</bdi> · {x.auto ? t("自动保存") : t("提醒我确认")} · <bdi>{breakable(x.folder)}</bdi></p>
+      {x.save_title && <p>{t("保存命名")} · <bdi>{namingSummary(x)}</bdi></p>}
       <p className="follow-times">
         {x.checked > 0 && <span>{t("上次检查 {time}", { time: ago(x.checked) })}</span>}
         {next && <span>{t("下次检查（本机时间）{time}", {
@@ -149,6 +148,37 @@ function FollowCard({ item: x, data, refresh, edit, preview }: {
   </article>;
 }
 
+// 免确认创建订阅和自动保存是两项授权。这里仅列出已经允许自动保存的助手。
+function ChatPermissions({ data, disabled, refresh }: { data: FollowsData; disabled: boolean; refresh: () => void }) {
+  const grants = data.grants?.filter((g) => g.mode === "auto") ?? [];
+  const [busy, setBusy] = useState("");
+  const [submitted, setSubmitted] = useState<FollowsData | null>(null);
+  const update = async (g: FollowGrant, enabled: boolean) => {
+    if (busy || disabled || submitted === data) return;
+    setBusy(g.id);
+    try {
+      await send("POST", followsApi + "/permission", { grant: g.id, scope: g.scope, enabled });
+      setSubmitted(data);
+      toast.ok(t("已保存"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+      refresh();
+    }
+  };
+  if (!grants.length) return null;
+  return <details className="card follow-permissions">
+    <summary><ShieldCheck size={18} aria-hidden />{t("对话追更授权")}<ChevronDown size={16} aria-hidden /></summary>
+    <p className="form-hint">{t("只有你直接要求该助手自动追更，且能确定唯一目录和起始集时，才会免确认创建订阅。委派给其他助手时仍需确认。")}</p>
+    {grants.map((g) => <div key={g.id} className="follow-mode" aria-busy={busy === g.id}>
+      <div><strong><bdi>{grantLabel(g)}</bdi></strong><p className="form-hint">{t("允许免确认创建订阅")}</p></div>
+      <Switch label={grantLabel(g)} on={!!g.chat_auto} disabled={disabled || !!busy || submitted === data} onChange={(v) => update(g, v)} />
+    </div>)}
+    <p className="form-hint">{t("关闭后，已有订阅仍会继续。")}</p>
+  </details>;
+}
+
 // 打开编辑器后保留当时的授权和订阅版本。检查完成前短轮询，切到后台就停。
 export function Follows() {
   const [rev, setRev] = useState(0);
@@ -178,6 +208,7 @@ export function Follows() {
     {error && <p role="alert" className="form-error">{error} <button type="button" className="link" onClick={refresh}>{t("重试")}</button></p>}
     {!data && !error && <Loading />}
     {data && !data.ready && <div className="card card-note"><FollowSetup /></div>}
+    {data?.ready && <ChatPermissions data={data} disabled={!!error} refresh={refresh} />}
     {data?.ready && !items.length && <div className="empty">
       <Bell size={34} strokeWidth={1.5} aria-hidden />
       <strong>{t("还没有订阅")}</strong>

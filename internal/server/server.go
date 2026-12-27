@@ -225,6 +225,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	ar := newAgentRes(rs)
 	subs := newFollows(ar)
 	ib.follows = subs
+	ar.follows = subs
+	api.HandleFunc("POST /api/v1/resource-follows/permission", au.fresh(subs.permission))
 	api.HandleFunc("GET /api/v1/resource-follows", subs.list)
 	api.HandleFunc("POST /api/v1/resource-follows", subs.write(au))
 	api.HandleFunc("POST /api/v1/resource-follows/{id}", subs.write(au))

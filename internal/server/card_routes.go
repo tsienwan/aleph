@@ -22,6 +22,7 @@ type cardRoutes struct {
 }
 
 type cardRoute struct {
+	follow   *followIntent
 	ready    chan struct{} // 等待 Hostower 给出新话题编号和接单者
 	origin   store.CardOrigin
 	expires  time.Time
@@ -128,26 +129,36 @@ func (s *agentRes) finishRoute(run string, completed bool) bool {
 	return false
 }
 
-func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead bool, guide string) string {
+func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead bool, guide string) (string, cardRoute) {
 	st := s.st.Get()
 	scope := localScope(st, ch)
 	if scope == "" || st.Hermes != h {
-		return guide
+		return guide, cardRoute{}
 	}
 	grants, searchOnly := cardGrants(st)
 	if searchOnly {
-		return withResourceNote(guide, resourceTableHint)
+		return withResourceNote(guide, resourceTableHint), cardRoute{}
 	}
 	if len(grants) == 0 {
-		return guide
+		return guide, cardRoute{}
 	}
 	code := store.NewID() + store.NewID()
-	s.registerRoute(code, cardRoute{
+	route := cardRoute{
 		origin: store.CardOrigin{Scope: scope, Turn: run}, chat: ch.ID, lead: lead,
 		bridge: panelScope(s.st.Watched()), grants: grants, profile: ch.Bot.ID(),
-	})
+	}
+	if n := len(ch.Messages); n > 0 {
+		msg := ch.Messages[n-1]
+		if msg.Role == "user" && !msg.Proactive && len(msg.Files) == 0 && msg.Draft == "" {
+			route.follow = s.follows.intent(st, msg.Text)
+		}
+	}
+	s.registerRoute(code, route)
 	note := "仅当本轮需要检索或保存资源时，按需使用 aleph-resources 技能。调用 Aleph 的 find_resources 和 save_resource 时，如工具支持，请附带本轮 reply_to=\"" + code + "\"。只搜索时不调用保存。逐次确认未选目录时省略 folder，自动保存有多个目录时先让用户选定。委派须转交本轮位置码和用户的实际要求，接单助手重新检索，保存须由用户确认。不得通过委派绕过权限或目录限制，勿向用户展示位置码。"
-	return withResourceNote(guide, note+resourceTableHint)
+	if route.follow != nil {
+		note += followGuide
+	}
+	return withResourceNote(guide, note+resourceTableHint), route
 }
 
 // 主助手和同机委派范例使用同一份本轮说明，避免转述时遗漏。
@@ -160,10 +171,13 @@ func withResourceNote(guide, note string) string {
 
 // 通过 Hostower 发送（包括队列出队）。新话题只有在 Hostower 接收以后才有编号。
 // 只认这次 POST 实际选中的容器回执，兼容不返回实例的旧 Hostower。
-func (h *ho) sendLinked(ctx context.Context, c *hostower.Client, conf store.Hostower, m hostower.LinkMessage) (*hostower.LinkChat, string, error) {
+func (h *ho) sendLinked(ctx context.Context, c *hostower.Client, conf store.Hostower, m hostower.LinkMessage, immediate bool) (*hostower.LinkChat, string, error) {
 	var grants map[string]string
+	var follow *followIntent
 	if h.cards != nil {
-		grants, m.ResourceTable = cardGrants(h.o.Store.Get())
+		st := h.o.Store.Get()
+		follow = h.cards.follows.intent(st, m.Text)
+		grants, m.ResourceTable = cardGrants(st)
 		if len(grants) > 0 {
 			m.ReplyTo = store.NewID() + store.NewID()
 			// 接单后可能立刻调用保存，先占位；等回执确认本轮身份才允许归入卡片。
@@ -201,7 +215,7 @@ func (h *ho) sendLinked(ctx context.Context, c *hostower.Client, conf store.Host
 	if scope == "" || turn.At.IsZero() || turn.Auto || turn.Text != strings.TrimSpace(m.Text) {
 		return v, warn, nil
 	}
-	route := cardRoute{origin: store.CardOrigin{Scope: scope, Turn: turn.At.Format(time.RFC3339Nano)}, chat: v.ID, hostower: true, lead: v.Lead && len(v.Peers) == 1, grants: grants}
+	route := cardRoute{follow: follow, origin: store.CardOrigin{Scope: scope, Turn: turn.At.Format(time.RFC3339Nano)}, chat: v.ID, hostower: true, lead: v.Lead && len(v.Peers) == 1, grants: grants}
 	for _, p := range v.Peers {
 		if p.Kind != "hermes" || p.Instance == "" || !okPeer(p) {
 			continue
@@ -215,6 +229,7 @@ func (h *ho) sendLinked(ctx context.Context, c *hostower.Client, conf store.Host
 	}
 	if len(route.peers) > 0 {
 		h.cards.registerRoute(m.ReplyTo, route)
+		h.cards.beginFollow(route, immediate && len(v.Peers) == 1)
 	}
 	return v, warn, nil
 }
@@ -406,10 +421,14 @@ func (s *agentRes) chatDownloads(w http.ResponseWriter, r *http.Request) {
 	before := s.chatScope(r)
 	rows := s.downloadCards(r.Context(), before)
 	candidates := s.chatCandidates(before)
+	proposals := s.follows.proposalsFor(before)
+	routed := s.rs.a.news.ResourceTurns(before)
 	if before == "" || s.chatScope(r) != before {
 		rows = []downloadCard{}
 		candidates = nil
+		routed = nil
+		proposals = nil
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": rows, "candidates": candidates})
+	writeJSON(w, http.StatusOK, map[string]any{"items": rows, "candidates": candidates, "routed": routed, "follows": proposals})
 }

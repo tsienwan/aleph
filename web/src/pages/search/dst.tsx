@@ -45,9 +45,9 @@ export function useDst(kind: MediaKind, suggestion?: string, initial?: string) {
 }
 
 // 普通下载可以浏览其他目录，助手的审批只用授权内的路径。
-export function DstRow({ value, disabled }: { value: ReturnType<typeof useDst>; disabled: boolean }) {
+export function DstRow({ value, disabled, floating }: { value: ReturnType<typeof useDst>; disabled: boolean; floating?: boolean }) {
   return <div className="dst-row">
     <strong>{t("保存到")}</strong>
-    <DestinationRow current={value.dst} disabled={disabled || !value.dst} dirs={value.dst ? value.dirs : []} recommended={value.recommended} onChange={value.choose} browsing />
+    <DestinationRow current={value.dst} disabled={disabled || !value.dst} dirs={value.dst ? value.dirs : []} recommended={value.recommended} onChange={value.choose} browsing floating={floating} />
   </div>;
 }

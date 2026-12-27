@@ -50,6 +50,9 @@ func (a *lb) applyInfo(ctx context.Context, t target, p pick) (got applied, file
 	if got, err = a.takeInfo(ctx, t, p); err != nil {
 		return got, nil, err
 	}
+	if !a.currentConnection(t.c, got.info.Connection) {
+		return applied{}, nil, errDownloadStale
+	}
 	return got, a.writeBeside(ctx, t, got, p.manual), nil
 }
 
@@ -117,6 +120,9 @@ func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) 
 		out = append(out, fileState{Kind: kind, State: state, Name: prefix + name})
 		if state == fileSaved && x.kept {
 			a.o.Infos.Change(x.info.Kind, x.info.Dir, x.info.Name, func(it *store.Info, had bool) ([]store.Person, bool) {
+				if !had || it.Connection != x.info.Connection || it.Source != x.info.Source || it.SourceID != x.info.SourceID {
+					return nil, false
+				}
 				it.Wrote = slices.DeleteFunc(it.Wrote, func(w store.Wrote) bool { return fileKind(w.Name) == kind })
 				it.Wrote = append(it.Wrote, store.Wrote{Name: prefix + name, Sum: sum(body)})
 				return nil, had

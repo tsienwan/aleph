@@ -1,4 +1,4 @@
-import { ChevronDown, CircleCheck, CloudDownload, Download, Globe, ListChecks, LoaderCircle } from "lucide-react";
+import { ChevronDown, CircleCheck, Clock3, CloudDownload, Download, Globe, ListChecks, LoaderCircle } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
@@ -13,10 +13,12 @@ import { ResourcePick } from "./ResourcePick";
 import { matchResource } from "./resourceMatch";
 
 export type Candidate = {
-  turn: string; card: string; name: string; title: string; source: string; size: number; seeders: number; expires: number;
+  turn: string; card: string; name: string; title: string; source: string; size: number; seeders: number; expires: number; review?: string;
 };
 export const CandidateContext = createContext<{
   turns: Map<string, Candidate[]>; url: string; review: (card: string) => void;
+  ready: boolean; routed: Set<string>;
+  done: Pick<Candidate, "turn" | "title" | "source" | "size">[];
 } | null>(null);
 
 function endpoint(url: string, action: string) {
@@ -46,7 +48,7 @@ export function CandidateTable({ items }: { items: Candidate[] }) {
     rank: String(i + 1), name: item.title, source: item.source || t("来源不明"), note: item.name,
     seeds: String(item.seeders), size: item.size > 0 ? humanSize(item.size) : t("大小不明"),
   }));
-  return <details ref={panel} className="res-candidates" data-nofind onToggle={(e) => setOpen(e.currentTarget.open)}>
+  return <details ref={panel} id={"resource-candidates-" + turn} className="res-candidates" data-nofind onToggle={(e) => setOpen(e.currentTarget.open)}>
     <summary><ListChecks size={17} aria-hidden />{t("本轮检索结果（{n}）", { n: items.length })}
       <ChevronDown size={16} aria-hidden />
     </summary>
@@ -57,28 +59,42 @@ export function CandidateTable({ items }: { items: Candidate[] }) {
 type TableProps = { rows: ResourceRow[]; live: boolean };
 
 // 切换会话、回复重新生成或调整排序时丢掉整表的临时选择和提交标记。流式回复只读。
-function ResourceTable({ rows, live, turn }: TableProps & { turn?: string }) {
+function ResourceTable({ rows, live, turn, group }: TableProps & { turn?: string; group?: boolean }) {
   const [params] = useSearchParams();
   const feed = useContext(CandidateContext);
   const items = turn ? feed?.turns.get(turn) : undefined;
-  const matched = rows.map((row) => items && matchResource(row, items));
-  return <Results key={JSON.stringify([params.get("c"), turn, live ? null : rows])} rows={rows} live={live} matched={matched} />;
+  // 群聊不能只按资源名推断是哪位发言者的授权，必须从带有助手名的检索表中选择。
+  const matched = rows.map((row) => items && !group ? matchResource(row, items) : null);
+  const done = feed?.done.filter((item) => item.turn === turn) ?? [];
+  const routed = turn && (items || feed?.routed.has(turn)) ? turn : undefined;
+  return <Results key={JSON.stringify([params.get("c"), turn, live ? null : rows])} rows={rows} live={live}
+    matched={matched} routed={routed} done={rows.map((row) => !!matchResource(row, done))} />;
 }
 
 // 回答中的行只用于和本轮工具回执核对。正文里的编号和链接不能发起保存。
 // 只有原始回执表能按行选取，普通回答须核对完整名称、来源、大小且只命中一条。
-function Results({ rows, live, matched, library }: TableProps & {
-  matched: (Candidate | null | undefined)[]; library?: Record<string, LibraryStatus>;
+function Results({ rows, live, matched, library, routed, done }: TableProps & {
+  matched: (Candidate | null | undefined)[]; library?: Record<string, LibraryStatus>; routed?: string; done?: boolean[];
 }) {
   const feed = useContext(CandidateContext);
   const [busy, setBusy] = useState("");
   const [pick, setPick] = useState<{ key: string; row: ResourceRow } | null>(null);
   const [saved, setSaved] = useState<Set<string>>(() => new Set());
   const download = t("下载");
+  const expired = t("这轮检索结果已失效，请让助手重新搜索。");
   const choose = async (row: ResourceRow, index: number) => {
     const candidate = matched[index];
-    if (busy || live || pick) return;
+    if (busy || live || pick || feed && !feed.ready) return;
     if (!candidate || !feed) {
+      if (routed || library) {
+        const panel = document.getElementById("resource-candidates-" + routed);
+        if (panel instanceof HTMLDetailsElement) {
+          if (panel.open) panel.scrollIntoView({ block: "start" });
+          else panel.open = true;
+        } else toast.error(expired);
+        return;
+      }
+      // 仅从未收到过工具回执的旧消息允许手动核对。过期、已拒绝或撤权都不能改走个人下载。
       setPick({ key: String(index), row });
       return;
     }
@@ -88,19 +104,19 @@ function Results({ rows, live, matched, library }: TableProps & {
         { card: candidate.card, turn: candidate.turn });
       feed.review(card);
     } catch (e) {
-      if ((e as { code?: string }).code === "resource_gone") setPick({ key: library ? candidate.card : String(index), row });
-      else toast.error((e as Error).message);
+      toast.error((e as { code?: string }).code === "resource_gone" ? expired : (e as Error).message);
     } finally {
       setBusy("");
     }
   };
   const action = (row: ResourceRow, index: number) => {
     const card = matched[index]?.card;
-    const sent = saved.has(library && card ? card : String(index));
-    const label = sent ? t("已交给 Lumibox") : t("存到 Lumibox：{name}", { name: row.name });
-    const Icon = busy === card ? LoaderCircle : sent ? CircleCheck : CloudDownload;
+    const sent = saved.has(String(index)) || (!card && !!done?.[index]);
+    const pending = !!matched[index]?.review;
+    const label = sent ? t("已交给 Lumibox") : pending ? t("待确认") : t("存到 Lumibox：{name}", { name: row.name });
+    const Icon = busy === card ? LoaderCircle : sent ? CircleCheck : pending ? Clock3 : CloudDownload;
     return <button type="button" className={sent ? "res-download sent" : "res-download"} aria-label={label} title={label}
-      aria-haspopup={card ? undefined : "dialog"} disabled={live || sent || !!pick || !!busy} onClick={() => void choose(row, index)}>
+      aria-haspopup={card || routed ? undefined : "dialog"} disabled={live || sent || !!pick || !!busy || feed?.ready === false} onClick={() => void choose(row, index)}>
       <Icon size={18} strokeWidth={1.8} className={busy === card ? "spin" : undefined} aria-hidden />
     </button>;
   };
@@ -139,7 +155,7 @@ function Results({ rows, live, matched, library }: TableProps & {
           </tbody>
         </table>
       </div>
-      {pick && createPortal(<ResourcePick row={pick.row} onClose={() => setPick(null)} onSaved={(originalMatched) => {
+      {pick && !routed && !library && createPortal(<ResourcePick row={pick.row} onClose={() => setPick(null)} onSaved={(originalMatched) => {
         if (originalMatched) setSaved((previous) => new Set(previous).add(pick.key));
         setPick(null);
       }} />, document.body)}
@@ -147,7 +163,7 @@ function Results({ rows, live, matched, library }: TableProps & {
   );
 }
 
-export function renderResourceTable(block: Block, key: string, next?: Block, live = false, turn?: string) {
+export function renderResourceTable(block: Block, key: string, next?: Block, live = false, turn?: string, group = false) {
   if (block.kind === "p") {
     const intro = resourceIntro(block.text, next);
     return intro && <p key={key}>{intro}</p>;
@@ -156,5 +172,5 @@ export function renderResourceTable(block: Block, key: string, next?: Block, liv
   const rows = resourceRows(block, {
     rank: t("序号"), name: t("名称"), seeds: t("做种"), size: t("大小"), source: t("来源"), id: t("候选编号"), note: t("备注"),
   });
-  return rows && <ResourceTable key={key} rows={rows} live={live} turn={turn} />;
+  return rows && <ResourceTable key={key} rows={rows} live={live} turn={turn} group={group} />;
 }

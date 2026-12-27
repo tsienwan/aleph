@@ -50,7 +50,7 @@ func correctedTarget(g names.Guess, c store.Correction) names.Target {
 	return t
 }
 
-// correct 明确点“记住”才写，撤销也须出示同一份预览。只记作品信息，下一次重新解析集数和版本。
+// correct 明确点“记住”才写，撤销也须出示同一份预览。目录格式不影响作品年份或下一次解析的集数和版本。
 func (s *resources) correct(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ID     string `json:"id"`
@@ -63,7 +63,7 @@ func (s *resources) correct(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	title, cats, ok := s.titled(w, in.ID, in.Name)
+	title, cats, _, ok := s.titled(w, in.ID, in.Name)
 	if !ok {
 		return
 	}
@@ -86,7 +86,7 @@ func (s *resources) correct(w http.ResponseWriter, r *http.Request) {
 	var next store.Correction
 	if !in.Forget {
 		t := in.Save.target("")
-		next = store.Correction{Title: t.Title, Year: t.Year, Author: t.Author, Source: in.Save.Source, ID: in.Save.ID}
+		next = store.Correction{Title: t.Title, Year: t.Year, FolderStyle: in.Save.FolderStyle, Author: t.Author, Source: in.Save.Source, ID: in.Save.ID}
 	}
 	changed, err := a.news.Correct(key, old.Revision, next)
 	if err != nil {

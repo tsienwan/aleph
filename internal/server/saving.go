@@ -121,7 +121,10 @@ func (a *lb) agree(ctx context.Context, w http.ResponseWriter, c *lumibox.Client
 			dstFail(w, err)
 			return deal{}, false
 		}
-		h = homeFor(t, save.Source, save.ID, a.shelfOf(dst, l.Items))
+		h = save.home(t, a.shelfOf(dst, l.Items))
+		if a.differentEdition(ctx, c, dst, l.Items, save, h) {
+			h.joined, h.taken = false, true
+		}
 	} else {
 		h = demoHome(t, save, a.shelfOf(dst, demoDirs[dst]))
 	}
@@ -132,6 +135,7 @@ func (a *lb) agree(ctx context.Context, w http.ResponseWriter, c *lumibox.Client
 		}
 		view := viewOf(state, t, save.Source, save.ID, save.Lang, h)
 		view.Save.Scope = save.Scope
+		view.Save.FolderStyle = save.FolderStyle
 		if v, ok := a.looked.get(oneKey(save.Source, save.ID, save.Lang)); ok {
 			view.Poster = posterURL(v.(metaResult).poster)
 		}

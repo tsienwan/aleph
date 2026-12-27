@@ -169,7 +169,7 @@ func demoHome(t names.Target, save saveAs, sh shelfView) home {
 	if t.Title == "换新渡口" {
 		return home{folder: "换新渡口", joined: true}
 	}
-	return homeFor(t, save.Source, save.ID, sh)
+	return save.home(t, sh)
 }
 
 // demoHand 假装交给了 Lumibox；“沉默信使”那条是没有等到回话。

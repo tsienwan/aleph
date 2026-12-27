@@ -72,14 +72,43 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &picked) != nil || picked.Card == "" || picked.Card == c.Card || e.sent() != 0 {
 		t.Fatal("点选应进入待确认状态", w.Code, w.Body)
 	}
-	if len(e.candidates("ch-1?hostower=1")) != 0 || e.do("POST", path, candidateBody(c)).Code == 200 || len(e.queue()) != 2 {
-		t.Fatal("同一候选重复产生请求")
+	rows := e.candidates("ch-1?hostower=1")
+	again := e.do("POST", path, candidateBody(c))
+	if len(rows) != 1 || rows[0].Card != c.Card || rows[0].Review != picked.Card ||
+		again.Code != 200 || again.Body.String() != w.Body.String() || len(e.queue()) != 2 {
+		t.Fatal("待确认时点选原结果必须定位到同一张卡，且仅有一个未决请求")
+	}
+	// 已拒绝的请求、助手工具回执和旧网页均不能重放。用户要从当前会话重新点选。
+	oldApproval := ""
+	for _, item := range e.chatCards(t, "ch-1?hostower=1") {
+		if item.Card == picked.Card {
+			oldApproval = item.ID
+		}
+	}
+	if oldApproval == "" || e.do("POST", requestsPath+"/"+oldApproval+"/reject", "{}").Code != 200 {
+		t.Fatal("拒绝本次请求失败")
+	}
+	rows = e.candidates("ch-1?hostower=1")
+	if len(rows) != 1 || rows[0].Review != "" || rows[0].Card == c.Card || rows[0].Expires != c.Expires || rows[0].Title != c.Title ||
+		e.do("POST", path, candidateBody(c)).Code != http.StatusGone {
+		t.Fatal("拒绝只允许所有者在有效期内重新点选，旧页面不能重放")
+	}
+	for _, key := range []string{id[1], c.Card, picked.Card, rows[0].Card, oldApproval} {
+		if msg, _ := e.tool("save_resource", map[string]any{"id": key, "folder": "/示例/资料"}); !strings.Contains(msg, "没有这个编号") {
+			t.Fatal("拒绝后不能恢复助手提交能力")
+		}
+	}
+	previous := picked.Card
+	w = e.do("POST", path, candidateBody(rows[0]))
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &picked) != nil || picked.Card == previous || e.sent() != 0 ||
+		len(e.queue()) != 2 || e.do("POST", requestsPath+"/"+oldApproval+"/approve", "{}").Code == 200 {
+		t.Fatal("重新选择必须建立独立的新审批")
 	}
 	for _, item := range e.chatCards(t, "ch-1?hostower=1") {
 		if item.Card != picked.Card {
 			continue
 		}
-		if item.Turn != turn || item.Title != c.Title || item.State != "pending" || len(item.Dirs) != 2 {
+		if item.ID == oldApproval || item.Turn != turn || item.Title != c.Title || item.State != "pending" || len(item.Dirs) != 2 {
 			t.Fatal("预览未沿用接单者授权和本轮真实候选")
 		}
 		if e.do("POST", requestsPath+"/"+item.ID+"/folder", `{"dst":"/其他"}`).Code == 200 {
@@ -92,6 +121,18 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 		}
 		if e.do("POST", requestsPath+"/"+review.ID+"/approve", "{}").Code != 200 || e.sent() != 1 {
 			t.Fatal("正确确认后须使用原候选下载")
+		}
+		if e.do("POST", path, candidateBody(rows[0])).Code != http.StatusGone ||
+			e.do("POST", requestsPath+"/"+review.ID+"/approve", "{}").Code == 200 || len(e.candidates("ch-1?hostower=1")) != 0 || e.sent() != 1 {
+			t.Fatal("已交付的候选不能再建立审批或重复下载")
+		}
+		if err := e.st.Update(func(st *store.State) { st.AgentRes = store.AgentRes{} }); err != nil {
+			t.Fatal(err)
+		}
+		var response struct{ Routed []string }
+		body := e.do("GET", "/api/v1/resources/chats/ch-1?hostower=1", "").Body
+		if json.Unmarshal(body.Bytes(), &response) != nil || len(response.Routed) != 1 || response.Routed[0] != turn || len(e.chatCards(t, "ch-1?hostower=1")) != 0 {
+			t.Fatal("撤权后只保留本轮走过授权流程的标记")
 		}
 		return
 	}
@@ -131,5 +172,19 @@ func TestCandidateExpiryAndIsolation(t *testing.T) {
 		if len(s.chatCandidates("chat")) != 0 {
 			t.Fatal("候选已失效")
 		}
+	}
+	delete(s.rs.m, id)
+	s.reofferLocked(approval{candidate: base, grant: g, connection: base.chat.connection, card: &store.DownloadCard{CardOrigin: base.chat.origin}})
+	rows := s.chatCandidates("chat")
+	if len(rows) != 1 || rows[0].result == id || len(s.chatCandidates("other")) != 0 {
+		t.Fatal("拒绝后候选只能留在原会话，必须换内部编号")
+	}
+	in, err := json.Marshal(map[string]string{"id": rows[0].result})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := mcpCall{grant: g, ctx: t.Context(), args: in, still: func() bool { return true }}
+	if msg, _ := s.save(c); !strings.Contains(msg, "没有这个编号") || len(s.approvals) != 0 || e.sent() != 0 {
+		t.Fatal("即使知道内部编号，助手也不能主动重新提交")
 	}
 }

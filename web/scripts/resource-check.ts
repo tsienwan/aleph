@@ -2,6 +2,28 @@
 import assert from "node:assert/strict";
 import { folderChoices, folderGroups, grantInput, reviewState, toggleFolder } from "../src/resourceAccess.ts";
 import { initialResourceQuery, matchResource, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
+import { followNaming, followSeed, reviewFollowSeed, reviewGrantMatches } from "../src/pages/downloads/followNaming.ts";
+import { videoTitle } from "../src/videoTitle.ts";
+
+assert.deepEqual(videoTitle("星河 (2025)", 2025), { title: "星河", year: 2025, conflict: false });
+assert.deepEqual(videoTitle("星河（2025） (2025)", 0), { title: "星河", year: 2025, conflict: false });
+assert.deepEqual(videoTitle("1984", 1984), { title: "1984", year: 1984, conflict: false });
+assert.equal(videoTitle("星河 (2023)", 2025).conflict, true);
+assert.equal(videoTitle("星河（序）", 2025).title, "星河（序）");
+
+// 搜索条件和保存时的标题分别传递，不能把资料年份变成资源必须匹配的年份。
+const autoName = { save_title: "", save_year: 0, folder_style: "" };
+const guess = { titles: ["星河原名"], kind: "series", season: 1 };
+const preview = { state: "own", save: { kind: "series", title: "星河", year: 2025, folder_style: "title", scope: "ignored", id: "ignored" } };
+assert.deepEqual(followSeed(guess, "资源", preview, true), { title: "星河原名", kind: "series", season: 1, year: undefined, save_title: "星河", save_year: 2025, folder_style: "title" });
+for (const match of [{ remembered: true }, { existing: true }]) {
+  const seed = followSeed({ ...guess, year: 2019 }, "资源", { ...match, save: { ...preview.save, year: 0, folder_style: "" } }, false);
+  assert.equal(seed.year, 2019);
+  assert.deepEqual(followNaming(seed), { ...autoName, save_title: "星河" });
+}
+assert.deepEqual(followNaming(followSeed(guess, "资源", { state: "rules", save: { ...preview.save, folder_style: "" } }, false)), autoName);
+assert.deepEqual(followNaming(followSeed(guess, "资源", { ...preview, save: { ...preview.save, kind: "comic" } }, true)), autoName);
+assert.deepEqual(followNaming({ save_year: 2020, folder_style: "year" }), autoName);
 
 const draft = { name: "  星河 ", mode: "confirm", dirs: ["/视频"], limit: 3 };
 assert.deepEqual(grantInput({ ...draft, mode: "search" }), { name: "星河", mode: "search", dirs: [], limit: 10 });
@@ -35,6 +57,30 @@ const req = { id: "1", state: "pending", grant_id: "2", source: "测试索引", 
 assert.equal(reviewState(req, { ...req }, 98), "pending");
 const pending = { ...req, dst: dirs[0], dirs, recommended: dirs[2] };
 assert.equal(reviewState(pending, structuredClone(pending), 98), "pending");
+const named = { ...pending, naming: { save: { kind: "series", title: "星河", season: 1, episode: 2, id: "tv:1" }, poster: "/cover", child: "剧集", edited: true } };
+// 审批快捷订阅用原资源搜索条件，授权根目录不能替换为手写子目录，也不夹带自动下载开关。
+const original = { title: "星河原名", season: 3, scope: "original" };
+const reviewCard = { ...named, naming: { ...named.naming, search: original, save: { ...preview.save, folder: "剧集" } } };
+const seed = reviewFollowSeed(reviewCard);
+assert.deepEqual(seed, { title: "星河原名", kind: "series", season: 3, year: undefined, dst: dirs[0],
+  save_title: "星河", save_year: 2025, folder_style: "title", review: { grant: "2", scope: "original", dirs } });
+const selected = { id: "2", scope: "original", dirs };
+assert(reviewGrantMatches(seed.review, [{ ...selected, dirs: [...dirs].reverse() }]));
+for (const change of [{ id: "3" }, { scope: "other" }, { dirs: dirs.slice(1) }]) {
+  assert(!reviewGrantMatches(seed.review, [{ ...selected, ...change }]));
+}
+assert(!reviewGrantMatches({ ...seed.review, scope: "" }, [selected]));
+assert.equal(reviewFollowSeed(named), null);
+for (const change of [{ state: "uncertain" }, { dst: "/未授权" }, { naming: { ...reviewCard.naming, taken: true } },
+  { naming: { ...reviewCard.naming, save: { ...reviewCard.naming.save, kind: "comic" } } }]) {
+  assert.equal(reviewFollowSeed({ ...reviewCard, ...change }), null);
+}
+assert.equal(reviewState(named, structuredClone(named), 98), "pending");
+assert.equal(reviewState(pending, named, 98), "stale");
+assert.equal(reviewState(named, pending, 98), "stale");
+for (const change of [{ search: original }, { taken: true }, { child: "其他" }, { poster: "/other" }, { edited: false }, { save: { ...named.naming.save, episode: 3 } }, { save: { ...named.naming.save, folder_style: "title" } }]) {
+  assert.equal(reviewState(named, { ...named, naming: { ...named.naming, ...change } }, 98), "stale");
+}
 for (const change of [{ dst: dirs[1] }, { dirs: [...dirs, "/未选"] }, { dirs: [...dirs].reverse() }, { recommended: dirs[1] }, { id: "3" }]) {
   assert.equal(reviewState(pending, { ...pending, ...change }, 98), "stale");
 }

@@ -1,5 +1,6 @@
 import type { MediaKind, MetaSource } from "./api";
 import { k, t } from "./i18n";
+import { videoTitle } from "./videoTitle";
 
 // 下载之前定名字用到的样子和说法。名字、文件夹、“会存成”的那几行都由后端算（internal/server/naming.go），这里只管显示。
 
@@ -35,6 +36,7 @@ export interface SaveAs {
   source: MetaSource | "";
   id: string;
   folder: string;
+  folder_style?: "" | "title" | "year"; // 仅影视的最外层作品目录，省略时自动匹配
   lang: string;
   scope?: string;
 }
@@ -52,6 +54,8 @@ export interface MatchWork {
 
 // Match 是一条资源会存成什么。state：认准了、有一个候选、有几部同名的、没对上、资料库连不上、名字被另一部占着、自己写的、只按资源名拆的、其他。
 export interface Match {
+  overview?: string;
+  existing?: boolean;
   state: "ok" | "maybe" | "pick" | "none" | "down" | "taken" | "own" | "rules" | "other" | "remembered";
   correction?: string;
   remembered?: boolean;
@@ -69,7 +73,7 @@ export const mediaOf = (kind: WorkKind): MediaKind => (kind === "comic" || kind 
 export const isBook = (kind: WorkKind) => kind === "comic" || kind === "novel";
 
 // nameOf 是大字写的那个名字：影视带年份。
-export const nameOf = (s: Pick<SaveAs, "title" | "year">) => (s.year ? `${s.title} (${s.year})` : s.title);
+export const nameOf = (s: Pick<SaveAs, "title" | "year">) => (s.year ? `${videoTitle(s.title, s.year).title} (${s.year})` : s.title);
 
 // draft 按资源名里拆出来的估一估“会存成”有几行、各有多长，核对时照它画骨架，结果出来下面的不跳。
 export function draft(g: Guess): string[] {

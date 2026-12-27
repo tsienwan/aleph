@@ -38,8 +38,9 @@ const (
 )
 
 type agentRes struct {
-	rs *resources
-	st *store.Store
+	follows *followService
+	rs      *resources
+	st      *store.Store
 	// sent 是这一小时里交出去的（包括正在交的），按搜到的编号记什么时候交的；没交成的拿掉。由 rs.mu 管着
 	sent         map[string]time.Time
 	owners       map[string]string
@@ -138,6 +139,9 @@ func (s *agentRes) find(c mcpCall) (string, bool) {
 		}
 		if origin.Scope != "" && origin.Turn != "" {
 			s.bindCandidates(origin, c.grant, items, now)
+			if s.delegatedFollow(reply, origin, c.grant) {
+				return followGuide
+			}
 		}
 		for i := range items {
 			items[i].advice = folderAdvice(items[i].saveKind, c.grant, now)
@@ -264,8 +268,20 @@ func (s *agentRes) save(c mcpCall) (string, bool) {
 	if d.Decode(&in) != nil || in.Folder != nil && json.Unmarshal(in.Folder, &folder) != nil {
 		return "参数不对：只收 find_resources 给的编号（id）、目录（folder）和本轮位置码（reply_to），不收网址和磁力链。", true
 	}
+	// 拒绝后只允许所有者在网页重新点选，助手不能提交对应的内部编号。
+	if strings.HasPrefix(in.ID, ownerReviewPrefix) {
+		return "没有这个编号。只收 find_resources 一小时内给过的编号。", true
+	}
 	if in.Reply != "" {
 		origin, self := s.resolveRoute(c.ctx, in.Reply, c.grant)
+		if origin.Scope != "" {
+			s.routes.mu.Lock()
+			r := s.routes.active[in.Reply]
+			s.routes.mu.Unlock()
+			if r.origin == origin && r.follow != nil {
+				return followGuide, true
+			}
+		}
 		c.origin, c.forceReview = origin, !self
 	}
 	dirs := s.dirs(c.grant)
@@ -292,19 +308,33 @@ var agentMatch = 8 * time.Second
 // dealFor 定下 Agent 存的这一条叫什么、放进哪个文件夹。名字全由这里定，Agent 说了不算，也不去问模型。
 // 只认十拿九稳的；几部同名、没写年份的按资源名里的，没有人在旁边选。
 // 这个 Lumibox 还不能整理名字，或者认不出是什么的，原样存进选好的目录。
-// 第二个返回值表示能力或资料查询是否暂时不可用。此时不同的推断不能直接作废原确认。
-func (s *agentRes) dealFor(ctx context.Context, f found, dst string, entries []lumibox.Entry) (deal, bool) {
+// 命名预览只给所有者。最后一个返回值表示能力或资料查询暂时不可用，此时不能直接作废原确认。
+func (s *agentRes) dealFor(ctx context.Context, cl *lumibox.Client, f found, dst string, entries []lumibox.Entry) (deal, *reviewNaming, bool) {
 	a := s.rs.a
 	ctx, cancel := context.WithTimeout(ctx, agentMatch)
 	defer cancel()
 	g := a.read(f.Title, f.Cats, "", dst)
 	if capability := a.canPlace(ctx); capability != "ok" {
-		return deal{dst: dst}, capability == ""
+		return deal{dst: dst}, nil, capability == ""
+	}
+	if f.follow != nil && f.follow.rule.SaveTitle != "" {
+		lang := a.lastLang()
+		view := a.followView(ctx, cl, dst, entries, f.follow, f.Title, f.Cats, lang, a.shelfOf(dst, entries))
+		t := view.Save.target(g.Ext)
+		n := &reviewNaming{Save: view.Save, Poster: view.Poster, Overview: view.Overview, Existing: view.Existing, Taken: view.State == matchTaken}
+		n.layout(t, g)
+		return dealOf(t, view.Save, dst, g), n, n.Taken
 	}
 	if g.Target().Kind == names.Other {
-		return dealOf(names.Target{Kind: names.Other}, saveAs{}, dst, g), false
+		return dealOf(names.Target{Kind: names.Other}, saveAs{}, dst, g), &reviewNaming{Save: saveAs{Kind: names.Other}}, false
 	}
 	lang := a.lastLang()
+	if view, ok := a.existingWork(ctx, cl, dst, entries, g, lang, nil); ok {
+		t := view.Save.target(g.Ext)
+		n := &reviewNaming{Save: view.Save, Poster: view.Poster, Overview: view.Overview, Existing: true}
+		n.layout(t, g)
+		return dealOf(t, view.Save, dst, g), n, false
+	}
 	v := a.check(ctx, g, lang)
 	unavailable := v.state == matchDown || ctx.Err() != nil
 	sh := a.shelfOf(dst, entries)
@@ -317,13 +347,16 @@ func (s *agentRes) dealFor(ctx context.Context, f found, dst string, entries []l
 		t := names.Target{Kind: view.Save.Kind, Title: names.Clean(raw), Loose: true}
 		h := homeFor(t, "", "", sh)
 		if h.taken || h.folder == "" {
-			return deal{dst: dst}, unavailable
+			return deal{dst: dst}, nil, unavailable
 		}
 		save := saveOf(t, "", "", lang)
 		save.Folder = h.folder
-		return dealOf(t, save, dst, g), unavailable
+		return dealOf(t, save, dst, g), &reviewNaming{Save: save, Pack: g.Pack}, unavailable
 	}
-	return dealOf(view.Save.target(g.Ext), view.Save, dst, g), unavailable
+	t := view.Save.target(g.Ext)
+	n := &reviewNaming{Save: view.Save, Poster: view.Poster, Overview: view.Overview}
+	n.layout(t, g)
+	return dealOf(t, view.Save, dst, g), n, unavailable
 }
 
 // lastLang 是最近一次在网页上下载时用的语言，Agent 存的东西跟着它起名字；没有过就用中文。

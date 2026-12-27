@@ -114,12 +114,16 @@ func castOf(it store.Info, people []store.Person) (list []store.Shown) {
 // takeInfo 取一条资料存下来，等到文字和封面都好了才返回；人的照片随后在后台取。
 // 自动存的时候已经有资料了（多半是所有者刚选的）就用已有的那份，什么都不改。
 func (a *lb) takeInfo(ctx context.Context, t target, p pick) (applied, error) {
-	keep := a.o.Infos != nil && a.o.Store.Lumibox().Libraries.Has(p.kind, p.dir)
+	cfg := a.o.Store.Lumibox()
+	if t.c == nil || !t.c.Matches(cfg.URL, cfg.Token) {
+		return applied{}, errDownloadStale
+	}
+	keep := a.o.Infos != nil && cfg.Libraries.Has(p.kind, p.dir)
 	if a.o.Infos != nil {
 		defer a.o.Infos.Fetching()()
 	}
 	if keep && !p.manual {
-		if it, had := a.o.Infos.Get(p.kind, p.dir, p.name); had {
+		if it, had := a.o.Infos.Get(p.kind, p.dir, p.name); had && it.Gone == 0 && it.Connection == cfg.Connection {
 			return a.withCover(ctx, it), nil
 		}
 	}
@@ -128,6 +132,7 @@ func (a *lb) takeInfo(ctx context.Context, t target, p pick) (applied, error) {
 		return applied{}, err
 	}
 	it, people := d.info(p)
+	it.Connection = cfg.Connection
 	cover := a.pics.want(it.Cover, maxMetaImage, true)
 	if keep {
 		if list, err := a.parts(ctx, t); err == nil {
@@ -136,12 +141,17 @@ func (a *lb) takeInfo(ctx context.Context, t target, p pick) (applied, error) {
 		}
 	}
 	waitFor(ctx, cover, imageTry)
+	if !a.currentConnection(t.c, cfg.Connection) {
+		return applied{}, errDownloadStale
+	}
 	if keep {
 		_, err := a.o.Infos.Change(p.kind, p.dir, p.name, func(now *store.Info, had bool) ([]store.Person, bool) {
-			if had && !p.manual {
+			if !a.currentConnection(t.c, cfg.Connection) || had && !p.manual && now.Connection == cfg.Connection && now.Gone == 0 {
 				return nil, false
 			}
-			it.Wrote = now.Wrote
+			if now.Connection == cfg.Connection {
+				it.Wrote = now.Wrote
+			}
 			*now = it
 			return people, true
 		})
@@ -149,6 +159,9 @@ func (a *lb) takeInfo(ctx context.Context, t target, p pick) (applied, error) {
 			return applied{}, &saveError{err}
 		}
 		it, _ = a.o.Infos.Get(p.kind, p.dir, p.name)
+		if it.Connection != cfg.Connection || !a.currentConnection(t.c, cfg.Connection) {
+			return applied{}, errDownloadStale
+		}
 		a.pics.prefetch(it)
 		return a.withCover(ctx, it), nil
 	}
@@ -386,7 +399,7 @@ func (a *lb) fill(t target, list []part, lang string, force bool) <-chan struct{
 		return fetched
 	}
 	it, ok := a.o.Infos.Get(t.kind, t.dir, t.e.Name)
-	if !ok {
+	if !ok || it.Connection != "" && it.Connection != a.o.Store.Lumibox().Connection {
 		return fetched
 	}
 	if whole, seasons, _ := a.needs(t, it, list, force); !whole && len(seasons) == 0 {
@@ -417,7 +430,7 @@ func (a *lb) fillInfo(ctx context.Context, t target, it store.Info, list []part,
 	was := it.EpisodesAt
 	eps, at := a.episodes(ctx, it, want, seasons, lang)
 	saved, err := a.o.Infos.Change(it.Kind, it.Dir, it.Name, func(now *store.Info, had bool) ([]store.Person, bool) {
-		if !had || now.Source != it.Source || now.SourceID != it.SourceID {
+		if !had || now.Connection != it.Connection || now.Source != it.Source || now.SourceID != it.SourceID {
 			return nil, false
 		}
 		if at != was {
@@ -501,7 +514,7 @@ func (a *lb) infoView(t target, list []part) (desc, from string, info map[string
 		return "", "", nil
 	}
 	in, ok := a.o.Infos.Get(t.kind, t.dir, t.e.Name)
-	if !ok {
+	if !ok || in.Connection != "" && in.Connection != a.o.Store.Lumibox().Connection {
 		return "", "", nil
 	}
 	cast, _ := a.o.Infos.Cast(in)

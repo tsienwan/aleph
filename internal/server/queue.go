@@ -216,7 +216,7 @@ func (c *chat) advance(id string, end func(*store.Chat) string) func() {
 		if next.Draft != "" {
 			turn.Text += "\n\n" + draftGuide(next.Draft)
 		}
-		c.launch(ru, ch, turn)
+		c.launch(ru, ch, turn, false)
 	}
 }
 

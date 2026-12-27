@@ -15,26 +15,28 @@ import (
 
 // 页面使用单独的审批编号。候选及其所用的索引只在内存里，重启后需重新选择。
 type requestView struct {
-	ID          string   `json:"id"`
-	GrantID     string   `json:"grant_id"`
-	Name        string   `json:"name"`
-	Title       string   `json:"title"`
-	Source      string   `json:"source"`
-	Size        int64    `json:"size"`
-	Dst         string   `json:"dst,omitempty"`
-	Dirs        []string `json:"dirs,omitempty"`
-	Recommended string   `json:"recommended,omitempty"`
-	Folder      string   `json:"folder"`
-	Filename    string   `json:"filename"`
-	Expires     int64    `json:"expires"`
-	State       string   `json:"state"`
-	Similar     bool     `json:"similar"`
+	ID          string        `json:"id"`
+	GrantID     string        `json:"grant_id"`
+	Name        string        `json:"name"`
+	Title       string        `json:"title"`
+	Source      string        `json:"source"`
+	Size        int64         `json:"size"`
+	Dst         string        `json:"dst,omitempty"`
+	Dirs        []string      `json:"dirs,omitempty"`
+	Recommended string        `json:"recommended,omitempty"`
+	Folder      string        `json:"folder"`
+	Filename    string        `json:"filename"`
+	Naming      *reviewNaming `json:"naming,omitempty"`
+	Expires     int64         `json:"expires"`
+	State       string        `json:"state"`
+	Similar     bool          `json:"similar"`
 	at          int64
 }
 
 type approval struct {
 	requestView
 	deal        deal
+	followScope string // 仅供新订阅预选同一授权，换目录时不能绑定到新实例
 	connection  string
 	grant       store.ResourceGrant
 	candidate   found
@@ -50,6 +52,7 @@ func (p approval) view() requestView {
 	} else {
 		v.Dirs = nil
 		v.Recommended = ""
+		v.Naming = nil
 	}
 	return v
 }
@@ -112,7 +115,7 @@ func (s *agentRes) purgeLocked(now time.Time) {
 	}
 }
 
-func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, connection, recommended string, card *store.DownloadCard) string {
+func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, naming *reviewNaming, connection, recommended string, card *store.DownloadCard) string {
 	s.rs.mu.Lock()
 	defer s.rs.mu.Unlock()
 	s.purgeLocked(time.Now())
@@ -133,9 +136,15 @@ func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, co
 	if !slices.Contains(dirs, recommended) {
 		recommended = ""
 	}
+	var followScope string
+	if s.follows != nil && f.follow == nil && g.ID != "" {
+		if grant, key := s.follows.scope(s.st.Get(), g.ID); grant.Revision == g.Revision && grant.Hash == g.Hash && grant.Target == g.Target {
+			followScope = key
+		}
+	}
 	v := requestView{ID: store.NewID() + store.NewID(), GrantID: g.ID, Name: g.Name, Title: tidy(f.Title, 300), Source: tidy(f.Source, 80), Size: f.Size,
 		Recommended: recommended, Dirs: dirs,
-		Folder: d.folder(), Filename: tidy(d.name, 300), Expires: f.exp.Unix(), State: "pending", at: time.Now().Unix()}
+		Folder: d.folder(), Filename: tidy(d.name, 300), Naming: naming.withSearch(f, followScope), Expires: f.exp.Unix(), State: "pending", at: time.Now().Unix()}
 	where := "下载任务页"
 	if card != nil {
 		v.Title, v.Source = card.Title, card.Source
@@ -146,7 +155,7 @@ func (s *agentRes) enqueue(id string, g store.ResourceGrant, f found, d deal, co
 	if d.dst != "" {
 		fp = resourceFingerprint(connection, d.dst, f)
 	}
-	s.approvals[id] = approval{requestView: v, deal: d, connection: connection, grant: g, candidate: f, fingerprint: fp, card: card}
+	s.approvals[id] = approval{requestView: v, followScope: followScope, deal: d, connection: connection, grant: g, candidate: f, fingerprint: fp, card: card}
 	s.refreshSimilarLocked(time.Now(), fp)
 	delete(s.rs.m, id)
 	if d.dst == "" {
@@ -197,7 +206,8 @@ func (s *agentRes) requests(w http.ResponseWriter, r *http.Request) {
 // 写回前再核对审批编号，期间发生的确认、拒绝或改选都不能被覆盖。
 func (s *agentRes) requestFolder(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Dst string `json:"dst"`
+		Dst  string      `json:"dst"`
+		Edit *reviewEdit `json:"edit"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -222,16 +232,15 @@ func (s *agentRes) requestFolder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "lumibox_forbidden", "Lumibox 不允许写入这个目录。")
 		return
 	}
-	d, unavailable := s.dealFor(r.Context(), p.candidate, in.Dst, l.Items)
-	if unavailable && p.deal.plan != nil && d.plan == nil {
-		writeErr(w, 502, "agent_fetch", errAgentFetch.Error())
+	d, naming, ok := s.reviewDeal(w, r.Context(), cl, p, in.Dst, l.Items, in.Edit)
+	if !ok {
 		return
 	}
 	if s.rs.a.renaming(d.folder()) {
 		writeErr(w, 409, "rename_busy", errAgentRenaming.Error())
 		return
 	}
-	v, ok := s.replaceFolder(r.Context(), result, p.ID, cl, d)
+	v, ok := s.replaceFolder(r.Context(), result, p.ID, cl, d, naming)
 	if !ok {
 		requestStale(w)
 		return
@@ -239,7 +248,7 @@ func (s *agentRes) requestFolder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, v)
 }
 
-func (s *agentRes) replaceFolder(ctx context.Context, result, id string, cl *lumibox.Client, d deal) (requestView, bool) {
+func (s *agentRes) replaceFolder(ctx context.Context, result, id string, cl *lumibox.Client, d deal, naming *reviewNaming) (requestView, bool) {
 	s.rs.mu.Lock()
 	defer s.rs.mu.Unlock()
 	now := time.Now()
@@ -252,7 +261,7 @@ func (s *agentRes) replaceFolder(ctx context.Context, result, id string, cl *lum
 	old := p.fingerprint
 	p.fingerprint = resourceFingerprint(p.connection, d.dst, p.candidate)
 	p.ID, p.deal = store.NewID()+store.NewID(), d
-	p.Folder, p.Filename = d.folder(), tidy(d.name, 300)
+	p.Folder, p.Filename, p.Naming = d.folder(), tidy(d.name, 300), naming.withSearch(p.candidate, p.followScope)
 	s.approvals[result] = p
 	s.refreshSimilarLocked(now, old, p.fingerprint)
 	return s.approvals[result].view(), true
@@ -272,6 +281,7 @@ func (s *agentRes) pending(id string, reject bool) (string, approval) {
 				s.endCardLocked(p, "rejected")
 				delete(s.approvals, result)
 				delete(s.rs.m, result)
+				s.reofferLocked(p)
 				s.refreshSimilarLocked(time.Now(), p.fingerprint)
 			}
 			return result, p
@@ -281,8 +291,19 @@ func (s *agentRes) pending(id string, reject bool) (string, approval) {
 }
 
 func (s *agentRes) approve(w http.ResponseWriter, r *http.Request) {
+	// 确认只能使用服务端保存的预览，不能趁提交顺便改目录、名字或来源。
+	var in struct {
+		Dst string `json:"dst"`
+	}
+	if r.ContentLength != 0 && !readJSON(w, r, &in) {
+		return
+	}
 	result, p := s.pending(r.PathValue("id"), false)
-	if result != "" {
+	if result != "" && (in.Dst == "" || in.Dst == p.deal.dst) {
+		if p.Naming != nil && p.Naming.Taken {
+			writeErr(w, 409, "title_taken", "这个目录已被其他作品占用，请调整作品名、年份或目录。")
+			return
+		}
 		if p.deal.dst == "" {
 			writeErr(w, 400, "bad_path", "请先选择保存目录。")
 			return

@@ -697,10 +697,16 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if served, none := a.serveInfoCover(w, r, kind, dir, name); served {
+	if scope := q.Get("scope"); scope != "" && scope != namingScope(cfg) {
+		http.NotFound(w, r)
 		return
-	} else if !none {
-		w = &noStore{ResponseWriter: w}
+	}
+	if q.Get("beside") != "1" {
+		if served, none := a.serveInfoCover(w, r, kind, dir, name); served {
+			return
+		} else if !none {
+			w = &noStore{ResponseWriter: w}
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()

@@ -103,21 +103,38 @@ export function FolderRules({ dirs, preferred, onChange }: {
 }
 
 // 推荐只影响排序，不改变用户选中的路径。审批没有浏览入口，连同名目录也必须逐字匹配。
-export function DestinationRow({ current, dirs, recommended, onChange, disabled, browsing = false }: {
+export function DestinationRow({ current, dirs, recommended, onChange, disabled, browsing = false, floating = false }: {
   current: string;
   dirs: string[];
   recommended?: string;
   onChange: (path: string) => void;
   disabled?: boolean;
   browsing?: boolean;
+  floating?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (open) list.current?.scrollIntoView({ block: "nearest" });
-  }, [open]);
+    if (!open) return;
+    if (!floating) {
+      // 部分浏览器会返回 Promise，不能让 React 把它当作清理函数。
+      list.current?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (picking) return;
+    // 普通下载的目录列表浮在预览上。点到外面，或用 Tab 移走焦点时收起。
+    const leave = (e: Event) => {
+      if (e.target instanceof Node && !toggle.current?.parentElement?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", leave);
+    document.addEventListener("focusin", leave);
+    return () => {
+      document.removeEventListener("pointerdown", leave);
+      document.removeEventListener("focusin", leave);
+    };
+  }, [open, floating, picking]);
   const { paths, top } = folderChoices(dirs, recommended);
   const choose = (path: string) => {
     setOpen(false);

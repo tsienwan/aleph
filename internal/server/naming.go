@@ -50,22 +50,23 @@ const (
 // saveAs 是定好的一种存法：核对时给页面，按“下载”时页面原样交回来。
 // 漫画、小说的 season 是第几卷，episode 是第几话。没写的数字是 null，和第 0 季分得开。
 type saveAs struct {
-	Kind      names.Kind `json:"kind"` // movie | series | comic | novel | other
-	Title     string     `json:"title"`
-	Author    string     `json:"author"`
-	Year      int        `json:"year"` // 0 是不知道
-	Season    *int       `json:"season"`
-	SeasonTo  *int       `json:"season_to"`
-	Episode   *int       `json:"episode"`
-	EpisodeTo *int       `json:"episode_to"`
-	Point     int        `json:"point"` // 第 7.5 话是 episode 7、point 5
-	Loose     bool       `json:"loose"` // 只归到一个文件夹，里面的名字都不动
-	Unsure    bool       `json:"unsure"`
-	Source    string     `json:"source"`
-	ID        string     `json:"id"`
-	Folder    string     `json:"folder"` // 在所选目录里的哪个文件夹；“其他”是空的
-	Lang      string     `json:"lang"`
-	Scope     string     `json:"scope,omitempty"` // 预览时的连接，换过以后要重新确认
+	Kind        names.Kind `json:"kind"` // movie | series | comic | novel | other
+	Title       string     `json:"title"`
+	Author      string     `json:"author"`
+	Year        int        `json:"year"` // 0 是不知道
+	Season      *int       `json:"season"`
+	SeasonTo    *int       `json:"season_to"`
+	Episode     *int       `json:"episode"`
+	EpisodeTo   *int       `json:"episode_to"`
+	Point       int        `json:"point"` // 第 7.5 话是 episode 7、point 5
+	Loose       bool       `json:"loose"` // 只归到一个文件夹，里面的名字都不动
+	Unsure      bool       `json:"unsure"`
+	Source      string     `json:"source"`
+	ID          string     `json:"id"`
+	FolderStyle string     `json:"folder_style,omitempty"` // 空为自动，title 仅片名，year 片名加年份；只影响最外层目录
+	Folder      string     `json:"folder"`                 // 在所选目录里的哪个文件夹；“其他”是空的
+	Lang        string     `json:"lang"`
+	Scope       string     `json:"scope,omitempty"` // 预览时的连接，换过以后要重新确认
 }
 
 func saveOf(t names.Target, source, id, lang string) saveAs {
@@ -101,8 +102,10 @@ func (s saveAs) check() (code, msg string) {
 		return "bad_request", "要存成的样子不对。"
 	case len(s.Title) > 1000 || s.Kind != names.Other && names.Clean(s.Title) == "":
 		return "bad_work_title", "写个名字，最多三十个字左右。"
-	case s.Year != 0 && (s.Year < 1900 || s.Year > 2099):
+	case s.Year != 0 && (s.Year < 1900 || s.Year > 2099) || s.Year == 0 && s.FolderStyle == "year":
 		return "bad_year", "年份写四位数，不知道就空着。"
+	case s.FolderStyle != "" && mediaOf(s.Kind) != "video" || !store.ValidFolderStyle(s.FolderStyle, s.Year):
+		return "bad_request", "请核对作品目录格式和年份。"
 	case !in(s.Season, most) || !in(s.SeasonTo, most) || !in(s.Episode, 9999) || !in(s.EpisodeTo, 9999) || both ||
 		s.SeasonTo != nil && s.Season == nil || s.EpisodeTo != nil && s.Episode == nil || s.Point < 0 || s.Point > 9:
 		return "bad_unit", "季、集、卷、话写数字，几卷写成 1-12，不知道就空着。"
@@ -620,13 +623,16 @@ type home struct {
 // owner 是一个文件夹里放着哪一部，从作品资料和下载计划里来。
 type owner struct {
 	media, source, id string
+	kind              names.Kind
+	year              int
 	later             bool // 资料是后面某一季的条目
 }
 
 // shelfView 是所选目录现在的样子：有哪些文件夹（连同还没下完、将要建的），各放着哪一部。
 type shelfView struct {
-	dirs []string
-	own  map[string][]owner
+	dirs  []string
+	files []string
+	own   map[string][]owner
 }
 
 // shelfOf 整理出所选目录现在的样子。entries 是刚列出来的，资料和计划里有、列不出来的不算。
@@ -635,6 +641,8 @@ func (a *lb) shelfOf(dst string, entries []lumibox.Entry) shelfView {
 	for _, e := range entries {
 		if e.IsDir {
 			v.dirs = append(v.dirs, e.Name)
+		} else {
+			v.files = append(v.files, e.Name)
 		}
 	}
 	if a.demo() {
@@ -649,16 +657,81 @@ func (a *lb) shelfOf(dst string, entries []lumibox.Entry) shelfView {
 			if !p.Done && !slices.Contains(v.dirs, p.Folder) {
 				v.dirs = append(v.dirs, p.Folder)
 			}
-			v.own[p.Folder] = append(v.own[p.Folder], owner{media: mediaOf(names.Kind(p.Kind)), source: p.Source, id: p.ID})
+			v.own[p.Folder] = append(v.own[p.Folder], owner{media: mediaOf(names.Kind(p.Kind)), source: p.Source, id: p.ID, kind: names.Kind(p.Kind), year: p.Year})
 		}
 	}
 	if a.o.Infos != nil {
+		connection := a.o.Store.Lumibox().Connection
 		for _, it := range a.o.Infos.In(dst) {
+			if it.Connection != "" && it.Connection != connection {
+				continue
+			}
 			_, season := names.SplitSeason(it.Title)
-			v.own[it.Name] = append(v.own[it.Name], owner{media: it.Kind, source: it.Source, id: it.SourceID, later: it.Source == "bangumi" && season != nil})
+			o := owner{media: it.Kind, source: it.Source, id: it.SourceID, later: it.Source == "bangumi" && season != nil}
+			if it.Connection == connection && it.Gone == 0 {
+				o.year, _ = strconv.Atoi(it.Year)
+				if o.source == "tmdb" {
+					switch {
+					case strings.HasPrefix(o.id, "movie:"):
+						o.kind = names.Movie
+					case strings.HasPrefix(o.id, "tv:"):
+						o.kind = names.Series
+					}
+				}
+			}
+			v.own[it.Name] = append(v.own[it.Name], o)
 		}
 	}
 	return v
+}
+
+func (s saveAs) standardFolder(t names.Target) string {
+	if s.FolderStyle == "title" {
+		return names.Folder(t.Title, 0)
+	}
+	return t.Folder()
+}
+
+// 指定作品目录格式后只认目标目录，不因旧目录的资料编号相同而换回去。
+// 不把网页传来的 folder 当作路径。片名、年份和文件名仍按同一份作品资料计算。
+func (s saveAs) home(t names.Target, v shelfView) home {
+	if s.FolderStyle == "" {
+		return homeFor(t, s.Source, s.ID, v)
+	}
+	dir := s.standardFolder(t)
+	if !validName(dir) || slices.ContainsFunc(v.files, func(f string) bool { return strings.EqualFold(f, dir) }) {
+		return home{folder: dir, taken: true}
+	}
+	h := home{folder: dir}
+	for _, d := range v.dirs {
+		if !strings.EqualFold(d, dir) {
+			continue
+		}
+		if h.joined && d != h.folder {
+			return home{folder: dir, taken: true}
+		}
+		for _, o := range v.own[d] {
+			if o.media != "video" || o.conflicts(t, s.Source, s.ID) {
+				return home{folder: d, taken: true}
+			}
+		}
+		h = home{folder: d, joined: true}
+	}
+	return h
+}
+
+// 片名相同也可能是不同年份的作品。后续季的条目和播出年份不能用来区分版本。
+func (o owner) conflicts(t names.Target, source, id string) bool {
+	if o.kind != "" && o.kind != t.Kind {
+		return true
+	}
+	if t.Kind == names.Series && (o.later || source == "bangumi" && t.Year == 0) {
+		return false
+	}
+	if id != "" && o.id != "" && o.source == source {
+		return o.id != id
+	}
+	return t.Year != 0 && o.year != 0 && t.Year != o.year
 }
 
 // homeFor 定下放进哪个文件夹。只认真有的和正要建的，依次看：资料的编号相同的；标准名一样的；
@@ -681,6 +754,9 @@ func homeFor(t names.Target, source, id string, v shelfView) home {
 	other := func(dir string) bool {
 		mine, others := false, false
 		for _, o := range v.own[dir] {
+			if media == "video" && o.media == media && o.conflicts(t, source, id) {
+				return true
+			}
 			switch {
 			case o.media != media:
 				others = true
@@ -761,6 +837,8 @@ type matchWork struct {
 
 // matchView 是给页面的“会存成”。
 type matchView struct {
+	Overview   string       `json:"overview,omitempty"`
+	Existing   bool         `json:"existing,omitempty"`
 	Correction string       `json:"correction,omitempty"` // 只允许改预览时的版本
 	Remembered bool         `json:"remembered,omitempty"` // 文件夹被占用时仍可撤销
 	State      string       `json:"state"`
@@ -780,6 +858,12 @@ func viewOf(state string, t names.Target, source, id, lang string, h home) match
 	return v
 }
 
+func (s saveAs) preview(state string, t names.Target, sh shelfView) matchView {
+	v := viewOf(state, t, s.Source, s.ID, s.Lang, s.home(t, sh))
+	v.Save.FolderStyle = s.FolderStyle
+	return v
+}
+
 func (v *matchView) results(kind names.Kind, list []work) {
 	for _, w := range list[:min(len(list), matchMax)] {
 		if w.kind == "" {
@@ -796,6 +880,7 @@ func settled(g names.Guess, v verdict, lang string, sh shelfView) matchView {
 		t := w.target(g, v.read)
 		out := viewOf(matchOK, t, w.Source, w.ID, lang, homeFor(t, w.Source, w.ID, sh))
 		out.Poster = posterURL(w.poster)
+		out.Overview = clipText(w.Overview, 300)
 		return out
 	}
 	t := g.Target()
@@ -815,6 +900,12 @@ func settled(g names.Guess, v verdict, lang string, sh shelfView) matchView {
 	return out
 }
 
+// 资料库选项只传来源和编号，海报、片名由服务端查回。
+type workPick struct {
+	Source string `json:"source"`
+	ID     string `json:"id"`
+}
+
 // matchReq 是问“这一条会存成什么”。资源用搜到的编号，或者名字（也可以是粘贴的链接，名字从里面取）。
 type matchReq struct {
 	ID    string     `json:"id"`
@@ -823,11 +914,8 @@ type matchReq struct {
 	Dst   string     `json:"dst"`   // 要存到哪个目录
 	Lang  string     `json:"lang"`  // 界面语言，片名用这种语言的
 	Quick bool       `json:"quick"` // 只按资源名算，不问资料库，马上就有
-	Pick  *struct {  // 选中了哪一部：候选里的，或者搜索里点的
-		Source string `json:"source"`
-		ID     string `json:"id"`
-	} `json:"pick"`
-	Save *saveAs `json:"save"` // 自己写的
+	Pick  *workPick  `json:"pick"`
+	Save  *saveAs    `json:"save"` // 自己写的
 }
 
 // match 说一条资源会存成什么。
@@ -836,7 +924,7 @@ func (s *resources) match(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	title, cats, ok := s.titled(w, in.ID, in.Name)
+	title, cats, follow, ok := s.titled(w, in.ID, in.Name)
 	if !ok {
 		return
 	}
@@ -873,16 +961,26 @@ func (s *resources) match(w http.ResponseWriter, r *http.Request) {
 	remembered := a.news.Correction(key)
 	sh := a.shelfOf(dst, entries)
 	var view matchView
-	if remembered.Title != "" && in.Save == nil && in.Pick == nil && (in.Kind == "" || in.Kind == g.Kind) {
+	automatic := in.Save == nil && in.Pick == nil && (in.Kind == "" || in.Kind == g.Kind)
+	custom := follow != nil && follow.rule.SaveTitle != ""
+	if automatic && !custom && remembered.Title == "" {
+		view, _ = a.existingWork(ctx, c, dst, entries, g, in.Lang, nil)
+	}
+	if automatic && custom {
+		view = a.followView(ctx, c, dst, entries, follow, title, cats, in.Lang, sh)
+	} else if remembered.Title != "" && automatic {
 		t := correctedTarget(g, remembered)
-		view = viewOf(matchRemembered, t, remembered.Source, remembered.ID, in.Lang, homeFor(t, remembered.Source, remembered.ID, sh))
+		sv := saveOf(t, remembered.Source, remembered.ID, in.Lang)
+		sv.FolderStyle = remembered.FolderStyle
+		view = sv.preview(matchRemembered, t, sh)
 		view.Remembered = true
 		if remembered.Source != "" {
 			if v, ok := a.looked.get(oneKey(remembered.Source, remembered.ID, in.Lang)); ok {
-				view.Poster = posterURL(v.(metaResult).poster)
+				cached := v.(metaResult)
+				view.Poster, view.Overview = posterURL(cached.poster), clipText(cached.Overview, 300)
 			}
 		}
-	} else {
+	} else if !view.Existing {
 		var code, msg string
 		view, code, msg = a.compose(ctx, in, title, cats, dst, sh)
 		if code != "" {
@@ -890,12 +988,20 @@ func (s *resources) match(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// 只在最终选中的目录复用本地资料。指定年份后不再去另一个同名版本借封面。
+	if view.Joined && (view.Remembered || in.Save != nil) {
+		a.useSelectedWork(ctx, c, dst, entries, &view)
+	}
 	view.Save.Scope = namingScope(cfg)
 	if view.Save.Scope != namingScope(a.o.Store.Lumibox()) {
 		handFail(w, errDownloadStale)
 		return
 	}
-	if a.news != nil && key != "" && g.Kind == view.Save.Kind {
+	if follow != nil && !follow.active(a.o.Store.Get()) {
+		handFail(w, errDownloadStale)
+		return
+	}
+	if !custom && a.news != nil && key != "" && g.Kind == view.Save.Kind {
 		view.Correction = correctionStamp(key, remembered)
 	}
 	writeJSON(w, http.StatusOK, view)
@@ -917,10 +1023,11 @@ func (a *lb) compose(ctx context.Context, in matchReq, title string, cats []int,
 			return view, code, msg
 		}
 		t := sv.target(g.Ext)
-		view = viewOf(matchOwn, t, sv.Source, sv.ID, sv.Lang, homeFor(t, sv.Source, sv.ID, sh))
+		view = sv.preview(matchOwn, t, sh)
 		if sv.Source != "" {
 			if v, ok := a.looked.get(oneKey(sv.Source, sv.ID, sv.Lang)); ok {
-				view.Poster = posterURL(v.(metaResult).poster)
+				cached := v.(metaResult)
+				view.Poster, view.Overview = posterURL(cached.poster), clipText(cached.Overview, 300)
 			}
 		}
 		return view, "", ""
@@ -965,6 +1072,7 @@ func (a *lb) compose(ctx context.Context, in matchReq, title string, cats []int,
 		t := w.target(g, read)
 		view = viewOf(matchOK, t, w.Source, w.ID, in.Lang, homeFor(t, w.Source, w.ID, sh))
 		view.Poster = posterURL(w.poster)
+		view.Overview = clipText(w.Overview, 300)
 		return view, "", ""
 	case g.Target().Kind == names.Other:
 		return viewOf(matchOther, names.Target{Kind: names.Other, Ext: g.Ext}, "", "", in.Lang, home{}), "", ""
@@ -990,20 +1098,20 @@ func (a *lb) firstSeason(ctx context.Context, w work, lang string) work {
 }
 
 // titled 找出要认的资源名：搜到的编号，或者直接给的名字、链接。不行时已经写好响应。
-func (s *resources) titled(w http.ResponseWriter, id, name string) (title string, cats []int, ok bool) {
+func (s *resources) titled(w http.ResponseWriter, id, name string) (title string, cats []int, follow *followToken, ok bool) {
 	if id != "" {
 		f, ok := s.pickUp(id)
 		if !ok {
 			writeErr(w, http.StatusGone, "resource_gone", "这条结果过期了，重新搜一次。")
-			return "", nil, false
+			return "", nil, nil, false
 		}
-		return f.Title, f.Cats, true
+		return f.Title, f.Cats, f.follow, true
 	}
 	if name = strings.TrimSpace(name); name == "" || len(name) > maxLinkLen || !utf8.ValidString(name) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "没有说是哪一条。")
-		return "", nil, false
+		return "", nil, nil, false
 	}
-	return linkName(name), nil, true
+	return linkName(name), nil, nil, true
 }
 
 // pickUp 找出网页上搜到的一条；过期了、是 Agent 搜到的都不算。
@@ -1023,7 +1131,7 @@ func (s *resources) guess(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	title, _, ok := s.titled(w, "", in.Name)
+	title, _, _, ok := s.titled(w, "", in.Name)
 	if !ok {
 		return
 	}

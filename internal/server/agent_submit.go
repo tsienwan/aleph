@@ -224,7 +224,7 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 	}
 	// 推荐仅用于预览。原本没有推荐，或推荐目录已不可用，仍可由所有者在页面上选其他目录。
 	waitForChoice := func() (string, bool, error) {
-		return s.enqueue(id, g, f, deal{}, conf.Connection, "", card), true, nil
+		return s.enqueue(id, g, f, deal{}, nil, conf.Connection, "", card), true, nil
 	}
 	if dst == "" {
 		return waitForChoice()
@@ -260,7 +260,24 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 		}
 		return denied()
 	}
-	d, unavailable := s.dealFor(ctx, f, dst, l.Items)
+	var d deal
+	var preview *reviewNaming
+	var unavailable bool
+	if approved != nil && approved.Naming != nil && approved.Naming.Edited {
+		// 最终只重算所有者看过的存法，不能用新搜索到的作品替换它。
+		info, err := cl.Token(ctx)
+		if err != nil {
+			return errAgentFetch.Error(), false, errAgentFetch
+		}
+		naming := *approved.Naming
+		var fits bool
+		d, fits = s.rs.a.editedDeal(ctx, cl, f, dst, l.Items, &naming)
+		if info.OfflinePlace < 1 || !fits {
+			return stale()
+		}
+	} else {
+		d, preview, unavailable = s.dealFor(ctx, cl, f, dst, l.Items)
+	}
 	if !valid() {
 		return stale()
 	}
@@ -268,7 +285,7 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 		return "没有存成：" + label(d.folder()) + " 正在改名，等一会儿再存。", true, errAgentRenaming
 	}
 	if approved != nil {
-		if approved.connection != conf.Connection {
+		if approved.connection != conf.Connection || preview != nil && preview.Taken || approved.Naming != nil && approved.Naming.Taken {
 			return stale()
 		}
 		if !reflect.DeepEqual(approved.deal, d) {
@@ -278,7 +295,7 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 			return stale()
 		}
 	} else if review || similar || f.follow != nil && !f.follow.accept(d, unavailable) {
-		return s.enqueue(id, g, f, d, conf.Connection, recommended, card), true, nil
+		return s.enqueue(id, g, f, d, preview, conf.Connection, recommended, card), true, nil
 	}
 	s.rs.mu.Lock()
 	owner := store.TaskOwner{Grant: s.owners[id], Fingerprint: s.fingerprints[id]}

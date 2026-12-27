@@ -5,6 +5,8 @@ import { humanSize } from "../../files";
 import { k, t } from "../../i18n";
 import type { ResourceRequest } from "../../resourceAccess";
 import { CandidateContext, CandidateTable, type Candidate } from "../agent/ResourceTable";
+import { ChatFollow } from "./ChatFollow";
+import type { FollowProposal } from "./followData";
 import { CardHead, ResourceReview, ResourceTitle, seconds, who } from "./ResourceReview";
 import { announceReview, useReviewFeed } from "./reviewFeed";
 
@@ -32,11 +34,23 @@ type DownloadCard = Omit<ResourceRequest, "state"> & {
 
 interface Feed {
   byTurn: Map<string, DownloadCard[]>;
+  proposals: Map<string, FollowProposal[]>;
   error: string;
   replace: (id: string, next: DownloadCard) => void;
   refresh: () => void;
 }
 const FeedContext = createContext<Feed | null>(null);
+
+function groupTurns<T extends { turn: string; card: string }>(items?: T[] | null) {
+  const turns = new Map<string, T[]>();
+  for (const row of items ?? []) {
+    if (!row.turn || !row.card) continue;
+    const list = turns.get(row.turn) ?? [];
+    list.push(row);
+    turns.set(row.turn, list);
+  }
+  return turns;
+}
 
 function interval(items: DownloadCard[]) {
   if (items.some((x) => ["pending", "submitting", "submitted", "waiting", "running"].includes(x.state))) return 3000;
@@ -54,7 +68,7 @@ export function ChatDownloads({ chat, hostower, active, children, onGrow }: {
 }) {
   const url = chat ? "/resources/chats/" + encodeURIComponent(chat) + (hostower ? "?hostower=1" : "") : "";
   // 主助手答完后，受托助手仍可能发起审批。直连的位置码最多再有效两分钟，之后空会话停止轮询。
-  const { items, candidates, error, refresh, replace } = useReviewFeed<DownloadCard, Candidate>(
+  const { items, candidates, follows, routed, error, refresh, replace } = useReviewFeed<DownloadCard, Candidate>(
     url, active, (rows, elapsed) => {
       const ms = interval(rows);
       if (elapsed < 120000) return Math.min(ms || 10000, 10000);
@@ -62,16 +76,11 @@ export function ChatDownloads({ chat, hostower, active, children, onGrow }: {
     },
   );
   const [focus, setFocus] = useState("");
-  const results = useMemo(() => {
-    const turns = new Map<string, Candidate[]>();
-    for (const row of candidates ?? []) {
-      if (!row.turn || !row.card) continue;
-      const list = turns.get(row.turn) ?? [];
-      list.push(row);
-      turns.set(row.turn, list);
-    }
-    return { turns, url, review: (card: string) => { setFocus(card); announceReview(); } };
-  }, [candidates, url]);
+  const results = useMemo(() => ({
+    turns: groupTurns(candidates), url, review: (card: string) => { setFocus(card); announceReview(); },
+    routed: new Set([...(routed ?? []), ...(items ?? []).map((x) => x.turn)]), ready: !url || (!!items && !error),
+    done: (items ?? []).filter((x) => ["submitted", "running", "waiting", "succeeded", "uncertain", "submitting", "unavailable"].includes(x.state)),
+  }), [candidates, url, routed, items, error]);
   useEffect(() => {
     if (!focus || !items?.some((row) => row.card === focus)) return;
     const target = document.getElementById("review-" + focus);
@@ -79,16 +88,8 @@ export function ChatDownloads({ chat, hostower, active, children, onGrow }: {
     target?.scrollIntoView({ block: "center" });
     setFocus("");
   }, [items, focus]);
-  const byTurn = useMemo(() => {
-    const map = new Map<string, DownloadCard[]>();
-    for (const item of items ?? []) {
-      if (!item.turn || !item.card) continue;
-      const rows = map.get(item.turn) ?? [];
-      rows.push(item);
-      map.set(item.turn, rows);
-    }
-    return map;
-  }, [items]);
+  const byTurn = useMemo(() => groupTurns(items), [items]);
+  const proposals = useMemo(() => groupTurns(follows), [follows]);
   // 新请求可能由远端助手提交，没有本地点击事件。只在首次看到新增卡片时提醒任务页和铃铛。
   const previous = useRef<{ url: string; cards: Set<string> } | null>(null);
   useEffect(() => {
@@ -100,12 +101,12 @@ export function ChatDownloads({ chat, hostower, active, children, onGrow }: {
     previous.current = { url, cards: new Set(items.map((x) => x.card)) };
     if (last?.url === url && items.some((x) => !last.cards.has(x.card))) announceReview();
   }, [url, items]);
-  const count = (items?.length ?? 0) + results.turns.size;
+  const count = (items?.length ?? 0) + results.turns.size + (follows?.length ?? 0);
   // 卡片插入会触发浏览器的滚动锚定，在那之前用父级记住的原位置决定是否跟到底部。
   useLayoutEffect(() => {
     if (count > 0) onGrow?.();
   }, [count, onGrow]);
-  const feed = useMemo(() => ({ byTurn, error, refresh, replace }), [byTurn, error, refresh, replace]);
+  const feed = useMemo(() => ({ byTurn, proposals, error, refresh, replace }), [byTurn, proposals, error, refresh, replace]);
   return <FeedContext.Provider value={feed}><CandidateContext.Provider value={results}>{children}</CandidateContext.Provider></FeedContext.Provider>;
 }
 
@@ -115,10 +116,12 @@ export function DownloadSlot({ turn }: { turn?: string }) {
   const cards = turn && feed?.byTurn.get(turn);
   if (!turn || !feed) return null;
   const candidates = results?.turns.get(turn);
-  if (!candidates && !cards) return null;
+  const proposals = feed.proposals.get(turn);
+  if (!candidates && !cards && !proposals) return null;
   return <>
     {candidates && <CandidateTable key={turn} items={candidates} />}
     <div className="save-cards" data-nofind>
+    {proposals?.map((item) => <ChatFollow key={results?.url + ":" + item.card} item={item} feedError={feed.error} />)}
     {cards && cards.map((item) => {
       const { card, turn, state, ...fields } = item;
       if (state === "pending" || state === "uncertain" || state === "submitting") {

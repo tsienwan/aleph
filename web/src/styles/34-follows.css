@@ -111,7 +111,10 @@
   border: 0;
 }
 
-.follow-form { flex: none; gap: 16px; }
+.follow-form { flex: none; gap: 14px; }
+.follow-form .dst-row { grid-template-columns: fit-content(28%) minmax(0, 1fr); align-items: center; overflow-wrap: anywhere; }
+.follow-form .dst-row .form-hint { grid-column: 1 / -1; }
+.follow-form .dst-row .review-change { padding-block: 6px; gap: 8px; }
 .follow-form .form-error { flex-basis: 100%; }
 .follow-form:has(.review-note) fieldset { gap: 8px; }
 .follow-fields {
@@ -141,14 +144,80 @@
 }
 
 .follow-form option { background: var(--pop); }
+.follow-grant-label { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.follow-grant-label small { color: var(--dim); font-size: 13px; font-weight: 400; }
 .follow-mode { gap: 16px; font-size: 14px; line-height: 20px; }
 .follow-mode strong { font-weight: 600; }
 .follow-mode .set-switch:disabled { opacity: .5; }
+.follow-form:has(.follow-continuous) fieldset { gap: 8px; }
+.follow-continuous, .follow-owner, .follow-permissions summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  min-height: 40px;
+}
+.follow-continuous { cursor: pointer; }
+.follow-continuous input { margin: 0; width: 17px; height: 17px; flex: none; accent-color: var(--acc-fill); }
+.follow-owner { justify-content: space-between; border-top: 1px solid var(--line); }
+.follow-owner span { flex: none; font-weight: 550; }
+.follow-owner bdi { overflow-wrap: anywhere; color: var(--dim); text-align: end; }
+.follow-permissions { margin-bottom: 16px; padding-inline: 16px; overflow-wrap: anywhere; }
+.follow-permissions summary { min-height: 48px; font-weight: 600; cursor: pointer; list-style: none; }
+.follow-permissions summary::-webkit-details-marker { display: none; }
+.follow-permissions summary svg { flex: none; color: var(--dim); }
+.follow-permissions summary svg:last-child { margin-inline-start: auto; }
+.follow-permissions[open] summary svg:last-child { transform: rotate(180deg); }
+.follow-permissions p { margin: 0; }
+.follow-permissions > p { padding-bottom: 12px; }
+.follow-permissions .follow-mode { padding-block: 12px; border-top: 1px solid var(--line); }
+.chat-follow .save-card-head a {
+  width: auto;
+  max-width: 40%;
+  border-radius: var(--r-sm);
+  padding-inline: 8px;
+  color: var(--acc-text);
+  text-align: end;
+}
+.chat-follow .save-card-status { flex: none; max-width: 45%; }
+.chat-follow .save-card-status svg { flex: none; }
+.chat-follow .sheet-actions { margin-top: 12px; }
+.chat-follow .sheet-actions .btn { max-width: 100%; white-space: normal; padding-block: 8px; }
 .sheet:has(> .sheet-body > .follow-form), .sheet-body:has(> .follow-form) {
   max-height: min(92dvh, var(--room, 100dvh));
 }
 
+/* 检索和保存互不改写。主表单用一行显示命名方式，点开后单独调整。 */
+.follow-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.follow-name-row strong { font-weight: 600; text-align: start; max-width: 42%; }
+.follow-name-row bdi { flex: 1; min-width: 0; color: var(--dim); text-align: end; overflow-wrap: anywhere; }
+.follow-name-row svg { color: var(--acc-text); flex: none; }
+.pop-sheet > .sheet-body:has(> .follow-name-editor) { height: min(535px, 92dvh, var(--room, 100dvh)); }
+.follow-name-editor { flex: 1 0 auto; }
+.follow-name-editor .sheet-actions { margin-top: auto; }
+@media (max-width: 599px) {
+  .follow-name-editor .sheet-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .follow-name-editor .sheet-actions .btn { padding: 5px 8px; }
+  .follow-name-editor .form-error { grid-column: 1 / -1; }
+}
+.follow-name-editor .form-hint, .follow-name-editor .form-error { margin: 0; }
+.follow-name-editor .form-error { flex-basis: 100%; }
+.follow-name-editor .form-error:empty { display: none; }
+.follow-name-editor .pick-folder .segment { min-height: 44px; border-radius: 22px; }
+.follow-name-editor .sheet-actions .btn { min-height: 44px; white-space: normal; text-align: center; }
+.pop-sheet :is(.follow-form, .follow-name-editor) .sheet-actions::before { inset-inline: 0; }
+
 /* 订阅可以从另一个弹窗进入。再打开文件夹或验证框时，只保留最上层。 */
+:root:has(.follow-name-editor) .sheet[open]:has(> .sheet-body > .follow-form),
 .sheet[open]:has(> .sheet-body > .follow-form .dir),
 :root:has(.code-form) .sheet[open]:has(> .sheet-body > .follow-form) { visibility: hidden; }
 

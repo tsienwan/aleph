@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CloudDownload, LoaderCircle } from "lucide-react";
+import { ChevronDown, CloudDownload, File, Folder, LoaderCircle, Pencil } from "lucide-react";
 import { send } from "../api";
 import { iconOf } from "../files";
 import { haptic } from "../haptics";
@@ -8,6 +8,7 @@ import { k, t, useLang } from "../i18n";
 import { draft, isBook, mediaOf, nameOf, partsOf } from "../saving";
 import type { Guess, Match, MatchWork, SaveAs, WorkKind } from "../saving";
 import { DstRow, useDst } from "../pages/search/dst";
+import { followSeed } from "../pages/downloads/followNaming";
 import { FollowButton } from "../pages/downloads/FollowButton";
 import { Cover } from "./Cover";
 import { LibraryBadge, PreviewLibrary, useLibraryStatus } from "./LibraryStatus";
@@ -46,6 +47,7 @@ const maybeText = (w: MatchWork) =>
 // stateText 是状态行：名字对上了没有。checking 是先画了资源名里的，资料库还没回来。
 function stateText(m: Match, checking: boolean): string {
   if (checking) return t("先按资源名里的写，还在核对…");
+  if (m.existing && m.state === "ok") return t("沿用已有资料");
   const source = m.save.source ? sourceName[m.save.source] : "";
   switch (m.state) {
     case "ok":
@@ -61,7 +63,7 @@ function stateText(m: Match, checking: boolean): string {
     case "own":
       return t("按你写的来。");
     case "remembered":
-      return t("已采用你记住的作品名。");
+      return m.save.folder_style ? t("已采用记住的片名和目录格式。") : t("已采用你记住的作品名。");
     case "other":
       return m.save.title ? t("按你写的来。") : t("没看出是影片还是书，照原样存。");
     default:
@@ -86,6 +88,28 @@ function suggest(m: Match): Match {
 
 const noLibrary: Record<string, string> = { comic: k("还没有选漫画的目录，存好以后在“文件”里看。"), novel: k("还没有选小说的目录，存好以后在“文件”里看。") };
 
+// 资源名、作品名和简介可就地展开，长文本只占用预览区。短文不显示无用的展开按钮。
+function PreviewText({ text, className }: { text: string; className: string }) {
+  const id = useId();
+  const line = useRef<HTMLElement>(null);
+  const Label = className === "save-title" ? "strong" : "span";
+  const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = line.current;
+    if (!el || open) return;
+    const resize = new ResizeObserver(() => setMore(el.scrollHeight > el.clientHeight + 1));
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, [text, open]);
+  return <div className={"save-preview " + className} title={more ? text : undefined}>
+    <Label id={id} ref={line} className={open ? "" : "save-clamp"}><bdi>{breakable(text)}</bdi></Label>
+    {more && <button type="button" aria-expanded={open} aria-controls={id} aria-describedby={id} onClick={() => setOpen(!open)} aria-label={open ? t("收起") : t("展开")}>
+      <ChevronDown size={17} aria-hidden />
+    </button>}
+  </div>;
+}
+
 // SaveSheet 是按“下载”之前的那个弹窗：先核对是哪一部，看清楚会存成什么、存到哪里，再交给 Lumibox。
 // 名字只画一次：三秒内核对好了直接画结果，没回来就先画资源名里的，之后到的只改状态行。
 export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
@@ -105,11 +129,21 @@ export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
   const [moved, setMoved] = useState(false); // 提交时发现文件夹变了，已经换成新的
   const [sending, setSending] = useState(false);
   const [picking, setPicking] = useState<string | null | false>(false); // 第二个弹窗：开着时是正在处理的那一条，没有在处理是 null
+  const [manual, setManual] = useState(false);
+  const edit = (write: boolean) => {
+    setManual(write);
+    setPicking(null);
+  };
   const how = useRef<How>({});
   const asked = useRef(""); // 已经按哪个目录算过
   const seq = useRef(0);
   const [again, setAgain] = useState(0);
+  const preview = useRef<HTMLDivElement>(null);
   const what = item.id ? { id: item.id } : { name: item.link };
+
+  useEffect(() => {
+    preview.current?.scrollTo(0, 0);
+  }, [view?.save.title, view?.save.folder, moved, failed]);
 
   const show = (m: Match) => {
     setView(m);
@@ -137,7 +171,7 @@ export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
           if (!live() || shown) return;
           shown = m;
           show(m);
-          setChecking(m.state !== "other" && m.state !== "remembered");
+          setChecking(!m.existing && m.state !== "other" && m.state !== "remembered");
         },
         () => null, // 核对的那个会说为什么
       );
@@ -156,7 +190,7 @@ export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
       try {
         const m = await send<Match>("POST", "/names/match", body);
         arrive(m);
-        if (m.state !== "none" || !live()) return;
+        if (m.existing || m.state !== "none" || !live()) return;
         const m2 = await send<Match>("POST", "/names/ask", body).catch(() => null); // 接了模型的再问它一次
         if (m2 && m2.state !== "none") arrive(m2);
       } catch (err) {
@@ -277,31 +311,22 @@ export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
 
   const guess = item.guess;
   const other = view?.save.kind === "other";
+  const video = view?.save.kind === "series" || view?.save.kind === "movie";
   const title = view ? nameOf(view.save) || t("用原来的名字") : "";
   const Icon = iconOf(item.title, false);
-  const change = (label: string, small = false) => (
-    <button type="button" className={small ? "set-text-btn" : "btn btn-soft"} aria-haspopup="dialog" onClick={() => setPicking(null)}>
-      {label}
-    </button>
-  );
-  const acts = now && !busy && (
-    <>
-      {!checking && now.state === "maybe" && (
-        <button type="button" className="btn btn-soft" onClick={() => choose({ kind: now.results[0].kind || undefined, pick: { source: now.results[0].source, id: now.results[0].id } })}>
-          {t("就是它")}
-        </button>
-      )}
-      {!checking && now.state === "maybe" ? change(t("都不是"), true) : change(moved || now.state === "ok" ? t("换一部") : !checking && now.state === "pick" ? t("选一部") : t("改一改"))}
-    </>
-  );
+  const maybe = !checking && now?.state === "maybe" ? now.results[0] : undefined;
+  const canRemember = !item.fromFollow && view?.correction && (view.remembered || (view.state !== "taken" && (how.current.save || how.current.pick)));
+  const change = maybe ? t("都不是") : moved || now?.state === "ok" ? t("换一部") : !checking && now?.state === "pick" ? t("选一部") : t("改一改");
+  // 含完整片名或错误原因的提示可以很长，随预览滚动，不把下方的调整和下载按钮推走。
+  const detail = !busy && (failed || (moved && view ? t("刚发现已经有这部，会放进“{name}”。再按一次下载。", { name: view.save.folder })
+    : now && (maybe || canRemember || (now.joined && !now.existing)) ? stateText(now, checking) : ""));
 
   return (
-    <Sheet title={t("下载")} sub={!item.facts && item.title ? breakable(item.title) : undefined} quiet wide onClose={onClose}>
-      <div className="save">
-        {item.facts && <div className="resource-pick-summary">
-          <strong><bdi>{breakable(item.title)}</bdi></strong>
-          <span>{item.facts}</span>
-        </div>}
+    <Sheet title={t("下载")} quiet wide onClose={onClose}>
+      <div className="save" ref={preview}>
+        {(failed || moved) && detail && <p className="save-detail alert-text" role="alert">{detail}</p>}
+        {item.title && <PreviewText text={item.title} className="save-original" />}
+        {item.facts && <span className="save-facts">{item.facts}</span>}
         {plain ? (
           <>
             <p className="save-old">{t("现在的 Lumibox 还不能整理名字，这次按原来的名字存。更新 Lumibox 后就能整理。")}</p>
@@ -324,11 +349,12 @@ export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
               <div className="save-name">
                 {view ? (
                   <>
-                    <strong>{title}</strong>
+                    <PreviewText key={title} text={title} className="save-title" />
                     <span>{partsOf(view.save)}</span>
+                    {view.overview && <PreviewText key={"overview:" + view.overview} text={view.overview} className="save-overview" />}
                   </>
                 ) : failed ? (
-                  <strong>{guess.titles?.[0] ?? t("用原来的名字")}</strong>
+                  <PreviewText text={guess.titles?.[0] ?? t("用原来的名字")} className="save-title" />
                 ) : (
                   <>
                     <strong aria-hidden>
@@ -339,55 +365,24 @@ export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
                 )}
               </div>
             </div>
-            <div className="save-state" role="status">
-              <span>
-                {busy ? (
-                  <>
-                    <LoaderCircle size={15} className="spin" aria-hidden /> {t("正在核对片名…")}
-                  </>
-                ) : failed ? (
-                  failed
-                ) : moved && view ? (
-                  t("刚发现已经有这部，会放进“{name}”。再按一次下载。", { name: view.save.folder })
-                ) : (
-                  now && stateText(now, checking)
-                )}
-              </span>
-              <span className="save-acts">
-                {failed ? (
-                  <button
-                    type="button"
-                    className="btn btn-soft"
-                    onClick={() => {
-                      asked.current = "";
-                      setFailed("");
-                      setAgain((n) => n + 1);
-                    }}
-                  >
-                    {t("再试一次")}
-                  </button>
-                ) : (
-                  acts
-                )}
-              </span>
-            </div>
-            {!failed && !busy && view?.correction && (view.remembered || (view.state !== "taken" && (how.current.save || how.current.pick))) && (
-              <button type="button" className="set-text-btn save-remember" disabled={sending} onClick={remember}>
-                {view.remembered ? t("撤销作品名记忆") : t("记住这个作品名")}
-              </button>
-            )}
+            {!failed && !moved && detail && <p className="save-detail" role="status">{detail}</p>}
             {!failed && !busy && view && !other && <PreviewLibrary {...what} dst={d.dst} save={view.save} />}
             {!failed && (
               <section className="save-as" aria-busy={!view}>
-                <h4>{t("会存成")}</h4>
+                <div className="save-as-head">
+                  <h4>{t("会存成")}</h4>
+                  {video && <button type="button" className="set-text-btn save-edit" disabled={busy || sending} aria-haspopup="dialog" onClick={() => edit(true)}>
+                    <Pencil size={14} aria-hidden />{t("修改片名和年份")}
+                  </button>}
+                </div>
                 {view ? (
                   <>
                     {view.lines.length > 0 && (
                       <ul>
                         {view.lines.map((l, i) => (
                           <li key={i} style={{ paddingInlineStart: `${l.depth * 18}px` }}>
-                            {breakable(l.text)}
-                            {l.dir && <span className="save-slash"> /</span>}
+                            {l.dir ? <Folder size={16} aria-hidden /> : <File size={16} aria-hidden />}
+                            <bdi>{breakable(l.text)}</bdi>
                           </li>
                         ))}
                       </ul>
@@ -407,7 +402,6 @@ export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
             )}
           </>
         )}
-        <DstRow value={d} disabled={sending} />
         {!plain && d.none && (
           <p className="form-hint save-none">
             {t(noLibrary[media])}{" "}
@@ -417,23 +411,45 @@ export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
           </p>
         )}
       </div>
-      <div className="sheet-actions save-go">
-        {!item.fromFollow && !other && <FollowButton
-          title={view?.save.title || guess.titles?.[0] || item.title}
-          kind={view?.save.kind ?? guess.kind}
-          season={view?.save.season ?? guess.season}
-          year={view?.save.year ?? guess.year}
-          dst={d.dst}
-          disabled={sending || busy || !d.ready}
-        />}
-        <button type="button" className="btn btn-primary" disabled={!ready || sending} aria-busy={sending} onClick={go}>
-          <CloudDownload size={18} strokeWidth={1.9} aria-hidden />
-          {sending ? t("正在提交…") : t("下载")}
-        </button>
+      <div className="save-tools">
+        {!plain && <div className="save-acts">
+          {busy ? <span role="status"><LoaderCircle size={15} className="spin" aria-hidden /> {t("正在核对片名…")}</span>
+            : failed ? null
+            : maybe ? <button type="button" className="set-text-btn" disabled={sending} onClick={() => choose({ kind: maybe.kind || undefined, pick: { source: maybe.source, id: maybe.id } })}>
+              {t("就是它")}
+            </button>
+            : canRemember && view ? <button type="button" className="set-text-btn save-remember" disabled={sending} onClick={remember}>
+              {view.save.folder_style ? (view.remembered ? t("撤销片名和目录格式记忆") : t("记住片名和目录格式"))
+                : view.remembered ? t("撤销作品名记忆") : t("记住这个作品名")}
+            </button>
+            : now && <span role="status">{detail ? partsOf(now.save) : stateText(now, checking)}</span>}
+          {failed ? <button type="button" className="btn btn-soft" onClick={() => {
+            asked.current = "";
+            setFailed("");
+            setAgain((n) => n + 1);
+          }}>{t("再试一次")}</button> :
+            <button type="button" className="btn btn-soft" disabled={busy || sending || !view} aria-haspopup="dialog" onClick={() => edit(!maybe && !moved && now?.state !== "ok" && now?.state !== "pick")}>
+              <Pencil size={15} aria-hidden />{change}
+            </button>}
+        </div>}
+        <DstRow value={d} disabled={sending} floating />
+        <div className="sheet-actions save-go">
+          {!item.fromFollow && <FollowButton
+            {...followSeed(guess, item.title, view, !!(how.current.save || how.current.pick))}
+            dst={d.dst}
+            disabled={other || sending || busy || !d.ready}
+          />}
+          <button type="button" className="btn btn-primary" disabled={!ready || sending} aria-busy={sending} onClick={go}>
+            <CloudDownload size={18} strokeWidth={1.9} aria-hidden />
+            {sending ? t("正在提交…") : t("下载")}
+          </button>
+        </div>
       </div>
       {picking !== false && view && (
         <PickSheet
           save={view.save}
+          manual={manual}
+          existing={view.existing}
           guess={guess}
           from={now?.results[0]?.source || view.save.source || undefined}
           busy={picking}

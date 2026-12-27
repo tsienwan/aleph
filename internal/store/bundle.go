@@ -117,6 +117,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	st := d.Store.Get()
 	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
 	st.Auth, st.Recall, st.AgentRes = Auth{}, Recall{}, AgentRes{}
+	st.ChatFollowPermits = nil
 	st.ResourceFollows, st.ResourceEpoch = nil, ""
 	st.ResourceLinks, st.LinkPending = nil, nil
 	st.Proactive = nil
@@ -318,6 +319,7 @@ func (d Data) Restore(p *Packed) error {
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
 		st.ResourceLinks, st.LinkPending = was.ResourceLinks, was.LinkPending
 		// 不导入后台搜索和自动保存授权。保留本机规则，但需要重新选择当前连接。
+		st.ChatFollowPermits = nil
 		st.ResourceFollows, st.ResourceEpoch = was.ResourceFollows, NewID()
 		// 不从备份恢复主动发送权限。更换历史后由用户重新开启。
 		st.Proactive = nil

@@ -90,14 +90,40 @@ func TestResourceLibraryBySeason(t *testing.T) {
 	})
 	c := lumibox.New(cfg.URL, cfg.Token)
 	target := names.Target{Kind: names.Series, Title: "群星渡口", Year: 2023, Season: new(1)}
-	if _, err := v.a.checkLibrary(t.Context(), c, store.NewID(), "/影视", target, ""); err == nil {
+	if _, err := v.a.checkLibrary(t.Context(), c, store.NewID(), "/影视", target, "", ""); err == nil {
 		t.Fatal("放过了旧连接")
 	}
-	if _, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, "/缺失", target, ""); err == nil {
+	if _, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, "/缺失", target, "", ""); err == nil {
 		t.Fatal("读取失败不能当作没有")
 	}
-	if x, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, "/影视二", target, ""); err != nil || len(x.Episodes)+len(x.Pending) != 0 {
+	if x, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, "/影视二", target, "", ""); err != nil || len(x.Episodes)+len(x.Pending) != 0 {
 		t.Fatalf("不能把其他目录当作本目录：%v %+v", err, x)
+	}
+}
+
+func TestResourceLibraryMovieTitleOnlyDirectory(t *testing.T) {
+	v, _ := newSaving(t, &shelfOfWorks{})
+	v.l.landed("/影视/雾港来信", "雾港来信 (2023) - 2160p.mkv", "雾港来信.1080p.mkv", "雾港来信.S01E01.2022.mkv", "雾港来信 (2022).srt", "poster.jpg")
+	v.l.landed("/影视二/雾港来信 (2021)", "雾港来信.1080p.mkv")
+	cfg := v.a.o.Store.Lumibox()
+	c := lumibox.New(cfg.URL, cfg.Token)
+	check := func(dst string, year int) libraryStatus {
+		t.Helper()
+		target := names.Target{Kind: names.Movie, Title: "雾港来信", Year: year}
+		status, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, dst, target, "1080p", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	if status := check("/影视", 2023); !status.Downloaded || !status.OtherVersion || status.Quality != "2160p" {
+		t.Fatalf("只写片名的目录内，文件名仍能核实年份和画质：%+v", status)
+	}
+	if status := check("/影视", 2022); status.Exact() || status.OtherVersion {
+		t.Fatalf("年份不明或不同、剧集、字幕不能当作已有电影：%+v", status)
+	}
+	if status := check("/影视二", 2021); !status.Downloaded {
+		t.Fatalf("已有带年份的目录仍可搭配没有年份的文件名：%+v", status)
 	}
 }
 
@@ -138,18 +164,18 @@ func TestLibraryUncertainDelivery(t *testing.T) {
 		v.d.dirs["/影视/群星渡口 (2019)"] = files("群星渡口 S01E01.mp4")
 		v.d.dirs["/影视/群星渡口 (2023)"] = files("群星渡口 S01E02.mp4")
 	})
-	if status, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, ""); err == nil || status.Exact() {
+	if status, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, "", ""); err == nil || status.Exact() {
 		t.Fatalf("两部同名剧不能合并：%+v", status)
 	}
 	target.Year = 2023
-	if status, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, ""); err != nil || !slices.Equal(status.Episodes, []int{2}) {
+	if status, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, "", ""); err != nil || !slices.Equal(status.Episodes, []int{2}) {
 		t.Fatalf("指定年份后只认那部：%+v", status)
 	}
 	v.l.with(func() { v.l.tasks = []lumibox.Task{{ID: 3, CreatedAt: 100, Kind: "offline", State: "waiting"}} })
 	if err := v.a.news.SetPlan(3, p); err != nil {
 		t.Fatal(err)
 	}
-	if status, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, ""); err == nil || status.Downloading {
+	if status, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, "", ""); err == nil || status.Downloading {
 		t.Fatalf("缺少任务创建时间，不能报在下载，也不能自动重试：%+v", status)
 	}
 	if err := v.a.news.DropPlan(3); err != nil {
@@ -158,8 +184,38 @@ func TestLibraryUncertainDelivery(t *testing.T) {
 	if err := v.a.news.BeginDelivery(store.Delivery{Key: store.NewID(), Connection: cfg.Connection, Plan: &p}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, ""); err == nil {
+	if _, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, "", ""); err == nil {
 		t.Fatal("回执未知，不该自动重试")
+	}
+}
+
+func TestLibraryEditionPlans(t *testing.T) {
+	v, _ := newSaving(t, &shelfOfWorks{})
+	cfg := v.a.o.Store.Lumibox()
+	c := lumibox.New(cfg.URL, cfg.Token)
+	target := names.Target{Title: "星海记", Year: 2021, Kind: names.Series, Season: new(1), Episode: new(7)}
+	p := store.Plan{Created: 100, Connection: cfg.Connection, URL: cfg.URL, Kind: "series", Dst: "/影视", Title: target.Title, Season: target.Season, Episode: target.Episode, Folder: target.Title}
+	v.l.with(func() { v.l.tasks = []lumibox.Task{{ID: 3, CreatedAt: 100, Kind: "offline", State: "waiting"}} })
+	if err := v.a.news.SetPlan(3, p); err != nil {
+		t.Fatal(err)
+	}
+	for _, style := range []string{"year", "title", ""} {
+		status, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, "", style)
+		if err != nil || status.Downloading != (style != "year") {
+			t.Fatal("在途单集应按所选目录查重", style, status, err)
+		}
+	}
+	if err := v.a.news.DropPlan(3); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.a.news.BeginDelivery(store.Delivery{Key: store.NewID(), Connection: cfg.Connection, Plan: &p}); err != nil {
+		t.Fatal(err)
+	}
+	for _, style := range []string{"year", "title", ""} {
+		_, err := v.a.checkLibrary(t.Context(), c, cfg.Connection, p.Dst, target, "", style)
+		if (err != nil) != (style != "year") {
+			t.Fatal("回执不明的任务只拦截有可能相同的目录", style, err)
+		}
 	}
 }
 

@@ -59,8 +59,7 @@
 }
 
 .resource-pick-list,
-.resource-pick-summary.resource-pick-original,
-.save > .resource-pick-summary {
+.resource-pick-summary.resource-pick-original {
   flex: none;
   border-radius: var(--r-sm);
   background: var(--chip);
@@ -110,7 +109,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.resource-pick-original,
-.save > .resource-pick-summary {
+.resource-pick-original {
   padding: 12px 14px;
 }

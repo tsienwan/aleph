@@ -19,6 +19,10 @@ type candidateRoute struct {
 }
 
 func (s *agentRes) bindCandidates(origin store.CardOrigin, g store.ResourceGrant, items []resourceView, st store.State) {
+	// 服务重启后候选即失效，只留下本轮走过助手确认流程的标记。
+	if err := s.rs.a.news.RememberResourceTurn(origin); err != nil {
+		return
+	}
 	s.rs.mu.Lock()
 	defer s.rs.mu.Unlock()
 	for i, item := range items {
@@ -30,6 +34,23 @@ func (s *agentRes) bindCandidates(origin store.CardOrigin, g store.ResourceGrant
 	}
 }
 
+const ownerReviewPrefix = "review/"
+
+// 仅拒绝已核验的会话请求时，允许所有者重新点选原结果。保留最初的时限和授权，
+// 不复用任何审批编号、助手编号或上一次的点选编号。调用方持有 rs.mu。
+func (s *agentRes) reofferLocked(p approval) {
+	f := p.candidate
+	if p.card == nil || f.chat == nil || p.card.CardOrigin != f.chat.origin || p.connection != f.chat.connection ||
+		f.follow != nil || !f.agent || f.grant != p.grant.ID || f.revision != p.grant.Revision || !s.rs.valid(f, time.Now()) {
+		return
+	}
+	route := *f.chat
+	route.card = store.NewID() + store.NewID()
+	f.chat = &route
+	// 内部编号不发到页面，save_resource 也不接受这个命名空间。
+	s.rs.m[ownerReviewPrefix+store.NewID()+store.NewID()] = f
+}
+
 type chatCandidate struct {
 	Card    string `json:"card"`
 	Turn    string `json:"turn"`
@@ -39,13 +60,14 @@ type chatCandidate struct {
 	Size    int64  `json:"size"`
 	Seeders int    `json:"seeders"`
 	Expires int64  `json:"expires"`
+	Review  string `json:"review,omitempty"`
 
 	result string
 	found  found
 	grant  store.ResourceGrant
 }
 
-// 只返回当前会话还可选择的候选。每次读取和点选都重查授权、连接和索引。
+// 只返回当前会话还可选择或待确认的候选。每次读取和点选都重查授权、连接和索引。
 // 同一轮可有多位助手、多个搜索批次，不按名字合并。
 func (s *agentRes) chatCandidates(scope string) []chatCandidate {
 	if scope == "" {
@@ -65,17 +87,27 @@ func (s *agentRes) chatCandidates(scope string) []chatCandidate {
 	var out []chatCandidate
 	s.rs.mu.Lock()
 	now := time.Now()
-	for id, f := range s.rs.m {
+	s.purgeLocked(now)
+	add := func(id string, f found, review string) {
 		c := f.chat
 		if c == nil || c.origin.Scope != scope || c.connection != lb.Connection || !f.agent || !f.validFor(st.Indexer, now) {
-			continue
+			return
 		}
 		g, ok := grants[f.grant]
-		if !ok || g.Revision != f.revision || !s.sent[id].IsZero() {
-			continue
+		if !ok || g.Revision != f.revision || review == "" && !s.sent[id].IsZero() {
+			return
 		}
-		out = append(out, chatCandidate{Card: c.card, Turn: c.origin.Turn, Name: g.Name, Title: f.Title,
+		out = append(out, chatCandidate{Card: c.card, Turn: c.origin.Turn, Review: review, Name: g.Name, Title: f.Title,
 			Source: f.Source, Size: f.Size, Seeders: f.Seeders, Expires: f.exp.Unix(), result: id, found: f, grant: g})
+	}
+	for id, f := range s.rs.m {
+		add(id, f, "")
+	}
+	// 进入审批后原候选已从缓存移除。不能把其他轮次的保存请求挂回本轮。
+	for id, p := range s.approvals {
+		if c := p.candidate.chat; p.State == "pending" && c != nil && p.card != nil && p.card.CardOrigin == c.origin && p.connection == c.connection {
+			add(id, p.candidate, p.card.ID)
+		}
 	}
 	s.rs.mu.Unlock()
 	slices.SortFunc(out, func(a, b chatCandidate) int {
@@ -94,6 +126,14 @@ func (s *agentRes) pickCandidate(w http.ResponseWriter, r *http.Request) {
 	for _, row := range s.chatCandidates(scope) {
 		if row.Card != in.Card || row.Turn != in.Turn {
 			continue
+		}
+		if row.Review != "" {
+			if s.chatScope(r) != scope {
+				requestStale(w)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"card": row.Review})
+			return
 		}
 		f, g := row.found, row.grant
 		dst := ""

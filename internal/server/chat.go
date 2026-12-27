@@ -764,7 +764,7 @@ func (c *chat) startTurn(w http.ResponseWriter, ch store.Chat, msg store.Message
 	}
 	ru := c.enter(ch)
 	c.mu.Unlock()
-	if err := c.launch(ru, ch, turn); err != nil {
+	if err := c.launch(ru, ch, turn, true); err != nil {
 		botFail(w, ch.Bot, err)
 		return "", false
 	}
@@ -785,7 +785,7 @@ func (c *chat) enter(ch store.Chat) *run {
 
 // launch 把登记好的一轮交给会话的 Agent。Hermes 没收下时这一轮按没做成收尾，并返回原因；别的 Agent 的错误都在回答里。
 // 不跟着页面的请求取消：请求断了，Hermes 那边可能已经开始答了。
-func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
+func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn, immediate bool) error {
 	turn.Session, turn.Provider, turn.Model, turn.Effort = ch.Session, ch.Model.Provider, ch.Model.Model, ch.Model.Effort
 	switch ch.Agent {
 	case "openclaw":
@@ -814,9 +814,10 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
 		c.wrapUp(ru)
 		return err
 	}
+	var route cardRoute
 	if c.cards != nil {
 		lead := c.leadNote != nil && c.leadNote(ch.Bot) != ""
-		turn.Guide = c.cards.directGuide(ch, h, ru.view.ID, lead, turn.Guide)
+		turn.Guide, route = c.cards.directGuide(ch, h, ru.view.ID, lead, turn.Guide)
 	}
 	cl := hermes.NewBot(h.URL, h.Key, ch.Bot.ID())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -846,6 +847,9 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
 	ru.remote = remote
 	stop := ru.view.Stopping
 	ru.mu.Unlock()
+	if !stop && route.follow != nil {
+		c.cards.beginFollow(route, immediate)
+	}
 	if stop { // 还没等到它回应，你就点了停下
 		if err := cl.Stop(ctx, remote); err != nil {
 			log.Printf("停不下会话 %s 的这一轮：%v", ch.ID, err)
@@ -1445,7 +1449,7 @@ func (c *chat) turnOf(text string, ids []string) (hermes.Turn, []store.Attachmen
 	return turn, files, nil
 }
 
-// models 返回能选的模型和思考强度。读不到模型列表时只返回思考强度，页面只显示“默认模型”。
+// modelList 返回能选的模型和思考强度。读不到模型列表时只返回思考强度，页面只显示“默认模型”。
 func (c *chat) modelList(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("agent") == "codex" {
 		// Codex 的模型在节点上定，这里没有可选的
@@ -1482,30 +1486,37 @@ func (c *chat) modelList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	cl, ok := c.clientOf(bot)
-	if !ok {
+	cfg := c.o.Store.Hermes()
+	if cfg.URL == "" {
 		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
 		return
 	}
-	key := c.o.Store.Hermes().URL + "\x00" + bot.ID()
+	key := cardDigest("models", cfg.URL, cfg.Key, bot.ID())
 	c.mu.Lock()
 	kept := c.models[key]
 	c.mu.Unlock()
 	fresh, list := time.Since(kept.at) < modelsTTL, kept.list
 	if !fresh || r.URL.Query().Get("refresh") == "1" {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		got, err := cl.Models(ctx)
+		got, err := hermes.NewBot(cfg.URL, cfg.Key, bot.ID()).Models(ctx)
 		cancel()
-		if err != nil {
-			got = []hermes.Provider{}
+		// 网关启动时可能还没有清单。失败和空结果都不要挡住下一次重读。
+		list = []hermes.Provider{}
+		if err == nil && len(got) > 0 && c.o.Store.Hermes() == cfg {
+			list = got
+			c.mu.Lock()
+			maps.DeleteFunc(c.models, func(_ string, x modelCache) bool { return time.Since(x.at) >= modelsTTL })
+			c.models[key] = modelCache{got, time.Now()}
+			c.mu.Unlock()
 		}
-		list = got
-		c.mu.Lock()
-		maps.DeleteFunc(c.models, func(_ string, x modelCache) bool { return time.Since(x.at) >= modelsTTL })
-		c.models[key] = modelCache{got, time.Now()}
-		c.mu.Unlock()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"providers": hermes.Mark(list, c.o.Store.HermesProviders()), "efforts": efforts})
+	out := hermes.Mark(list, c.o.Store.HermesProviders())
+	if c.o.Store.Hermes() != cfg {
+		targetInvalid(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"providers": out, "efforts": efforts})
 }
 
 // setProvider 设定选模型时列不列 Hermes 的某一家服务。只影响菜单里显示什么，不改 Hermes。

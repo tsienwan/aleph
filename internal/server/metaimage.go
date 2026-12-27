@@ -289,6 +289,9 @@ func (a *lb) serveInfoCover(w http.ResponseWriter, r *http.Request, kind, dir, n
 		return false, true
 	}
 	info, _ := a.o.Infos.Get(kind, dir, name)
+	if info.Connection != "" && info.Connection != a.o.Store.Lumibox().Connection {
+		return false, true
+	}
 	file := info.CoverFile()
 	if file == "" {
 		return false, true

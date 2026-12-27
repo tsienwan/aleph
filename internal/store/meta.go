@@ -18,20 +18,21 @@ import (
 // 都在数据目录的 meta 文件夹里：index.json 记每部作品，people.json 是人物库（见 people.go），图片按来源网址起名（见 images.go）。
 // 作品里只记是哪个人、演谁、什么职务；名字、照片和生平在人物库里，一个人只有一份。
 type Info struct {
-	Kind     string `json:"kind"`
-	Dir      string `json:"dir"`
-	Name     string `json:"name"`
-	Source   string `json:"source"` // tmdb、bangumi 或 openlibrary
-	SourceID string `json:"source_id"`
-	Title    string `json:"title"`
-	Original string `json:"original,omitempty"` // 原名，和标题一样时是空的
-	Author   string `json:"author,omitempty"`   // 漫画、小说的作者，起文件夹名用；几位时只有第一位
-	Year     string `json:"year"`
-	Overview string `json:"overview"`
-	Lang     string `json:"lang,omitempty"`      // 简介实际是哪种语言（zh-CN、en 这类）；来源没说时是空的
-	Cover    string `json:"cover,omitempty"`     // 封面的来源网址，为空表示没有封面
-	CoverOld string `json:"cover_old,omitempty"` // 以前存的封面没记网址，这里是它在 meta 文件夹里的文件名
-	Updated  int64  `json:"updated"`             // 什么时候选定的，毫秒；封面的地址带着它
+	Connection string `json:"connection,omitempty"` // 选定时的网盘连接。旧资料不凭同名目录自动匹配。
+	Kind       string `json:"kind"`
+	Dir        string `json:"dir"`
+	Name       string `json:"name"`
+	Source     string `json:"source"` // tmdb、bangumi 或 openlibrary
+	SourceID   string `json:"source_id"`
+	Title      string `json:"title"`
+	Original   string `json:"original,omitempty"` // 原名，和标题一样时是空的
+	Author     string `json:"author,omitempty"`   // 漫画、小说的作者，起文件夹名用；几位时只有第一位
+	Year       string `json:"year"`
+	Overview   string `json:"overview"`
+	Lang       string `json:"lang,omitempty"`      // 简介实际是哪种语言（zh-CN、en 这类）；来源没说时是空的
+	Cover      string `json:"cover,omitempty"`     // 封面的来源网址，为空表示没有封面
+	CoverOld   string `json:"cover_old,omitempty"` // 以前存的封面没记网址，这里是它在 meta 文件夹里的文件名
+	Updated    int64  `json:"updated"`             // 什么时候选定的，毫秒；封面的地址带着它
 	// 下面这些不是每个来源都有：类型（最多几个）、评分（满分 10，0 表示没有）、一句话简介、片长（分钟）、国家（两位代码）、演职人员。
 	Genres    []string `json:"genres,omitempty"`
 	Rating    float64  `json:"rating,omitempty"`
@@ -135,6 +136,14 @@ var infoMigrations = []func(raw map[string]any){
 				}
 				delete(p, "photo")
 			}
+		}
+	},
+	// 2 → 3：旧资料继续可见，但没有已核验的网盘归属。
+	func(raw map[string]any) {
+		items, _ := raw["items"].([]any)
+		for _, x := range items {
+			it, _ := x.(map[string]any)
+			delete(it, "connection")
 		}
 	},
 }

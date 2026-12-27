@@ -250,11 +250,11 @@ func TestSearchOnlyTableHint(t *testing.T) {
 	id := "c_" + (store.NewID() + store.NewID())[:24]
 	ch := store.Chat{Agent: "hermes", ID: id, Session: "aleph-" + id}
 	const team = "委派\nEOF\n"
-	if a.directGuide(ch, h, "first", true, team) != team {
+	if guide, _ := a.directGuide(ch, h, "first", true, team); guide != team {
 		t.Fatal("未配对时不应附加说明")
 	}
 	e.bindCardMode(t, store.ResourceTarget{URL: panel.URL, Host: "web-2", Instance: "books", Profile: "search"}, "search")
-	got := a.directGuide(ch, h, "next", true, team)
+	got, _ := a.directGuide(ch, h, "next", true, team)
 	if strings.Count(got, resourceTableHint) != 2 || strings.Contains(got, "reply_to") || strings.Contains(got, "save_resource") || len(a.routes.active) != 0 {
 		t.Fatal("只搜索时主助手和委派范例应只有排版提示，不应分配位置码")
 	}

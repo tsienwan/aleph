@@ -134,11 +134,11 @@ function doing(m: { text: string; tools?: ToolUse[] }, mate: (x: string) => stri
 }
 
 // Bubbles 是它说的话：一条回复按段落拆成几个气泡；发布草稿有自己的卡片，不再套一层底色。
-export function Bubbles({ text, live, turn }: { text: string; live?: boolean; turn?: string }) {
+export function Bubbles({ text, live, turn, group }: { text: string; live?: boolean; turn?: string; group?: boolean }) {
   const parts = useMemo(() => bubbles(text), [text]);
   return parts.map((x, i) => (
     <div key={i} className={`bub${isDraft(x) ? " bub-bare" : x.length > 400 || /^\s*(\||`{3}|~{3})/m.test(x) ? " bub-wide" : ""}`}>
-      <Markdown text={x} renderBlock={(block, key, next) => renderResourceTable(block, key, next, live, turn)} />
+      <Markdown text={x} renderBlock={(block, key, next) => renderResourceTable(block, key, next, live, turn, group)} />
     </div>
   ));
 }
@@ -184,7 +184,7 @@ export function Under({ text, took }: { text: string; took?: number }) {
 // 还在写的回答里，交文件的记号（MEDIA:路径）先不显示；写完以后后端会去掉它，换成下面的文件
 const marks = /^[ \t\-*•>`"'_]*MEDIA:.*$\n?/gim;
 
-export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: string; run?: string; made?: Made[]; at?: number; think?: string; thought?: number; took?: number; since?: number; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean; onRetry?: () => void; recheck?: string }) {
+export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: string; run?: string; id?: string; made?: Made[]; at?: number; think?: string; thought?: number; took?: number; since?: number; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean; onRetry?: () => void; recheck?: string }) {
   const { mate } = useContext(Speaker);
   const text = live ? m.text.replace(marks, "") : m.text;
   const stopped = m.state === "cancelled";
@@ -192,7 +192,7 @@ export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: stri
   return (
     <div className="reply" data-mark={m.at ? `a${m.at}` : undefined}>
       <Steps think={m.think} thought={m.thought} tools={m.tools ?? []} live={live} />
-      {text.trim() && <Bubbles text={text} live={live} turn={m.run} />}
+      {text.trim() && <Bubbles text={text} live={live} turn={m.run || m.id} />}
       {!!m.made?.length && <MadeFiles made={m.made} at={m.at ?? 0} />}
       {stopped && !m.error && <Fail calm text={t("已停止")} onRetry={onRetry} recheck={recheck} />}
       {bad && <Fail calm={stopped} text={m.error || t("没有做成")} onRetry={onRetry} recheck={recheck} />}

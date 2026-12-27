@@ -65,6 +65,8 @@ var newsMigrations = []func(raw map[string]any){
 	},
 	// 8 → 9：只有所有者明确记住的作品名才能复用，旧下载计划不当作纠正记录。
 	func(raw map[string]any) { delete(raw, "corrections") },
+	// 9 → 10：记住已核验过检索来源的轮次，旧消息不能根据正文推定来源。
+	func(raw map[string]any) { delete(raw, "resource_turns") },
 }
 
 var newsVersion = len(newsMigrations) + 1
@@ -105,9 +107,10 @@ type newsState struct {
 	// Gone 是点过“知道了”的铃铛条目和什么时候点的
 	Gone map[string]int64 `json:"gone,omitempty"`
 	// Plans 是交出去的下载各要存成什么，键是任务编号；Renames 是正在改的和刚改完的名字（见 moves.go）
-	Plans       map[string]Plan       `json:"plans"`
-	Renames     []Rename              `json:"renames"`
-	Corrections map[string]Correction `json:"corrections,omitempty"`
+	Plans         map[string]Plan       `json:"plans"`
+	Renames       []Rename              `json:"renames"`
+	Corrections   map[string]Correction `json:"corrections,omitempty"`
+	ResourceTurns []CardOrigin          `json:"resource_turns,omitempty"`
 }
 
 // News 是打开的 news.json。可以并发使用。

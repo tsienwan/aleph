@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -39,11 +40,11 @@ func (s *followService) loop(ctx context.Context) {
 
 // 复用下载确认和助手机制时仍然绑定当时的订阅、连接、权限及版本。
 type followToken struct {
-	service         *followService
-	id, rev         string
-	title, result   string
-	year            int
-	season, episode int
+	service                 *followService
+	id, rev                 string
+	result                  string
+	rule                    store.FollowRule // 本次搜索使用的不可变规则，编辑订阅后旧候选失效
+	unfilteredYear, episode int
 }
 
 func (v *followToken) active(st store.State) bool {
@@ -55,14 +56,39 @@ func (v *followToken) active(st store.State) bool {
 		return false
 	}
 	f := st.ResourceFollows[n]
-	return !f.Paused && f.Rev == v.rev && v.service.live(st, f) && (f.Grant != "" || slices.ContainsFunc(f.Results, func(m store.FollowResult) bool { return m.ID == v.result }))
+	return !f.Paused && f.Rev == v.rev && f.FollowRule == v.rule && v.service.live(st, f) && (f.Grant != "" || slices.ContainsFunc(f.Results, func(m store.FollowResult) bool { return m.ID == v.result }))
 }
 
 // 自动模式下，若最终命名计划与订阅不符，降为逐次确认。
 func (v *followToken) accept(d deal, unavailable bool) bool {
 	p := d.plan
-	return !unavailable && p != nil && p.Kind == "series" && d.place != nil && !d.place.Keep &&
-		names.Same(p.Title, v.title) && (v.year == 0 || p.Year == v.year) && p.Season != nil && *p.Season == v.season && p.Episode != nil && *p.Episode == v.episode && p.EpisodeTo == nil && p.SeasonTo == nil && p.Point == 0
+	if unavailable || p == nil || p.Kind != "series" || p.Dst != v.rule.Folder || d.place == nil || d.place.Keep ||
+		p.Season == nil || *p.Season != v.rule.Season || p.Episode == nil || *p.Episode != v.episode || p.EpisodeTo != nil || p.SeasonTo != nil || p.Point != 0 {
+		return false
+	}
+	if v.rule.SaveTitle == "" {
+		return names.Same(p.Title, v.rule.Title) && (v.rule.Year == 0 || p.Year == v.rule.Year)
+	}
+	// 识别到不同版本时先让人核对，不能把改名后的相同标题当作命中原始订阅的证据。
+	if p.Title != v.rule.SaveTitle || p.Year != v.rule.SaveYear || v.unfilteredYear != 0 && p.Year != 0 && v.unfilteredYear != p.Year {
+		return false
+	}
+	if v.rule.FolderStyle != "" {
+		return strings.EqualFold(p.Folder, (saveAs{FolderStyle: v.rule.FolderStyle}).standardFolder(names.Target{Kind: names.Series, Title: p.Title, Year: p.Year}))
+	}
+	_, y, _ := names.ReadFolder(p.Folder)
+	return y == 0 || v.unfilteredYear == 0 || y == v.unfilteredYear
+}
+
+// 年番只有明确的单集编号才可按连续集数处理。普通订阅仍要求原始季号。
+var annualEpisode = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])ep\s*0*[1-9][0-9]{0,4}(?:$|[^a-z0-9])|第\s*0*[1-9][0-9]{0,4}\s*[话集話]`)
+
+func followGuess(f store.FollowRule, title string, cats []int) names.Guess {
+	g := names.Parse(title, cats)
+	if f.Continuous && f.Season <= 1 && g.Season == nil && singleEpisode(g) > 0 && annualEpisode.MatchString(title) {
+		g.Season = new(1)
+	}
+	return g
 }
 
 func followMatches(f store.FollowRule, g names.Guess, title string) bool {
@@ -109,7 +135,7 @@ func (s *followService) search(ctx context.Context, st store.State, f store.Reso
 	for _, it := range items {
 		it.Title = resourceText(it.Title, 300, c.Key, st.Lumibox.Token)
 		it.Source = resourceText(it.Source, 60, c.Key, st.Lumibox.Token)
-		g := names.Parse(it.Title, it.Cats)
+		g := followGuess(f.FollowRule, it.Title, it.Cats)
 		if !followMatches(f.FollowRule, g, it.Title) {
 			continue
 		}
@@ -126,8 +152,12 @@ func (s *followService) search(ctx context.Context, st store.State, f store.Reso
 				break
 			}
 		}
-		t := &followToken{service: s, id: f.ID, rev: f.Rev, title: f.Title, season: f.Season, episode: ep, year: f.Year}
-		t.result = x.ID
+		t := &followToken{service: s, id: f.ID, rev: f.Rev, rule: f.FollowRule, episode: ep, result: x.ID}
+		// 已设置搜索年份时，followMatches 已严格核对，用户可以指定另一资料年份。
+		// 未限年份时，首季标题里出现的年份仍须和保存目标一致。
+		if f.Year == 0 {
+			t.unfilteredYear = g.Target().Year
+		}
 		matches = append(matches, followMatch{x, found{Item: it, exp: time.Now().Add(resourceTTL), from: c, follow: t}, g, ep})
 	}
 	return matches, nil
@@ -218,11 +248,13 @@ func (s *followService) run(parent context.Context, id string) {
 func (s *followService) filter(ctx context.Context, st store.State, f store.ResourceFollow, grant store.ResourceGrant, hits []followMatch) ([]followMatch, string) {
 	lb := st.Lumibox
 	c := lumibox.New(lb.URL, lb.Token)
-	title := names.Target{Title: f.Title, Kind: names.Kind(f.Kind), Year: f.Year}
+	// 索引仍用原名查询；查重按实际保存作品核对，避免改名后每一轮都当成新集。
+	name, year := f.SaveWork()
+	title := names.Target{Title: name, Kind: names.Kind(f.Kind), Year: year}
 	if f.Season > 0 {
 		title.Season = &f.Season
 	}
-	lib, err := s.ar.rs.a.checkLibrary(ctx, c, lb.Connection, f.Folder, title, "")
+	lib, err := s.ar.rs.a.checkLibrary(ctx, c, lb.Connection, f.Folder, title, "", f.FolderStyle)
 	if err != nil {
 		return nil, "unavailable"
 	}

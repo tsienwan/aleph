@@ -45,7 +45,7 @@ func (s *resources) ask(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	title, cats, ok := s.titled(w, in.ID, in.Name)
+	title, cats, _, ok := s.titled(w, in.ID, in.Name)
 	if !ok {
 		return
 	}

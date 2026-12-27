@@ -19,12 +19,6 @@
   background: var(--acc-soft);
 }
 
-.save-remember {
-  align-self: flex-start;
-  min-height: 44px;
-  margin: -14px 0 -8px;
-}
-
 .resource-sort {
   display: flex;
   justify-content: space-between;
@@ -44,16 +38,5 @@
   }
   .resource-sort .chip {
     padding-inline: 10px;
-  }
-  .sheet-actions.save-go {
-    flex-wrap: wrap;
-  }
-  .save-state {
-    flex-wrap: wrap;
-    gap: 4px 8px;
-  }
-  .save-acts {
-    flex-wrap: wrap;
-    max-width: 100%;
   }
 }

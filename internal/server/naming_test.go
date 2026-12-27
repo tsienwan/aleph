@@ -442,7 +442,7 @@ func TestHomeFor(t *testing.T) {
 		{"完全版是另一部", book(names.Comic, "星港漫游", ""), "", "", []string{"星港漫游 (完全版)", "星港漫游 (上)"}, nil, home{folder: "星港漫游"}},
 		{"漫画和小说同名同目录不混", book(names.Novel, "星港漫游", "林某"), "", "", []string{"星港漫游 (林某)"}, own("星港漫游 (林某)", "comic", "", ""), home{folder: "星港漫游 (林某)", taken: true}},
 	} {
-		if got := homeFor(c.t, c.source, c.id, shelfView{c.dirs, c.own}); got != c.want {
+		if got := homeFor(c.t, c.source, c.id, shelfView{dirs: c.dirs, own: c.own}); got != c.want {
 			t.Errorf("%s：%+v，应该是 %+v", c.name, got, c.want)
 		}
 	}

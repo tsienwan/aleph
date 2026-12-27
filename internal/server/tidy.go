@@ -237,9 +237,21 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 	ready = true
 
 	source, id := p.Source, p.ID
+	var known bool
 	if a.o.Infos != nil {
-		if it, ok := a.o.Infos.Get(kind, p.Dst, p.Folder); ok { // 所有者已经选过的那条
+		if it, ok := a.o.Infos.Get(kind, p.Dst, p.Folder); ok && it.Gone == 0 && it.Connection == p.Connection { // 所有者已经选过的那条
 			source, id = it.Source, it.SourceID
+			known = it.SourceID != "" && it.Overview != "" && it.CoverFile() != "" && a.o.Infos.HasImage(it.CoverFile())
+		}
+	}
+	if kind == "video" && !known {
+		target := names.Target{Kind: names.Kind(p.Kind), Title: p.Title, Year: p.Year}
+		if _, found := a.savedVideo(ctx, c, p.Path(), target); found {
+			// 已有本地海报和简介，保留这两份，不再按作品名联网查询。
+			if !a.currentConnection(c, p.Connection) {
+				return false, &offLumibox{errDownloadStale}
+			}
+			return ready, nil
 		}
 	}
 	if id == "" { // 当初没核对上、资料库连不上：再查一次，只认十拿九稳的，名字不改

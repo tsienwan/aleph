@@ -200,6 +200,18 @@ var migrations = []func(raw map[string]any){
 			delete(f, "connection")
 		}
 	},
+	// 32 → 33：原有自动下载授权不包含通过会话免确认创建订阅的权限。
+	func(raw map[string]any) { delete(raw, "chat_follow_permits") },
+	// 33 → 34：旧订阅继续自动识别保存名，不把搜索条件或未确认的字段当成用户指定的存法。
+	func(raw map[string]any) {
+		list, _ := raw["resource_follows"].([]any)
+		for _, item := range list {
+			f, _ := item.(map[string]any)
+			delete(f, "save_title")
+			delete(f, "save_year")
+			delete(f, "folder_style")
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -479,35 +491,36 @@ type PushSub struct {
 
 // State 是全部设置。Progress 按最近看的排在前面，Favorites 按收藏的先后、新的在前。
 type State struct {
-	Version         int              `json:"version"`
-	Lumibox         Lumibox          `json:"lumibox"`
-	Hostower        Hostower         `json:"hostower"`
-	Hosts           bool             `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
-	Hermes          Hermes           `json:"hermes"`
-	HermesBinding   HermesBinding    `json:"hermes_binding,omitzero"`
-	Proactive       []Proactive      `json:"proactive,omitempty"`
-	ResourceLinks   []ResourceLink   `json:"resource_links,omitempty"`
-	LinkPending     []LinkOperation  `json:"link_pending,omitempty"`
-	Providers       map[string]bool  `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
-	OpenClaw        AgentConn        `json:"openclaw"`         // 到 OpenClaw 网关的连接，Key 是网关令牌
-	Codex           AgentConn        `json:"codex"`            // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
-	Sunny           Sunny            `json:"sunny"`            // 小葵聊天用的模型
-	Recall          Recall           `json:"recall"`           // 让 Agent 查小葵的记忆
-	Auth            Auth             `json:"auth"`
-	Progress        []Progress       `json:"progress"`
-	Favorites       []Favorite       `json:"favorites"`
-	Meta            MetaConf         `json:"meta"`
-	Bookmarks       []Bookmark       `json:"bookmarks"` // 新加的在前
-	Push            Push             `json:"push"`
-	Indexer         Indexer          `json:"indexer"` // 找外部资源用的索引
-	ResourceEpoch   string           `json:"resource_epoch,omitempty"`
-	ResourceFollows []ResourceFollow `json:"resource_follows,omitempty"`
-	AgentRes        AgentRes         `json:"agent_res"` // 让 Agent 找资源、存进网盘
-	Weather         Weather          `json:"weather"`   // 小葵看哪里的天气
-	Update          Upgrade          `json:"update"`
-	Tweaks          []Tweak          `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
-	Alerts          Alerts           `json:"alerts"` // 主机告警
-	Backup          CloudBackup      `json:"backup"` // 自动备份到 Lumibox
+	Version           int                `json:"version"`
+	Lumibox           Lumibox            `json:"lumibox"`
+	Hostower          Hostower           `json:"hostower"`
+	Hosts             bool               `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
+	Hermes            Hermes             `json:"hermes"`
+	HermesBinding     HermesBinding      `json:"hermes_binding,omitzero"`
+	Proactive         []Proactive        `json:"proactive,omitempty"`
+	ResourceLinks     []ResourceLink     `json:"resource_links,omitempty"`
+	LinkPending       []LinkOperation    `json:"link_pending,omitempty"`
+	Providers         map[string]bool    `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
+	OpenClaw          AgentConn          `json:"openclaw"`         // 到 OpenClaw 网关的连接，Key 是网关令牌
+	Codex             AgentConn          `json:"codex"`            // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
+	Sunny             Sunny              `json:"sunny"`            // 小葵聊天用的模型
+	Recall            Recall             `json:"recall"`           // 让 Agent 查小葵的记忆
+	Auth              Auth               `json:"auth"`
+	Progress          []Progress         `json:"progress"`
+	Favorites         []Favorite         `json:"favorites"`
+	Meta              MetaConf           `json:"meta"`
+	Bookmarks         []Bookmark         `json:"bookmarks"` // 新加的在前
+	Push              Push               `json:"push"`
+	Indexer           Indexer            `json:"indexer"` // 找外部资源用的索引
+	ResourceEpoch     string             `json:"resource_epoch,omitempty"`
+	ChatFollowPermits []ChatFollowPermit `json:"chat_follow_permits,omitempty"`
+	ResourceFollows   []ResourceFollow   `json:"resource_follows,omitempty"`
+	AgentRes          AgentRes           `json:"agent_res"` // 让 Agent 找资源、存进网盘
+	Weather           Weather            `json:"weather"`   // 小葵看哪里的天气
+	Update            Upgrade            `json:"update"`
+	Tweaks            []Tweak            `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
+	Alerts            Alerts             `json:"alerts"` // 主机告警
+	Backup            CloudBackup        `json:"backup"` // 自动备份到 Lumibox
 }
 
 // fresh 是新装的设置：推送默认每类事都推，主机告警都开着（和迁移里给旧设置补的一样）。
@@ -650,6 +663,7 @@ func Open(dir, secret string) (*Store, error) {
 }
 
 func clone(s State) State {
+	s.ChatFollowPermits = slices.Clone(s.ChatFollowPermits)
 	s.ResourceFollows = slices.Clone(s.ResourceFollows)
 	for i := range s.ResourceFollows {
 		f := &s.ResourceFollows[i]
@@ -751,6 +765,7 @@ func (s *Store) UpdateChecked(fn func(*State) error) error {
 func (s *Store) ResetLogin() error {
 	return s.Update(func(st *State) {
 		st.Auth, st.Push.Subs, st.AgentRes = Auth{}, nil, AgentRes{Dirs: st.AgentRes.Dirs}
+		st.ChatFollowPermits = nil
 		st.ResourceFollows = nil
 		st.Proactive = nil
 	})

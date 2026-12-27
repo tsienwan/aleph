@@ -1,0 +1,80 @@
+/* 会话卡片和任务页共用同一个预览，两处的编辑入口都保留完整目录。 */
+.review-edit {
+  display: grid;
+  min-width: 0;
+  background: var(--chip);
+  border-radius: var(--r-sm);
+}
+
+.review-edit button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.review-edit button:disabled { opacity: .65; }
+.review-edit .review-work .cover { width: 54px; flex: none; border-radius: 7px; }
+.review-work .cover-fallback span { display: none; }
+.review-work > span { display: grid; gap: 4px; min-width: 0; }
+.review-work small, .review-target > span { color: var(--dim); font-size: 13px; }
+.review-work strong { font-size: 15px; }
+.review-overview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.save-card .review-detail > .sheet-actions { scroll-margin-bottom: calc(var(--composer-b, var(--dock)) + 130px); }
+.review-detail dialog .form-hint { margin-top: 8px; }
+.review-work > span > span, .review-edit .review-reset {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--acc-text);
+}
+.review-edit .review-target {
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--r-sm) var(--r-sm);
+  font-size: 14px;
+}
+.review-target > span { flex: none; max-width: 32%; }
+.review-target bdi > span { white-space: nowrap; }
+.review-target > svg { flex: none; margin-inline-start: auto; color: var(--acc-text); }
+.review-edit .review-reset { min-height: 40px; justify-self: end; }
+.review-subscribe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-block: 4px 8px;
+}
+.review-subscribe dl { display: flex; flex-wrap: wrap; margin: 0; gap: 0 8px; }
+.review-follow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  gap: 5px;
+  margin-inline-start: auto;
+  padding-inline-start: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--acc-text);
+  border-radius: var(--r-sm);
+}
+.review-follow:enabled:is(:hover, :active, :focus-visible) { background: var(--chip); }
+.review-follow:disabled { opacity: .55; }
+.review-keep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  min-height: 32px;
+  font-size: 14px;
+}
+.review-keep input { width: 18px; height: 18px; accent-color: var(--acc); }
+@media (hover: hover) {
+  .review-edit button:hover:not(:disabled) { background: var(--card-press); }
+}
