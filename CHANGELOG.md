@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.21.1
+
+- The companion picker in Settings now shows the selected companion’s name and description above the four portraits. A checkmark highlights your choice.
+
+Handle pending download and ledger confirmations before restarting Aleph. They expire on restart.
+
 ## v0.21.0
 
 - **Log a payment without opening the website.** Pair a device over HTTPS and follow the setup guide to create an Apple shortcut. Run it from a transaction screen, for example with a double tap on the back of an iPhone. The device extracts text locally and sends the full text to your Aleph. Clear CNY payments and income go straight into the ledger. The shortcut asks you to check uncertain entries. You can still review entries on the web. Each device has revocable, append-only access.
