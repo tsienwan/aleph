@@ -73,6 +73,7 @@ func (c *chat) look(id string) (chatView, bool) {
 		ch.Messages = []store.Message{}
 	}
 	c.dressUp(&ch)
+	ch.ClearContactRefs()
 	// 没记下原地址的话题让用户明确确认当前 Hermes。只在页面副本上补，不能覆盖实际绑定。
 	if ch.HermesTarget == "" && ch.Agent == "hermes" && c.o.Store != nil {
 		if target := hermesChatTarget(c.o.Store.Hermes(), ch); target != "" {

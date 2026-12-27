@@ -24,7 +24,7 @@ interface Preferences {
   chat: boolean;
 }
 
-type Settings = Preferences & { available: boolean; nextAt?: string };
+type Settings = Preferences & { available: boolean; nextAt?: string; sessionMissing?: boolean };
 
 // 只提交表单字段，保留原绑定。换设备后除非明确选择，不移动已保存的免打扰时段。
 function preferences(data: Settings, zone: string): Preferences {
@@ -41,11 +41,11 @@ export function ProactiveStamp({ at }: { at: number }) {
   );
 }
 
-export function ProactiveSheet({ path, p, onClose }: { path: string; p: Person; onClose: () => void }) {
+export function ProactiveSheet({ path, p, onClose, onNew }: { path: string; p: Person; onClose: () => void; onNew: () => void }) {
   const [rev, reload] = useState(0);
-  const { data, error } = useGet<Settings>(path, rev);
+  const { data, error, errorCode } = useGet<Settings>(path, rev);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<(Error & { code?: string }) | null>(null);
   const pending = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => pending.current?.abort(), []);
   const save = async (prefs: Preferences) => {
@@ -63,23 +63,27 @@ export function ProactiveSheet({ path, p, onClose }: { path: string; p: Person; 
       if (ctl.signal.aborted) return;
       pending.current = null;
       setBusy(false);
-      setProblem((e as Error).message);
+      setProblem(e as Error);
     }
   };
+  const missing = errorCode === "proactive_session" || (!error && problem?.code === "proactive_session");
   const peer = p.peers[0];
   const sub = [p.name, p.agent ? t("直接连接") : t("经 Hostower"), peer && hostName(peer, p.cards), p.bot?.profile ?? peer?.profile].filter(Boolean).join(" · ");
-  const unavailable = p.agent ? t("请先更新 Hermes 的 aleph-link 插件并确认双向绑定。") : t("请确认 Hostower 已更新。仅受管的 Hermes 且主机允许无人值守自动执行时可用。需要审批或主机敏感度高时不会主动联系。");
+  const unavailable = data?.sessionMissing
+    ? t("无法核对原话题。你仍可关闭这位智能体的主动沟通。")
+    : p.agent ? t("请先更新 Hermes 的 aleph-link 插件并确认双向绑定。") : t("请确认 Hostower 已更新。仅受管的 Hermes 且主机允许无人值守自动执行时可用。需要审批或主机敏感度高时不会主动联系。");
   return (
     <Sheet quiet title={t("主动沟通")} sub={sub} icon={<PersonFace p={p} size={40} />} onClose={() => !busy && onClose()}>
       {!data && !error && <Loading />}
-      <ErrorLine error={error} />
+      <ErrorLine error={error ?? (missing ? problem?.message ?? null : null)} />
       {data && !data.available && <p className="form-hint">{unavailable}</p>}
-      {error || (data && !data.available && !data.enabled) ? (
+      {error || missing || (data && !data.available && !data.enabled) ? (
         <div className="sheet-actions">
-          <button type="button" className="btn btn-soft" onClick={() => reload(rev + 1)}>{t("再试一次")}</button>
+          <button type="button" className="btn btn-soft" onClick={() => { setProblem(null); reload(rev + 1); }}>{t("再试一次")}</button>
+          {missing && <button type="button" className="btn btn-primary" onClick={onNew}>{t("新话题")}</button>}
         </div>
       ) : data && (
-        <PreferencesForm key={data.binding} initial={data} busy={busy} error={problem} onSave={save} onCancel={onClose} />
+        <PreferencesForm key={data.binding} initial={data} busy={busy} error={problem?.message ?? null} onSave={save} onCancel={onClose} />
       )}
     </Sheet>
   );

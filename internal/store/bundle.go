@@ -126,7 +126,16 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	st.Backup = CloudBackup{Dir: st.Backup.Dir, Password: st.Backup.Password}
 	js("config.json", st)
 	d.Chats.mu.Lock()
-	js("chats.json", d.Chats.f)
+	chats := d.Chats.f
+	chats.Chats = slices.Clone(chats.Chats)
+	for i := range chats.Chats {
+		if !slices.ContainsFunc(chats.Chats[i].Messages, func(m Message) bool { return m.ContactRef != "" }) {
+			continue
+		}
+		chats.Chats[i].Messages = slices.Clone(chats.Chats[i].Messages)
+		chats.Chats[i].ClearContactRefs()
+	}
+	js("chats.json", chats)
 	d.Chats.mu.Unlock()
 	d.Drafts.mu.Lock()
 	js("drafts.json", d.Drafts.f)
@@ -236,6 +245,9 @@ func Unpack(b []byte) (*Packed, error) {
 	}
 	if _, err := upgrade(files["chats.json"], "备份里的聊天记录", chatMigrations, &p.chats); err != nil {
 		return nil, err
+	}
+	for i := range p.chats.Chats {
+		p.chats.Chats[i].ClearContactRefs()
 	}
 	if _, err := upgrade(files["drafts.json"], "备份里的草稿", draftMigrations, &p.drafts); err != nil {
 		return nil, err

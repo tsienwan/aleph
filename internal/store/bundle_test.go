@@ -30,6 +30,10 @@ func TestHermesBindingBackup(t *testing.T) {
 	if err := st.Update(func(s *State) { s.Hermes, s.HermesBinding = h, b }); err != nil {
 		t.Fatal(err)
 	}
+	ref := NewID()
+	if err := chats.Put(Chat{ID: "c_test", Messages: []Message{{Role: "assistant", Text: "想聊聊吗？", Proactive: true, ContactRef: ref}}}); err != nil {
+		t.Fatal(err)
+	}
 	bundle, err := d.Pack("test", false, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +44,12 @@ func TestHermesBindingBackup(t *testing.T) {
 	}
 	if p.config.Hermes != (Hermes{}) || p.config.HermesBinding != (HermesBinding{}) {
 		t.Fatal("受管连接不应进入备份")
+	}
+	if m := p.chats.Chats[0].Messages[0]; !m.Proactive || m.ContactRef != "" {
+		t.Fatal("备份应保留主动消息，但不携带本机的归属摘要")
+	}
+	if ch, _ := chats.Get("c_test"); ch.Messages[0].ContactRef != ref {
+		t.Fatal("备份不能改动本机的归属摘要")
 	}
 	p.config.Hermes = Hermes{URL: "https://other.example.com", Key: rand.Text()}
 	p.config.HermesBinding.ID = NewID() + NewID()

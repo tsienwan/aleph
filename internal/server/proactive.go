@@ -68,7 +68,7 @@ func (r recipient) unchanged(before, after store.State) bool {
 	return before.Hostower.URL == after.Hostower.URL && before.Hostower.ChatToken == after.Hostower.ChatToken
 }
 
-func (p *proactive) resolve(ctx context.Context, r recipient, st store.State) destination {
+func (c *chat) contactTarget(ctx context.Context, r recipient, st store.State) destination {
 	if !r.ready(st) {
 		return destination{}
 	}
@@ -94,8 +94,8 @@ func (p *proactive) resolve(ctx context.Context, r recipient, st store.State) de
 	}
 	h, b := st.Hermes, st.HermesBinding
 	endpoint := b.Endpoint
-	if b.ID == "" && p.c.o.PublicURL != nil {
-		endpoint = strings.TrimSuffix(p.c.o.PublicURL.String(), "/") + "/agent-resources"
+	if b.ID == "" && c.o.PublicURL != nil {
+		endpoint = strings.TrimSuffix(c.o.PublicURL.String(), "/") + "/agent-resources"
 	}
 	if endpoint == "" {
 		return destination{}
@@ -113,26 +113,40 @@ func (p *proactive) resolve(ctx context.Context, r recipient, st store.State) de
 	return destination{}
 }
 
-func (p *proactive) who(req *http.Request, st store.State) (recipient, bool) {
+// 没记过原连接的话题只作为待核对的候选。已有标记不匹配时，不能尝试在新实例上查同名会话。
+func contactTopic(h store.Hermes, ch store.Chat) bool {
+	target := hermesChatTarget(h, ch)
+	return target != "" && (ch.HermesTarget == "" || ch.HermesTarget == target)
+}
+
+// 第二个返回值是还需要在已绑定实例上核对的根会话。
+func (p *proactive) who(req *http.Request, st store.State) (recipient, string, bool) {
 	q := req.URL.Query()
 	for _, v := range q {
 		if len(v) != 1 {
-			return recipient{}, false
+			return recipient{}, "", false
 		}
 	}
 	switch {
 	case len(q) == 1 && q.Has("chat"):
 		if p.c.o.Chats == nil {
-			return recipient{}, false
+			return recipient{}, "", false
 		}
 		ch, ok := p.c.o.Chats.Get(q.Get("chat"))
-		return recipient{profile: ch.Bot.ID()}, ok && ch.HermesTarget != "" && ch.HermesTarget == hermesChatTarget(st.Hermes, ch)
+		if !ok || !contactTopic(st.Hermes, ch) {
+			return recipient{}, "", false
+		}
+		r := recipient{profile: ch.Bot.ID()}
+		if ch.HermesTarget == "" {
+			return r, ch.Session, true
+		}
+		return r, "", true
 	case len(q) == 1 && q.Has("bot"):
 		b := q.Get("bot")
-		return recipient{profile: b}, b == "" || store.OkProfile(b)
+		return recipient{profile: b}, "", b == "" || store.OkProfile(b)
 	default:
 		a := peerOf(q)
-		return recipient{a.Host, a.Profile}, len(q) <= 3 && !q.Has("bot") && !q.Has("chat") && okPeer(a) && a.Kind == "hermes" && !strings.ContainsRune(a.Host, 0)
+		return recipient{a.Host, a.Profile}, "", len(q) <= 3 && !q.Has("bot") && !q.Has("chat") && okPeer(a) && a.Kind == "hermes" && !strings.ContainsRune(a.Host, 0)
 	}
 }
 
@@ -189,9 +203,10 @@ func quiet(c store.Contact, local time.Time) bool {
 
 type contactView struct {
 	store.Contact
-	Binding   string `json:"binding"`
-	Available bool   `json:"available"`
-	NextAt    string `json:"nextAt,omitempty"`
+	Binding        string `json:"binding"`
+	Available      bool   `json:"available"`
+	NextAt         string `json:"nextAt,omitempty"`
+	SessionMissing bool   `json:"sessionMissing,omitempty"`
 }
 
 // 页面拿到的是一次设置的校验值，不包含连接凭据或内部身份。
@@ -224,7 +239,14 @@ var errContactFull = errors.New("主动沟通助手已达上限")
 func (p *proactive) settings(w http.ResponseWriter, req *http.Request) {
 	s := p.c.o.Store
 	st := s.Get()
-	r, ok := p.who(req, st)
+	r, session, ok := p.who(req, st)
+	unverified := func() {
+		writeErr(w, 409, "proactive_session", "无法核对这个话题。请连回原来的 Hermes，或与这位智能体新建话题，聊一句后再设置。")
+	}
+	if !ok && req.URL.Query().Has("chat") {
+		unverified()
+		return
+	}
 	changed := func() {
 		writeErr(w, 409, "proactive_changed", "智能体或连接已变更，请重新打开设置。")
 	}
@@ -237,8 +259,22 @@ func (p *proactive) settings(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	_, v := r.find(st)
-	d := p.resolve(req.Context(), r, st)
+	d := p.c.contactTarget(req.Context(), r, st)
 	x := p.view(st, v, d)
+	// 只向核对过双向绑定和智能体身份的实例查询，不改写原话题的连接标记。
+	if session != "" && d.id != "" && (req.Method == http.MethodGet || in.Enabled) {
+		ctx, cancel := context.WithTimeout(req.Context(), 8*time.Second)
+		defer cancel()
+		h := st.Hermes
+		if hermes.NewBot(h.URL, h.Key, r.profile).VerifySession(ctx, session) != nil {
+			// 助手仍绑定在这个实例时，即使原话题被删也必须能关闭主动沟通。
+			if req.Method != http.MethodGet || !x.Enabled {
+				unverified()
+				return
+			}
+			x.Available, x.SessionMissing, x.NextAt = false, true, ""
+		}
+	}
 	if req.Method == http.MethodGet {
 		if !r.unchanged(st, s.Get()) {
 			changed()

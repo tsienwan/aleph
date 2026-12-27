@@ -860,7 +860,16 @@ export default function Agent() {
       )}
       {sheet === "profile" && person && <ProfileSheet key={person.key} p={person} onName={hl.names ? hl.nameGroup : undefined} onEdit={hl.canEdit && !person.gone ? () => setSheet("edit") : undefined} onClose={() => setSheet(null)} />}
       {person && proactive && typeof sheet === "object" && sheet?.proactive === proactive && (
-        <ProactiveSheet key={proactive} p={person} path={proactive} onClose={() => setSheet(null)} />
+        <ProactiveSheet
+          key={proactive}
+          p={person}
+          path={proactive}
+          onClose={() => setSheet(null)}
+          onNew={() => {
+            setSheet(null);
+            go({ w: person.key, c: "new" });
+          }}
+        />
       )}
       {editing && <EditBot key={jobKey(editing)} card={editing} onDone={edited} onClose={() => setSheet(null)} />}
       {sheet === "library" && person && (

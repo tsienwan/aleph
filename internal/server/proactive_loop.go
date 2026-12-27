@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -100,7 +101,7 @@ func (p *proactive) reserve(st store.State, v *store.Proactive, message string, 
 			}
 			x.Next = now.Add(time.Duration(x.Interval) * time.Minute).Unix()
 		} else {
-			hash := digestFields(strings.Join(strings.Fields(message), ""))
+			hash := contactDigest(message)
 			if hash == x.Last {
 				return errContactChanged
 			}
@@ -153,7 +154,7 @@ func contactSafe(text string) bool {
 func (p *proactive) latest(st store.State, v store.Proactive) (store.Chat, bool) {
 	c := p.c
 	for _, row := range c.o.Chats.List() {
-		if row.Agent != "hermes" || row.Bot.ID() != v.Profile || row.HermesTarget == "" || row.HermesTarget != hermesChatTarget(st.Hermes, row) {
+		if row.Bot.ID() != v.Profile || !contactTopic(st.Hermes, row) {
 			continue
 		}
 		if c.busy[row.ID] != "" || c.deleting[row.ID] || c.held[row.ID] != "" {
@@ -173,7 +174,20 @@ func (p *proactive) latest(st store.State, v store.Proactive) (store.Chat, bool)
 	return store.Chat{}, false
 }
 
-func recent(ch store.Chat, loc *time.Location) []hermes.Excerpt {
+func contactDigest(text string) string {
+	return digestFields(strings.Join(strings.Fields(text), ""))
+}
+
+// Last 只用于整个助手的去重。不同话题可能各有一句待回复的主动消息，逐条核对投递时的身份。
+func contactRef(target, chatID string, m store.Message) string {
+	return digestFields("contact-v1", target, chatID, strconv.FormatInt(m.At, 10), m.Text)
+}
+
+func ownContact(v store.Proactive, chatID string, m store.Message) bool {
+	return v.Enabled && v.Target != "" && m.Proactive && m.Role == "assistant" && m.ContactRef == contactRef(v.Target, chatID, m)
+}
+
+func recent(ch store.Chat, loc *time.Location, v store.Proactive) []hermes.Excerpt {
 	var rows []hermes.Excerpt
 	last := len(ch.Messages) - 2
 	if last < 0 || ch.Messages[last].Role != "user" || ch.Messages[last+1].Role != "assistant" {
@@ -182,7 +196,7 @@ func recent(ch store.Chat, loc *time.Location) []hermes.Excerpt {
 	for i := max(0, len(ch.Messages)-8); i < len(ch.Messages); i++ {
 		m := ch.Messages[i]
 		text := strings.TrimSpace(m.Text)
-		if (m.Role != "assistant" && m.Role != "user") || m.Error != "" || text == "" || privateContact.MatchString(text) {
+		if (m.Role != "assistant" && m.Role != "user") || m.Error != "" || text == "" || privateContact.MatchString(text) || m.Proactive && !ownContact(v, ch.ID, m) {
 			// 最近一问一答缺了任何一边都不推理，不能让更早的话题冒充最近一轮。
 			if i >= last {
 				return nil
@@ -197,6 +211,35 @@ func recent(ch store.Chat, loc *time.Location) []hermes.Excerpt {
 		rows = append(rows, hermes.Excerpt{Role: m.Role, Text: clip(text, 499), At: time.Unix(m.At, 0).In(loc).Format(time.RFC3339)})
 	}
 	return rows
+}
+
+// 同地址、同名助手和同编号会话可能由重建后的实例接管。只取双方都有的连续问答，
+// 按原文核对后再使用脱敏和截断后的摘录，不能因最后一轮相同就带上更早的本地私聊。
+func verifiedHistory(ctx context.Context, bot *hermes.Client, ch store.Chat, loc *time.Location, v store.Proactive) []hermes.Excerpt {
+	rows := recent(ch, loc, v)
+	if len(rows) < 2 {
+		return nil
+	}
+	n := 0
+	for _, exchange := range bot.RecentExchanges(ctx, ch.Session) {
+		if n+2 > len(rows) {
+			break
+		}
+		i := len(ch.Messages) - n - 2
+		user, answer := ch.Messages[i], ch.Messages[i+1]
+		if user.Role != "user" || answer.Role != "assistant" || answer.Proactive {
+			break
+		}
+		turn := hermes.Turn{Text: user.Text}
+		previous := ch
+		previous.Messages = ch.Messages[:i+1]
+		quoteProactive(previous, &turn, v)
+		if exchange.User != strings.TrimSpace(turn.Text) || exchange.Answer != strings.TrimSpace(answer.Text) {
+			break
+		}
+		n += 2
+	}
+	return rows[len(rows)-n:]
 }
 
 func (p *proactive) check(ctx context.Context, st store.State, v store.Proactive, loc *time.Location) {
@@ -216,7 +259,7 @@ func (p *proactive) check(ctx context.Context, st store.State, v store.Proactive
 			return
 		}
 	}
-	d := p.resolve(ctx, r, st)
+	d := p.c.contactTarget(ctx, r, st)
 	if d.id == "" || d.id != v.Target || !p.active(st, v) || !canContact(v, p.now(), loc) {
 		return
 	}
@@ -228,8 +271,9 @@ func (p *proactive) check(ctx context.Context, st store.State, v store.Proactive
 	if r.host == "" {
 		h := st.Hermes
 		in := d.direct
-		in.History = recent(ch, loc)
-		if len(in.History) == 0 || hermes.NewBot(h.URL, h.Key, v.Profile).VerifySession(ctx, ch.Session) != nil || !p.active(st, v) || !canContact(v, p.now(), loc) {
+		bot := hermes.NewBot(h.URL, h.Key, v.Profile)
+		in.History = verifiedHistory(ctx, bot, ch, loc, v)
+		if len(in.History) == 0 || !p.active(st, v) || !canContact(v, p.now(), loc) {
 			return
 		}
 		in.Now, in.Topics = now, kinds
@@ -324,7 +368,9 @@ func (p *proactive) append(st store.State, v *store.Proactive, ch store.Chat, te
 			return errContactChanged
 		}
 		row.Updated = now.Unix()
-		row.Messages = append(row.Messages, store.Message{Role: "assistant", Text: text, Proactive: true, At: row.Updated, State: "completed"})
+		m := store.Message{Role: "assistant", Text: text, Proactive: true, At: row.Updated, State: "completed"}
+		m.ContactRef = contactRef(v.Target, row.ID, m)
+		row.Messages = append(row.Messages, m)
 		return nil
 	})
 	if err != nil {
@@ -333,14 +379,37 @@ func (p *proactive) append(st store.State, v *store.Proactive, ch store.Chat, te
 	return err == nil
 }
 
+// 地址和密钥不变，后面的实例或同名助手也可能重建。核对失败只发送用户自己的话。
+func (c *chat) quoteContact(st store.State, ch store.Chat, turn *hermes.Turn) {
+	r := recipient{profile: ch.Bot.ID()}
+	_, v := r.find(st)
+	if !contactTopic(st.Hermes, ch) || len(ch.Messages) < 2 || !ownContact(v, ch.ID, ch.Messages[len(ch.Messages)-2]) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if c.contactTarget(ctx, r, st).id != v.Target {
+		return
+	}
+	h := st.Hermes
+	if ch.HermesTarget == "" && hermes.NewBot(h.URL, h.Key, r.profile).VerifySession(ctx, ch.Session) != nil {
+		return
+	}
+	now := c.o.Store.Get()
+	_, current := r.find(now)
+	if r.unchanged(st, now) && current.Revision == v.Revision {
+		quoteProactive(ch, turn, current)
+	}
+}
+
 // 纯推理不写 Hermes 的会话。接话时只在输入里引用上一句，不能把模型文本提升为系统指令。
 // 不传 conversation_history，否则会替换 Hermes 自己保存的历史。
-func quoteProactive(ch store.Chat, turn *hermes.Turn) {
+func quoteProactive(ch store.Chat, turn *hermes.Turn, v store.Proactive) {
 	if len(ch.Messages) < 2 || ch.Messages[len(ch.Messages)-1].Role != "user" {
 		return
 	}
 	m := ch.Messages[len(ch.Messages)-2]
-	if !m.Proactive || m.Role != "assistant" || !contactSafe(m.Text) {
+	if !ownContact(v, ch.ID, m) || !contactSafe(m.Text) {
 		return
 	}
 	b, _ := json.Marshal(m.Text)

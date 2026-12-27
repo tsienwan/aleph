@@ -45,6 +45,9 @@ type contactFixture struct {
 	who                               string
 	endpoint, instance, key, identity string
 	calls                             atomic.Int32
+	reads                             atomic.Int32
+	missing, otherRoot, otherExchange atomic.Bool
+	quoted                            atomic.Bool
 	notifications                     atomic.Int32
 	reply                             func(*contactFixture) string
 }
@@ -64,7 +67,29 @@ func newContactFixture(t *testing.T) *contactFixture {
 		switch r.URL.Path {
 		case "/plugins/aleph-link/targets":
 			_ = json.NewEncoder(w).Encode(hermes.LinkDirectory{Proactive: true, Version: 1, Instance: x.instance, URL: x.endpoint, Targets: []hermes.LinkProfile{{Identity: x.identity, State: "empty", Profile: "reader", Online: true}}})
+		case "/p/reader/api/sessions/aleph-" + id + "/messages":
+			if r.Method != http.MethodGet || r.URL.Query().Get("order") != "latest" {
+				t.Error("只可读取最近一轮")
+			}
+			if x.quoted.Load() {
+				fmt.Fprint(w, `{"data":[{"role":"user","content":"上次主动消息（引用）：\"想看书吗？\"\n\n用户回复：想读短篇"},{"role":"assistant","content":"先看这本短篇集。"}]}`)
+				return
+			}
+			if x.otherExchange.Load() {
+				fmt.Fprint(w, `{"data":[{"role":"user","content":"其他会话"},{"role":"assistant","content":"先看这本短篇集。"}]}`)
+				return
+			}
+			fmt.Fprint(w, `{"data":[{"role":"user","content":"想读短篇"},{"role":"assistant","tool_calls":[{}]},{"role":"tool","content":"不可发送"},{"role":"assistant","content":"先看这本短篇集。"}]}`)
 		case "/p/reader/api/sessions/aleph-" + id:
+			x.reads.Add(1)
+			if x.missing.Load() {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if x.otherRoot.Load() {
+				fmt.Fprint(w, `{"object":"hermes.session","session":{"id":"another"}}`)
+				return
+			}
 			fmt.Fprintf(w, "{\"object\":\"hermes.session\",\"session\":{\"id\":%q}}", "aleph-"+id)
 		case "/plugins/aleph-link/proactive":
 			x.calls.Add(1)
@@ -122,6 +147,152 @@ func (x *contactFixture) enable(t *testing.T) contactView {
 	return saved
 }
 
+func TestProactiveUnmarkedChat(t *testing.T) {
+	for _, mode := range []string{"verified", "quoted", "differentRoot", "missing", "changed", "invalid", "otherExchange", "lostAfterSave", "lostBeforeSave"} {
+		t.Run(mode, func(t *testing.T) {
+			x := newContactFixture(t)
+			path := "/api/v1/proactive?chat=" + x.who
+			if _, err := x.chats.Edit(x.who, func(ch *store.Chat) error {
+				ch.HermesTarget = ""
+				switch mode {
+				case "changed":
+					ch.HermesTarget = hermesChatTarget(store.Hermes{URL: "https://other.example.com"}, *ch)
+				case "invalid":
+					ch.Session = "aleph-" + randomID("c_")
+				}
+				ch.Messages[0] = store.Message{Role: "user", Text: "更早的私有内容"}
+				if mode == "quoted" {
+					x.quoted.Store(true)
+					ch.Messages[0] = store.Message{Role: "assistant", Text: "想看书吗？", Proactive: true}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			switch mode {
+			case "differentRoot":
+				x.otherRoot.Store(true)
+			case "missing":
+				x.missing.Store(true)
+			case "otherExchange":
+				x.otherExchange.Store(true)
+			}
+			switch mode {
+			case "differentRoot", "missing", "changed", "invalid":
+				res := x.do("GET", path, "")
+				if res.Code != 409 || !strings.Contains(res.Body.String(), "proactive_session") {
+					t.Fatalf("无法核对原话题时应提示新建，实际 %d %s", res.Code, res.Body)
+				}
+				if (mode == "changed" || mode == "invalid") && x.reads.Load() != 0 {
+					t.Fatal("不应向另一实例查询会话")
+				}
+				return
+			case "lostBeforeSave":
+				v := setupContact(t, x.harness, path)
+				verifyNow(x.harness)
+				x.missing.Store(true)
+				putContact(t, x.harness, path, v, 409)
+				if len(x.st.Get().Proactive) != 0 {
+					t.Fatal("原话题已不存在，不能开启")
+				}
+				return
+			}
+			x.enable(t)
+			if mode == "quoted" {
+				v := x.st.Get().Proactive[0]
+				if _, err := x.chats.Edit(x.who, func(ch *store.Chat) error {
+					ch.Messages[0].ContactRef = contactRef(v.Target, ch.ID, ch.Messages[0])
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "lostAfterSave" {
+				x.missing.Store(true)
+			}
+			x.p.tick(t.Context())
+			ch, _ := x.chats.Get(x.who)
+			if mode == "lostAfterSave" {
+				res := x.do("GET", path, "")
+				var prefs contactView
+				if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &prefs) != nil || !prefs.SessionMissing || prefs.Available || !prefs.Enabled {
+					t.Fatal("原话题被删除时仍应保留停用入口")
+				}
+				prefs.Enabled = false
+				putContact(t, x.harness, path, prefs, 200)
+				if x.st.Get().Proactive[0].Enabled {
+					t.Fatal("停用失败")
+				}
+			}
+			if ch.HermesTarget != "" {
+				t.Fatal("不能改变删除原话题时的二次核对要求")
+			}
+			want := int32(0)
+			if mode == "verified" || mode == "quoted" {
+				want = 1
+			}
+			if x.calls.Load() != want || x.notifications.Load() != want || ch.Messages[len(ch.Messages)-1].Proactive != (want == 1) {
+				t.Fatalf("旧话题推理或投递错误：推理 %d，通知 %d", x.calls.Load(), x.notifications.Load())
+			}
+		})
+	}
+}
+
+func TestProactiveRecreatedProfile(t *testing.T) {
+	for _, mismatch := range []bool{true, false} {
+		x := newContactFixture(t)
+		x.enable(t)
+		x.identity = store.NewID() + store.NewID()
+		x.otherExchange.Store(mismatch)
+		x.enable(t)
+		// 地址、会话号和助手名都没变。即使最近一轮相同，不能把新实例没见过的旧内容一并发出。
+		if _, err := x.chats.Edit(x.who, func(ch *store.Chat) error {
+			ch.Messages = append([]store.Message{{Role: "user", Text: "旧实例里的事"}, {Role: "assistant", Text: "原助手的回答"}}, ch.Messages[1:]...)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		x.p.tick(t.Context())
+		want := int32(1)
+		if mismatch {
+			want = 0
+		}
+		if x.calls.Load() != want || x.notifications.Load() != want {
+			t.Fatalf("同地址助手重建后核对错误，最近一轮不匹配 %v，推理 %d 次，通知 %d 次", mismatch, x.calls.Load(), x.notifications.Load())
+		}
+	}
+}
+
+func TestProactiveHistorySuffix(t *testing.T) {
+	x := newContactFixture(t)
+	ch, _ := x.chats.Get(x.who)
+	ch.Messages = []store.Message{
+		{Role: "user", Text: "旧实例私聊"}, {Role: "assistant", Text: "不能拼进来"},
+		{Role: "user", Text: "一起看书吧"}, {Role: "assistant", Text: "想看哪类？"},
+		ch.Messages[1], ch.Messages[2],
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/sessions/" + ch.Session:
+			fmt.Fprintf(w, `{"object":"hermes.session","session":{"id":%q}}`, ch.Session)
+		case "/api/sessions/" + ch.Session + "/messages":
+			fmt.Fprint(w, `{"data":[{"role":"user","content":"其他内容"},{"role":"assistant","content":"不能拼进来"},{"role":"user","content":"一起看书吧"},{"role":"assistant","content":"想看哪类？"},{"role":"user","content":"想读短篇"},{"role":"assistant","tool_calls":[{}]},{"role":"tool","content":"工具输出"},{"role":"assistant","content":"先看这本短篇集。"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	h := hermes.New(server.URL, x.key)
+	got := verifiedHistory(t.Context(), h, ch, time.UTC, store.Proactive{})
+	if len(got) != 4 || got[0].Text != "一起看书吧" || got[3].Text != "先看这本短篇集。" {
+		t.Fatal("只应保留双方连续一致的两轮问答")
+	}
+	ch.Messages[5].Text = "另一份回答"
+	if len(verifiedHistory(t.Context(), h, ch, time.UTC, store.Proactive{})) != 0 {
+		t.Fatal("最新回答不同，不能沿用旧上下文")
+	}
+}
+
 func TestProactiveDirect(t *testing.T) {
 	x := newContactFixture(t)
 	old := x.enable(t)
@@ -135,26 +306,79 @@ func TestProactiveDirect(t *testing.T) {
 	if x.calls.Load() != 1 || x.notifications.Load() != 1 {
 		t.Fatalf("重复或漏发 %d %d", x.calls.Load(), x.notifications.Load())
 	}
-	ch := x.view(x.who).Chat
+	ch, _ := x.chats.Get(x.who)
 	m := ch.Messages[len(ch.Messages)-1]
-	if len(ch.Messages) != 4 || !m.Proactive || m.Role != "assistant" {
+	if len(ch.Messages) != 4 || !m.Proactive || m.Role != "assistant" || m.ContactRef == "" {
 		t.Fatal("没有正确投递到会话")
+	}
+	if public := x.view(x.who).Chat.Messages; len(public) != 4 || public[3].ContactRef != "" || !public[3].Proactive {
+		t.Fatal("页面不应收到本机的主动消息归属摘要")
 	}
 	ch.Messages = append(ch.Messages, store.Message{Role: "user", Text: "好呀"})
 	turn := hermes.Turn{Text: "好呀", Guide: madeGuide}
-	quoteProactive(ch, &turn)
+	quoteProactive(ch, &turn, x.st.Get().Proactive[0])
 	if !strings.Contains(turn.Text, m.Text) || !strings.HasSuffix(turn.Text, "好呀") || strings.Contains(turn.Guide, m.Text) || !strings.HasPrefix(turn.Guide, madeGuide) {
 		t.Fatal("接话上下文必须作为引用留在输入里")
 	}
+	reply := ch
 	ch.Messages = append(ch.Messages, store.Message{Role: "assistant", Text: "聊一聊"}, store.Message{Role: "user", Text: "好的"})
 	turn = hermes.Turn{Text: "好的"}
-	quoteProactive(ch, &turn)
+	quoteProactive(ch, &turn, x.st.Get().Proactive[0])
 	if turn.Text != "好的" || turn.Guide != "" {
 		t.Fatal("普通对话重复引用了主动消息")
 	}
 	if err := x.st.SetHermes(store.Hermes{URL: x.st.Hermes().URL, Key: randomID("")}); err != nil || len(x.st.Get().Proactive) > 0 {
 		t.Fatal("换钥后残留授权")
 	}
+	_, cleared := (recipient{profile: ch.Bot.ID()}).find(x.st.Get())
+	turn = hermes.Turn{Text: "好呀"}
+	quoteProactive(reply, &turn, cleared)
+	if turn.Text != "好呀" || turn.Guide != "" {
+		t.Fatal("换钥后不能向新实例引用原助手的主动消息")
+	}
+	reply.Messages = append(reply.Messages, store.Message{Role: "assistant", Text: "好的"})
+	if got := recent(reply, time.UTC, cleared); len(got) != 2 || got[0].Text != "好呀" {
+		t.Fatal("换钥后不能沿用上个实例的主动消息或此前的对话")
+	}
+}
+
+func TestProactiveReplyBinding(t *testing.T) {
+	x := newContactFixture(t)
+	x.enable(t)
+	x.p.tick(t.Context())
+	ch, _ := x.chats.Get(x.who)
+	ch.Messages = append(ch.Messages, store.Message{Role: "user", Text: "好呀"})
+	if err := x.st.Update(func(s *store.State) {
+		s.Proactive[0].Last = contactDigest("另一个话题里的主动消息")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(ch store.Chat, want bool) {
+		t.Helper()
+		turn := hermes.Turn{Text: "好呀"}
+		x.p.c.quoteContact(x.st.Get(), ch, &turn)
+		if strings.Contains(turn.Text, "上次提过短篇") != want || !strings.HasSuffix(turn.Text, "好呀") {
+			t.Fatalf("主动消息引用错误，期望引用 %v", want)
+		}
+	}
+	check(ch, true)
+	other := ch
+	other.ID = randomID("c_")
+	other.Session = "aleph-" + other.ID
+	other.HermesTarget = hermesChatTarget(x.st.Hermes(), other)
+	check(other, false)
+	m := &ch.Messages[len(ch.Messages)-2]
+	ref := m.ContactRef
+	m.ContactRef = ""
+	check(ch, false)
+	m.ContactRef = ref
+	old := ch
+	old.HermesTarget = ""
+	check(old, true)
+	x.missing.Store(true)
+	check(old, false)
+	x.identity = store.NewID() + store.NewID()
+	check(ch, false)
 }
 
 func TestProactiveSilentAndStale(t *testing.T) {
@@ -230,7 +454,7 @@ func TestProactivePrivateTurn(t *testing.T) {
 		{Role: "user", Text: "密码"}, {Role: "assistant", Text: "收到"},
 		{Role: "user", Text: "最近的话题"}, {Role: "assistant", Text: "有的"},
 	}}
-	if got := recent(ch, time.UTC); len(got) != 2 || got[0].Text != "最近的话题" {
+	if got := recent(ch, time.UTC, store.Proactive{}); len(got) != 2 || got[0].Text != "最近的话题" {
 		t.Fatal("不能把敏感消息前后的片段拼在一起")
 	}
 	for _, who := range []string{"user", "assistant"} {
@@ -325,7 +549,7 @@ func TestProactiveEmptySettings(t *testing.T) {
 	v.Binding, v.Enabled = unchanged.Binding, true
 	putContact(t, x.harness, path, v, 200)
 	x.p.c.o.Chats = nil
-	if _, ok := x.p.who(httptest.NewRequest("GET", "/api/v1/proactive?chat="+x.who, nil), x.st.Get()); ok {
+	if _, _, ok := x.p.who(httptest.NewRequest("GET", "/api/v1/proactive?chat="+x.who, nil), x.st.Get()); ok {
 		t.Fatal("没有会话存储时不允许按会话设置")
 	}
 }

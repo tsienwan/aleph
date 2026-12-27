@@ -798,11 +798,16 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn) error {
 		return nil
 	}
 	turn.Guide = madeGuide
-	quoteProactive(ch, &turn)
 	if c.team != nil {
 		turn.Guide += c.team(ch.Bot, ch.ID)
 	}
+	// 连接和引用权限必须来自同一个快照，不能把上一台 Hermes 的主动消息发给新实例。
 	h := c.o.Store.Hermes()
+	if n := len(ch.Messages); n > 1 && ch.Messages[n-2].Proactive {
+		st := c.o.Store.Get()
+		h = st.Hermes
+		c.quoteContact(st, ch, &turn)
+	}
 	if ch.HermesTarget != "" && ch.HermesTarget != hermesChatTarget(h, ch) {
 		err := errors.New("这个话题使用的是另一台 Hermes。请连回原来的实例，或者新建话题。")
 		ru.fail(err.Error())

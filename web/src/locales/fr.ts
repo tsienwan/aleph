@@ -2243,6 +2243,8 @@ const dict: Record<string, string> = {
   "开始时间": "Début",
   "结束时间（次日）": "Fin (lendemain)",
   "结束时间": "Fin",
+  "无法核对原话题。你仍可关闭这位智能体的主动沟通。": "Impossible de vérifier le sujet d’origine. Vous pouvez toujours désactiver les messages proactifs de cet agent.",
+  "error.proactive_session": "Impossible de vérifier cette conversation. Reconnectez-vous à l’instance Hermes d’origine ou ouvrez un nouveau sujet avec cet agent et envoyez-lui un message avant de reprendre la configuration.",
   "按 {zone} 计算时间和每日上限。": "Les horaires et la limite quotidienne suivent le fuseau {zone}.",
   "想聊的话题": "Sujets",
   "error.proactive_invalid": "Vérifiez la fréquence des messages et les horaires du mode Ne pas déranger.",

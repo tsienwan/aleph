@@ -65,6 +65,9 @@ type Message struct {
 	Took      int64        `json:"took,omitempty"`    // assistant 的这一轮用了多少毫秒，等你同意、等你回答的不算；以前的没有
 	Thought   int64        `json:"thought,omitempty"` // 其中想了多少毫秒
 	At        int64        `json:"at"`
+
+	// 本机的单条消息归属摘要，不进页面和备份。缺失时不自动引用。
+	ContactRef string `json:"contact_ref,omitempty"`
 }
 
 // Queued 是一条排着队的消息：上一条还没答完时发的，等它答完按顺序接着发。
@@ -114,6 +117,13 @@ type Chat struct {
 	Queue        []Queued  `json:"queue,omitempty"`         // 排着队、还没发的
 	Remote       string    `json:"remote,omitempty"`        // Hermes 那边正在答的是哪一轮，知道它怎么结束的才清掉
 	HermesTarget string    `json:"hermes_target,omitempty"` // 直连的地址、智能体和会话编号的摘要，防止切换实例后删错
+}
+
+// ClearContactRefs 只在页面、备份的副本上去掉本机的自动引用凭据。
+func (ch *Chat) ClearContactRefs() {
+	for i := range ch.Messages {
+		ch.Messages[i].ContactRef = ""
+	}
 }
 
 // Waiting 是还要发出去的那几条，不算已经告诉它了的。

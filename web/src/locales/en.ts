@@ -2298,6 +2298,8 @@ const en: Record<string, string> = {
   "开始时间": "Start",
   "结束时间（次日）": "End (next day)",
   "结束时间": "End",
+  "无法核对原话题。你仍可关闭这位智能体的主动沟通。": "Couldn’t verify the original topic. You can still turn off proactive messages from this agent.",
+  "error.proactive_session": "Couldn’t verify this conversation. Reconnect to the original Hermes instance, or start a new topic with this agent and send a message before setting this up.",
   "按 {zone} 计算时间和每日上限。": "Quiet hours and daily limits use {zone}.",
   "想聊的话题": "Topics",
   "error.proactive_invalid": "Check the message frequency and quiet hours.",
