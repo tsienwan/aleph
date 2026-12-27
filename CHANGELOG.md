@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.23.3
+
+- **Movie and series titles.** Aleph now recognizes more release names that start with a group tag and a video quality tag. When a release lists several titles side by side, Aleph prefers the Chinese title and keeps the others for metadata searches. If no match is found, the download preview and folder name use the extracted title.
+- **Input zoom on iPhone.** Search fields in the title and cover picker and text fields in the draft editor now use larger text on touchscreens to prevent the page from zooming in when you tap them. You can still zoom manually.
+
+Back up the data directory and any separately configured key before upgrading. Handle pending download and ledger confirmations first. They expire on restart.
+
 ## v0.23.2
 
 - **Downloads from chat.** The dialog shows the title, source and size of the row you chose. For long or multilingual titles, Aleph can search with a shorter name. It checks the full title, source and size before opening the confirmation screen. If there is no unique match, you choose from the results.
