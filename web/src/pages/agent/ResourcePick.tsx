@@ -69,6 +69,11 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
     }} />;
   const items = results?.items ?? [];
   return <Sheet title={t("核对下载资源")} onClose={onClose} quiet wide>
+    <div className="resource-pick-original resource-pick-summary">
+      <span>{t("会话中选中的资源")}</span>
+      <strong><bdi>{breakable(original.name)}</bdi></strong>
+      <span><bdi>{original.source}</bdi> · <bdi>{original.size}</bdi></span>
+    </div>
     <form className="field resource-pick-search" role="search" onSubmit={(e) => {
       e.preventDefault();
       if (loading || !query) return;

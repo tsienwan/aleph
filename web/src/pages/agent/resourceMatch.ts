@@ -1,11 +1,17 @@
 import type { ResourceRow } from "../../resourceRows";
 
 // 助手回复是外部文本。只查询资源名，不拼接编号、备注、整行或会话上下文。
-// 不擅自删改或截断疑似私密内容，交给用户重填。手工改词同样检查。
-export function resourceQuery(name: string): string {
+// 先检查整段，不能因为截掉了不安全的后缀，就把前面的文字当成搜索词。
+function checkedName(name: string, kind: "query" | "title"): string {
+  const limit = kind === "query" ? 100 : 300;
   const q = name.trim();
-  if (!q || q.length > 200 || [...q].length > 100 || /[\p{C}\p{Zl}\p{Zp}]/u.test(name)) return "";
-  const check = q.normalize("NFKC").replace(/[。｡]/g, ".");
+  if (!q || q.length > limit * 2 || [...q].length > limit || /[\p{C}\p{Zl}\p{Zp}]/u.test(name)) return "";
+  let check = q.normalize("NFKC").replace(/[。｡]/g, ".");
+  if (kind === "title") {
+    // 标题可用 “ / ” 分隔译名、“ & ” 并列画质、“: ” 引出副标题。路径、协议和查询参数仍整行拒绝。
+    if (/\b(?:https?|ftps?|magnet|file|data|mailto|smb|ssh|javascript|[a-z])\s*:|:\s*[/\\]/i.test(check)) return "";
+    check = check.replace(/\|/g, "·").replace(/(\s)[/&](?=\s)/gu, "$1·").replace(/([\p{L}\p{N}]):(?=\s)/gu, "$1·");
+  }
   if (!/[\p{L}\p{N}]/u.test(check) || /[:/\\@?&=#%|<>{}]/.test(check)) return "";
   if (/(?:https?|ftp|magnet|www)\s*\.|(?:^|[^\d])\d{1,3}(?:\.\d{1,3}){3}(?!\d)/i.test(check)) return "";
   if (/\.(?:[a-z]{2}|com|org|net|dev|app|xyz|info|top|onion|local|example|online|site|test|cloud|link|vip|icu|club|edu|gov|lan|internal|下载|中国)(?![\p{L}\d])/iu.test(check)) return "";
@@ -14,10 +20,32 @@ export function resourceQuery(name: string): string {
   return q;
 }
 
+export function resourceQuery(name: string): string {
+  return checkedName(name, "query");
+}
+
+// 网页结果的标题最长 300 字。助手按约定把表格内的竖线写成全角，核对时只还原这一处。
+function resourceTitle(name: string): string {
+  if (!checkedName(name, "title")) return "";
+  return name.trim().normalize("NFC").replace(/｜/g, "|");
+}
+
+function titleQuery(name: string): string {
+  const direct = resourceQuery(name);
+  if (direct) return direct;
+  const title = resourceTitle(name);
+  if (!title) return "";
+  // 只取首个标题中的作品名，去掉前置发布组及后面的年份、规格。保留作品名中的季号。
+  const group = /^(?:(?:\[[^\]]{1,40}\]|【[^】]{1,40}】|［[^］]{1,40}］)\s*)+/u;
+  const main = title.trim().replace(group, "");
+  const words = main.split(/[|［\[（(【]|\s+[/／]\s+|[:：]\s+|\s+(?:\d{3,4}[pi]|[48]k)\b/iu, 1)[0];
+  return resourceQuery(words.replace(/\s+[&＆]\s+/gu, " "));
+}
+
 // 只拦整行都是季集信息的摘要，允许分隔符后附单个发布组和清晰度。
-// 完整标题照原样查。用户主动按搜索时仍由 resourceQuery 单独校验。
+// 手动改词时仍由 resourceQuery 单独校验。
 export function initialResourceQuery(name: string) {
-  const q = resourceQuery(name);
+  const q = titleQuery(name);
   const [season, ...suffix] = q.normalize("NFKC").split(/\s*[·•・]\s*/u);
   const seasonPrefix = /^(?:第\s*[0-9零〇一二三四五六七八九十百两兩]{1,4}\s*季|(?:season\s+|s)\d{1,3})\s*/iu;
   const rest = season.replace(seasonPrefix, "");
@@ -50,10 +78,10 @@ function matchesSize(label: string, bytes: number): boolean {
 
 // 名称、来源和大小都能核对且只对应一条时，才直接进确认页。做种数随时间变化，不能用来排除歧义。
 export function matchResource<T extends Facts>(row: ResourceRow, items: T[]): T | null {
-  const name = resourceQuery(row.name).normalize("NFC");
+  const name = resourceTitle(row.name);
   const source = row.source.trim().normalize("NFC");
   if (!name || !source || /^(?:[-—?]+|来源不明|未知|unknown|n\/a)$/i.test(source) || /…|\.\.\./.test(name + source)) return null;
   const found = items.filter((it) =>
-    it.title.trim().normalize("NFC") === name && it.source?.trim().normalize("NFC") === source && matchesSize(row.size, it.size));
+    it.title.trim().normalize("NFC").replace(/｜/g, "|") === name && it.source?.trim().normalize("NFC") === source && matchesSize(row.size, it.size));
   return found.length === 1 ? found[0] : null;
 }

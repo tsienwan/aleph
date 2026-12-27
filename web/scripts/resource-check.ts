@@ -216,7 +216,7 @@ console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过
     assert.deepEqual(initialResourceQuery(summary), { q: "", needsTitle: true });
     assert.equal(resourceQuery(summary), summary);
   }
-  for (const title of [name, "星海 01–12 集", "S05E01-E12 Star Sea", "Season 5 of Star Sea", "S5 Pro", "", "星海 第 5 季 01–12 集 · Group 1080p", "第 5 季 星海", "第5季 01-12集 · 星海 1080p", "[Group] Star Ocean S5 (01 12) (1080p) [Batch]"]) {
+  for (const title of [name, "星海 01–12 集", "S05E01-E12 Star Sea", "Season 5 of Star Sea", "S5 Pro", "", "星海 第 5 季 01–12 集 · Group 1080p", "第 5 季 星海", "第5季 01-12集 · 星海 1080p", "[Group] Star Ocean S5 (01 12) (1080p) [Batch]", "[Group] Star Ocean - Season 1 [1080p.HEVC.AAC] (Batch)"]) {
     assert.deepEqual(initialResourceQuery(title), { q: title, needsTitle: false });
   }
   assert.equal(resourceQuery("  " + name), name);
@@ -229,6 +229,35 @@ console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过
     assert.deepEqual(initialResourceQuery(q), { q: "", needsTitle: false });
   }
   assert.equal(matchResource(row, [item]), item);
+  // 搜索框按短词重搜，原始标题仍要完整对上。竖线是助手写 Markdown 表格时替换的。
+  const long = "[Group] Star Ocean (2022-2023) (Season 1 + 2 + Movie) [BDRip] [1080p Dual Audio HEVC 10 bits DDP] (Batch)";
+  const dual = "[Group] STAR×OCEAN S03 v2 (Batch) [WEBRip 1080p AV1 Opus] (Dual Audio, Multi Subs, VF, VOSTFR) ｜ Star Ocean Season S3";
+  const bare = "[Group] Star Ocean S01 Complete 2160p BluRay Remux HEVC TrueHD Atmos DTS-HD MA 5.1 Dual Audio English Japanese Multi Subs HDR10";
+  for (const [name, q] of [
+    [long, "Star Ocean"], [dual, "STAR×OCEAN S03 v2"], ["Star Ocean ｜ 星海", "Star Ocean"],
+    [long.replace("[Group]", "【字幕组】"), "Star Ocean"], [bare, "Star Ocean S01 Complete"],
+    [bare.replace("[Group]", "［发布组］"), "Star Ocean S01 Complete"],
+    ["[Group] Star Ocean (Xing Hai) v2 ｜ Seasons 01-05 + Specials ｜ 1080p & 2160p", "Star Ocean"],
+    ["[Group][1080p] Star Ocean Movie - The Two Moons / 星海剧场版 双月之夜 / Xing Hai Movie: Shuang Yue Zhi Ye", "Star Ocean Movie - The Two Moons"],
+    ["星海 ＆ 远航 ／ Star Ocean", "星海 远航"], ["Star Ocean: New Worlds", "Star Ocean"],
+  ]) {
+    const raw = { ...item, title: name.replaceAll("｜", "|") };
+    const original = { ...row, name };
+    assert.equal(resourceQuery(name), "");
+    assert.deepEqual(initialResourceQuery(name), { q, needsTitle: false });
+    assert.equal(matchResource(original, [raw]), raw);
+    assert.equal(matchResource(original, [{ ...raw, title: q }]), null);
+    assert.equal(matchResource(original, [raw, { ...raw, id: "other", title: name }]), null);
+    assert.equal(matchResource(original, [{ ...raw, source: "另一来源" }]), null);
+  }
+  for (const suffix of [
+    " https://example.com", " ｜ 密钥", " ｜ 192.0.2.1", " a@b", " ｜ 0123456789abcdef", "星".repeat(300), "｜".repeat(300),
+    " / magnet: urn", " / https: //example.com", " / ＨＴＴＰＳ： ／／example.com", " / C: / folder", " / 文件/目录",
+    " & token: value", " / API-key: private", " / user@example.com", " & q=private", " / 文字\u202e", " / file: local",
+  ]) {
+    assert.equal(initialResourceQuery(long + suffix).q, "");
+    assert.equal(matchResource({ ...row, name: long + suffix }, [{ ...item, title: long + suffix }]), null);
+  }
   assert.equal(matchResource({ ...row, size: "5,8 GiB" }, [item]), item);
   const small = { ...item, size: 1.5 * 1024 ** 2 };
   for (const size of ["1,500 MB", "1.500 MB"]) {

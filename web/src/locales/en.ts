@@ -2,6 +2,7 @@
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
   "核对下载资源": "Check download",
+  "会话中选中的资源": "Selected in chat",
   "请只输入资源名，不含链接或隐私信息，最多 100 个字。": "Enter only a resource name, up to 100 characters. Leave out links and personal information.",
   "这行缺少作品名。请输入作品名或完整资源标题再搜索。": "The title is missing from this row. Enter the work’s title or the full release name to search.",
   "未找到唯一匹配的资源。请从当前结果中选择，再确认下载。": "No unique match. Choose a result below before confirming your download.",

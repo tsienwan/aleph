@@ -2,6 +2,7 @@
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
   "核对下载资源": "Vérifier le téléchargement",
+  "会话中选中的资源": "Ressource sélectionnée dans la discussion",
   "请只输入资源名，不含链接或隐私信息，最多 100 个字。": "Saisissez uniquement le nom de la ressource, sans lien ni donnée privée (100 caractères maximum).",
   "这行缺少作品名。请输入作品名或完整资源标题再搜索。": "Le titre manque dans cette ligne. Saisissez le titre de l’œuvre ou le nom complet de la ressource pour lancer la recherche.",
   "未找到唯一匹配的资源。请从当前结果中选择，再确认下载。": "Pas de correspondance unique. Choisissez un résultat avant de confirmer le téléchargement.",
