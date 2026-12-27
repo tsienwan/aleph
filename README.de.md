@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.23.3** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.24.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -99,7 +99,11 @@ Unter **Einstellungen → Fähigkeiten → Ressourcen finden und speichern** wä
 
 Bei mehreren Treffern bittet Aleph den Assistenten, Nummer, Name, Seeder, Größe und Quelle in einer Tabelle zu vergleichen. Das gilt auch für Ergebnisse anderer Assistenten. Auf dem Smartphone steht die Quelle unter dem Namen. Ältere Listen im passenden Format erscheinen ebenfalls als Tabelle. Alle Treffer sind sofort sichtbar. Wenn die Antwort Treffer-IDs enthält, bleiben sie beim Kopieren erhalten.
 
-**Aus der Tabelle herunterladen.** Sobald die Antwort vollständig ist, wähle das Downloadsymbol ganz rechts in der gewünschten Zeile. Aleph sucht erneut nach dem Namen und gleicht Quelle und Größe ab. Gibt es keinen eindeutigen Treffer, kannst du den Suchbegriff ändern oder ein anderes Ergebnis wählen. Prüfe Dateinamen und Zielordner. Erst wenn du bestätigst, übermittelt Aleph den Auftrag mit deinen eigenen Berechtigungen an Lumibox. Die Rechte des Assistenten bleiben unverändert. Aleph verwendet weder Links noch Treffer-IDs aus der Antwort.
+**Aus einer Tabelle herunterladen**. Tippe am Zeilenende auf das Downloadsymbol. Wenn Aleph die Suche dieser Nachricht zuordnen kann, wähle aus den ursprünglichen Treffern und bestätige Dateinamen und freigegebenen Ordner. Bei alten Nachrichten und abgelaufenen Treffern erneut nach dem Namen suchen und Quelle und Größe vergleichen. Aleph startet keine Downloads über Links im Antworttext.
+
+**Veröffentlichungen verfolgen**. Abonniere einen Titel in der Suche oder der Downloadvorschau. Die Abos findest du unter Downloads. Standardmäßig erhältst du nur eine Benachrichtigung. Wähle eine Staffel und einen Assistenten mit Speicherberechtigung, um eindeutige Einzelfolgen automatisch zu speichern. Prüfe vorhandene Versionen und merke dir Titelkorrekturen oder mache sie rückgängig.
+
+[Suchtreffer · Desktop](docs/images/en/resource-candidates.png) · [Suchtreffer · Mobil](docs/images/en/resource-candidates-phone.png) · [Abos · Desktop](docs/images/en/follows.png) · [Abos · Mobil](docs/images/en/follows-phone.png)
 
 [Vergleichstabelle auf dem Computer](docs/images/en/resource-table.png)
 

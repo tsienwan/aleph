@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.23.3** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.24.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -99,7 +99,11 @@ Open **Settings → Skill library → Find and save resources**. Choose the Herm
 
 For multiple matches, Aleph asks the assistant to compare the row number, name, seeders, size and source in a table. This also applies when summarizing another assistant’s results. On phones, the source appears below the name. Lists in older replies also appear as tables if the format matches. All results appear at once. Copying a reply preserves any candidate IDs in the original text.
 
-**Download from the table.** Once the reply is complete, select the download icon at the end of a row. Aleph searches again by name and checks the source and size. If there’s no unique match, you can edit the search or choose a different result. Check the filename and destination folder, then confirm to send the download to Lumibox under your own permissions. This leaves assistant permissions unchanged and uses no links or candidate IDs from the reply.
+**Download from a table**. Tap the download icon at the end of a row. When Aleph can verify the search for this turn, choose from the original results and confirm the filename and authorized folder. For older messages or expired results, search again by name and compare the source and size. Aleph never follows links in the reply to start a download.
+
+**Release tracker**. Follow a title from search results or a download preview and manage it in Downloads. By default you get a notification. To save unambiguous single episodes automatically, select a season and an assistant with auto-save permission. Check library versions before downloading, and choose whether to remember or undo a title correction.
+
+[Search results · Desktop](docs/images/en/resource-candidates.png) · [Search results · Phone](docs/images/en/resource-candidates-phone.png) · [Release tracker · Desktop](docs/images/en/follows.png) · [Release tracker · Phone](docs/images/en/follows-phone.png)
 
 [Resource table on desktop](docs/images/en/resource-table.png)
 

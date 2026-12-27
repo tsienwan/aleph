@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.23.3** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.24.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -99,7 +99,11 @@ Dans **Réglages → Bibliothèque de compétences → Rechercher et enregistrer
 
 Quand une recherche renvoie plusieurs résultats, Aleph demande à l’assistant de les comparer dans un tableau indiquant le numéro, le nom, le nombre de seeders, la taille et la source. Cela vaut aussi pour les résultats d’un autre assistant. Sur mobile, la source apparaît sous le nom. Les anciennes listes au format reconnu s’affichent aussi en tableau. Tous les résultats sont visibles à la fois. Copier la réponse conserve les identifiants présents dans le texte d’origine.
 
-**Télécharger depuis le tableau.** Une fois la réponse terminée, sélectionnez l’icône de téléchargement à droite de la ligne voulue. Aleph relance la recherche par nom, puis vérifie la source et la taille. En l’absence de correspondance unique, vous pouvez modifier la recherche ou choisir un autre résultat. Vérifiez le nom du fichier et le dossier de destination, puis confirmez pour transmettre la demande à Lumibox avec vos propres droits. Les autorisations de l’assistant restent inchangées. Aleph n’utilise ni les liens ni les identifiants de la réponse.
+**Télécharger depuis un tableau**. Touchez l’icône en fin de ligne. Si Aleph peut vérifier la recherche liée à la réponse, choisissez le résultat original et confirmez le nom et le dossier autorisé. Pour les anciens messages ou les résultats expirés, relancez la recherche par nom et comparez la source et la taille. Aleph ne lance aucun téléchargement depuis les liens du message.
+
+**Suivi des sorties**. Suivez un titre depuis les résultats ou l’aperçu et gérez vos suivis dans Téléchargements. Par défaut, vous recevez une notification. Pour enregistrer automatiquement les épisodes identifiés sans ambiguïté, choisissez une saison et un assistant autorisé. Vérifiez les versions déjà présentes et mémorisez ou annulez une correction de titre.
+
+[Résultats · Ordinateur](docs/images/en/resource-candidates.png) · [Résultats · Mobile](docs/images/en/resource-candidates-phone.png) · [Suivi · Ordinateur](docs/images/en/follows.png) · [Suivi · Mobile](docs/images/en/follows-phone.png)
 
 [Tableau comparatif sur ordinateur](docs/images/en/resource-table.png)
 

@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.24.0
+
+- **Choose a release in chat.** A verified result can go straight to confirmation with its original source and the assistant's allowed folders, including delegated searches. Older replies and expired results still support searching by name. For the new flow, update the Hermes template to 1.1.1-6 or aleph-link to 1.2.1, and update the resource skill to 1.0.1.
+- **Check your library before downloading.** Search and preview can show favorites, existing episodes, pending downloads and other video qualities when known. You can remember a corrected title for the current Lumibox connection and undo it later.
+- **Follow new releases.** Subscribe from search, a preview or Downloads. Filter by year, season, starting episode, minimum resolution and text in the release name. Notifications are the default. With a separate auto-save grant and an explicit season, Aleph can submit one unambiguous episode per check. Recheck your settings after changing a connection or grant.
+
+Back up the data directory and any separately configured key before upgrading. Handle pending download and ledger confirmations first. They expire on restart.
+
 ## v0.23.3
 
 - **Movie and series titles.** Aleph now recognizes more release names that start with a group tag and a video quality tag. When a release lists several titles side by side, Aleph prefers the Chinese title and keeps the others for metadata searches. If no match is found, the download preview and folder name use the extracted title.
