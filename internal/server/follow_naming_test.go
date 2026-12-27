@@ -88,6 +88,45 @@ func TestFollowNamingSourceYear(t *testing.T) {
 	}
 }
 
+func TestFollowNamingUnfilteredYear(t *testing.T) {
+	rule := store.FollowRule{Title: watchTitle, Kind: "series", Season: 1, Folder: "/影视"}
+	g := followGuess(rule, watchTitle+" (2021) S01E07 1080p", nil)
+	target := g.Target()
+	v := followToken{rule: rule, unfilteredYear: target.Year, episode: 7}
+	for _, tc := range []struct {
+		year, folderYear int
+		ok               bool
+	}{
+		{2021, 2021, true}, {2022, 2022, false}, {2021, 2022, false},
+	} {
+		target.Year = tc.year
+		save := saveOf(target, "", "", "zh")
+		dir := target
+		dir.Year = tc.folderYear
+		save.Folder = dir.Folder()
+		if v.accept(dealOf(target, save, rule.Folder, g), false) != tc.ok {
+			t.Errorf("未指定保存名称的旧订阅也应核对资源、资料和目录年份 %+v", tc)
+		}
+	}
+}
+
+func TestFollowNamingDismissedApproval(t *testing.T) {
+	h := newFollowFixture(t, "confirm", watchEpisode)
+	f := h.run()
+	id := f.Results[0].ID
+	if _, err := h.action(f, "pick", id); err != nil {
+		t.Fatal(err)
+	}
+	p := h.ar.requestList()[0]
+	if _, err := h.action(h.current(), "dismiss", id); err != nil {
+		t.Fatal(err)
+	}
+	h.reviewPost(p, "approve", "", 409)
+	if len(h.l.sent()) != 0 || len(h.ar.requestList()) != 0 {
+		t.Fatal("忽略订阅候选后，已打开的旧确认单仍可提交")
+	}
+}
+
 func TestFollowNamingExisting(t *testing.T) {
 	h := newFollowFixture(t, "auto", watchEpisode)
 	h.nameFollow("星海记", 2021, "title")

@@ -42,7 +42,7 @@ func (s *followService) loop(ctx context.Context) {
 type followToken struct {
 	service                 *followService
 	id, rev                 string
-	result                  string
+	result, fingerprint     string
 	rule                    store.FollowRule // 本次搜索使用的不可变规则，编辑订阅后旧候选失效
 	unfilteredYear, episode int
 }
@@ -56,7 +56,14 @@ func (v *followToken) active(st store.State) bool {
 		return false
 	}
 	f := st.ResourceFollows[n]
-	return !f.Paused && f.Rev == v.rev && f.FollowRule == v.rule && v.service.live(st, f) && (f.Grant != "" || slices.ContainsFunc(f.Results, func(m store.FollowResult) bool { return m.ID == v.result }))
+	if f.Paused || f.Rev != v.rev || f.FollowRule != v.rule || !v.service.live(st, f) {
+		return false
+	}
+	// 授权追更可在写回搜索列表之前生成确认单。按指纹撤销已忽略的候选，不依赖本轮列表是否已写回。
+	if f.Grant != "" {
+		return !slices.Contains(f.Seen, v.fingerprint)
+	}
+	return slices.ContainsFunc(f.Results, func(m store.FollowResult) bool { return m.ID == v.result })
 }
 
 // 自动模式下，若最终命名计划与订阅不符，降为逐次确认。
@@ -66,11 +73,15 @@ func (v *followToken) accept(d deal, unavailable bool) bool {
 		p.Season == nil || *p.Season != v.rule.Season || p.Episode == nil || *p.Episode != v.episode || p.EpisodeTo != nil || p.SeasonTo != nil || p.Point != 0 {
 		return false
 	}
-	if v.rule.SaveTitle == "" {
-		return names.Same(p.Title, v.rule.Title) && (v.rule.Year == 0 || p.Year == v.rule.Year)
+	// 旧订阅和自定义命名都要核对原资源、匹配到的作品及实际目录的年份。
+	if v.unfilteredYear != 0 && p.Year != 0 && v.unfilteredYear != p.Year {
+		return false
 	}
-	// 识别到不同版本时先让人核对，不能把改名后的相同标题当作命中原始订阅的证据。
-	if p.Title != v.rule.SaveTitle || p.Year != v.rule.SaveYear || v.unfilteredYear != 0 && p.Year != 0 && v.unfilteredYear != p.Year {
+	if v.rule.SaveTitle == "" {
+		if !names.Same(p.Title, v.rule.Title) || v.rule.Year != 0 && p.Year != v.rule.Year {
+			return false
+		}
+	} else if p.Title != v.rule.SaveTitle || p.Year != v.rule.SaveYear {
 		return false
 	}
 	if v.rule.FolderStyle != "" {
@@ -152,7 +163,7 @@ func (s *followService) search(ctx context.Context, st store.State, f store.Reso
 				break
 			}
 		}
-		t := &followToken{service: s, id: f.ID, rev: f.Rev, rule: f.FollowRule, episode: ep, result: x.ID}
+		t := &followToken{service: s, id: f.ID, rev: f.Rev, rule: f.FollowRule, episode: ep, result: x.ID, fingerprint: fp}
 		// 已设置搜索年份时，followMatches 已严格核对，用户可以指定另一资料年份。
 		// 未限年份时，首季标题里出现的年份仍须和保存目标一致。
 		if f.Year == 0 {
