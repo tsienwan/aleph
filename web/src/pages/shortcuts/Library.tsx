@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, ListOrdered, Settings2, Wallet } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Settings2, Wallet } from "lucide-react";
 import { send, useBoot, useGet } from "../../api";
 import { Sheet, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
 import { actionOf, iCloudLink, shortcutDevice, shortcutLink, type Action } from "../../shortcuts";
 import { OfflineCard } from "../Search";
-import { BillGuide, ShortcutAddress } from "./BillGuide";
+import { BillGuide } from "./BillGuide";
+import { ManualGuide } from "./ManualGuide";
 import { Capture, MessageInput } from "./Capture";
 import { Archive } from "./Archive";
 import { Featured } from "./Featured";
@@ -59,23 +60,13 @@ function Setup({ id, current: initial, saved }: { id: Action; current: Config; s
   </>;
   return <div className="sc-box">
     {canMessage && <FinancePicker value={agent} onChange={setAgent} />}
-    {id === "bill" && !current.link ? <details className="sc-guide">
+    {!current.link ? <details className="sc-guide">
       <summary><Download size={17} aria-hidden />{t("已有 iCloud 模板")}<ChevronDown size={17} aria-hidden /></summary>
       <div>{template}</div>
     </details> : template}
     {!changed && clean ? <GetShortcut link={current.link} /> : (changed || !!link) &&
       <button type="button" className="btn btn-primary" disabled={busy || (!!link && !clean) || !changed} onClick={save}>{t("保存")}</button>}
-    {id === "bill" ? <BillGuide url={url} /> : <details className="sc-guide">
-      <summary><ListOrdered size={17} aria-hidden />{t("手动创建")}<ChevronDown size={17} aria-hidden /></summary>
-      <div>
-        <ol className="sc-steps">
-          <li>{t("在系统“快捷指令”中新建指令。")}</li>
-          <li>{id === "chat" ? t("用“从菜单中选取”提供两个选项。文字用“询问输入”，语音用“听写文本”，没有内容就停止。") : t(recipes[id])} {id !== "files" && id !== "invoice" && t("把文字拷贝至剪贴板，在 Aleph 中粘贴并核对。")}</li>
-          <li>{t("最后添加“打开 URL”，填入下面的地址。")}</li>
-        </ol>
-        <ShortcutAddress url={url} editor />
-      </div>
-    </details>}
+    {id === "bill" ? <BillGuide url={url} /> : <ManualGuide id={id} url={url} />}
   </div>;
 }
 

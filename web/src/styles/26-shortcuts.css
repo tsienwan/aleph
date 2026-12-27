@@ -118,10 +118,7 @@
 .sc-poster .sc-logo { margin-bottom:8px; }
 .sc-poster p { color:var(--text); font-size:14px; line-height:1.55; font-weight:400; text-wrap:balance; }
 .sc-ask summary svg:last-child { margin-left:auto; width:17px; height:17px; color:var(--dim); }
-.sc-steps,.sc-muted,.sc-dispatch>div>span,.sc-picker small { color:var(--dim); line-height:1.65; font-size:13px; overflow-wrap:anywhere; }
-.sc-steps { padding:0; display:grid; gap:12px; counter-reset:step; list-style:none; }
-.sc-steps li { display:grid; grid-template-columns:22px minmax(0,1fr); gap:10px; counter-increment:step; text-wrap:pretty; }
-.sc-steps li::before { content:counter(step); display:grid; place-items:center; height:22px; border-radius:50%; background:var(--acc-soft); color:var(--acc-text); font-weight:650; font-size:12px; }
+.sc-muted,.sc-dispatch>div>span,.sc-picker small { color:var(--dim); line-height:1.65; font-size:13px; overflow-wrap:anywhere; }
 .sc-dispatch>div { flex-wrap:wrap; gap:10px 16px; }
 .sc-receiver { display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 160px; }
 .sc-dispatch>div>span { flex:1 1 auto; }
@@ -164,12 +161,14 @@
 .bill-fields strong:not(:first-child) { margin-top:6px; }
 .bill-fields .sc-url textarea { min-height:44px; font-size:13px; padding-block:10px; }
 .bill-guide .bill-intro:has(.bill-devices) { position:static; }
-/* 记账步骤按当前设备展示。桌面阅读后续步骤时仍能复制地址。 */
+/* 手动创建步骤按当前设备展示。桌面阅读后续步骤时仍能复制地址。 */
 .pop-sheet:has(.bill-guide),.pop-sheet .sheet-body:has(.bill-guide) { max-height:min(92dvh,var(--room,100dvh)); }
 .bill-guide,.bill-intro { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); align-content:start; }
 .bill-guide { border-top:1px solid var(--line); padding-top:19px; overflow-wrap:anywhere; }
 .bill-intro h3 { font-size:17px; line-height:1.35; }
 .bill-intro .sc-muted { margin:0; font-size:14px; line-height:1.6; }
+.sc-manual .sc-create { min-height:44px; height:auto; white-space:normal; padding-block:10px; text-wrap:balance; }
+.sc-manual .sc-create svg { flex:none; }
 .bill-directions { margin:0; padding:0; list-style:none; }
 .bill-directions li { display:grid; grid-template-columns:24px minmax(0,1fr); align-items:start; gap:12px; padding:13px 0; }
 .bill-directions li+li { border-top:1px solid var(--line); }
@@ -185,5 +184,6 @@
   .sc-box:has(.bill-guide)>.sc-guide:not([open]) { align-self:end; }
   .sc-box:has(.bill-guide)>.sc-guide:not([open]) summary { min-height:62px; }
   .bill-intro { position:sticky; align-self:start; top:0; }
+  .sc-manual .bill-intro { top:5rem; }
   .bill-directions li:first-child { padding-top:0; }
 }

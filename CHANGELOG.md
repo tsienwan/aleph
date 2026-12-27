@@ -5,6 +5,7 @@
 ## v0.23.1
 
 - **Quiet hours on phones.** The start and end times in Proactive messages now fit side by side without overlapping. On narrower screens, the fields stack so both times stay readable.
+- **Step-by-step shortcut setup.** All 11 shortcuts beyond Quick entry now have individual setup guides for iPhone, iPad and Mac. Each guide explains how to add actions, select variables, test the shortcut and review its output in Aleph.
 
 Back up the data directory and any separately configured key before upgrading. Handle pending download and ledger confirmations first. They expire on restart.
 
