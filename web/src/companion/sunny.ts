@@ -672,8 +672,11 @@ export class Sunny {
         // 工具运行时间不定。短动作只演一次，结束后安静工作，工具中断时立即让位。
         this.nextReaction = performance.now() + 30000;
         this.play(next, .28);
-        await this.done(next, g, next === "work_snoop" ? "work_lookout" : "work_palm");
+        const after = next === "work_snoop" ? "work_lookout" : "work_palm";
+        await this.done(next, g, after);
         if (g !== this.gen || this.dead) return;
+        // 下轮按真正停留的姿势降权，避免先放下手又立刻重复同一个动作。
+        this.lastWork = after;
       } else this.play(next, 0.32);
       if (!(await this.sleep(stay, g))) return;
     }
@@ -1290,7 +1293,10 @@ export class Sunny {
     this.chat.tick(now);
     this.cast?.step(this.mixer!.time, this.curName, this.cur?.time ?? 0);
     this.faceFrame(now);
-    this.flair?.step(this.curName, this.cur ? this.cur.time / this.cur.getClip().duration : 0, this.calm, this.cast!.id);
+    if (this.flair && this.cast) {
+      const duration = this.cur?.getClip().duration ?? 0;
+      this.flair.step(this.curName, this.cur && duration > 0 ? this.cur.time / duration : 0, this.calm, this.cast.id);
+    }
     this.idleTick(now);
   }
 
