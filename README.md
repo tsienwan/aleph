@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.21.1** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.22.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -82,6 +82,16 @@ In **Settings → My ledger**, type an entry or paste text extracted from a scre
 | **Shortcut library** | **Income, expenses and balance** |
 | --- | --- |
 | ![Shortcut library](docs/images/en/shortcuts.png) | ![Income, expenses and balance](docs/images/en/ledger.png) |
+
+**Let Hermes start a conversation**
+
+In a one-on-one Hermes chat, open **More → Proactive messages**. This is off by default for every agent. Choose follow-ups, suggestions or small talk, then set the time between checks, a daily message limit and quiet hours for that agent.
+
+Aleph checks in the background even when the browser is closed. Each check may use your model quota. The agent writes only when it has something relevant to say and waits for a reply before reaching out again.
+
+For direct connections, update `aleph-link` to 1.2.0 or later. Hostower v0.51.0 or later supports this feature for managed Hermes containers. The chat token must allow unattended runs on that host. High-sensitivity hosts are excluded.
+
+[Phone settings](docs/images/en/proactive-phone.png) · [Proactive message on desktop](docs/images/en/proactive.png)
 
 **Hermes skills**
 

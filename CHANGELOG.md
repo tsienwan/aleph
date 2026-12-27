@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.22.0
+
+- **Let Hermes start a conversation.** Open **More → Proactive messages** in a one-on-one chat. Choose which agents may follow up, suggest something or make small talk. Messages carry a label so you can spot them and reply in the same thread. The agent waits for your answer before reaching out again.
+- **Set your own schedule.** This feature is off by default for every agent. Once enabled, the defaults are a check every six hours, at most one message a day and quiet hours from 10 pm to 8 am. Checks may use your model quota. They run even when the browser is closed and pause during quiet hours.
+- **Keep hosts and instances separate.** Direct connections require `aleph-link` 1.2.0 or later. Hostower connections require v0.51.0 or later, a managed Hermes container and permission for unattended runs. Checks do not use tools. Named agents need their own model credentials. Enable proactive messages again after changing connections or restoring a backup.
+
+Back up the data directory and any separately configured key before upgrading. Handle pending download and ledger confirmations first. They expire on restart.
+
 ## v0.21.1
 
 - The companion picker in Settings now shows the selected companion’s name and description above the four portraits. A checkmark highlights your choice.

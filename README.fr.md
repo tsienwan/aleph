@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.21.1** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.22.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -82,6 +82,16 @@ Dans **Réglages → Mon livre de comptes**, saisissez une opération ou collez 
 | **Bibliothèque de raccourcis** | **Recettes, dépenses et solde** |
 | --- | --- |
 | ![Bibliothèque de raccourcis](docs/images/en/shortcuts.png) | ![Recettes, dépenses et solde](docs/images/en/ledger.png) |
+
+**Laisser Hermes engager la conversation**
+
+Dans une conversation individuelle avec Hermes, ouvrez **Plus → Messages spontanés**. Cette option est désactivée par défaut pour chaque agent. Choisissez les sujets qui vous intéressent (suivi, recommandations ou discussion informelle), puis réglez pour chaque agent l’intervalle entre les vérifications, le nombre maximal de messages par jour et les heures de silence.
+
+Aleph effectue les vérifications en arrière-plan, même quand le navigateur est fermé. Chaque vérification peut consommer une partie de votre quota de modèle. L’agent écrit seulement s’il a un sujet pertinent et attend votre réponse avant de vous recontacter.
+
+Pour une connexion directe, utilisez `aleph-link` 1.2.0 ou une version ultérieure. Hostower prend en charge cette fonction à partir de la version 0.51.0 pour les conteneurs Hermes gérés. Le jeton de discussion doit autoriser l’exécution sans intervention sur cet hôte. Les hôtes à sensibilité élevée sont exclus.
+
+[Réglages sur téléphone](docs/images/en/proactive-phone.png) · [Message spontané sur ordinateur](docs/images/en/proactive.png)
 
 **Compétences pour Hermes**
 

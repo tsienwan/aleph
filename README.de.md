@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.21.1** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.22.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -82,6 +82,16 @@ Gib unter **Einstellungen → Mein Haushaltsbuch** einen Betrag ein oder füge d
 | **Kurzbefehlsammlung** | **Einnahmen, Ausgaben und Saldo** |
 | --- | --- |
 | ![Kurzbefehlsammlung](docs/images/en/shortcuts.png) | ![Einnahmen, Ausgaben und Saldo](docs/images/en/ledger.png) |
+
+**Hermes kann dich von sich aus anschreiben**
+
+Öffne im Einzelchat mit Hermes **Mehr → Eigenständige Nachrichten**. Die Funktion ist für jeden Agenten zunächst deaktiviert. Du kannst je Agent Nachfragen, Empfehlungen oder Plaudern auswählen und das Prüfintervall, die tägliche Höchstzahl an Nachrichten und die Ruhezeiten festlegen.
+
+Aleph prüft im Hintergrund, auch wenn der Browser geschlossen ist. Jede Prüfung kann Modellkontingent verbrauchen. Der Agent meldet sich nur bei einem passenden Thema und wartet dann auf deine Antwort.
+
+Für eine direkte Verbindung brauchst du `aleph-link` ab Version 1.2.0. Über Hostower ab v0.51.0 funktioniert dies mit verwalteten Hermes-Containern. Das Chat-Token muss die unbeaufsichtigte Ausführung auf diesem Host erlauben. Hosts mit hoher Sensibilität sind ausgenommen.
+
+[Einstellungen auf dem Smartphone](docs/images/en/proactive-phone.png) · [Nachricht auf dem Computer](docs/images/en/proactive.png)
 
 **Fähigkeiten für Hermes**
 

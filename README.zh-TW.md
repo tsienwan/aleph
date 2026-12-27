@@ -10,7 +10,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 
 名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
 
-目前版本：**v0.21.1**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
+目前版本：**v0.22.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
 
 **搭配其他服務使用**
 
@@ -82,6 +82,16 @@ Aleph 可直接搜尋 Prowlarr 並儲存至 Lumibox，無須執行 Hermes。使�
 | **捷徑資料庫** | **收入、支出和結餘** |
 | --- | --- |
 | ![捷徑資料庫](docs/images/zh-CN/shortcuts.png) | ![收入、支出和結餘](docs/images/zh-CN/ledger.png) |
+
+**讓 Hermes 主動聯絡你**
+
+在 Hermes 一對一對話中，點右上角的 **更多 → 主動聯絡**。每位智慧體預設關閉。開啟後，可以分別選擇追蹤話題、分享推薦或日常閒聊，並設定檢查間隔、每日訊息上限和勿擾時段。
+
+Aleph 會在背景檢查，關閉網頁後也能運作。每次檢查都可能消耗模型用量。智慧體只在有合適話題時傳送訊息，沒收到回覆就不會追問。
+
+直接連線時請將 `aleph-link` 更新至 1.2.0 或更新版本。透過 Hostower v0.51.0 或更新版本連線時，需要受管理的 Hermes 容器。主機不能設為高敏感度，對話權杖在該主機上的權限須允許自動執行。
+
+[手機版設定](docs/images/zh-CN/proactive-phone.png) · [電腦版主動訊息](docs/images/zh-CN/proactive.png)
 
 **Hermes 技能**
 

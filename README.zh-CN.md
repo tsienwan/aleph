@@ -10,7 +10,7 @@ Aleph 是你自己那些服务的入口。内容和文件来自 [Lumibox](https:
 
 名字取自希伯来字母表的第一个字母，也取自那篇同名小说：从一个点看到一切。
 
-当前版本：**v0.21.1**（见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。还没有做过外部安全评审。
+当前版本：**v0.22.0**（见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。还没有做过外部安全评审。
 
 **搭配其他服务使用**
 
@@ -82,6 +82,16 @@ Aleph 可以直接搜索 Prowlarr 并保存到 Lumibox，无需运行 Hermes。�
 | **快捷指令库** | **收入、支出和结余** |
 | --- | --- |
 | ![快捷指令库](docs/images/zh-CN/shortcuts.png) | ![收入、支出和结余](docs/images/zh-CN/ledger.png) |
+
+**让 Hermes 主动联系你**
+
+在 Hermes 单聊里点右上角的 **更多 → 主动沟通**。每位智能体默认关闭。开启后，可以分别选择话题跟进、分享推荐或日常闲聊，设置检查间隔、每天最多发几条和免打扰时间。
+
+Aleph 在后台检查，即使关掉网页也能运行。每次检查可能消耗模型用量。智能体只在有合适话题时发消息，没收到回复就不会追问。
+
+直连时请把 `aleph-link` 更新到 1.2.0 或更高版本。通过 Hostower v0.51.0 或更高版本接入时，需要受管的 Hermes 容器。主机不能设为高敏感度，会话令牌在该主机上的权限须允许自动执行。
+
+[手机端设置](docs/images/zh-CN/proactive-phone.png) · [桌面端主动消息](docs/images/zh-CN/proactive.png)
 
 **Hermes 技能**
 
