@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.23.1
+
+- **Quiet hours on phones.** The start and end times in Proactive messages now fit side by side without overlapping. On narrower screens, the fields stack so both times stay readable.
+
+Back up the data directory and any separately configured key before upgrading. Handle pending download and ledger confirmations first. They expire on restart.
+
 ## v0.23.0
 
 - **Four new reactions.** Sunny, Lana, Frost and Stella may sneeze or see stars while idle. At work they look around for clues or raise a finger when an idea strikes. Each has a signature flourish, from a sunflower to a bubble, a gem or a sparkle. The system’s reduced motion setting turns these reactions off.
