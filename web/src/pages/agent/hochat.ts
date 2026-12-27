@@ -286,6 +286,13 @@ export function choicesOf(list: HoModels[]): Choices {
   }));
 }
 
+// 修改智能体时，跟随 Hermes 和指定模型的档位分别读取。清单未读到时只取接口
+// 明说的通用档位；清单已有但找不到模型时，不挪用当前默认模型的档位。
+export function editEfforts(choices: Choices | null, home: Choices | null, model: string, own?: string[]): string[] | undefined {
+  if (!model) return home?.follow;
+  return own ?? (choices?.known === false ? choices.follow : undefined);
+}
+
 const find = (c: Choices, p: ModelPick) => {
   for (const x of c.providers) {
     const m = !p.provider || x.id === p.provider ? x.models.find((m) => m.id === p.model) : undefined;

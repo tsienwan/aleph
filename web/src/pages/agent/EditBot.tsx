@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Brain, ExternalLink, History, LoaderCircle, Palette, Plus, Sparkles, TriangleAlert, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Brain, ExternalLink, History, LoaderCircle, Palette, Plus, RefreshCw, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { get, send } from "../../api";
@@ -15,10 +15,10 @@ import { blocked, changesOf, draftOf, everything, isEmpty, keepDraft, mainOf, mo
 import type { BotNow } from "./botedit";
 import { jobKey } from "./botform";
 import { DressSheet, DutyField, Making, NameField, PersonaField } from "./BotParts";
-import type { Choices } from "./hochat";
+import { editEfforts, type Choices } from "./hochat";
 import { ModelGroups, effortName } from "./HostowerTools";
 import { Menu, Option } from "./Menu";
-import { useModels } from "./useHostower";
+import { useEditModels } from "./useHostower";
 
 // 修改一个智能体：头像、名字、介绍、设定、默认模型和备用模型，每个智能体各改各的。
 // 打开时先读一次现在的内容，读到才画表单；只把改过的几项交给 Hostower，要不要批准看 Aleph 那个会话令牌在 Hostower 里设的档位。
@@ -104,8 +104,8 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
   const waited = useRef(false); // 刚才还没做完
   const out = useRef({ onDone, onClose });
   out.current = { onDone, onClose };
-  const { choices: some, sure } = useModels(useMemo(() => [{ host: card.host, kind: card.kind }], [card.host, card.kind]));
-  const choices = some === "mixed" ? null : some; // 只问一个，不会是几种混着的
+  const models = useEditModels(card);
+  const home = useEditModels({ host: card.host, kind: card.kind });
 
   const was = useMemo(() => (bot ? nowOf(bot) : null), [bot]);
   const job = bot?.edit?.job;
@@ -305,7 +305,7 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
   };
 
   const patient = usePatient(!bot);
-  const drawn = !!form && !open && (sure || !!choices || !patient); // 模型的名字也等一等，不先写编号再换掉
+  const drawn = !!form && !open && (!!models.choices || !patient); // 模型的名字也等一等，不先写编号再换掉
   // 别处改的只知道做到哪一步；另一台设备上从 Aleph 改的，已经在做时也分不出来，所以不说是谁改的
   const mine = open && (!!job!.wait || !!draftOf(key)?.sent);
   const web = card.url && (
@@ -386,8 +386,8 @@ export function EditBot({ card, onDone, onClose }: { card: HoAgent; onDone: (key
                 <PersonaField value={form.persona} rows={5} onChange={(persona) => set({ persona })} />
               </div>
               <div className="be-model">
-                <Tune form={form} hermes={hermes} choices={choices} onChange={(tune) => set({ tune })} />
-                <Backup key={again ? "half" : "whole"} value={form.fallback} main={main} chain={hermes?.fallback ?? null} odd={oddOf(bot!.edit!, form.fallback.mode)} max={bot!.edit!.maxFallback || 3} choices={choices} drop={drop} onChange={(fallback) => set({ fallback })} />
+                <Tune form={form} hermes={hermes} models={models} home={home} onChange={(tune) => set({ tune })} />
+                <Backup key={again ? "half" : "whole"} value={form.fallback} main={main} chain={hermes?.fallback ?? null} odd={oddOf(bot!.edit!, form.fallback.mode)} max={bot!.edit!.maxFallback || 3} choices={models.choices} drop={drop} onChange={(fallback) => set({ fallback })} />
               </div>
             </div>
             <div className="sheet-actions">
@@ -425,13 +425,23 @@ function find(c: Choices | null, m: ModelRef) {
 const houseOf = (c: Choices | null, p: string) => [...(c?.providers ?? []), ...(c?.expired ?? [])].find((x) => sameHouse(x.id, p))?.name ?? p;
 
 // Tune 是默认模型和思考强度两行。现在用的不在清单里时照样留着，不自己换掉。
-function Tune({ form, hermes, choices, onChange }: { form: BotNow; hermes: ModelRef | null; choices: Choices | null; onChange: (v: BotNow["tune"]) => void }) {
+type ModelList = ReturnType<typeof useEditModels>;
+function Tune({ form, hermes, models, home, onChange }: { form: BotNow; hermes: ModelRef | null; models: ModelList; home: ModelList; onChange: (v: BotNow["tune"]) => void }) {
   const { tune } = form;
+  const { choices } = models;
   const own = tune.model ? find(choices, tune) : undefined;
-  const base = hermes?.model ? (find(choices, hermes)?.name ?? hermes.model) : (choices?.now ?? "");
-  const efforts = tune.model ? (own?.efforts ?? []) : (choices?.follow ?? []);
+  const base = hermes?.model ? (find(home.choices, hermes)?.name ?? hermes.model) : (home.choices?.now ?? "");
+  const efforts = editEfforts(choices, home.choices, tune.model, own?.efforts) ?? [];
   const steps = tune.effort && !efforts.includes(tune.effort) ? [tune.effort, ...efforts] : efforts;
   const fit = (list: string[]) => (list.includes(tune.effort) ? tune.effort : "");
+  const loading = models.loading || home.loading;
+  const current = tune.model ? choices : home.choices;
+  const limited = current?.known && (!tune.model || own) && !efforts.length;
+  const message = loading ? t("正在读取…")
+    : models.failed || (!tune.model && home.failed) ? t("模型清单读取失败，已保留当前选择。")
+    : !current?.known && efforts.length ? t("尚未获取模型清单，仅列出 Hermes 的通用思考强度。")
+    : !current?.known || !choices?.providers.length ? t("尚未获取可选模型。")
+    : tune.model && !own ? t("当前模型不在清单中，已保留原设置。") : "";
   return (
     <div className="field">
       <div className="nb-set">
@@ -443,23 +453,24 @@ function Tune({ form, hermes, choices, onChange }: { form: BotNow; hermes: Model
                 title={t("跟着 Hermes")}
                 hint={base ? t("现在是 {model}", { model: base }) : undefined}
                 onPick={() => {
-                  onChange({ provider: "", model: "", effort: fit(choices?.follow ?? []) });
+                  if (tune.model) onChange({ provider: "", model: "", effort: fit(home.choices?.follow ?? []) });
                   close();
                 }}
               />
               {tune.model && !own && <Option on title={tune.model} hint={houseOf(choices, tune.provider)} onPick={close} />}
               <ModelGroups
                 choices={choices}
+                hint={message}
                 on={(m) => !!tune.model && sameModel(m, tune)}
                 onPick={(m, efforts) => {
-                  onChange({ ...m, effort: fit(efforts) });
+                  if (!sameModel(m, tune) || !tune.provider) onChange({ ...m, effort: fit(efforts) });
                   close();
                 }}
               />
             </>
           )}
         </Menu>
-        <Menu label={t("思考强度")} row={t("思考强度")} icon={<Brain size={18} aria-hidden />} value={tune.effort ? effortName(tune.effort) : steps.length ? t("默认") : choices ? t("强度不能调") : t("默认")} disabled={!!choices && !steps.length}>
+        <Menu label={t("思考强度")} row={t("思考强度")} icon={<Brain size={18} aria-hidden />} value={tune.effort ? effortName(tune.effort) : limited ? t("强度不能调") : t("默认")} disabled={!steps.length}>
           {(close) => (
             <>
               {["", ...steps].map((v) => (
@@ -474,10 +485,16 @@ function Tune({ form, hermes, choices, onChange }: { form: BotNow; hermes: Model
                   }}
                 />
               ))}
-              {!choices && <p className="mpick-hint">{t("正在读取…")}</p>}
+              {message && <p className="mpick-hint">{message}</p>}
             </>
           )}
         </Menu>
+      </div>
+      <div className="be-model-read nb-tip">
+        {message && <span role="status">{message}</span>}
+        <button type="button" className="link" disabled={loading} onClick={() => { models.reload(); home.reload(); }}>
+          <RefreshCw size={14} className={loading ? "spin" : undefined} aria-hidden />{t("重新读取模型")}
+        </button>
       </div>
     </div>
   );

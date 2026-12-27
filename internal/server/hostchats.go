@@ -209,15 +209,24 @@ func (h *ho) linkModels(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_agent", "不认识这个 Agent。")
 		return
 	}
-	c, _ := h.link(w)
-	if c == nil {
+	conf, ok := h.linkConfig(w)
+	if !ok {
 		return
 	}
+	c := hostower.New(conf.URL, "", conf.ChatToken)
 	m, err := c.ChatModels(r.Context(), p)
 	if err != nil {
 		linkFail(w, err)
 		return
 	}
+	if p.Kind == "hermes" && m.Caps == nil {
+		h.completeModels(r.Context(), conf, p, m)
+	}
+	if conf != h.o.Store.Watched() {
+		targetInvalid(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, m)
 }
 

@@ -2025,6 +2025,26 @@ button.steps-line {
   white-space: nowrap;
 }
 
+.be-model-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.be-model-read span {
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+}
+
+.be-model-read button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 36px;
+  margin-left: auto;
+}
+
 :root[data-theme="light"] :is(.set-fields, .be) .segments {
   background: var(--chip); /* 弹窗是白的，白底看不出是一条 */
 }

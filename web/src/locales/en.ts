@@ -2418,6 +2418,12 @@ const en: Record<string, string> = {
   "记住这个作品名": "Remember this title",
   "撤销作品名记忆": "Forget this title",
   "error.correction_changed": "The connection or saved title has changed. Reopen the preview.",
+  // 修改智能体时单独读取模型。
+  "重新读取模型": "Reload models",
+  "模型清单读取失败，已保留当前选择。": "Couldn’t load the model list. Your selection is unchanged.",
+  "尚未获取模型清单，仅列出 Hermes 的通用思考强度。": "Model list unavailable. Only the general Hermes reasoning levels are shown.",
+  "尚未获取可选模型。": "No models available yet.",
+  "当前模型不在清单中，已保留原设置。": "The current model is missing from the list. Its settings are unchanged.",
 };
 
 export default en;

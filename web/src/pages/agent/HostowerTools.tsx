@@ -31,7 +31,7 @@ export function range(efforts: string[]): string {
 }
 
 // ModelGroups 是菜单里按供应商分组的那些模型，和读不全时的说明。taken 说这一个为什么不能选（选备用模型时用，那里不用写思考强度）。
-export function ModelGroups({ choices: c, on, taken, onPick }: { choices: Choices | null; on?: (m: ModelRef) => boolean; taken?: (m: ModelRef) => string | undefined; onPick: (m: ModelRef, efforts: string[]) => void }) {
+export function ModelGroups({ choices: c, on, taken, onPick, hint }: { choices: Choices | null; on?: (m: ModelRef) => boolean; taken?: (m: ModelRef) => string | undefined; onPick: (m: ModelRef, efforts: string[]) => void; hint?: string }) {
   return (
     <>
       {c?.providers.map((p) => (
@@ -44,7 +44,7 @@ export function ModelGroups({ choices: c, on, taken, onPick }: { choices: Choice
         </Group>
       ))}
       {!c && <p className="mpick-hint">{t("正在读取…")}</p>}
-      {c && !c.known && <p className="mpick-hint">{t("Hostower 还没读过它有哪些模型。在 Hostower 的会话里读一次，这里就能选。")}</p>}
+      {c && !c.known && <p className="mpick-hint">{hint || t("Hostower 还没读过它有哪些模型。在 Hostower 的会话里读一次，这里就能选。")}</p>}
       {!!c?.expired.length && <p className="mpick-hint">{t("{names} 的登录过期了，它的模型没有列出来。", { names: c.expired.map((p) => p.name).join(t("、")) })}</p>}
     </>
   );

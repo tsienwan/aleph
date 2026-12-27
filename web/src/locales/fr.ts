@@ -2363,6 +2363,12 @@ const dict: Record<string, string> = {
   "记住这个作品名": "Mémoriser ce titre",
   "撤销作品名记忆": "Oublier ce titre",
   "error.correction_changed": "La connexion ou le titre mémorisé a changé. Rouvrez l’aperçu.",
+  // 修改智能体时单独读取模型。
+  "重新读取模型": "Recharger les modèles",
+  "模型清单读取失败，已保留当前选择。": "Impossible de charger la liste des modèles. Votre sélection est conservée.",
+  "尚未获取模型清单，仅列出 Hermes 的通用思考强度。": "Liste des modèles indisponible. Seuls les niveaux de raisonnement généraux de Hermes sont affichés.",
+  "尚未获取可选模型。": "Aucun modèle disponible pour le moment.",
+  "当前模型不在清单中，已保留原设置。": "Le modèle actuel est absent de la liste. Ses réglages sont conservés.",
 };
 
 export default dict;

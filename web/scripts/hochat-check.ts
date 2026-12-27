@@ -1,5 +1,5 @@
 // 会话页里那些纯函数的检查：构建时用 Node 直接跑。
-import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, firstSeen, fixPick, groupKey, hermesDeleteOption, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, proactivePath, samePeer, seeTopics, stateKind, swapKey, timed } from "../src/pages/agent/hochat.ts";
+import { anyOnline, askOf, botState, bubbles, choicesOf, draftIn, editEfforts, firstSeen, fixPick, groupKey, hermesDeleteOption, hoID, hoKey, hostName, houses, isBusy, keyOf, lastPick, leadKey, length, linkKey, mentioned, moving, outcome, parsePeer, peerKey, peerQuery, pickNow, plainLine, pollDelay, proactivePath, samePeer, seeTopics, stateKind, swapKey, timed } from "../src/pages/agent/hochat.ts";
 
 import { blocks } from "../src/md.ts";
 import { resourceIntro, resourceRows } from "../src/resourceRows.ts";
@@ -157,6 +157,10 @@ eq("过期的和没有模型的不列", [ca.providers.map((p) => p.id), ca.expir
 eq("不知道能调哪几档就用外层的，空的是调不了", ca.providers[0].models.map((m) => m.efforts), [["low", "high"], [], ["medium", "max"]]);
 eq("还没读过", choicesOf([models(null)]), { known: false, now: "", providers: [], expired: [], follow: ["low", "high"] });
 const b = models({ model: "m3", follow: ["medium"], providers: [prov("p", [["m3", ["medium"]], ["m9", null]])] });
+const home = choicesOf([b]);
+eq("智能体和默认 Hermes 的档位各自独立", [editEfforts(ca, home, ""), editEfforts(ca, home, "m3", ["medium", "max"])], [["medium"], ["medium", "max"]]);
+eq("清单未知的指定模型可用接口给出的通用档位", editEfforts(choicesOf([models(null)]), home, "m4"), ["low", "high"]);
+eq("不能调、找不到和未读到须区分", [editEfforts(ca, home, "m2", []), editEfforts(ca, home, "m4"), editEfforts(null, home, "m4")], [[], undefined, undefined]);
 const ab = choicesOf([a, b]);
 eq("几个一起问只留都有的", [ab.providers[0].models.map((m) => [m.id, m.efforts]), ab.follow, ab.now], [[["m3", ["medium"]]], ["medium"], ""]);
 eq("有一个没读过就不能指定", [choicesOf([a, models(null)]).known, choicesOf([a, models(null)]).providers], [false, []]);

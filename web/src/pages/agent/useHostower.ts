@@ -142,6 +142,33 @@ const watchModels = (f: () => void) => {
   return () => void readers.delete(f);
 };
 
+const readModels = (p: Peer, signal?: AbortSignal) =>
+  get<HoModels>(`/hostower/models?${new URLSearchParams(peerQuery(p))}`, signal);
+
+// 修改智能体只用这次打开表单时读到的清单，不能把别的会话留下的模型写入配置。
+// 重读失败时同一窗口、同一助手的选项仍可用。换助手时连首帧都不显示上一份。
+export function useEditModels({ host, kind, profile }: Peer) {
+  const key = peerKey({ host, kind, profile });
+  const [rev, retry] = useState(0);
+  const [last, setLast] = useState<{ key: string; rev: number; choices: Choices; failed: boolean }>();
+  useEffect(() => {
+    const ctl = new AbortController();
+    readModels({ host, kind, profile }, ctl.signal).then(
+      (data) => {
+        if (!ctl.signal.aborted) setLast({ key, rev, choices: choicesOf([data]), failed: false });
+      },
+      () => {
+        if (!ctl.signal.aborted) setLast((old) => ({
+          key, rev, failed: true, choices: old?.key === key ? old.choices : choicesOf([{ caps: null, efforts: [] }]),
+        }));
+      },
+    );
+    return () => ctl.abort();
+  }, [key, host, kind, profile, rev]);
+  const current = last?.key === key ? last : null;
+  return { choices: current?.choices ?? null, loading: current?.rev !== rev, failed: current?.failed, reload: () => retry((n) => n + 1) };
+}
+
 // useModels 读这几个助手能选哪些模型：先用上次读到的画，每次进来仍然都重新读一遍。
 // sure 是这一次都重新读到了，没有之前不拿手上的清单去改选好的模型（见 pickNow）。读不到的不留下来。
 export function useModels(peers: Peer[], on = true): { choices: Choices | null | "mixed"; sure: boolean } {
@@ -155,7 +182,7 @@ export function useModels(peers: Peer[], on = true): { choices: Choices | null |
       const k = peerKey(p);
       if (asked.current.get(k) === nth) continue;
       asked.current.set(k, nth);
-      get<HoModels>(`/hostower/models?${new URLSearchParams(peerQuery(p))}`).then(
+      readModels(p).then(
         (m) => {
           if (asked.current.get(k) !== nth) return; // 又问了一遍，这是改之前的
           keep(`ho.models.${k}`, m);
