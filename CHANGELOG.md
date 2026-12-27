@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.23.0
+
+- **Four new reactions.** Sunny, Lana, Frost and Stella may sneeze or see stars while idle. At work they look around for clues or raise a finger when an idea strikes. Each has a signature flourish, from a sunflower to a bubble, a gem or a sparkle. The system’s reduced motion setting turns these reactions off.
+- **Updated character details.** The picker no longer repeats the character introduction. The four companions have refined collars and a more relaxed thinking pose. The whale, dragon and cat tails now move differently as each character walks, runs, stops or sits.
+- **Proactive messages in direct Hermes chats.** Aleph checks older conversations against the connected instance. If a conversation cannot be verified, you can start a new topic or turn off existing check-ins. Checks only use consecutive exchanges that match on both ends. Changing agents or restoring a backup prevents automatic quotes of old proactive messages.
+- **More precise downloads from chat.** Agents are prompted to keep the full release name. When older results give only season and release details, Aleph asks for the missing title before searching. A unique match on title, source and size opens the download preview for your confirmation.
+
+Back up the data directory and any separately configured key before upgrading. Handle pending download and ledger confirmations first. They expire on restart.
+
 ## v0.22.0
 
 - **Let Hermes start a conversation.** Open **More → Proactive messages** in a one-on-one chat. Choose which agents may follow up, suggest something or make small talk. Messages carry a label so you can spot them and reply in the same thread. The agent waits for your answer before reaching out again.
