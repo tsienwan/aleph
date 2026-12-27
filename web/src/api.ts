@@ -164,6 +164,7 @@ export type Libraries = Record<MediaKind, string[]>;
 export interface SettingsData {
   lumibox: {
     connected: boolean;
+    folder_scope?: string;
     url: string;
     user: string;
     scopes: string[];

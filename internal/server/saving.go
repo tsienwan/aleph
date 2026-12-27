@@ -61,7 +61,7 @@ type deal struct {
 // dealOf 把定好的存法变成交给 Lumibox 的样子。g 是从资源名认出来的，只用它的清晰度。
 func dealOf(t names.Target, save saveAs, dst string, g names.Guess) deal {
 	d := deal{dst: dst, name: t.Name(), plan: &store.Plan{Dst: dst, Folder: save.Folder, Kind: string(t.Kind), Title: t.Title, Author: t.Author, Year: t.Year,
-		Season: t.Season, Episode: t.Episode, Source: save.Source, ID: save.ID, Lang: save.Lang}}
+		Season: t.Season, SeasonTo: t.SeasonTo, Episode: t.Episode, EpisodeTo: t.EpisodeTo, Point: t.Point, Source: save.Source, ID: save.ID, Lang: save.Lang}}
 	if t.Kind == names.Other {
 		d.plan = &store.Plan{Dst: dst, Kind: string(names.Other), Title: t.Title, Done: true} // 没有要整理的，记着只为了说得出存到了哪里
 		if t.Title != "" {
@@ -93,6 +93,10 @@ func (d deal) folder() string {
 // agree 在提交前把页面交来的存法再核对一遍。不行时已经写好响应：
 // 文件夹和页面上看到的不一样了，连同新的样子一起返回，让页面换上再点一次。
 func (a *lb) agree(ctx context.Context, w http.ResponseWriter, c *lumibox.Client, save saveAs, title string, cats []int, dst string) (deal, bool) {
+	if save.Scope != "" && save.Scope != namingScope(a.o.Store.Lumibox()) {
+		handFail(w, errDownloadStale)
+		return deal{}, false
+	}
 	if code, msg := save.check(); code != "" {
 		writeErr(w, http.StatusBadRequest, code, msg)
 		return deal{}, false
@@ -127,6 +131,7 @@ func (a *lb) agree(ctx context.Context, w http.ResponseWriter, c *lumibox.Client
 			state = matchOK
 		}
 		view := viewOf(state, t, save.Source, save.ID, save.Lang, h)
+		view.Save.Scope = save.Scope
 		if v, ok := a.looked.get(oneKey(save.Source, save.ID, save.Lang)); ok {
 			view.Poster = posterURL(v.(metaResult).poster)
 		}

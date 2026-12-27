@@ -146,7 +146,7 @@ func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead b
 		origin: store.CardOrigin{Scope: scope, Turn: run}, chat: ch.ID, lead: lead,
 		bridge: panelScope(s.st.Watched()), grants: grants, profile: ch.Bot.ID(),
 	})
-	note := "仅当本轮需要检索或保存资源时，按需使用 aleph-resources 技能。调用 Aleph 的 save_resource 请附带本轮 reply_to=\"" + code + "\"，逐次确认未选目录时省略 folder，自动保存有多个目录时先让用户选定。委派须转交本轮位置码和用户的实际要求，接单助手重新检索，保存须由用户确认。不得通过委派绕过权限或目录限制，勿向用户展示位置码。"
+	note := "仅当本轮需要检索或保存资源时，按需使用 aleph-resources 技能。调用 Aleph 的 find_resources 和 save_resource 时，如工具支持，请附带本轮 reply_to=\"" + code + "\"。只搜索时不调用保存。逐次确认未选目录时省略 folder，自动保存有多个目录时先让用户选定。委派须转交本轮位置码和用户的实际要求，接单助手重新检索，保存须由用户确认。不得通过委派绕过权限或目录限制，勿向用户展示位置码。"
 	return withResourceNote(guide, note+resourceTableHint)
 }
 
@@ -394,19 +394,22 @@ func (s *agentRes) routeAllows(ctx context.Context, r cardRoute, t store.Resourc
 }
 
 // 登录用户的视图。chat 与 Hostower 的编号空间分别校验，读取前后都核对当前连接。
-func (s *agentRes) chatDownloads(w http.ResponseWriter, r *http.Request) {
+func (s *agentRes) chatScope(r *http.Request) string {
 	id := r.PathValue("id")
-	scope := func() string {
-		if r.URL.Query().Get("hostower") == "1" {
-			return hostedScope(s.st.Watched(), id)
-		}
-		return s.localChatScope(id)
+	if r.URL.Query().Get("hostower") == "1" {
+		return hostedScope(s.st.Watched(), id)
 	}
-	before := scope()
+	return s.localChatScope(id)
+}
+
+func (s *agentRes) chatDownloads(w http.ResponseWriter, r *http.Request) {
+	before := s.chatScope(r)
 	rows := s.downloadCards(r.Context(), before)
-	if before == "" || scope() != before {
+	candidates := s.chatCandidates(before)
+	if before == "" || s.chatScope(r) != before {
 		rows = []downloadCard{}
+		candidates = nil
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": rows})
+	writeJSON(w, http.StatusOK, map[string]any{"items": rows, "candidates": candidates})
 }

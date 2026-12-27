@@ -4,6 +4,7 @@ import { breakable } from "../../components/SaveSheet";
 import { humanSize } from "../../files";
 import { k, t } from "../../i18n";
 import type { ResourceRequest } from "../../resourceAccess";
+import { CandidateContext, CandidateTable, type Candidate } from "../agent/ResourceTable";
 import { CardHead, ResourceReview, ResourceTitle, seconds, who } from "./ResourceReview";
 import { announceReview, useReviewFeed } from "./reviewFeed";
 
@@ -53,13 +54,31 @@ export function ChatDownloads({ chat, hostower, active, children, onGrow }: {
 }) {
   const url = chat ? "/resources/chats/" + encodeURIComponent(chat) + (hostower ? "?hostower=1" : "") : "";
   // 主助手答完后，受托助手仍可能发起审批。直连的位置码最多再有效两分钟，之后空会话停止轮询。
-  const { items, error, refresh, replace } = useReviewFeed<DownloadCard>(
+  const { items, candidates, error, refresh, replace } = useReviewFeed<DownloadCard, Candidate>(
     url, active, (rows, elapsed) => {
       const ms = interval(rows);
       if (elapsed < 120000) return Math.min(ms || 10000, 10000);
       return ms || (hostower ? 10000 : 0);
     },
   );
+  const [focus, setFocus] = useState("");
+  const results = useMemo(() => {
+    const turns = new Map<string, Candidate[]>();
+    for (const row of candidates ?? []) {
+      if (!row.turn || !row.card) continue;
+      const list = turns.get(row.turn) ?? [];
+      list.push(row);
+      turns.set(row.turn, list);
+    }
+    return { turns, url, review: (card: string) => { setFocus(card); announceReview(); } };
+  }, [candidates, url]);
+  useEffect(() => {
+    if (!focus || !items?.some((row) => row.card === focus)) return;
+    const target = document.getElementById("review-" + focus);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
+    setFocus("");
+  }, [items, focus]);
   const byTurn = useMemo(() => {
     const map = new Map<string, DownloadCard[]>();
     for (const item of items ?? []) {
@@ -81,25 +100,32 @@ export function ChatDownloads({ chat, hostower, active, children, onGrow }: {
     previous.current = { url, cards: new Set(items.map((x) => x.card)) };
     if (last?.url === url && items.some((x) => !last.cards.has(x.card))) announceReview();
   }, [url, items]);
-  const count = items?.length ?? 0;
+  const count = (items?.length ?? 0) + results.turns.size;
   // 卡片插入会触发浏览器的滚动锚定，在那之前用父级记住的原位置决定是否跟到底部。
   useLayoutEffect(() => {
     if (count > 0) onGrow?.();
   }, [count, onGrow]);
   const feed = useMemo(() => ({ byTurn, error, refresh, replace }), [byTurn, error, refresh, replace]);
-  return <FeedContext.Provider value={feed}>{children}</FeedContext.Provider>;
+  return <FeedContext.Provider value={feed}><CandidateContext.Provider value={results}>{children}</CandidateContext.Provider></FeedContext.Provider>;
 }
 
 export function DownloadSlot({ turn }: { turn?: string }) {
   const feed = useContext(FeedContext);
+  const results = useContext(CandidateContext);
   const cards = turn && feed?.byTurn.get(turn);
-  if (!cards || !feed) return null;
-  return <div className="save-cards" data-nofind>
-    {cards.map((item) => {
+  if (!turn || !feed) return null;
+  const candidates = results?.turns.get(turn);
+  if (!candidates && !cards) return null;
+  return <>
+    {candidates && <CandidateTable key={turn} items={candidates} />}
+    <div className="save-cards" data-nofind>
+    {cards && cards.map((item) => {
       const { card, turn, state, ...fields } = item;
       if (state === "pending" || state === "uncertain" || state === "submitting") {
-        return <Confirmation key={card + ":" + state} item={{ ...fields, state }} feed={feed}
-          replace={(next) => feed.replace(item.id, { ...next, turn, card })} />;
+        return <div id={"review-" + card} tabIndex={-1} key={card + ":" + state}>
+          <Confirmation item={{ ...fields, state }} feed={feed}
+            replace={(next) => feed.replace(item.id, { ...next, turn, card })} />
+        </div>;
       }
       const phase = phases[state];
       if (!phase) return null;
@@ -113,7 +139,8 @@ export function DownloadSlot({ turn }: { turn?: string }) {
       </section>;
     })}
     {feed.error && <p className="form-error" role="alert">{feed.error} <button type="button" className="link" onClick={feed.refresh}>{t("重试")}</button></p>}
-  </div>;
+    </div>
+  </>;
 }
 
 // 外部改选后保留原预览并锁定，手动核对新快照后才可以批准。

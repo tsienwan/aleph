@@ -124,6 +124,21 @@ func directDownloadRoutes(t *testing.T, mode string) {
 	if ca == cb {
 		t.Fatal("不同话题的位置码不能相同")
 	}
+	// 不带位置码、伪造位置码的老客户端照常检索，但不会凭相同标题或助手名归入会话。
+	e.find("desktop")
+	e.tool("find_resources", map[string]any{"query": "desktop", "reply_to": store.NewID() + store.NewID()})
+	if len(e.candidates(a.Chat))+len(e.candidates(b.Chat)) != 0 {
+		t.Fatal("旧客户端或虚假的位置码产生了卡片")
+	}
+	text, _ := e.tool("find_resources", map[string]any{"query": "desktop", "reply_to": ca})
+	rows := e.candidates(a.Chat)
+	if len(rows) != 1 || rows[0].Turn != a.Run || rows[0].Title != "example-desktop.iso" || len(e.candidates(b.Chat)) != 0 ||
+		len(e.candidates(a.Chat+"?hostower=1")) != 0 || strings.Contains(text, rows[0].Card) {
+		t.Fatal("委派检索没有按原会话隔离")
+	}
+	if w := e.do("POST", "/api/v1/resources/chats/"+b.Chat+"/pick", candidateBody(rows[0])); w.Code != http.StatusGone {
+		t.Fatal("另一会话不应使用本次回执")
+	}
 	save := func(code string) string {
 		ids := e.find("desktop")
 		if len(ids) != 1 {
@@ -358,10 +373,18 @@ func TestLinkedDownloadRoutes(t *testing.T) {
 			if len(e.chatCards(t, "ch-1")) != 0 {
 				t.Fatal("跨命名空间")
 			}
+			text, _ := e.tool("find_resources", map[string]any{"query": "镜像", "reply_to": k})
+			rows := e.candidates("ch-1?hostower=1")
+			if tc.match != (len(rows) == 1) || len(e.candidates("ch-1")) != 0 {
+				t.Fatal("检索结果未按实际的接单主机和实例隔离")
+			}
+			if tc.name == "delegated" {
+				e.checkCandidateReview(rows[0], text, turn)
+			}
 			if err := e.st.Update(func(st *store.State) { st.Hostower.ChatToken = store.NewID() }); err != nil {
 				t.Fatal(err)
 			}
-			if len(e.chatCards(t, "ch-1?hostower=1")) != 0 {
+			if len(e.chatCards(t, "ch-1?hostower=1"))+len(e.candidates("ch-1?hostower=1")) != 0 {
 				t.Fatal("切换面板连接后看到另一连接的保存请求")
 			}
 		})

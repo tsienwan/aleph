@@ -27,10 +27,13 @@ const (
 
 type found struct {
 	indexer.Item
+	webScope        string        // 网页候选只在搜索时的网盘和索引下有效
+	follow          *followToken  // 订阅取回的候选还要核对原来的订阅范围
 	from            store.Indexer // 从哪个索引搜到的；设置换过以后不再有效
 	exp             time.Time
 	grant, revision string
-	agent           bool // 是 Agent 搜到的，不是在网页上搜到的
+	agent           bool            // 是 Agent 搜到的，不是在网页上搜到的
+	chat            *candidateRoute // 只在确认过本轮来源时设置，随原候选过期和淘汰
 }
 
 type resources struct {
@@ -224,6 +227,10 @@ func (s *resources) lookIn(ctx context.Context, q string, agent bool, g store.Re
 		maps.DeleteFunc(s.m, func(_ string, f found) bool { return f.agent == agent && f.grant == g.ID })
 	}
 	lb := s.a.o.Store.Lumibox()
+	webScope := ""
+	if !agent {
+		webScope = webResourceScope(*start)
+	}
 	var recommendations map[string]string
 	if !agent && lb.URL != "" && !lb.ReadOnly && lb.Connection == start.Lumibox.Connection {
 		recommendations = libraryRecommendations(lb.Libraries)
@@ -233,7 +240,7 @@ func (s *resources) lookIn(ctx context.Context, q string, agent bool, g store.Re
 		it.Source = resourceText(it.Source, 60, conf.Key, lb.Token)
 		id := store.NewID()
 		if g.Mode != "search" {
-			s.m[id] = found{Item: it, from: conf, exp: now.Add(resourceTTL), agent: agent, grant: g.ID, revision: g.Revision}
+			s.m[id] = found{Item: it, from: conf, exp: now.Add(resourceTTL), agent: agent, grant: g.ID, revision: g.Revision, webScope: webScope}
 		}
 		out = append(out, resourceResult(id, it, recommendations))
 	}
@@ -269,6 +276,9 @@ func (s *resources) download(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	p := parcel{title: f.Title, deal: deal{dst: dst}}
+	if f.follow != nil || f.webScope != "" {
+		p.valid = func() bool { return s.valid(f, time.Now()) }
+	}
 	if in.Save != nil {
 		if p.deal, ok = s.a.agree(ctx, w, c, *in.Save, f.Title, f.Cats, dst); !ok {
 			return
@@ -292,7 +302,12 @@ func (s *resources) download(w http.ResponseWriter, r *http.Request) {
 
 // valid 报告搜到的一条还能不能用：没过期，资源索引的设置也没换过。
 func (s *resources) valid(f found, now time.Time) bool {
-	return f.validFor(s.a.o.Store.Get().Indexer, now)
+	st := s.a.o.Store.Get()
+	return f.validFor(st.Indexer, now) && f.follow.active(st) && (f.webScope == "" || f.webScope == webResourceScope(st))
+}
+
+func webResourceScope(st store.State) string {
+	return st.ResourceEpoch + "/" + namingScope(st.Lumibox)
 }
 
 func (f found) validFor(indexer store.Indexer, now time.Time) bool {

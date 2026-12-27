@@ -219,10 +219,21 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/names/guess", rs.guess)
 	api.HandleFunc("POST /api/v1/names/match", rs.match)
 	api.HandleFunc("POST /api/v1/names/ask", rs.ask)
+	api.HandleFunc("POST /api/v1/names/correction", rs.correct)
+	api.HandleFunc("POST /api/v1/resources/library", rs.library)
 	api.HandleFunc("POST /api/v1/resources/{id}/download", rs.download)
 	ar := newAgentRes(rs)
+	subs := newFollows(ar)
+	ib.follows = subs
+	api.HandleFunc("GET /api/v1/resource-follows", subs.list)
+	api.HandleFunc("POST /api/v1/resource-follows", subs.write(au))
+	api.HandleFunc("POST /api/v1/resource-follows/{id}", subs.write(au))
+	api.HandleFunc("POST /api/v1/resource-follows/{id}/{action}", subs.write(au))
+	o.loop(subs.loop)
 	ch.cards, hw.cards = ar, ar
 	api.HandleFunc("GET /api/v1/resources/chats/{id}", ar.chatDownloads)
+	api.HandleFunc("POST /api/v1/resources/chats/{id}/pick", ar.pickCandidate)
+	api.HandleFunc("POST /api/v1/resources/chats/{id}/library", ar.candidateLibrary)
 	ib.resources = ar
 	o.loop(ar.reconcile)
 	api.HandleFunc("GET /api/v1/settings/indexer/links", ar.links)

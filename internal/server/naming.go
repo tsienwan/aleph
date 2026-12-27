@@ -35,15 +35,16 @@ const (
 
 // 核对的结果。
 const (
-	matchOK    = "ok"    // 认准了
-	matchMaybe = "maybe" // 只有一个候选，要人点“就是它”
-	matchPick  = "pick"  // 几部同名，要人选
-	matchNone  = "none"  // 没对上，先按资源名里的
-	matchDown  = "down"  // 资料库连不上，先按资源名里的
-	matchTaken = "taken" // 标准的名字被另一部占着，要换个名字
-	matchOwn   = "own"   // 按用户自己写的
-	matchRules = "rules" // 只按资源名拆的，没有去核对
-	matchOther = "other" // “其他”：不核对，原样存
+	matchOK         = "ok"         // 认准了
+	matchMaybe      = "maybe"      // 只有一个候选，要人点“就是它”
+	matchPick       = "pick"       // 几部同名，要人选
+	matchNone       = "none"       // 没对上，先按资源名里的
+	matchDown       = "down"       // 资料库连不上，先按资源名里的
+	matchTaken      = "taken"      // 标准的名字被另一部占着，要换个名字
+	matchOwn        = "own"        // 按用户自己写的
+	matchRules      = "rules"      // 只按资源名拆的，没有去核对
+	matchOther      = "other"      // “其他”：不核对，原样存
+	matchRemembered = "remembered" // 用户明确记过的名字
 )
 
 // saveAs 是定好的一种存法：核对时给页面，按“下载”时页面原样交回来。
@@ -64,6 +65,7 @@ type saveAs struct {
 	ID        string     `json:"id"`
 	Folder    string     `json:"folder"` // 在所选目录里的哪个文件夹；“其他”是空的
 	Lang      string     `json:"lang"`
+	Scope     string     `json:"scope,omitempty"` // 预览时的连接，换过以后要重新确认
 }
 
 func saveOf(t names.Target, source, id, lang string) saveAs {
@@ -759,13 +761,15 @@ type matchWork struct {
 
 // matchView 是给页面的“会存成”。
 type matchView struct {
-	State   string       `json:"state"`
-	Save    saveAs       `json:"save"`
-	Poster  string       `json:"poster"`
-	Joined  bool         `json:"joined"` // 放进已经有的文件夹
-	Lines   []names.Line `json:"lines"`
-	Rest    string       `json:"rest"` // 没写到的文件怎样：raw | keep | unread，空的是没有
-	Results []matchWork  `json:"results"`
+	Correction string       `json:"correction,omitempty"` // 只允许改预览时的版本
+	Remembered bool         `json:"remembered,omitempty"` // 文件夹被占用时仍可撤销
+	State      string       `json:"state"`
+	Save       saveAs       `json:"save"`
+	Poster     string       `json:"poster"`
+	Joined     bool         `json:"joined"` // 放进已经有的文件夹
+	Lines      []names.Line `json:"lines"`
+	Rest       string       `json:"rest"` // 没写到的文件怎样：raw | keep | unread，空的是没有
+	Results    []matchWork  `json:"results"`
 }
 
 func viewOf(state string, t names.Target, source, id, lang string, h home) matchView {
@@ -846,6 +850,11 @@ func (s *resources) match(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := s.a
+	cfg := a.o.Store.Lumibox()
+	if in.Save != nil && in.Save.Scope != "" && in.Save.Scope != namingScope(cfg) {
+		handFail(w, errDownloadStale)
+		return
+	}
 	var c *lumibox.Client
 	if !a.demo() {
 		if c = a.client(w); c == nil {
@@ -859,10 +868,35 @@ func (s *resources) match(w http.ResponseWriter, r *http.Request) {
 		dstFail(w, err)
 		return
 	}
-	view, code, msg := a.compose(ctx, in, title, cats, dst, a.shelfOf(dst, entries))
-	if code != "" {
-		writeErr(w, http.StatusBadRequest, code, msg)
+	g := a.read(title, cats, "", dst)
+	key := correctionKey(cfg, g, a.demo())
+	remembered := a.news.Correction(key)
+	sh := a.shelfOf(dst, entries)
+	var view matchView
+	if remembered.Title != "" && in.Save == nil && in.Pick == nil && (in.Kind == "" || in.Kind == g.Kind) {
+		t := correctedTarget(g, remembered)
+		view = viewOf(matchRemembered, t, remembered.Source, remembered.ID, in.Lang, homeFor(t, remembered.Source, remembered.ID, sh))
+		view.Remembered = true
+		if remembered.Source != "" {
+			if v, ok := a.looked.get(oneKey(remembered.Source, remembered.ID, in.Lang)); ok {
+				view.Poster = posterURL(v.(metaResult).poster)
+			}
+		}
+	} else {
+		var code, msg string
+		view, code, msg = a.compose(ctx, in, title, cats, dst, sh)
+		if code != "" {
+			writeErr(w, http.StatusBadRequest, code, msg)
+			return
+		}
+	}
+	view.Save.Scope = namingScope(cfg)
+	if view.Save.Scope != namingScope(a.o.Store.Lumibox()) {
+		handFail(w, errDownloadStale)
 		return
+	}
+	if a.news != nil && key != "" && g.Kind == view.Save.Kind {
+		view.Correction = correctionStamp(key, remembered)
 	}
 	writeJSON(w, http.StatusOK, view)
 }

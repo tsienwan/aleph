@@ -70,6 +70,7 @@ func (c *inboxCache) fresh(key string, ttl time.Duration) bool {
 }
 
 type inbox struct {
+	follows   *followService
 	resources *agentRes
 	o         Options
 	ho        *ho
@@ -159,6 +160,9 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 	}
 	b.mu.Unlock()
 	st := b.o.Store.Get()
+	if b.follows != nil {
+		items = append(items, b.follows.items(st)...)
+	}
 	items = append(items, loginItems(st.Auth)...)
 	if b.al != nil && st.Hosts { // 刚收起来时，下一次看之前还记着旧的
 		items = append(items, b.al.items()...)

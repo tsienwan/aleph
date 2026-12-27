@@ -242,12 +242,13 @@ func settingsView(l store.Lumibox) map[string]any {
 		}
 	}
 	return map[string]any{"lumibox": map[string]any{
-		"connected": l.URL != "",
-		"url":       l.URL,
-		"user":      l.User,
-		"scopes":    scopesView(l.Scopes),
-		"read_only": l.ReadOnly,
-		"libraries": l.Libraries,
+		"connected":    l.URL != "",
+		"folder_scope": namingScope(l),
+		"url":          l.URL,
+		"user":         l.User,
+		"scopes":       scopesView(l.Scopes),
+		"read_only":    l.ReadOnly,
+		"libraries":    l.Libraries,
 	}}
 }
 
@@ -304,7 +305,7 @@ func (a *lb) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cache.reset()
-	writeJSON(w, http.StatusOK, settingsView(next))
+	writeJSON(w, http.StatusOK, settingsView(a.o.Store.Lumibox()))
 }
 
 func (a *lb) disconnect(w http.ResponseWriter, r *http.Request) {

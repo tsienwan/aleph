@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ChevronRight, CloudDownload, TriangleAlert, X } from "lucide-react";
 import { get, send } from "../api";
 import type { DownloadsData, Task } from "../api";
@@ -12,6 +12,7 @@ import { k, t } from "../i18n";
 import { useNetRev } from "../net";
 import { offlineSupported, remove, useSaved } from "../offline";
 import { ResourceRequests } from "./downloads/ResourceRequests";
+import { FollowEntry, Follows } from "./downloads/Follows";
 import { announceReview } from "./downloads/reviewFeed";
 
 const stateLabel: Record<Task["state"], string> = {
@@ -202,8 +203,13 @@ function useDownloadTasks() {
   return { data, error, refresh: () => setRev((n) => n + 1) };
 }
 
-// 下载页上面是存在这台设备上的作品，下面是 Lumibox 的离线下载任务。
 export default function Downloads() {
+  const [query] = useSearchParams();
+  return query.get("follows") === "1" ? <Follows /> : <Tasks reviewing={query.get("review") === "1"} />;
+}
+
+// 订阅和任务列表分开，查看订阅时不把下载完成的提醒标记为已读。
+function Tasks({ reviewing }: { reviewing: boolean }) {
   const { data, error, refresh } = useDownloadTasks();
   const saved = useSaved();
 
@@ -260,7 +266,10 @@ export default function Downloads() {
 
   return (
     <Page title={t("下载任务")}>
-      <ResourceRequests onChange={refresh} />
+      <div className={reviewing ? undefined : "download-entries"}>
+        <ResourceRequests onChange={refresh} />
+        {!reviewing && <FollowEntry />}
+      </div>
       <SavedList />
       {saved.length > 0 && offlineSupported() ? <Section title={t("Lumibox 离线下载")}>{tasks}</Section> : tasks}
       {picked && <TaskSheet x={picked} busy={busy} onRetry={() => act("POST", `/offline/${picked.id}/retry`)} onDrop={() => drop(picked)} onClose={() => setOpen(null)} />}

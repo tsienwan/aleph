@@ -5,6 +5,8 @@ import { useBoot, useGet } from "../../api";
 import { setHandoff } from "../../companion/talk";
 import { SaveSheet, breakable } from "../../components/SaveSheet";
 import type { SaveItem } from "../../components/SaveSheet";
+import { LibraryBadge, type LibraryStatus, useLibraryStatus } from "../../components/LibraryStatus";
+import { FollowButton } from "../downloads/FollowButton";
 import { Chips, Empty } from "../../components/ui";
 import { humanSize } from "../../files";
 import { ago, t } from "../../i18n";
@@ -53,7 +55,7 @@ function AskAgent({ q }: { q: string }) {
   );
 }
 
-function ResourceRow({ r, got, onGet }: { r: Resource; got: boolean; onGet: () => void }) {
+function ResourceRow({ r, got, status, onGet }: { r: Resource; got: boolean; status?: LibraryStatus; onGet: () => void }) {
   const facts = [r.size > 0 && humanSize(r.size), t("{n} 人做种", { n: r.seeders }), r.source, ago(r.at)].filter(Boolean).join(" · ");
   const label = got ? t("已交给 Lumibox") : t("存到 Lumibox：{name}", { name: r.title });
   return (
@@ -61,6 +63,7 @@ function ResourceRow({ r, got, onGet }: { r: Resource; got: boolean; onGet: () =
       <span className="file-text">
         <strong>{breakable(r.title)}</strong>
         <span>{facts}</span>
+        <LibraryBadge status={status} />
       </span>
       <button type="button" className={got ? "res-get res-got" : "res-get"} disabled={got} aria-label={label} title={label} aria-haspopup="dialog" onClick={onGet}>
         {got ? <Check size={19} strokeWidth={2.2} aria-hidden /> : <CloudDownload size={19} strokeWidth={1.8} aria-hidden />}
@@ -76,6 +79,9 @@ export function Resources({ q }: { q: string }) {
   const [max, setMax] = useState(step);
   const [open, setOpen] = useState<Resource | null>(null); // 正在哪一条的下载弹窗里
   const [got, setGot] = useState<string[]>([]); // 已经交给 Lumibox 的
+  const [revision, refresh] = useState(0);
+  const items = [...(data?.items ?? [])].sort((a, b) => b[sort] - a[sort]);
+  const statuses = useLibraryStatus(items.slice(0, max).map((item) => item.id), got.length + revision);
   if (error) {
     return (
       <>
@@ -96,29 +102,36 @@ export function Resources({ q }: { q: string }) {
       </>
     );
   }
-  const items = [...(data.items ?? [])].sort((a, b) => b[sort] - a[sort]);
   if (items.length === 0) {
     return (
       <>
         <div className="card card-note">{t("没有找到“{q}”。换个名字，或者用原名再试一次。", { q })}</div>
+        <FollowButton title={q} />
         <AskAgent q={q} />
       </>
     );
   }
+  // 只有全部结果指向同类作品和同一目录时才带入推荐，换排序不会改变订阅的默认值。
+  const first = items[0];
+  const common = first.recommended && first.guess.kind !== "other" &&
+    items.every((r) => r.guess.kind === first.guess.kind && r.recommended === first.recommended);
   return (
     <>
-      <Chips<Sort>
-        value={sort}
-        onChange={setSort}
-        options={[
-          { key: "seeders", label: t("做种最多") },
-          { key: "at", label: t("最新") },
-          { key: "size", label: t("最大") },
-        ]}
-      />
+      <div className="resource-sort">
+        <Chips<Sort>
+          value={sort}
+          onChange={setSort}
+          options={[
+            { key: "seeders", label: t("做种最多") },
+            { key: "at", label: t("最新") },
+            { key: "size", label: t("最大") },
+          ]}
+        />
+        <FollowButton title={q} kind={common ? first.guess.kind : undefined} dst={common ? first.recommended : undefined} />
+      </div>
       <div className="card list">
         {items.slice(0, max).map((r) => (
-          <ResourceRow key={r.id} r={r} got={got.includes(r.id)} onGet={() => setOpen(r)} />
+          <ResourceRow key={r.id} r={r} got={got.includes(r.id)} status={statuses[r.id]} onGet={() => setOpen(r)} />
         ))}
       </div>
       {items.length > max && (
@@ -131,6 +144,7 @@ export function Resources({ q }: { q: string }) {
         <SaveSheet
           item={{ id: open.id, title: open.title, recommended: open.recommended, guess: open.guess, tidy: data.tidy ?? "" }}
           onClose={() => setOpen(null)}
+          onCorrection={() => refresh((n) => n + 1)}
           onSaved={() => {
             setGot((l) => [...l, open.id]);
             setOpen(null);

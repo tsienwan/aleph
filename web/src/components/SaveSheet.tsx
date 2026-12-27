@@ -8,13 +8,16 @@ import { k, t, useLang } from "../i18n";
 import { draft, isBook, mediaOf, nameOf, partsOf } from "../saving";
 import type { Guess, Match, MatchWork, SaveAs, WorkKind } from "../saving";
 import { DstRow, useDst } from "../pages/search/dst";
+import { FollowButton } from "../pages/downloads/FollowButton";
 import { Cover } from "./Cover";
+import { LibraryBadge, PreviewLibrary, useLibraryStatus } from "./LibraryStatus";
 import { sourceName } from "./MetaPick";
 import { PickSheet } from "./PickSheet";
 import { Sheet, toast } from "./Sheet";
 
 // SaveItem 是要下载的那一条：搜到的资源带编号，粘贴的链接带网址。tidy 是 old 时 Lumibox 还不会整理名字。
 export interface SaveItem {
+  fromFollow?: boolean;
   recommended?: string;
   facts?: string; // 从会话打开时，展示本次手动搜索返回的来源和大小。
   id?: string;
@@ -57,6 +60,8 @@ function stateText(m: Match, checking: boolean): string {
       return t("已经有一部同名的，换个名字再存。");
     case "own":
       return t("按你写的来。");
+    case "remembered":
+      return t("已采用你记住的作品名。");
     case "other":
       return m.save.title ? t("按你写的来。") : t("没看出是影片还是书，照原样存。");
     default:
@@ -83,14 +88,15 @@ const noLibrary: Record<string, string> = { comic: k("还没有选漫画的目�
 
 // SaveSheet 是按“下载”之前的那个弹窗：先核对是哪一部，看清楚会存成什么、存到哪里，再交给 Lumibox。
 // 名字只画一次：三秒内核对好了直接画结果，没回来就先画资源名里的，之后到的只改状态行。
-export function SaveSheet({ item, onClose, onSaved, onExpired }: {
-  item: SaveItem; onClose: () => void; onSaved: () => void; onExpired?: () => void;
+export function SaveSheet({ item, onClose, onSaved, onExpired, onCorrection }: {
+  item: SaveItem; onClose: () => void; onSaved: () => void; onExpired?: () => void; onCorrection?: () => void;
 }) {
   const lang = useLang();
   const plain = item.tidy === "old";
+  const plainStatus = useLibraryStatus(plain && item.id ? [item.id] : []);
   const [work, setWork] = useState(item.guess.kind);
   const media = mediaOf(work);
-  const d = useDst(media, work === item.guess.kind ? item.recommended : undefined);
+  const d = useDst(media, work === item.guess.kind ? item.recommended : undefined, item.fromFollow ? item.recommended : undefined);
   const [view, setView] = useState<Match | null>(null); // 画出来的，按“下载”就存成它
   const [late, setLate] = useState<Match | null>(null); // 画好以后才到的，只用来写状态行
   const [checking, setChecking] = useState(false);
@@ -131,7 +137,7 @@ export function SaveSheet({ item, onClose, onSaved, onExpired }: {
           if (!live() || shown) return;
           shown = m;
           show(m);
-          setChecking(m.state !== "other");
+          setChecking(m.state !== "other" && m.state !== "remembered");
         },
         () => null, // 核对的那个会说为什么
       );
@@ -169,7 +175,10 @@ export function SaveSheet({ item, onClose, onSaved, onExpired }: {
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d.dst, d.ready, again]);
-  useEffect(() => () => void seq.current++, []);
+  useEffect(() => () => {
+    seq.current++;
+    asked.current = "";
+  }, []);
 
   // choose 换成选中的那一部；换了一类东西、又没自己选过目录时，目录也换成那一类的。
   const choose = async (next: How) => {
@@ -183,7 +192,7 @@ export function SaveSheet({ item, onClose, onSaved, onExpired }: {
       if (seq.current !== n) return;
       how.current = next;
       asked.current = dst;
-      setWork(kind);
+      setWork(m.save.kind);
       show(m);
       setPicking(false);
     } catch (err) {
@@ -198,6 +207,31 @@ export function SaveSheet({ item, onClose, onSaved, onExpired }: {
   };
 
   const now = late ?? view;
+  const remember = async () => {
+    if (busy || !view?.correction || sending) return;
+    const forget = view.remembered;
+    const n = ++seq.current;
+    setBusy(true);
+    try {
+      const { stamp } = await send<{ stamp: string }>("POST", "/names/correction", {
+        ...what, dst: d.dst, save: view.save, stamp: view.correction, forget,
+      });
+      if (seq.current !== n) return;
+      how.current = {};
+      onCorrection?.();
+      if (forget) {
+        setView(null);
+        asked.current = "";
+        setAgain((v) => v + 1);
+      } else {
+        show({ ...view, state: "remembered", correction: stamp, remembered: true });
+      }
+    } catch (err) {
+      if (seq.current !== n) return;
+      setBusy(false);
+      toast.error((err as Error).message);
+    }
+  };
   const ready = plain ? d.ready && !!d.dst : !!view && !busy && !failed && now?.state !== "taken";
   const go = async () => {
     if (!ready || sending) return;
@@ -269,7 +303,10 @@ export function SaveSheet({ item, onClose, onSaved, onExpired }: {
           <span>{item.facts}</span>
         </div>}
         {plain ? (
-          <p className="save-old">{t("现在的 Lumibox 还不能整理名字，这次按原来的名字存。更新 Lumibox 后就能整理。")}</p>
+          <>
+            <p className="save-old">{t("现在的 Lumibox 还不能整理名字，这次按原来的名字存。更新 Lumibox 后就能整理。")}</p>
+            {item.id && <LibraryBadge status={plainStatus[item.id]} />}
+          </>
         ) : (
           <>
             <div className="save-head">
@@ -334,6 +371,12 @@ export function SaveSheet({ item, onClose, onSaved, onExpired }: {
                 )}
               </span>
             </div>
+            {!failed && !busy && view?.correction && (view.remembered || (view.state !== "taken" && (how.current.save || how.current.pick))) && (
+              <button type="button" className="set-text-btn save-remember" disabled={sending} onClick={remember}>
+                {view.remembered ? t("撤销作品名记忆") : t("记住这个作品名")}
+              </button>
+            )}
+            {!failed && !busy && view && !other && <PreviewLibrary {...what} dst={d.dst} save={view.save} />}
             {!failed && (
               <section className="save-as" aria-busy={!view}>
                 <h4>{t("会存成")}</h4>
@@ -375,6 +418,14 @@ export function SaveSheet({ item, onClose, onSaved, onExpired }: {
         )}
       </div>
       <div className="sheet-actions save-go">
+        {!item.fromFollow && !other && <FollowButton
+          title={view?.save.title || guess.titles?.[0] || item.title}
+          kind={view?.save.kind ?? guess.kind}
+          season={view?.save.season ?? guess.season}
+          year={view?.save.year ?? guess.year}
+          dst={d.dst}
+          disabled={sending || busy || !d.ready}
+        />}
         <button type="button" className="btn btn-primary" disabled={!ready || sending} aria-busy={sending} onClick={go}>
           <CloudDownload size={18} strokeWidth={1.9} aria-hidden />
           {sending ? t("正在提交…") : t("下载")}

@@ -65,10 +65,18 @@ func newAgentRes(rs *resources) *agentRes {
 	return s
 }
 
+func findSchema(route bool) map[string]any {
+	fields := map[string]any{"query": map[string]string{"type": "string", "description": "Title only. No links."}}
+	if route {
+		fields["reply_to"] = map[string]string{"type": "string", "description": "Current Aleph routing code, if provided. Forward on delegation to show matches in this conversation."}
+	}
+	return map[string]any{"type": "object", "properties": fields, "required": []string{"query"}, "additionalProperties": false}
+}
+
 func findTool(call func(mcpCall) (string, bool)) mcpTool {
 	return mcpTool{name: "find_resources", call: call, spec: map[string]any{
 		"description": "Search by title via Aleph (Prowlarr or Torznab). Check the reply for the backend and up to 20 matches with ids. No direct credentials needed.",
-		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]string{"type": "string", "description": "Title only. No links."}}, "required": []string{"query"}},
+		"inputSchema": findSchema(false),
 		"annotations": map[string]bool{"readOnlyHint": true},
 	}}
 }
@@ -112,7 +120,8 @@ func (s *agentRes) hide(call func(mcpCall) (string, bool)) func(mcpCall) (string
 func (s *agentRes) find(c mcpCall) (string, bool) {
 	before := s.st.Get()
 	look := func(q string) ([]resourceView, error) { return s.rs.lookIn(c.ctx, q, true, c.grant, &before) }
-	return s.searches.findWith(c, before.Indexer.Kind, look, func(items []resourceView) string {
+	return s.searches.findWith(c, before.Indexer.Kind, look, func(items []resourceView, reply string) string {
+		origin, _ := s.resolveRoute(c.ctx, reply, c.grant)
 		// 搜索可能花一分钟。只展示仍属本次授权、同一个网盘的目录，不从媒体库补目录。
 		now := s.st.Get()
 		if before.Indexer != now.Indexer || before.Lumibox.Connection == "" || before.Lumibox.Connection != now.Lumibox.Connection ||
@@ -126,6 +135,9 @@ func (s *agentRes) find(c mcpCall) (string, bool) {
 		dirs = resourceDirs(now.Lumibox, dirs)
 		if len(dirs) == 0 {
 			return "当前没有可写的授权目录，请用户在 Aleph 核对 Lumibox 权限。"
+		}
+		if origin.Scope != "" && origin.Turn != "" {
+			s.bindCandidates(origin, c.grant, items, now)
 		}
 		for i := range items {
 			items[i].advice = folderAdvice(items[i].saveKind, c.grant, now)
@@ -172,9 +184,10 @@ func folderHint(dirs []string, grant store.ResourceGrant, secrets ...string) str
 // 只约定给用户看的排版。工具回执仍然一项一行，保留各自授权下的候选编号。
 const resourceTableHint = "向用户展示多个资源候选（含汇总队友结果）时，除非用户另有要求，用 Markdown 表格，表头为 |序号|名称|做种|大小|来源|，下一行为 |---|---|---|---|---|。每项一行，名称照抄完整原标题，原样保留来源和大小。不要用季数、集数、字幕组或清晰度替代作品名。首尾加半角 |，内容中的 | 换成全角 ｜。默认不展示内部编号，格式未核实等备注按序号保留在表后。"
 
-func (s *searchLimiter) findWith(c mcpCall, kind string, look func(string) ([]resourceView, error), hint func([]resourceView) string) (string, bool) {
+func (s *searchLimiter) findWith(c mcpCall, kind string, look func(string) ([]resourceView, error), hint func([]resourceView, string) string) (string, bool) {
 	var in struct {
 		Query string `json:"query"`
+		Reply string `json:"reply_to"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(c.args))
 	dec.DisallowUnknownFields()
@@ -221,7 +234,7 @@ func (s *searchLimiter) findWith(c mcpCall, kind string, look func(string) ([]re
 		b.WriteString(resourceTableHint)
 	}
 	if hint != nil && (c.grant.Mode == "confirm" || c.grant.Mode == "auto") {
-		b.WriteString(hint(items))
+		b.WriteString(hint(items, in.Reply))
 	}
 	b.WriteByte('\n')
 	for i, it := range items {

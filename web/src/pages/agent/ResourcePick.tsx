@@ -2,6 +2,7 @@ import { ChevronRight, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { get } from "../../api";
+import { LibraryBadge, useLibraryStatus } from "../../components/LibraryStatus";
 import { breakable, SaveSheet, type SaveItem } from "../../components/SaveSheet";
 import { Sheet } from "../../components/Sheet";
 import { humanSize } from "../../files";
@@ -37,6 +38,8 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
   const [results, setResults] = useState<Results | null>(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<SaveItem | null>(null);
+  const items = results?.items ?? [];
+  const statuses = useLibraryStatus(selected ? [] : items.map((r) => r.id));
   const field = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | null>(null);
   const query = resourceQuery(input);
@@ -67,7 +70,6 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
       setResults(null);
       setRequest(query ? { q: query, original: false } : null);
     }} />;
-  const items = results?.items ?? [];
   return <Sheet title={t("核对下载资源")} onClose={onClose} quiet wide>
     <div className="resource-pick-original resource-pick-summary">
       <span>{t("会话中选中的资源")}</span>
@@ -109,6 +111,7 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
           <span className="resource-pick-summary">
             <strong><bdi>{breakable(r.title)}</bdi></strong>
             <span>{facts(r)}</span>
+            <LibraryBadge status={statuses[r.id]} />
           </span>
           <ChevronRight size={17} aria-hidden />
         </button>)}

@@ -58,6 +58,7 @@ func (s *resources) ask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "要存成的样子不对。")
 		return
 	}
+	scope := namingScope(a.o.Store.Lumibox())
 	var c *lumibox.Client
 	if !a.demo() {
 		if c = a.client(w); c == nil {
@@ -95,6 +96,11 @@ func (s *resources) ask(w http.ResponseWriter, r *http.Request) {
 	}()
 	select {
 	case v := <-done:
+		if scope != namingScope(a.o.Store.Lumibox()) {
+			handFail(w, errDownloadStale)
+			return
+		}
+		v.Save.Scope = scope
 		writeJSON(w, http.StatusOK, v)
 	case <-r.Context().Done():
 	}

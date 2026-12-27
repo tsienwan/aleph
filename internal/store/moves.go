@@ -16,6 +16,11 @@ import (
 // Move 是目录 Dir 里的 Old 改名成了 New。
 type Move struct{ Dir, Old, New string }
 
+// Visible 保留未指定连接的收藏在媒体页的显示。查重需要可靠来源，另外核对非空连接编号。
+func (f Favorite) Visible(connection string) bool {
+	return f.Connection == "" || f.Connection == connection
+}
+
 // under 报告 p 是不是 dir/name 本身或者在它里面，是的话返回换成新名字以后的路径。
 func (m Move) under(p string) (string, bool) {
 	from := path.Join(m.Dir, m.Old)
@@ -81,7 +86,10 @@ type Plan struct {
 	Author     string `json:"author,omitempty"` // 漫画、小说的作者
 	Year       int    `json:"year,omitempty"`
 	Season     *int   `json:"season,omitempty"` // 没有季是 nil，和第 0 季分得开
+	SeasonTo   *int   `json:"season_to,omitempty"`
 	Episode    *int   `json:"episode,omitempty"`
+	EpisodeTo  *int   `json:"episode_to,omitempty"`
+	Point      int    `json:"point,omitempty"`
 	Source     string `json:"source,omitempty"`
 	ID         string `json:"id,omitempty"`
 	Lang       string `json:"lang,omitempty"`
@@ -224,8 +232,8 @@ func (s *Store) Renamed(moves ...Move) error {
 			fix := renamer(m)
 			st.Progress = moved(st.Progress, func(p *Progress) bool { return fix(&p.Dir, &p.Name, &p.Part) },
 				func(p Progress) [4]string { return [4]string{p.Kind, p.Dir, p.Name, p.Part} })
-			st.Favorites = moved(st.Favorites, func(f *Favorite) bool { return fix(&f.Dir, &f.Name, nil) },
-				func(f Favorite) [4]string { return [4]string{f.Kind, f.Dir, f.Name} })
+			st.Favorites = moved(st.Favorites, func(f *Favorite) bool { return f.Visible(st.Lumibox.Connection) && fix(&f.Dir, &f.Name, nil) },
+				func(f Favorite) [4]string { return [4]string{f.Kind, f.Dir, f.Name, f.Connection} })
 			st.Tweaks = moved(st.Tweaks, func(t *Tweak) bool { return fix(&t.Dir, &t.Name, nil) },
 				func(t Tweak) [4]string { return [4]string{t.Dir, t.Name} })
 			for i := range st.Bookmarks {

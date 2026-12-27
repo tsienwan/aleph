@@ -190,6 +190,16 @@ var migrations = []func(raw map[string]any){
 	func(raw map[string]any) { delete(raw, "hermes_binding") },
 	// 30 → 31：主动沟通逐个开启，已有助手不会自行启用。
 	func(raw map[string]any) { delete(raw, "proactive") },
+	// 31 → 32：旧设置没有资源订阅，不根据旧收藏推断网盘身份。
+	func(raw map[string]any) {
+		delete(raw, "resource_follows")
+		raw["resource_epoch"] = NewID()
+		list, _ := raw["favorites"].([]any)
+		for _, item := range list {
+			f, _ := item.(map[string]any)
+			delete(f, "connection")
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -418,10 +428,11 @@ type Tweak struct {
 
 // Favorite 是收藏的一项媒体。
 type Favorite struct {
-	Kind  string `json:"kind"`
-	Dir   string `json:"dir"`
-	Name  string `json:"name"`
-	Added int64  `json:"added"`
+	Connection string `json:"connection,omitempty"`
+	Kind       string `json:"kind"`
+	Dir        string `json:"dir"`
+	Name       string `json:"name"`
+	Added      int64  `json:"added"`
 }
 
 // Bookmark 是漫画或小说里的一个书签。Pos 和 Progress 的 Pos 一样：漫画是页码（从 1 开始），小说是分块后的位置。
@@ -468,33 +479,35 @@ type PushSub struct {
 
 // State 是全部设置。Progress 按最近看的排在前面，Favorites 按收藏的先后、新的在前。
 type State struct {
-	Version       int             `json:"version"`
-	Lumibox       Lumibox         `json:"lumibox"`
-	Hostower      Hostower        `json:"hostower"`
-	Hosts         bool            `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
-	Hermes        Hermes          `json:"hermes"`
-	HermesBinding HermesBinding   `json:"hermes_binding,omitzero"`
-	Proactive     []Proactive     `json:"proactive,omitempty"`
-	ResourceLinks []ResourceLink  `json:"resource_links,omitempty"`
-	LinkPending   []LinkOperation `json:"link_pending,omitempty"`
-	Providers     map[string]bool `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
-	OpenClaw      AgentConn       `json:"openclaw"`         // 到 OpenClaw 网关的连接，Key 是网关令牌
-	Codex         AgentConn       `json:"codex"`            // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
-	Sunny         Sunny           `json:"sunny"`            // 小葵聊天用的模型
-	Recall        Recall          `json:"recall"`           // 让 Agent 查小葵的记忆
-	Auth          Auth            `json:"auth"`
-	Progress      []Progress      `json:"progress"`
-	Favorites     []Favorite      `json:"favorites"`
-	Meta          MetaConf        `json:"meta"`
-	Bookmarks     []Bookmark      `json:"bookmarks"` // 新加的在前
-	Push          Push            `json:"push"`
-	Indexer       Indexer         `json:"indexer"`   // 找外部资源用的索引
-	AgentRes      AgentRes        `json:"agent_res"` // 让 Agent 找资源、存进网盘
-	Weather       Weather         `json:"weather"`   // 小葵看哪里的天气
-	Update        Upgrade         `json:"update"`
-	Tweaks        []Tweak         `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
-	Alerts        Alerts          `json:"alerts"` // 主机告警
-	Backup        CloudBackup     `json:"backup"` // 自动备份到 Lumibox
+	Version         int              `json:"version"`
+	Lumibox         Lumibox          `json:"lumibox"`
+	Hostower        Hostower         `json:"hostower"`
+	Hosts           bool             `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower
+	Hermes          Hermes           `json:"hermes"`
+	HermesBinding   HermesBinding    `json:"hermes_binding,omitzero"`
+	Proactive       []Proactive      `json:"proactive,omitempty"`
+	ResourceLinks   []ResourceLink   `json:"resource_links,omitempty"`
+	LinkPending     []LinkOperation  `json:"link_pending,omitempty"`
+	Providers       map[string]bool  `json:"hermes_providers"` // 选模型时列不列 Hermes 的某一家服务；没设过的由 Aleph 判断
+	OpenClaw        AgentConn        `json:"openclaw"`         // 到 OpenClaw 网关的连接，Key 是网关令牌
+	Codex           AgentConn        `json:"codex"`            // 到 Aleph 节点（跑 Codex）的连接，Key 是节点的访问密钥
+	Sunny           Sunny            `json:"sunny"`            // 小葵聊天用的模型
+	Recall          Recall           `json:"recall"`           // 让 Agent 查小葵的记忆
+	Auth            Auth             `json:"auth"`
+	Progress        []Progress       `json:"progress"`
+	Favorites       []Favorite       `json:"favorites"`
+	Meta            MetaConf         `json:"meta"`
+	Bookmarks       []Bookmark       `json:"bookmarks"` // 新加的在前
+	Push            Push             `json:"push"`
+	Indexer         Indexer          `json:"indexer"` // 找外部资源用的索引
+	ResourceEpoch   string           `json:"resource_epoch,omitempty"`
+	ResourceFollows []ResourceFollow `json:"resource_follows,omitempty"`
+	AgentRes        AgentRes         `json:"agent_res"` // 让 Agent 找资源、存进网盘
+	Weather         Weather          `json:"weather"`   // 小葵看哪里的天气
+	Update          Upgrade          `json:"update"`
+	Tweaks          []Tweak          `json:"tweaks"` // 每部剧的片头片尾和字幕偏移，新改的在前
+	Alerts          Alerts           `json:"alerts"` // 主机告警
+	Backup          CloudBackup      `json:"backup"` // 自动备份到 Lumibox
 }
 
 // fresh 是新装的设置：推送默认每类事都推，主机告警都开着（和迁移里给旧设置补的一样）。
@@ -637,6 +650,12 @@ func Open(dir, secret string) (*Store, error) {
 }
 
 func clone(s State) State {
+	s.ResourceFollows = slices.Clone(s.ResourceFollows)
+	for i := range s.ResourceFollows {
+		f := &s.ResourceFollows[i]
+		f.Review = slices.Clone(f.Review)
+		f.Results, f.Seen, f.Done = slices.Clone(f.Results), slices.Clone(f.Seen), slices.Clone(f.Done)
+	}
 	s.Proactive = slices.Clone(s.Proactive)
 	s.Auth.Passkeys = slices.Clone(s.Auth.Passkeys)
 	s.Auth.Sessions = slices.Clone(s.Auth.Sessions)
@@ -706,6 +725,11 @@ func (s *Store) UpdateChecked(fn func(*State) error) error {
 		}
 	}
 	next.AgentRes.trimPreferred()
+	// 即使断开后填回相同的索引地址和令牌，也需要重新核对订阅。
+	if next.Indexer != s.s.Indexer {
+		next.ResourceEpoch = NewID()
+	}
+	invalidateFollows(s.s, &next)
 	// 换地址、换凭据、解除绑定后不能沿用旧授权。同名的新连接也要重新开启。
 	if len(next.Proactive) > 0 {
 		direct := s.s.Hermes.URL != next.Hermes.URL || s.s.Hermes.Key != next.Hermes.Key || s.s.HermesBinding != next.HermesBinding
@@ -727,6 +751,7 @@ func (s *Store) UpdateChecked(fn func(*State) error) error {
 func (s *Store) ResetLogin() error {
 	return s.Update(func(st *State) {
 		st.Auth, st.Push.Subs, st.AgentRes = Auth{}, nil, AgentRes{Dirs: st.AgentRes.Dirs}
+		st.ResourceFollows = nil
 		st.Proactive = nil
 	})
 }
@@ -783,7 +808,7 @@ func (s *Store) Lumibox() Lumibox {
 func (s *Store) SetLumibox(lb Lumibox) error {
 	return s.Update(func(st *State) {
 		lb.Connection = st.Lumibox.Connection
-		if st.Lumibox.URL != lb.URL || st.Lumibox.Token != lb.Token {
+		if st.Lumibox.URL != lb.URL || st.Lumibox.Token != lb.Token || st.Lumibox.User != lb.User {
 			st.AgentRes.keepSearchOnly()
 			lb.Connection = ""
 		}

@@ -36,6 +36,7 @@ export interface SaveAs {
   id: string;
   folder: string;
   lang: string;
+  scope?: string;
 }
 
 export interface MatchWork {
@@ -51,7 +52,9 @@ export interface MatchWork {
 
 // Match 是一条资源会存成什么。state：认准了、有一个候选、有几部同名的、没对上、资料库连不上、名字被另一部占着、自己写的、只按资源名拆的、其他。
 export interface Match {
-  state: "ok" | "maybe" | "pick" | "none" | "down" | "taken" | "own" | "rules" | "other";
+  state: "ok" | "maybe" | "pick" | "none" | "down" | "taken" | "own" | "rules" | "other" | "remembered";
+  correction?: string;
+  remembered?: boolean;
   save: SaveAs;
   poster: string;
   joined: boolean; // 放进已经有的文件夹

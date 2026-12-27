@@ -22,29 +22,42 @@ func (a *lb) setFavorite(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	dir := libDir(a.o.Store.Lumibox().Libraries, in.Kind, in.Dir)
+	cfg := a.o.Store.Lumibox()
+	dir := libDir(cfg.Libraries, in.Kind, in.Dir)
 	if dir == "" || !validName(in.Name) || len(in.Name) > 512 {
 		writeErr(w, http.StatusBadRequest, "bad_request", "没有这一项。")
 		return
 	}
 	full := false
-	err := a.o.Store.Update(func(s *store.State) {
+	err := a.o.Store.UpdateChecked(func(s *store.State) error {
+		if s.Lumibox.Connection != cfg.Connection || !s.Lumibox.Libraries.Has(in.Kind, dir) {
+			return errDownloadStale
+		}
 		next := []store.Favorite{}
 		if in.On {
-			next = append(next, store.Favorite{Kind: in.Kind, Dir: dir, Name: in.Name, Added: time.Now().Unix()})
+			next = append(next, store.Favorite{Connection: s.Lumibox.Connection, Kind: in.Kind, Dir: dir, Name: in.Name, Added: time.Now().Unix()})
 		}
+		count := len(next)
 		for _, f := range s.Favorites {
-			if f.Kind == in.Kind && f.Dir == dir && f.Name == in.Name {
-				continue
+			if f.Visible(cfg.Connection) {
+				if f.Kind == in.Kind && f.Dir == dir && f.Name == in.Name {
+					continue
+				}
+				count++
 			}
 			next = append(next, f)
 		}
-		if len(next) > maxFavorites {
+		if count > maxFavorites {
 			full = true
-			return
+			return nil
 		}
 		s.Favorites = next
+		return nil
 	})
+	if err == errDownloadStale {
+		handFail(w, err)
+		return
+	}
 	if full {
 		writeErr(w, http.StatusConflict, "too_many_favorites", "收藏最多 1000 项，先取消一些再收藏。")
 		return
@@ -59,7 +72,7 @@ func (a *lb) setFavorite(w http.ResponseWriter, r *http.Request) {
 // isFavorite 判断一项有没有收藏。
 func isFavorite(st store.State, kind, dir, name string) bool {
 	for _, f := range st.Favorites {
-		if f.Kind == kind && f.Dir == dir && f.Name == name {
+		if f.Visible(st.Lumibox.Connection) && f.Kind == kind && f.Dir == dir && f.Name == name {
 			return true
 		}
 	}
@@ -74,7 +87,7 @@ func (a *lb) favorites(n int) []Item {
 		if len(out) == n {
 			break
 		}
-		if !st.Lumibox.Libraries.Has(f.Kind, f.Dir) {
+		if !f.Visible(st.Lumibox.Connection) || !st.Lumibox.Libraries.Has(f.Kind, f.Dir) {
 			continue
 		}
 		title := f.Name

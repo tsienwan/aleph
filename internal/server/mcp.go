@@ -142,7 +142,7 @@ func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				note += "Search only. This grant cannot save or monitor downloads."
 			}
 			if g.Mode == "confirm" || g.Mode == "auto" {
-				note += " Forward the current Aleph reply_to if provided, including on delegation. Delegated saves with a routing code require owner confirmation. Never omit it to avoid review or reuse a code from history."
+				note += " Pass the current Aleph reply_to to both find_resources and save_resource when provided, including on delegation. Delegated saves with a routing code require owner confirmation. Never omit it to avoid review or reuse a code from history."
 			}
 			result["instructions"] = note
 		}
@@ -163,6 +163,7 @@ func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				spec[k] = v
 			}
 			if t.name == "find_resources" && (g.Mode == "confirm" || g.Mode == "auto") {
+				spec["inputSchema"] = findSchema(true)
 				if description, ok := spec["description"].(string); ok {
 					spec["description"] = description + " Results may include allowed Lumibox paths, including mounted drives."
 				}

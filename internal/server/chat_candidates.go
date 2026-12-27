@@ -1,0 +1,162 @@
+package server
+
+import (
+	"cmp"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/tsienwan/aleph/internal/store"
+)
+
+// 检索回执和原始候选共用同一份缓存。页面用独立的随机编号，没有助手编号、
+// 位置码或下载链接。选中后仍须经过原授权的待确认流程。
+type candidateRoute struct {
+	origin     store.CardOrigin
+	connection string
+	card       string
+	rank       int
+}
+
+func (s *agentRes) bindCandidates(origin store.CardOrigin, g store.ResourceGrant, items []resourceView, st store.State) {
+	s.rs.mu.Lock()
+	defer s.rs.mu.Unlock()
+	for i, item := range items {
+		f, ok := s.rs.m[item.ID]
+		if ok && f.agent && f.grant == g.ID && f.revision == g.Revision && f.validFor(st.Indexer, time.Now()) {
+			f.chat = &candidateRoute{origin: origin, connection: st.Lumibox.Connection, card: store.NewID() + store.NewID(), rank: i}
+			s.rs.m[item.ID] = f
+		}
+	}
+}
+
+type chatCandidate struct {
+	Card    string `json:"card"`
+	Turn    string `json:"turn"`
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Source  string `json:"source"`
+	Size    int64  `json:"size"`
+	Seeders int    `json:"seeders"`
+	Expires int64  `json:"expires"`
+
+	result string
+	found  found
+	grant  store.ResourceGrant
+}
+
+// 只返回当前会话还可选择的候选。每次读取和点选都重查授权、连接和索引。
+// 同一轮可有多位助手、多个搜索批次，不按名字合并。
+func (s *agentRes) chatCandidates(scope string) []chatCandidate {
+	if scope == "" {
+		return nil
+	}
+	st := s.st.Get()
+	lb := st.Lumibox
+	grants := map[string]store.ResourceGrant{}
+	for _, g := range st.AgentRes.Active() {
+		if g.Target.Instance != "" && g.Hash != "" && g.Revision != "" && (g.Mode == "confirm" || g.Mode == "auto") && len(resourceDirs(lb, g.Dirs)) > 0 {
+			grants[g.ID] = g
+		}
+	}
+	if len(grants) == 0 {
+		return nil
+	}
+	var out []chatCandidate
+	s.rs.mu.Lock()
+	now := time.Now()
+	for id, f := range s.rs.m {
+		c := f.chat
+		if c == nil || c.origin.Scope != scope || c.connection != lb.Connection || !f.agent || !f.validFor(st.Indexer, now) {
+			continue
+		}
+		g, ok := grants[f.grant]
+		if !ok || g.Revision != f.revision || !s.sent[id].IsZero() {
+			continue
+		}
+		out = append(out, chatCandidate{Card: c.card, Turn: c.origin.Turn, Name: g.Name, Title: f.Title,
+			Source: f.Source, Size: f.Size, Seeders: f.Seeders, Expires: f.exp.Unix(), result: id, found: f, grant: g})
+	}
+	s.rs.mu.Unlock()
+	slices.SortFunc(out, func(a, b chatCandidate) int {
+		return cmp.Or(b.found.exp.Compare(a.found.exp), cmp.Compare(a.found.chat.rank, b.found.chat.rank), cmp.Compare(a.Card, b.Card))
+	})
+	return out[:min(len(out), 200)]
+}
+
+// 不接受助手消息、索引编号、目录或链接。即使原助手可以自动保存，页面点选也只产生待确认请求。
+func (s *agentRes) pickCandidate(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Turn, Card string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	scope := s.chatScope(r)
+	for _, row := range s.chatCandidates(scope) {
+		if row.Card != in.Card || row.Turn != in.Turn {
+			continue
+		}
+		f, g := row.found, row.grant
+		dst := ""
+		if len(g.Dirs) == 1 {
+			dst = g.Dirs[0]
+		}
+		call := mcpCall{ctx: r.Context(), grant: g, origin: f.chat.origin, forceReview: true, still: func() bool {
+			now, ok := s.authenticate(g.Hash)
+			return ok && now.ID == g.ID && now.Revision == g.Revision && now.Target == g.Target &&
+				s.chatScope(r) == scope && s.st.Lumibox().Connection == f.chat.connection
+		}}
+		_, _, err := s.submit(call, row.result, dst, nil)
+		if err != nil {
+			approvalError(w, err)
+			return
+		}
+		s.rs.mu.Lock()
+		p := s.approvals[row.result]
+		s.rs.mu.Unlock()
+		if p.card == nil || p.card.CardOrigin != f.chat.origin || !call.still() {
+			requestStale(w)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"card": p.card.ID})
+		return
+	}
+	writeErr(w, http.StatusGone, "resource_gone", "这条结果过期了，重新搜一次。")
+}
+
+// 媒体库信息仅按登录用户主动查看的本轮候选查询，不随聊天轮询或发给助手。
+func (s *agentRes) candidateLibrary(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Turn  string
+		Cards []string
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	scope := s.chatScope(r)
+	var items []resourceView
+	if len(in.Cards) <= 200 {
+		for _, row := range s.chatCandidates(scope) {
+			if row.Turn == in.Turn && slices.Contains(in.Cards, row.Card) {
+				items = append(items, resourceResult(row.Card, row.found.Item, nil))
+			}
+		}
+	}
+	if len(items) == 0 {
+		requestStale(w)
+		return
+	}
+	status := s.rs.a.resourceLibrary(r.Context(), items)
+	// 查库期间可能已经撤权、断开或提交。只保留仍在本轮可选的记录。
+	current := s.chatCandidates(scope)
+	for id := range status {
+		if !slices.ContainsFunc(current, func(row chatCandidate) bool { return row.Turn == in.Turn && row.Card == id }) {
+			delete(status, id)
+		}
+	}
+	if scope != s.chatScope(r) {
+		requestStale(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, status)
+}

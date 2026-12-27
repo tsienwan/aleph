@@ -88,7 +88,7 @@ func (s *agentRes) purgeLocked(now time.Time) {
 		}
 		f := v.candidate
 		dirs := resourceDirs(current, v.grant.Dirs)
-		if current.Connection != v.connection || len(dirs) == 0 || !f.agent || f.grant != v.GrantID || f.revision != v.grant.Revision || !f.validFor(st.Indexer, now) ||
+		if current.Connection != v.connection || len(dirs) == 0 || !f.agent || f.grant != v.GrantID || f.revision != v.grant.Revision || !f.validFor(st.Indexer, now) || !f.follow.active(st) ||
 			!slices.ContainsFunc(active, func(g store.ResourceGrant) bool {
 				return g.ID == v.GrantID && g.ID == v.grant.ID && g.Revision == v.grant.Revision && g.Hash != "" && g.Hash == v.grant.Hash &&
 					g.Mode == v.grant.Mode && (g.Mode == "confirm" || g.Mode == "auto") &&
@@ -296,25 +296,31 @@ func (s *agentRes) approve(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}
-		switch err {
-		case errAgentLimit:
-			writeErr(w, http.StatusTooManyRequests, "agent_download_limit", err.Error())
-			return
-		case errAgentRenaming:
-			writeErr(w, http.StatusConflict, "rename_busy", err.Error())
-			return
-		case errAgentFetch:
-			writeErr(w, http.StatusBadGateway, "agent_fetch", err.Error())
-			return
-		}
-		if errors.Is(err, errSilent) {
-			writeErr(w, 409, "agent_uncertain", "暂时没有收到回执，请核对下载任务。")
-			return
-		}
-		if !errors.Is(err, errDownloadStale) {
-			handFail(w, err)
-			return
-		}
+		approvalError(w, err)
+		return
+	}
+	requestStale(w)
+}
+
+func approvalError(w http.ResponseWriter, err error) {
+	switch err {
+	case errAgentLimit:
+		writeErr(w, http.StatusTooManyRequests, "agent_download_limit", err.Error())
+		return
+	case errAgentRenaming:
+		writeErr(w, http.StatusConflict, "rename_busy", err.Error())
+		return
+	case errAgentFetch:
+		writeErr(w, http.StatusBadGateway, "agent_fetch", err.Error())
+		return
+	}
+	if errors.Is(err, errSilent) {
+		writeErr(w, 409, "agent_uncertain", "暂时没有收到回执，请核对下载任务。")
+		return
+	}
+	if !errors.Is(err, errDownloadStale) {
+		handFail(w, err)
+		return
 	}
 	requestStale(w)
 }

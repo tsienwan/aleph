@@ -1,0 +1,166 @@
+/* 下载任务的两个入口在宽屏并排，窄屏留出完整的未读提示。 */
+.download-entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.download-entries .review-entry { margin: 0; overflow-wrap: anywhere; }
+.follow-nav, .follow-card header, .follow-mode, .follow-tools, .follow-result,
+.follow-nav .link, .follow-meta .link, .follow-card button, .follow-pick > span:last-child, .follow-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.follow-nav, .follow-card header, .follow-mode, .follow-toggle {
+  justify-content: space-between;
+}
+
+.follow-nav { flex-wrap: wrap; margin-bottom: 16px; }
+.follow-nav .link, .follow-meta .link { min-height: 40px; gap: 4px; width: fit-content; }
+.follow-card {
+  margin-block: 12px;
+  padding: 16px 16px 8px;
+  overflow-wrap: anywhere;
+}
+
+.follow-card header { align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
+.follow-card h2 { font-size: 17px; line-height: 24px; }
+.follow-status, .follow-meta {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.follow-status { gap: 4px; font-weight: 600; }
+.follow-status:has(.lucide-bell) { color: var(--acc-text); }
+.follow-meta { margin-top: 4px; color: var(--dim); }
+.follow-meta p, .follow-form p { margin: 0; }
+.follow-times { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.follow-times span { text-wrap: pretty; }
+.follow-meta .alert-text { margin-block: 8px; }
+.follow-tools { margin: 8px -8px 0; flex-wrap: wrap; gap: 4px; }
+.follow-card button {
+  font-size: 14px;
+  font-weight: 550;
+  min-height: 40px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  gap: 4px;
+}
+
+.follow-card svg { flex: none; }
+.follow-card button:disabled { opacity: .55; cursor: default; }
+.follow-card button:enabled:is(:active, :focus-visible) { background: var(--chip); }
+@media (hover: hover) {
+  .follow-card button:enabled:hover { background: var(--chip); }
+}
+
+.follow-card .follow-remove {
+  justify-content: center;
+  margin-inline-start: auto;
+  width: 40px;
+  color: var(--dim);
+}
+
+@media (max-width: 480px) {
+  .follow-tools button:not(.follow-remove) { padding-inline: 6px; }
+  .follow-tools { gap: 0; }
+}
+
+.follow-card .follow-toggle {
+  width: 100%;
+  min-height: 44px;
+  margin-block: 4px -4px;
+  padding-inline: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--acc-text);
+}
+
+.follow-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.follow-result {
+  position: relative;
+  border-top: 1px solid var(--line);
+}
+
+.follow-result .follow-pick {
+  flex: 1;
+  text-align: start;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 0 8px;
+}
+
+.follow-pick .resource-pick-summary { width: 100%; font-weight: 400; }
+.follow-pick > span:last-child { color: var(--acc-text); min-height: 32px; }
+.follow-result > button:last-child { position: absolute; inset: auto 0 4px auto; color: var(--dim); }
+
+/* 表单内的长助手名、授权目录以及译文都不能撑宽弹窗。 */
+.follow-form, .follow-form fieldset, .follow-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.follow-form { flex: none; gap: 16px; }
+.follow-form .form-error { flex-basis: 100%; }
+.follow-form:has(.review-note) fieldset { gap: 8px; }
+.follow-fields {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+
+.follow-form :is(.field, select, input) { min-width: 0; }
+.follow-form input[type="number"] { appearance: textfield; padding-inline: 10px; }
+.follow-form input[type="number"]::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.follow-form input::placeholder { font-size: 14px; }
+.follow-form .field { overflow-wrap: anywhere; }
+.follow-form select {
+  width: 100%;
+  height: 44px;
+  padding-inline: 10px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  background: var(--chip);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.follow-form option { background: var(--pop); }
+.follow-mode { gap: 16px; font-size: 14px; line-height: 20px; }
+.follow-mode strong { font-weight: 600; }
+.follow-mode .set-switch:disabled { opacity: .5; }
+.sheet:has(> .sheet-body > .follow-form), .sheet-body:has(> .follow-form) {
+  max-height: min(92dvh, var(--room, 100dvh));
+}
+
+/* 订阅可以从另一个弹窗进入。再打开文件夹或验证框时，只保留最上层。 */
+.sheet[open]:has(> .sheet-body > .follow-form .dir),
+:root:has(.code-form) .sheet[open]:has(> .sheet-body > .follow-form) { visibility: hidden; }
+
+@media (min-width: 680px) {
+  .follow-card { padding-inline: 20px; }
+  .follow-result .follow-pick {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+    padding-block: 12px;
+    margin-inline-end: 0;
+  }
+  .follow-result > button:last-child { position: static; }
+  .follow-pick > span:last-child { flex: none; max-width: 32%; }
+}

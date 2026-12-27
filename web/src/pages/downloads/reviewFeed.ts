@@ -20,15 +20,16 @@ export function announceReview() {
   channel?.postMessage(null);
 }
 
-interface Feed<T> {
+interface Feed<T, C> {
   path: string;
   items: T[] | null;
+  candidates?: C[];
   error: string;
 }
 
 // 每个页面只维持一个请求。上一轮结束再计时，慢连接不会因为轮询被反复中止。
-export function useReviewFeed<T extends { id: string }>(path: string, active: boolean, delay: (items: T[], elapsed: number) => number, onChange?: () => void) {
-  const [feed, setFeed] = useState<Feed<T>>({ path: "", items: null, error: "" });
+export function useReviewFeed<T extends { id: string }, C = never>(path: string, active: boolean, delay: (items: T[], elapsed: number) => number, onChange?: () => void) {
+  const [feed, setFeed] = useState<Feed<T, C>>({ path: "", items: null, error: "" });
   const [rev, setRev] = useState(0);
   const net = useNetRev();
   const interval = useEffectEvent(delay);
@@ -49,14 +50,14 @@ export function useReviewFeed<T extends { id: string }>(path: string, active: bo
       poll = new AbortController();
       const { signal } = poll;
       try {
-        const data = await get<{ items: T[] }>(path, signal);
+        const data = await get<{ items: T[]; candidates?: C[] }>(path, signal);
         if (signal.aborted) return;
         const items = data.items ?? [];
         // 另一台设备批准后，下载页原先没有活跃任务，也得补读一次任务列表。
         const ids = new Set(items.map((row) => row.id));
         if (previous?.some((id) => !ids.has(id))) changed();
         previous = [...ids];
-        setFeed({ path, items, error: "" });
+        setFeed({ path, items, candidates: data.candidates, error: "" });
         const ms = active ? 1600 : interval(items, Date.now() - start);
         if (ms) timer = window.setTimeout(load, ms);
       } catch (e) {
@@ -85,7 +86,8 @@ export function useReviewFeed<T extends { id: string }>(path: string, active: bo
 
   const refresh = useCallback(() => setRev((n) => n + 1), []);
   const replace = useCallback((id: string, next: T) => setFeed((old) => old.path === path && old.items
-    ? { path, items: old.items.map((x) => x.id === id ? next : x), error: "" } : old), [path]);
+    ? { ...old, items: old.items.map((x) => x.id === id ? next : x), error: "" } : old), [path]);
   // 跨主机或会话切换时，连第一次渲染也不能显示上一页的卡片。
-  return { items: feed.path === path ? feed.items : null, error: feed.path === path ? feed.error : "", replace, refresh };
+  return { items: feed.path === path ? feed.items : null, candidates: feed.path === path ? feed.candidates : undefined,
+    error: feed.path === path ? feed.error : "", replace, refresh };
 }

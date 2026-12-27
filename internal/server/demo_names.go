@@ -21,11 +21,16 @@ import (
 var demoLibraries = store.Libraries{Video: []string{"/影视"}, Comic: []string{"/漫画"}, Novel: []string{"/小说"}}
 
 var demoDirs = map[string][]lumibox.Entry{
-	"/":   demoFolders("影视", "漫画", "小说", "软件"),
-	"/影视": demoFolders("群星渡口 (2023)", "灯塔回声 (2019)", "极地回声 (2020)"),
-	"/漫画": demoFolders("星港漫游 (林某)"),
-	"/小说": demoFolders("渡口 (周某)"),
-	"/软件": nil,
+	"/":                         demoFolders("影视", "漫画", "小说", "软件"),
+	"/影视":                       demoFolders("群星渡口 (2023)", "灯塔回声 (2019)", "极地回声 (2020)"),
+	"/漫画":                       demoFolders("星港漫游 (林某)"),
+	"/小说":                       demoFolders("渡口 (周某)"),
+	"/软件":                       nil,
+	"/影视/群星渡口 (2023)":           demoFolders("Season 01", "Season 02"),
+	"/影视/群星渡口 (2023)/Season 01": {{Name: "群星渡口 S01E01.mkv"}, {Name: "群星渡口 S01E02.mkv"}, {Name: "群星渡口 S01E03.mkv"}},
+	"/影视/群星渡口 (2023)/Season 02": {{Name: "群星渡口 S02E01.mkv"}, {Name: "群星渡口 S02E02.mkv"}},
+	"/影视/极地回声 (2020)":           {{Name: "极地回声 (2020) - 2160p.mkv"}},
+	"/漫画/星港漫游 (林某)":             {{Name: "星港漫游 Vol.03.cbz"}},
 }
 
 func demoFolders(list ...string) (out []lumibox.Entry) {

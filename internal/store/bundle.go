@@ -117,6 +117,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	st := d.Store.Get()
 	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
 	st.Auth, st.Recall, st.AgentRes = Auth{}, Recall{}, AgentRes{}
+	st.ResourceFollows, st.ResourceEpoch = nil, ""
 	st.ResourceLinks, st.LinkPending = nil, nil
 	st.Proactive = nil
 	if st.HermesBinding.ID != "" {
@@ -316,6 +317,8 @@ func (d Data) Restore(p *Packed) error {
 		*st = clone(p.config)
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
 		st.ResourceLinks, st.LinkPending = was.ResourceLinks, was.LinkPending
+		// 不导入后台搜索和自动保存授权。保留本机规则，但需要重新选择当前连接。
+		st.ResourceFollows, st.ResourceEpoch = was.ResourceFollows, NewID()
 		// 不从备份恢复主动发送权限。更换历史后由用户重新开启。
 		st.Proactive = nil
 		// 不从备份导入部署关系，也不覆盖本机已有的绑定。
@@ -325,7 +328,7 @@ func (d Data) Restore(p *Packed) error {
 		st.HermesBinding = was.HermesBinding
 		if st.Indexer.URL == "" || st.Indexer != was.Indexer {
 			st.AgentRes = AgentRes{}
-		} else if st.Lumibox.URL != was.Lumibox.URL || st.Lumibox.Token != was.Lumibox.Token {
+		} else if st.Lumibox.URL != was.Lumibox.URL || st.Lumibox.Token != was.Lumibox.Token || st.Lumibox.User != was.Lumibox.User {
 			st.AgentRes.keepSearchOnly()
 		}
 		st.Push.Key, st.Push.Subs = was.Push.Key, was.Push.Subs

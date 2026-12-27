@@ -1,3 +1,36 @@
+/* 保留独立的原始检索表。助手只写摘要、分组或改了标题时也能选到对应的一条。 */
+.res-candidates {
+  min-width: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 8px;
+  scroll-margin-top: 140px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.res-candidates[open] { width: 100%; }
+.res-candidates summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  min-height: 44px;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+.res-candidates summary::-webkit-details-marker { display: none; }
+.res-candidates summary svg:last-child { margin-left: auto; color: var(--dim); }
+.res-candidates[open] summary svg:last-child { transform: rotate(180deg); }
+.res-candidates .res-compare { margin: 0 10px 8px; }
+.res-candidates .library-status { color: var(--acc-text); font-weight: 500; }
+.save-cards:empty { display: none; }
+.save-cards > [tabindex] { min-width: 0; border-radius: var(--r); }
+:is(.said, .turn):last-of-type .reply:has(+ .res-candidates) .reply-acts { opacity: 1; }
+
 /* 从会话核对资源时，标题和来源要能完整换行；确认页沿用同一组层次。 */
 .resource-pick-search {
   grid-template-columns: minmax(0, 1fr) auto;

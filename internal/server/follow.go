@@ -63,7 +63,9 @@ func (a *lb) following(ctx context.Context) []playRef {
 		}
 	}
 	for _, f := range st.Favorites {
-		add(f.Kind, f.Dir, f.Name)
+		if f.Visible(st.Lumibox.Connection) {
+			add(f.Kind, f.Dir, f.Name)
+		}
 	}
 	since := time.Now().Add(-followIdle).Unix()
 	for _, p := range st.Progress {

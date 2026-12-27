@@ -277,7 +277,7 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 			}
 			return stale()
 		}
-	} else if review || similar {
+	} else if review || similar || f.follow != nil && !f.follow.accept(d, unavailable) {
 		return s.enqueue(id, g, f, d, conf.Connection, recommended, card), true, nil
 	}
 	s.rs.mu.Lock()
@@ -297,6 +297,10 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 	}
 	if s.rs.a.renaming(p.folder()) {
 		return errAgentRenaming.Error(), true, errAgentRenaming
+	}
+	// 搜索、审批和取种期间，远端实例也可能下线或换绑。
+	if f.follow != nil && (!f.follow.service.verify(ctx, s.st.Get(), g) || !valid()) {
+		return stale()
 	}
 	if _, err := s.rs.a.hand(ctx, cl, conf.Connection, p); err != nil {
 		done = errors.Is(err, errDownloadChanged) || errors.Is(err, errSilent)
