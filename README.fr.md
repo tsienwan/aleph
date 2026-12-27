@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.24.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.25.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -99,11 +99,17 @@ Dans **Réglages → Bibliothèque de compétences → Rechercher et enregistrer
 
 Quand une recherche renvoie plusieurs résultats, Aleph demande à l’assistant de les comparer dans un tableau indiquant le numéro, le nom, le nombre de seeders, la taille et la source. Cela vaut aussi pour les résultats d’un autre assistant. Sur mobile, la source apparaît sous le nom. Les anciennes listes au format reconnu s’affichent aussi en tableau. Tous les résultats sont visibles à la fois. Copier la réponse conserve les identifiants présents dans le texte d’origine.
 
-**Télécharger depuis un tableau**. Touchez l’icône en fin de ligne. Si Aleph peut vérifier la recherche liée à la réponse, choisissez le résultat original et confirmez le nom et le dossier autorisé. Pour les anciens messages ou les résultats expirés, relancez la recherche par nom et comparez la source et la taille. Aleph ne lance aucun téléchargement depuis les liens du message.
+**Télécharger depuis un tableau**. Touchez l’icône en fin de ligne pour vérifier le résultat dans la conversation. Touchez-la à nouveau pour retrouver la demande en attente. Après un refus, vous pouvez sélectionner un résultat encore valide pour créer une nouvelle demande. Si le résultat a expiré, demandez à l’assistant de relancer la recherche. Pour les anciens messages sans historique de recherche, cherchez par nom et comparez la source et la taille. Aleph ne lance aucun téléchargement depuis les liens du message.
 
-**Suivi des sorties**. Suivez un titre depuis les résultats ou l’aperçu et gérez vos suivis dans Téléchargements. Par défaut, vous recevez une notification. Pour enregistrer automatiquement les épisodes identifiés sans ambiguïté, choisissez une saison et un assistant autorisé. Vérifiez les versions déjà présentes et mémorisez ou annulez une correction de titre.
+**Vérifier l’aperçu**. Comparez les versions de votre bibliothèque. Pour les films et séries, corrigez le titre, l’année, la saison ou l’épisode, ou sélectionnez une autre fiche pour l’affiche et le résumé. Choisissez **Auto**, **Titre seul** ou **Titre (année)** pour le dossier principal. L’année reste dans les métadonnées. Vous pouvez mémoriser la correction et le format du dossier pour cette connexion, puis les oublier.
 
-[Résultats · Ordinateur](docs/images/en/resource-candidates.png) · [Résultats · Mobile](docs/images/en/resource-candidates-phone.png) · [Suivi · Ordinateur](docs/images/en/follows.png) · [Suivi · Mobile](docs/images/en/follows-phone.png)
+[Résultats · Ordinateur](docs/images/en/resource-candidates.png) · [Résultats · Mobile](docs/images/en/resource-candidates-phone.png) · [Aperçu du téléchargement · Ordinateur](docs/images/en/save-preview.png) · [Aperçu du téléchargement · Mobile](docs/images/en/save-preview-phone.png)
+
+**Suivi des sorties**. Suivez un titre depuis les résultats ou l’aperçu et gérez vos suivis dans **Téléchargements**. Par défaut, vous recevez une notification. Pour enregistrer automatiquement les épisodes identifiés sans ambiguïté, choisissez une saison et un assistant autorisé à le faire. Pour les films et séries, reprenez le titre de sauvegarde, l’année des métadonnées et le format du dossier corrigés dans l’aperçu ou modifiez-les plus tard. Le titre de recherche et le filtre par année restent indépendants.
+
+**Suivre une série par chat**. Envoyez `Follow 《Voyage stellaire》` à un assistant autorisé à enregistrer des fichiers. Vérifiez le premier épisode et le dossier dans la fiche. La numérotation continue reconnaît les épisodes sans saison comme `EP288`. Pour créer un suivi sans confirmation, accordez une autorisation distincte et demandez directement le téléchargement automatique en chinois simplifié. Le dossier et le premier épisode doivent être déterminés sans ambiguïté. Toute modification d’un suivi par chat reste soumise à confirmation.
+
+[Suivi · Ordinateur](docs/images/en/follows.png) · [Suivi · Mobile](docs/images/en/follows-phone.png) · [Suivi par chat · Ordinateur](docs/images/en/chat-follow.png) · [Suivi par chat · Mobile](docs/images/en/chat-follow-phone.png)
 
 [Tableau comparatif sur ordinateur](docs/images/en/resource-table.png)
 
@@ -122,6 +128,8 @@ En connexion directe, l’assistant par défaut affiche le logo Hermes. À parti
 
 La configuration manuelle reste disponible. Avec un jeton de conversation de Hostower v0.46.0 ou ultérieur, vous pouvez aussi choisir un hôte et une instance, créer un bot ou utiliser **Associer dans Hostower** avec l’accord du propriétaire dans une autre fenêtre. Les droits et limites existants sont conservés. Chaque accès autorise jusqu’à 20 dossiers et de 1 à 20 enregistrements par heure (10 par défaut), avec un plafond de 20 par heure pour l’ensemble des assistants.
 
+Si la liste manque lors de la modification d’un bot, choisissez **Recharger les modèles**. Aleph conserve votre sélection et vérifie les modèles et niveaux de réflexion pour chaque bot et chaque instance.
+
 Par défaut, supprimer une conversation directe avec Hermes supprime aussi la session distante et ses branches. Décochez **Supprimer aussi la session Hermes** pour les conserver. Aleph vérifie l’identifiant exact des anciennes sessions. Si Hermes ne confirme pas la suppression, la conversation locale est conservée pour un nouvel essai.
 
 Dans **Recherche de téléchargements**, créez une clé par assistant. Par défaut, elle permet uniquement la recherche, même sans Lumibox. Pour les téléchargements, choisissez **Toujours demander** ou **Enregistrement automatique**, puis définissez les dossiers et la limite horaire. Chaque clé peut être remplacée ou révoquée séparément. Les clés de la v0.13.0 conservent le droit d’enregistrer directement tant que vous ne le modifiez pas. Dans **Téléchargements → Demandes d’enregistrement**, acceptez ou refusez chaque demande. Si Aleph signale un téléchargement similaire dans le même dossier, même pour un autre assistant, votre accord est requis. En cas de doute, vérifiez les téléchargements avant de réessayer.
@@ -131,6 +139,8 @@ Choisissez un dossier favori pour les films, les séries, les animations, les BD
 **Confirmer un téléchargement dans la conversation**
 
 Avec **Toujours demander**, choisissez le dossier dans la fiche sous la réponse, puis confirmez ou refusez le téléchargement. En cas de délégation, les droits, dossiers et limites de l’assistant chargé de la tâche s’appliquent. La fiche reste synchronisée avec **Téléchargements → Demandes d’enregistrement**. Si Aleph ne peut pas vérifier la conversation d’origine, traitez la demande dans Téléchargements.
+
+Pour les films et séries, vous pouvez corriger le titre, l’année et l’affiche ou choisir un sous-dossier directement dans un dossier autorisé. Vérifiez l’aperçu mis à jour avant de confirmer.
 
 [Fiche sur ordinateur](docs/images/en/download-card.png) · [Fiche sur mobile](docs/images/en/download-card-phone.png) · [Vérifier un téléchargement similaire sur mobile](docs/images/en/requests-phone.png)
 

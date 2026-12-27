@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.24.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.25.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -99,11 +99,17 @@ Unter **Einstellungen → Fähigkeiten → Ressourcen finden und speichern** wä
 
 Bei mehreren Treffern bittet Aleph den Assistenten, Nummer, Name, Seeder, Größe und Quelle in einer Tabelle zu vergleichen. Das gilt auch für Ergebnisse anderer Assistenten. Auf dem Smartphone steht die Quelle unter dem Namen. Ältere Listen im passenden Format erscheinen ebenfalls als Tabelle. Alle Treffer sind sofort sichtbar. Wenn die Antwort Treffer-IDs enthält, bleiben sie beim Kopieren erhalten.
 
-**Aus einer Tabelle herunterladen**. Tippe am Zeilenende auf das Downloadsymbol. Wenn Aleph die Suche dieser Nachricht zuordnen kann, wähle aus den ursprünglichen Treffern und bestätige Dateinamen und freigegebenen Ordner. Bei alten Nachrichten und abgelaufenen Treffern erneut nach dem Namen suchen und Quelle und Größe vergleichen. Aleph startet keine Downloads über Links im Antworttext.
+**Aus einer Tabelle herunterladen**. Tippe am Zeilenende auf das Symbol, um den Treffer im Chat zu prüfen. Ein weiterer Tipp öffnet die ausstehende Anfrage. Nach einer Ablehnung kannst du einen noch gültigen Treffer erneut auswählen und so eine neue Anfrage erstellen. Ist der Treffer abgelaufen, bitte den Assistenten um eine neue Suche. Bei alten Nachrichten ohne Suchprotokoll kannst du nach dem Namen suchen und Quelle und Größe vergleichen. Aleph startet keine Downloads über Links im Antworttext.
 
-**Veröffentlichungen verfolgen**. Abonniere einen Titel in der Suche oder der Downloadvorschau. Die Abos findest du unter Downloads. Standardmäßig erhältst du nur eine Benachrichtigung. Wähle eine Staffel und einen Assistenten mit Speicherberechtigung, um eindeutige Einzelfolgen automatisch zu speichern. Prüfe vorhandene Versionen und merke dir Titelkorrekturen oder mache sie rückgängig.
+**Downloadvorschau prüfen**. Vergleiche die Versionen in deiner Bibliothek. Bei Filmen und Serien kannst du Titel, Jahr, Staffel oder Folge korrigieren oder für Cover und Beschreibung einen anderen Eintrag auswählen. Für den obersten Ordner stehen **Automatisch**, **Nur Titel** und **Titel (Jahr)** zur Wahl. Das Jahr bleibt in den Metadaten erhalten. Du kannst Titelkorrektur und Ordnerformat für diese Verbindung speichern und später zurücksetzen.
 
-[Suchtreffer · Desktop](docs/images/en/resource-candidates.png) · [Suchtreffer · Mobil](docs/images/en/resource-candidates-phone.png) · [Abos · Desktop](docs/images/en/follows.png) · [Abos · Mobil](docs/images/en/follows-phone.png)
+[Suchtreffer · Desktop](docs/images/en/resource-candidates.png) · [Suchtreffer · Mobil](docs/images/en/resource-candidates-phone.png) · [Downloadvorschau · Desktop](docs/images/en/save-preview.png) · [Downloadvorschau · Mobil](docs/images/en/save-preview-phone.png)
+
+**Neue Veröffentlichungen**. Abonniere einen Titel in der Suche oder der Vorschau. Die Abos findest du unter **Downloads**. Standardmäßig erhältst du nur eine Benachrichtigung. Wähle eine Staffel und einen Assistenten mit Berechtigung zum automatischen Speichern, um eindeutige Einzelfolgen automatisch zu speichern. Bei Filmen und Serien kannst du den Titel zum Speichern, das Jahr der Metadaten und das Ordnerformat aus der Vorschau übernehmen und später ändern. Suchbegriff und Jahresfilter bleiben davon unabhängig.
+
+**Serien im Chat abonnieren**. Sende `Follow 《Sternenreise》` an einen Assistenten mit Speicherberechtigung. Prüfe die erste Folge und den Zielordner auf der Karte. Bei fortlaufender Nummerierung erkennt Aleph auch Folgen ohne Staffelnummer wie `EP288`. Für ein neues Abo ohne Bestätigung musst du eine gesonderte Berechtigung erteilen und den automatischen Download direkt auf Chinesisch in Kurzzeichen anfordern. Ordner und erste Folge müssen eindeutig feststehen. Änderungen an bestehenden Abos im Chat erfordern immer eine Bestätigung.
+
+[Abos · Desktop](docs/images/en/follows.png) · [Abos · Mobil](docs/images/en/follows-phone.png) · [Abo im Chat · Desktop](docs/images/en/chat-follow.png) · [Abo im Chat · Mobil](docs/images/en/chat-follow-phone.png)
 
 [Vergleichstabelle auf dem Computer](docs/images/en/resource-table.png)
 
@@ -122,6 +128,8 @@ Bei einer direkten Verbindung zeigt der Standardassistent das Hermes-Logo. Aleph
 
 Die manuelle Einrichtung bleibt verfügbar. Mit einem Chat-Token von Hostower ab v0.46.0 kannst du auch Host und Instanz wählen, einen Bot anlegen oder **In Hostower koppeln** nutzen. Der Eigentümer bestätigt die Kopplung in einem eigenen Fenster. Bestehende Rechte und Limits bleiben erhalten. Pro Freigabe sind bis zu 20 Ordner und 1 bis 20 Speichervorgänge pro Stunde möglich (Standard 10). Für alle Assistenten zusammen gilt ein Limit von 20 pro Stunde.
 
+Fehlt beim Bearbeiten eines Bots die Modellliste, wähle **Modelle neu laden**. Aleph behält deine Auswahl bei und prüft die verfügbaren Modelle und den Denkaufwand für jeden Bot und jede Instanz getrennt.
+
 Beim Löschen eines direkten Hermes-Chats werden standardmäßig auch die Sitzung und ihre Verzweigungen in Hermes gelöscht. Deaktiviere **Hermes-Sitzung ebenfalls löschen**, um sie zu behalten. Bei älteren Chats prüft Aleph zuerst die genaue Sitzungs-ID. Ohne Bestätigung durch Hermes bleibt der lokale Chat für einen erneuten Versuch erhalten.
 
 Vergib unter **Download-Suche** für jeden Assistenten einen eigenen Schlüssel. Neue Schlüssel erlauben zunächst nur die Suche, auch ohne Lumibox. Für Downloads wählst du **Jedes Mal fragen** oder **Automatisch speichern** und legst Ordner und Stundenlimit fest. Du kannst jeden Schlüssel einzeln ersetzen oder widerrufen. Schlüssel aus v0.13.0 erlauben weiterhin direktes Speichern, bis du die Berechtigung änderst. Unter **Downloads → Speicheranfragen** kannst du Anfragen annehmen oder ablehnen. Meldet Aleph im selben Ordner einen ähnlichen Download, auch von einem anderen Assistenten, musst du zustimmen. Prüfe bei unklarem Ergebnis zuerst die Downloads.
@@ -131,6 +139,8 @@ Lege bevorzugte Ordner für Filme, Serien, Anime, Comics und Romane fest. Öffne
 **Downloads im Chat bestätigen**
 
 Bei **Jedes Mal fragen** kannst du in der Karte unter der Antwort einen Ordner auswählen und den Download bestätigen oder ablehnen. Bei delegierten Aufgaben gelten die Rechte, Ordner und Limits des ausführenden Assistenten. Die Karte und **Downloads → Speicheranfragen** bleiben synchron. Kann Aleph die Anfrage keinem Chat sicher zuordnen, bearbeitest du sie unter Downloads.
+
+Bei Filmen und Serien kannst du Titel, Jahr und Cover ändern oder einen direkten Unterordner im freigegebenen Ordner angeben. Prüfe die aktualisierte Vorschau vor der Bestätigung.
 
 [Karte am Computer](docs/images/en/download-card.png) · [Karte am Smartphone](docs/images/en/download-card-phone.png) · [Ähnliche Downloads am Smartphone prüfen](docs/images/en/requests-phone.png)
 

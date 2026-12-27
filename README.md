@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.24.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.25.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -99,11 +99,17 @@ Open **Settings → Skill library → Find and save resources**. Choose the Herm
 
 For multiple matches, Aleph asks the assistant to compare the row number, name, seeders, size and source in a table. This also applies when summarizing another assistant’s results. On phones, the source appears below the name. Lists in older replies also appear as tables if the format matches. All results appear at once. Copying a reply preserves any candidate IDs in the original text.
 
-**Download from a table**. Tap the download icon at the end of a row. When Aleph can verify the search for this turn, choose from the original results and confirm the filename and authorized folder. For older messages or expired results, search again by name and compare the source and size. Aleph never follows links in the reply to start a download.
+**Download from a table**. Tap the icon at the end of a row to review a verified result in chat. Tap again to return to the pending request. After declining, you can select a still-valid result to create a new request. If the result has expired, ask the assistant to search again. For old messages without a search record, you can search by name and compare the source and size. Aleph never downloads from links in a reply.
 
-**Release tracker**. Follow a title from search results or a download preview and manage it in Downloads. By default you get a notification. To save unambiguous single episodes automatically, select a season and an assistant with auto-save permission. Check library versions before downloading, and choose whether to remember or undo a title correction.
+**Check the preview**. Compare versions in your library. For movies and series, correct the title, year, season or episode, or choose a different match for the cover and details. Choose **Auto**, **Title only** or **Title (year)** for the top-level folder. The year stays in the metadata. You can remember a correction and folder format for this connection and undo it later.
 
-[Search results · Desktop](docs/images/en/resource-candidates.png) · [Search results · Phone](docs/images/en/resource-candidates-phone.png) · [Release tracker · Desktop](docs/images/en/follows.png) · [Release tracker · Phone](docs/images/en/follows-phone.png)
+[Search results · Desktop](docs/images/en/resource-candidates.png) · [Search results · Phone](docs/images/en/resource-candidates-phone.png) · [Download preview · Desktop](docs/images/en/save-preview.png) · [Download preview · Phone](docs/images/en/save-preview-phone.png)
+
+**Release tracker**. Follow a title from search or a preview and manage it in **Downloads**. Notifications are the default. To save individual episodes automatically, select a season and an assistant with auto-save permission. You can use a corrected title, metadata year and folder format from the preview or edit them later. The search title and year filter stay separate.
+
+**Follow a series in chat**. Send `Follow 《Star River》` to an assistant with permission to save. Check the starting episode and folder on the card. Continuous numbering supports episodes such as `EP288` with no season tag. Skipping confirmation for new subscriptions requires separate permission and an explicit, direct command in Simplified Chinese with a unique destination and a clear starting episode. Changes to existing subscriptions always require confirmation in chat.
+
+[Release tracker · Desktop](docs/images/en/follows.png) · [Release tracker · Phone](docs/images/en/follows-phone.png) · [Chat subscription · Desktop](docs/images/en/chat-follow.png) · [Chat subscription · Phone](docs/images/en/chat-follow-phone.png)
 
 [Resource table on desktop](docs/images/en/resource-table.png)
 
@@ -122,6 +128,8 @@ Direct Hermes connections show the Hermes logo for the default assistant. With a
 
 Manual setup remains available. A Hostower chat token (v0.46.0 or later) also lets you choose a host and instance, create a bot, or use **Pair in Hostower** with owner approval in a separate window. Existing grants keep their permissions and limits. Each grant allows up to 20 folders and 1–20 saves per hour (default 10). All assistants together can save up to 20 times per hour.
 
+When editing a bot, use **Reload models** if the list is missing. Aleph keeps your selection and checks the models and thinking effort levels available to that bot on that instance.
+
 Deleting a direct Hermes chat also deletes its session and branches by default. Clear **Also delete the Hermes session** to keep them. For older chats, Aleph checks the exact session ID first. If Hermes does not confirm deletion, the local chat stays available for retry.
 
 Under **Download search**, give each assistant its own key. New keys default to search only, even without Lumibox. To allow downloads, choose **Ask each time** or **Automatic saving**, then set folders and an hourly limit. You can rotate or revoke each key separately. Existing v0.13.0 keys keep direct access until you change it. Open **Downloads → Save requests** to approve or reject a request. If Aleph flags a similar download in the same folder, even from another assistant, you must approve it. If the outcome is unclear, check Downloads before trying again.
@@ -131,6 +139,8 @@ Set a preferred folder for movies, series, anime, comics and novels. When review
 **Review downloads in chat**
 
 With **Ask each time**, choose a folder and approve or decline the download in the reply. Delegated requests use the permissions, folders and limits of the assistant that handles them. The card and **Downloads → Save requests** stay in sync. If Aleph cannot verify the originating chat, review the request in Downloads.
+
+You can also edit a movie or series title, year and cover, or specify one subfolder within an approved folder. Review the updated preview before confirming.
 
 [Desktop card](docs/images/en/download-card.png) · [Phone card](docs/images/en/download-card-phone.png) · [Similar download on phone](docs/images/en/requests-phone.png)
 

@@ -2,6 +2,18 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.25.0
+
+- **Follow a series in chat.** Send `Follow 《Star River》` and review the folder and starting episode. Aleph starts after the latest episode when known. Continuous numbering supports episodes like `EP288` without a season tag. Simplified Chinese commands also let you check progress, edit, pause, resume or cancel subscriptions.
+- **Allow subscriptions without confirmation.** This separate permission for auto-save assistants applies only to direct, explicit requests in Simplified Chinese with a clear folder and starting episode. Delegated or queued requests and changes still need confirmation. Existing subscriptions continue when you turn this permission off.
+- **Separate search and save names.** Copy a corrected title, metadata year and folder format from a movie or series preview or a pending assistant save request. Existing subscriptions can also be edited. Searches keep the original title and year filter. Duplicate checks and downloads use the corrected details. Automatic subscriptions check for conflicting destinations.
+- **Adjust names before downloading.** Edit the title, year, season, episode or cover in a preview or save request. Previews can remember corrections and the top-level folder format (**Auto**, **Title only** or **Title (year)**) while keeping the metadata year. Save requests allow one custom subfolder. On phones, expand long titles and scroll to see the full path.
+- **Reuse covers and descriptions.** Aleph prefers a unique match in the current Lumibox library and can read a poster and NFO file alongside a video. When a movie folder omits the year, duplicate checks look for it in the standard filename.
+- **Reopen a download in chat.** Select a pending result to return to its card. After declining, select a still-valid result to create a new request. Ask the assistant to refresh expired results. Older messages without a search record still allow manual search by name.
+- **Reload models when editing a bot.** Aleph keeps the current selection if the list is unavailable. When Hostower has no list, Aleph can check the bot’s models and thinking effort levels directly with the same Hermes instance after verifying the binding and bot identity.
+
+Back up the data directory and any separately configured key before upgrading. Handle pending download, subscription and ledger confirmations first. They expire on restart.
+
 ## v0.24.0
 
 - **Choose a release in chat.** A verified result can go straight to confirmation with its original source and the assistant's allowed folders, including delegated searches. Older replies and expired results still support searching by name. For the new flow, update the Hermes template to 1.1.1-6 or aleph-link to 1.2.1, and update the resource skill to 1.0.1.
