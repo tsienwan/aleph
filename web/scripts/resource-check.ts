@@ -1,7 +1,7 @@
 // 只读授权不能夹带目录。确认操作要针对用户刚看到的内容，过期、被处理或提交不明时都不能再确认。
 import assert from "node:assert/strict";
 import { folderChoices, folderGroups, grantInput, reviewState, toggleFolder } from "../src/resourceAccess.ts";
-import { matchResource, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
+import { initialResourceQuery, matchResource, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
 
 const draft = { name: "  星河 ", mode: "confirm", dirs: ["/视频"], limit: 3 };
 assert.deepEqual(grantInput({ ...draft, mode: "search" }), { name: "星河", mode: "search", dirs: [], limit: 10 });
@@ -207,6 +207,18 @@ console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过
   const name = "ubuntu-24.04.1-desktop-amd64.iso";
   const row = { rank: "1", name, size: "5.8 GB", source: "示例索引", seeds: "61", note: "未核实" };
   const item = { title: name, source: row.source, size: Math.round(5.81 * 1024 ** 3), seeders: 2, id: "fresh" };
+  // 摘要没有作品名，不应一点击就把字幕组和集数交给索引。用户手动输入仍允许搜索。
+  for (const summary of [
+    "第 5 季 01–12 集 · SubsPlease 1080p", "第六季 01-26集 · Group 720p", "第４季 第01至12集", "第 2 季",
+    "第 5 季 01–12 集 · SubsPlease · 1080p", "第 5 季 01–12 集 · [SubsPlease] (1080p)",
+    "第 01–12 集 · 1080p", "01-12話", "Season 5 Episodes 1–12 · Group 1080p", "S05E01-E12", "EP12 · 720p",
+  ]) {
+    assert.deepEqual(initialResourceQuery(summary), { q: "", needsTitle: true });
+    assert.equal(resourceQuery(summary), summary);
+  }
+  for (const title of [name, "星海 01–12 集", "S05E01-E12 Star Sea", "Season 5 of Star Sea", "S5 Pro", "", "星海 第 5 季 01–12 集 · Group 1080p", "第 5 季 星海", "第5季 01-12集 · 星海 1080p", "[Group] Star Ocean S5 (01 12) (1080p) [Batch]"]) {
+    assert.deepEqual(initialResourceQuery(title), { q: title, needsTitle: false });
+  }
   assert.equal(resourceQuery("  " + name), name);
   assert.equal(resourceQuery("星海 第三季 (2026)"), "星海 第三季 (2026)");
   assert.equal(resourceQuery("星".repeat(100)), "星".repeat(100));
@@ -214,6 +226,7 @@ console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过
     "index.example", "example。com", "test@example.com", "user＠example", "192.0.2.4", "secret key", "API-key",
     "api%2Fkey", "files.internal", "123.4567.8901", "123_4567_8901", "凭据 token", "密钥", "0000 0000 0000", "a".repeat(16), "/目录/文件", "x\\y"]) {
     assert.equal(resourceQuery(q), "");
+    assert.deepEqual(initialResourceQuery(q), { q: "", needsTitle: false });
   }
   assert.equal(matchResource(row, [item]), item);
   assert.equal(matchResource({ ...row, size: "5,8 GiB" }, [item]), item);

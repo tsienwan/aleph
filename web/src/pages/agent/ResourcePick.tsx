@@ -7,7 +7,7 @@ import { Sheet } from "../../components/Sheet";
 import { humanSize } from "../../files";
 import { t } from "../../i18n";
 import type { ResourceRow } from "../../resourceRows";
-import { matchResource, resourceQuery } from "./resourceMatch";
+import { initialResourceQuery, matchResource, resourceQuery } from "./resourceMatch";
 
 type Result = Pick<SaveItem, "title" | "guess" | "recommended"> & {
   id: string;
@@ -31,7 +31,8 @@ function saveItem(r: Result, tidy: Results["tidy"]): SaveItem {
 export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onClose: () => void; onSaved: (originalMatched: boolean) => void }) {
   // 锁定点击瞬间的内容，后续流式消息变化不能发起另一轮外部搜索。
   const [original] = useState(row);
-  const [input, setInput] = useState(() => resourceQuery(original.name));
+  const [initial] = useState(() => initialResourceQuery(original.name));
+  const [input, setInput] = useState(initial.q);
   const [request, setRequest] = useState(() => input ? { q: input, original: true } : null);
   const [results, setResults] = useState<Results | null>(null);
   const [error, setError] = useState("");
@@ -86,7 +87,9 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
         }} />
       <button type="submit" className="btn btn-primary" disabled={!query || loading}>{t("搜索")}</button>
     </form>
-    {!query && <p className="resource-pick-note" role="status">{t("请只输入资源名，不含链接或隐私信息，最多 100 个字。")}</p>}
+    {!query && <p className="resource-pick-note" role="status">
+      {initial.needsTitle && !input.trim() ? t("这行缺少作品名。请输入作品名或完整资源标题再搜索。") : t("请只输入资源名，不含链接或隐私信息，最多 100 个字。")}
+    </p>}
     {loading && <p className="resource-pick-note" role="status">
       <LoaderCircle className="spin" size={16} aria-hidden />{t("正在各个资源站里找，可能要十几秒…")}
     </p>}
@@ -95,7 +98,7 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
       {t("还没有接资源搜索")} <Link className="set-text-btn" to="/settings/indexer" onClick={onClose}>{t("去设置")}</Link>
     </p>}
     {results?.state === "ok" && (items.length ? <>
-      <p className="resource-pick-note" role="status">{t("未找到唯一匹配的资源。请从当前结果中选择，再确认下载。")}</p>
+      {request?.original && <p className="resource-pick-note" role="status">{t("未找到唯一匹配的资源。请从当前结果中选择，再确认下载。")}</p>}
       <div className="resource-pick-list">
         {items.map((r) => <button type="button" key={r.id} aria-haspopup="dialog" onClick={() => setSelected(saveItem(r, results.tidy))}>
           <span className="resource-pick-summary">

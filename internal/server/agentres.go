@@ -170,7 +170,7 @@ func folderHint(dirs []string, grant store.ResourceGrant, secrets ...string) str
 }
 
 // 只约定给用户看的排版。工具回执仍然一项一行，保留各自授权下的候选编号。
-const resourceTableHint = "向用户展示多个资源候选（含汇总队友结果）时，除非用户另有要求，用 Markdown 表格，表头为 |序号|名称|做种|大小|来源|，下一行为 |---|---|---|---|---|。每项一行，首尾加半角 |，内容中的 | 换成全角 ｜。默认不展示内部编号，格式未核实等备注按序号保留在表后。"
+const resourceTableHint = "向用户展示多个资源候选（含汇总队友结果）时，除非用户另有要求，用 Markdown 表格，表头为 |序号|名称|做种|大小|来源|，下一行为 |---|---|---|---|---|。每项一行，名称照抄完整原标题，原样保留来源和大小。不要用季数、集数、字幕组或清晰度替代作品名。首尾加半角 |，内容中的 | 换成全角 ｜。默认不展示内部编号，格式未核实等备注按序号保留在表后。"
 
 func (s *searchLimiter) findWith(c mcpCall, kind string, look func(string) ([]resourceView, error), hint func([]resourceView) string) (string, bool) {
 	var in struct {

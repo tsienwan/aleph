@@ -3,6 +3,7 @@
 const en: Record<string, string> = {
   "核对下载资源": "Check download",
   "请只输入资源名，不含链接或隐私信息，最多 100 个字。": "Enter only a resource name, up to 100 characters. Leave out links and personal information.",
+  "这行缺少作品名。请输入作品名或完整资源标题再搜索。": "The title is missing from this row. Enter the work’s title or the full release name to search.",
   "未找到唯一匹配的资源。请从当前结果中选择，再确认下载。": "No unique match. Choose a result below before confirming your download.",
   "在“快捷指令”点 ＋，命名为“随手记账”。先填地址和 Origin，最后再配对并复制密钥。": "In Shortcuts, tap + and name it “Quick Entry”. Set the URL and Origin before pairing and copying the key.",
   "输入选“提取的文本”，条件选“有任何值”。把后续操作放在“如果”内，留空“否则”。": "Choose Extracted Text and “has any value”. Place the remaining actions inside If and leave Otherwise empty.",

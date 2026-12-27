@@ -3,6 +3,7 @@
 const dict: Record<string, string> = {
   "核对下载资源": "Vérifier le téléchargement",
   "请只输入资源名，不含链接或隐私信息，最多 100 个字。": "Saisissez uniquement le nom de la ressource, sans lien ni donnée privée (100 caractères maximum).",
+  "这行缺少作品名。请输入作品名或完整资源标题再搜索。": "Le titre manque dans cette ligne. Saisissez le titre de l’œuvre ou le nom complet de la ressource pour lancer la recherche.",
   "未找到唯一匹配的资源。请从当前结果中选择，再确认下载。": "Pas de correspondance unique. Choisissez un résultat avant de confirmer le téléchargement.",
   "截图或输入，记录收支": "Saisir par capture ou texte",
   "打字或语音，直接聊": "Écrire ou dicter un message",

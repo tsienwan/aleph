@@ -377,7 +377,7 @@ func TestAgentFindTableHint(t *testing.T) {
 				t.Fatalf("%s 模式的 %d 条搜索结果格式有误：%s", mode, n, text)
 			}
 			if n > 1 {
-				for _, part := range []string{"|序号|名称|做种|大小|来源|", "|---|---|---|---|---|", "全角 ｜", "默认不展示内部编号", "备注"} {
+				for _, part := range []string{"|序号|名称|做种|大小|来源|", "|---|---|---|---|---|", "全角 ｜", "默认不展示内部编号", "完整原标题", "原样保留来源和大小", "备注"} {
 					if !strings.Contains(head, part) {
 						t.Fatalf("%s 模式缺少排版说明 %q", mode, part)
 					}

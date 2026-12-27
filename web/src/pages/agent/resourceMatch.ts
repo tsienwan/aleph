@@ -14,6 +14,21 @@ export function resourceQuery(name: string): string {
   return q;
 }
 
+// 只拦整行都是季集信息的摘要，允许分隔符后附单个发布组和清晰度。
+// 完整标题照原样查。用户主动按搜索时仍由 resourceQuery 单独校验。
+export function initialResourceQuery(name: string) {
+  const q = resourceQuery(name);
+  const [season, ...suffix] = q.normalize("NFKC").split(/\s*[·•・]\s*/u);
+  const seasonPrefix = /^(?:第\s*[0-9零〇一二三四五六七八九十百两兩]{1,4}\s*季|(?:season\s+|s)\d{1,3})\s*/iu;
+  const rest = season.replace(seasonPrefix, "");
+  const cnEpisodes = /^(?:第\s*)?\d{1,4}(?:\s*[-‐‑‒–—~至]\s*\d{1,4})?\s*[集话話]$/u;
+  const enEpisodes = /^(?:episodes?\s+|ep?\s*)\d{1,4}(?:\s*[-‐‑‒–—~]\s*e?\d{1,4})?$/i;
+  const onlyEpisodes = !!season && (!rest || cnEpisodes.test(rest) || enEpisodes.test(rest));
+  const release = /^(?:(?:[a-z0-9_-]+|\[[a-z0-9_-]+\])\s+)?(?:\d{3,4}p|[48]k|\((?:\d{3,4}p|[48]k)\))$/i;
+  const needsTitle = onlyEpisodes && (!suffix.length || (suffix.length <= 2 && release.test(suffix.join(" "))));
+  return { q: needsTitle ? "" : q, needsTitle };
+}
+
 interface Facts {
   title: string;
   source: string;
