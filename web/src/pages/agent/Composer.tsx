@@ -1,3 +1,4 @@
+import { bookPrompt } from "./BookProposal";
 import { ArrowUp, AtSign, Brain, ChevronRight, Clapperboard, Crown, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -499,6 +500,16 @@ export function Composer({
             <Menu label={t("写成发布草稿")} icon={<FilePenLine size={14} aria-hidden />} value={draft ? platformName(draft) : t("草稿")} className={draft ? "mpick-lit" : "mpick-quiet"}>
               {(close) => (
                 <>
+                  {!members && !uploads.length && <button type="button" role="menuitem" className="mpick-opt mpick-more" onClick={() => {
+                    const next = text.startsWith(bookPrompt()) ? text : bookPrompt() + text;
+                    onDraft("");
+                    close();
+                    setText(next);
+                    caret(next.length);
+                  }}>
+                    <span className="mpick-opt-text"><span className="mpick-name">{t("搜索图书")}</span></span>
+                    <ChevronRight size={17} aria-hidden/>
+                  </button>}
                   <Link role="menuitem" className="mpick-opt mpick-more" to="/drafts/make">
                     <span className="mpick-opt-text"><span className="mpick-name">{t("分工制作")}</span></span>
                     <ChevronRight size={17} aria-hidden />

@@ -14,8 +14,12 @@
     { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "share_target": {
-    "action": "/search",
-    "method": "GET",
-    "params": { "title": "title", "text": "text", "url": "url" }
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title", "text": "text", "url": "url",
+      "files": [{ "name": "book", "accept": [".pdf", ".txt", ".epub", ".mobi", ".azw3", ".cbz", ".cbr", ".zip", ".fb2", ".djvu", "application/pdf", "application/epub+zip", "application/vnd.amazon.ebook", "application/vnd.comicbook+zip", "text/plain"] }]
+    }
   }
 }

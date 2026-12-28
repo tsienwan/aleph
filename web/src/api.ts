@@ -38,6 +38,8 @@ export const authChanged = "aleph:auth-changed";
 
 // 媒体库里的一项。cover 为空（或图片加载失败）时界面按标题生成占位封面。
 export interface Item {
+  book_title?: string;
+  book_volumes?: string[];
   id: string;
   dir: string; // 在哪个库目录里
   kind: MediaKind;

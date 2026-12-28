@@ -24,6 +24,9 @@ function originOf(raw: string, service: boolean) {
 
 export const websiteOrigin = (raw: string) => originOf(raw, false);
 
+// 网页来源允许直达登录页，既不推测路径，也不往地址附加查询词或账户信息。
+export const bookWebsiteLink = (raw: string) => originOf(raw, true) ? new URL(raw.trim()).href : "";
+
 // 避免将来源站首页误当作阅读器目录，向其发送凭据。
 export function bookSourceOrigin(raw: string) {
   const origin = originOf(raw, true);

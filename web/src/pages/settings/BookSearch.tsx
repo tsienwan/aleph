@@ -1,198 +1,317 @@
-import { ArrowLeft, BookOpen, Check, ChevronLeft, ChevronRight, Download, FolderOpen, LoaderCircle, Search } from "lucide-react";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { send } from "../../api";
-import { DirPicker } from "../../components/DirPicker";
+import { ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Download, FolderOpen, Globe, Library, LoaderCircle, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { bookWebsiteLink } from "../../bookAddress";
+import { Cover, detailPath, playPath, tone } from "../../components/Cover";
 import { Sheet, toast } from "../../components/Sheet";
-import { SkillLogo } from "../../components/SkillLogo";
-import { k, t } from "../../i18n";
-import { ErrorLine, RadioCards } from "./parts";
+import { t, tError } from "../../i18n";
+import { keep, last } from "../../keep";
+import type { BookSource } from "./BookAccountSheet";
+import { BookDownload, type BookReceipt } from "./BookDownload";
+import { BookJobs } from "./BookJobs";
+import { externalPage, groupEditions, missing, volumes, volumeText, type Found, type Work } from "./bookEditions";
+import { shelfId, useBookResults } from "./useBookResults";
+import { ErrorLine } from "./parts";
 
-interface Edition {
-  id: string; title: string; author: string; year: string; format: string; language: string; size: string; name: string;
+const scopeMemory = "books.scope";
+type Scope = Map<string, { revision: string; checked: boolean }>;
+
+// 不记书名或登录资料。只有本人更新同一来源的 Cookie 时允许保留勾选。
+function remember(options: BookSource[], before: Scope | null, renewed?: string): Scope {
+  return new Map(options.map(s => {
+    const saved = before?.get(s.id);
+    const checked = saved && (saved.revision === s.revision || s.id === renewed)
+      ? saved.checked : !before && s.kind === "opds";
+    return [s.id, { revision: s.revision, checked }];
+  }));
 }
-interface Folder { id: string; title: string }
-interface Results {
-  folders: Folder[] | null; next: string; items: Edition[] | null; root: string; comic: string[] | null; novel: string[] | null;
-}
-interface Page { title: string; number: number; rows: Results; scroll: number }
-interface Receipt { name: string; file: string; size: number }
-export interface BookBrowserProps { onClose: () => void; kind?: "comic" | "novel"; onSaved?: () => void }
-interface Props extends BookBrowserProps { revision: string; onSettings: () => void; onChanged: () => void }
 
-function details(b: Edition) {
-  return [b.author, b.year, b.language, b.size].filter(Boolean).join(" · ");
+export interface BookBrowserProps {
+  onClose: () => void; kind?: "comic" | "novel"; onSaved?: () => void;
+  query?: string; language?: string; volume?: string;
+}
+interface Props extends BookBrowserProps {
+  sources: BookSource[]; shelfRev: number; onSettings: () => void; onImport: (id: string) => void;
+  updated: string; renew: (source: BookSource) => void;
 }
 
-export function BookSearch({ revision, kind, onSaved, onClose, onSettings, onChanged }: Props) {
-  const [query, setQuery] = useState("");
-  const [submitted, setSubmitted] = useState("");
-  const [pages, setPages] = useState<Page[]>([]);
-  const page = pages.at(-1);
-  const results = page?.rows;
-  const list = useRef<HTMLDivElement>(null);
-  const [selected, setSelected] = useState<Edition>();
-  const [dir, setDir] = useState("");
-  const [toDrive, setToDrive] = useState(false);
-  const [pick, setPick] = useState(false);
-  const [saved, setSaved] = useState(new Map<string, Receipt & { dir: string }>());
-  const done = selected && saved.get(selected.id);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const pending = useRef<AbortController | null>(null);
+function Website({ source, text, onClose, onImport }: {
+  source: BookSource; text: string; onClose: () => void; onImport: () => void;
+}) {
+  const href = bookWebsiteLink(source.url);
+  return <Sheet title={source.name} sub={source.url} icon={<Globe aria-hidden />} quiet cover onClose={onClose}>
+    <p className="set-note">{t("在原站登录，获取文件后回到这里导入。")}</p>
+    {text && <div className="bs-row bs-copy"><bdi>{text}</bdi>
+      <button className="btn btn-soft btn-sm" onClick={async () => {
+        try { await navigator.clipboard.writeText(text); toast.ok(t("已复制")); }
+        catch { toast.error(t("复制失败，请允许访问剪贴板后重试。")); }
+      }}>{t("复制")}</button>
+    </div>}
+    <p className="set-note">{t("登录信息只留在浏览器里，Aleph 不读取密码或 Cookie。")}</p>
+    <div className="sheet-actions">
+      <button className="btn btn-soft" onClick={onImport}>{t("导入文件")}</button>
+      {href && <a className="btn btn-primary" target="_blank" rel="noopener noreferrer" href={href}>
+        {t("前往原站")}<ArrowUpRight size={16} aria-hidden />
+      </a>}
+    </div>
+  </Sheet>;
+}
 
-  async function request<T>(path: string, payload: object, accept: (value: T) => void) {
-    if (pending.current) return;
-    const ctl = new AbortController();
-    pending.current = ctl;
-    setBusy(true);
-    setError("");
-    try {
-      const value = await send<T>("POST", path, { ...payload, revision }, ctl.signal);
-      if (!ctl.signal.aborted) accept(value);
-    } catch (e) {
-      if (ctl.signal.aborted) return;
-      const err = e as Error & { code?: string };
-      if (err.code === "book_changed") {
-        toast.error(err.message);
-        onChanged();
-      } else setError(err.message);
-    } finally {
-      if (pending.current === ctl) {
-        pending.current = null;
-        setBusy(false);
-      }
-    }
-  }
-
-  // 浏览只传服务端发回的游标。返回上层或上一页时恢复原列表和滚动位置，不再次请求。
-  function find(text: string, cursor = "", folder?: string) {
-    if (pending.current) {
-      if (cursor || text === submitted) return;
-      pending.current.abort();
-      pending.current = null;
-    }
-    const title = cursor ? folder ?? page?.title ?? "" : text;
-    const number = !cursor || folder !== undefined ? 1 : (page?.number ?? 0) + 1;
-    if (!cursor) {
-      setSubmitted(text);
-      setPages([]);
-      setSaved(new Map());
-    }
-    void request<Results>("/books/search", { query: text, cursor }, rows => {
-      const next = { title, number, rows, scroll: 0 };
-      if (!cursor || !page) return setPages([next]);
-      const from = { ...page, scroll: list.current?.scrollTop ?? 0 };
-      setPages([...pages.slice(0, -1), from, next]);
-    });
-  }
-  const openRoot = useEffectEvent(() => find(""));
+function BookTitle({ title }: { title: string }) {
+  const id = useId();
+  const line = useRef<HTMLHeadingElement>(null);
+  const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
   useEffect(() => {
-    openRoot();
-    return () => {
-      pending.current?.abort();
-      pending.current = null;
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    if (list.current && page) list.current.scrollTop = page.scroll;
-  }, [page, selected]);
-
-  function choose(b: Edition) {
-    if (page) setPages([...pages.slice(0, -1), { ...page, scroll: list.current?.scrollTop ?? 0 }]);
-    setSelected(b);
-    setError("");
-    // AZW3 可以是漫画或文字书，优先采用用户所在的库，不能把所有 Kindle 文件都归为小说。
-    const library = /^(CBZ|CBR|ZIP)$/.test(b.format) ? "comic" : /^(TXT|EPUB)$/.test(b.format) ? "novel" : kind;
-    const folder = (library && results?.[library]?.[0]) || "";
-    setDir(folder);
-    setToDrive(!!results?.root && !!folder);
-  }
-  function save(b: Edition) {
-    if (!b.id || (toDrive && !dir) || saved.has(b.id)) return;
-    void request<Receipt>("/books/" + encodeURIComponent(b.id) + "/download", { dir: toDrive ? dir : "" }, receipt => {
-      setSaved(old => new Map(old).set(b.id, { ...receipt, dir }));
-      if (!receipt.file) onSaved?.();
-    });
-  }
-  const problem = error && <div className="book-problem"><ErrorLine error={error} />
-    <button type="button" className="link" onClick={onSettings}>{t("图书账号")} <ChevronRight size={14} aria-hidden /></button>
+    const el = line.current;
+    if (!el || open) return;
+    const resize = new ResizeObserver(() => setMore(el.scrollHeight > el.clientHeight + 1));
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, [title, open]);
+  return <div className="bs-heading">
+    <h3 ref={line} id={id} className={open ? "" : "bs-clamp"}><bdi>{title}</bdi></h3>
+    {more && <button className="ib" aria-expanded={open} aria-controls={id}
+      aria-label={open ? t("收起") : t("展开")} onClick={() => setOpen(!open)}><ChevronDown size={17} aria-hidden /></button>}
   </div>;
-  const folders = results?.folders ?? [];
-  const items = results?.items ?? [];
-  const back = page && page.number > 1 ? t("上一页") : t("上一级");
-  return <Sheet title={t("搜索图书和漫画")} sub={t("OPDS 目录")} icon={<SkillLogo id="ebook-library" />} quiet keep cover
-    onClose={() => { if (!busy || !selected) onClose(); }}>
-    {selected && results ? <div className="book-select skill-form">
-      <button className="link" type="button" disabled={busy} onClick={() => { setSelected(undefined); setError(""); }}>
-        <ArrowLeft size={16} aria-hidden />{t("返回搜索结果")}
-      </button>
-      <div className="book-summary"><strong>{selected.title}</strong><small>{[selected.format, details(selected)].filter(Boolean).join(" · ")}</small></div>
-      {done ? done.file ? <>
-        <p className="set-note" role="status">{t("文件已就绪，请在 3 分钟内取走。")}</p>
-        <a className="btn btn-primary" download={done.name} href={"/api/v1/books/" + encodeURIComponent(done.file) + "/file"}>
-          <Download size={17} aria-hidden />{t("下载到本机")}
-        </a>
-      </> : <div role="status" className="book-saved"><Check size={18} aria-hidden />{t("已保存到 {path}", { path: done.dir.replace(/\/$/, "") + "/" + done.name })}</div> : <>
-        {results.root && <>
-          <div className="set-fields" inert={busy}>
-            <RadioCards label={t("保存到")} className="segments book-mode" item="segment" value={toDrive ? "drive" : "local"}
-              items={[{ key: "local", label: k("下载到本机") }, { key: "drive", label: k("保存到 Lumibox") }]}
-              onPick={v => { if (!busy) { setToDrive(v === "drive"); setError(""); } }}>{(_k, _on, title) => title}</RadioCards>
-          </div>
-          {toDrive && <button type="button" className="book-folder" disabled={busy} onClick={() => setPick(true)}>
-            <FolderOpen size={19} aria-hidden /><span>{dir || t("选择目录")}</span><ChevronRight size={16} aria-hidden />
-          </button>}
-        </>}
-        <div className="book-summary"><small>{toDrive ? t("保存到 Lumibox") : t("下载到本机")}</small><bdi>{selected.name}</bdi></div>
-        {/^(AZW3|MOBI)$/.test(selected.format) && <p className="set-note">{t("可阅读未加密的 AZW3 和 MOBI（含 HUFF/CDIC 压缩）。漫画存入漫画目录，文字书存入小说目录。解压后的正文最多 16 MiB，不含图片。")}</p>}
-        {/^(FB2|DJVU|CBR)$/.test(selected.format) && <p className="set-note">{t("可以保存原文件，Aleph 暂不支持直接阅读这种格式。")}</p>}
-        <p className="set-note">{t("请确认有权下载此版本。下载可能消耗网站额度，同名文件不会覆盖。")}</p>
-        {problem}
-        <button type="button" className="btn btn-primary" disabled={busy || (toDrive && !dir)} onClick={() => save(selected)}>
-          {busy ? <><LoaderCircle size={16} className="spin" aria-hidden />{t("正在下载并检查文件…")}</>
-            : <><Download size={17} aria-hidden />{t("确认下载")}</>}
-        </button>
-        {pick && <DirPicker title={t("选择目录")} initial={dir || results.root} onClose={() => setPick(false)}
-          onPick={value => { setDir(value); setPick(false); setError(""); }} />}
-      </>}
-    </div> : <div className="skill-form book-results">
-      <form className="book-query" onSubmit={e => { e.preventDefault(); find(query.trim()); }}>
-        <label className="field"><input aria-label={t("书名、作者或 ISBN")} type="search" placeholder={t("书名、作者或 ISBN")} enterKeyHint="search"
+}
+
+function EditionRow({ row, title, onPick, onClose, ready }: {
+  row: Found; title: string; onPick: () => void; onClose: () => void; ready: boolean;
+}) {
+  const { book: b, source } = row;
+  const page = externalPage(b.info_url);
+  const preview = externalPage(b.preview_url);
+  const hasFile = !!b.id && (!b.access || b.access === "download") && (source.kind === "opds" || source.kind === "webform");
+  const action = b.access === "read" ? t("阅读") : b.access === "buy" || b.access === "borrow" ? t("前往原站") : t("查看版次");
+  // 卡头已列出书名，省略相同的前缀，保留版本、卷次和别名。兼容全角标点。
+  const full = b.title.normalize("NFKC");
+  const prefix = title.normalize("NFKC");
+  const edition = full.startsWith(prefix) ? full.slice(prefix.length).replace(/^[\s·:-]+/, "") : b.title;
+  const subtitle = b.shelf?.subtitle || b.translator;
+  const details = [edition && source.name, subtitle !== b.title && subtitle !== title && subtitle, b.year, b.language, b.format,
+    b.size?.replace(/\s+/g, "\u00a0")].filter(Boolean);
+  return <div className="bs-row bs-edition" role="group" aria-label={b.title}>
+    <span><bdi title={b.title}>{edition || source.name}</bdi>
+      {!!details.length && <small>{details.join(" · ")}</small>}
+      {b.identifier && <small><bdi>{b.identifier}</bdi></small>}
+      {!b.shelf && !hasFile && !page && !preview && <small>{b.format ? t("暂不支持此格式") : t("仅查书目和版次")}</small>}
+    </span>
+    <span className="bs-actions">
+      {b.shelf && <Link className="btn btn-soft btn-sm" onClick={onClose} to={b.shelf.progress ? playPath(b.shelf) : detailPath(b.shelf)}>
+        {b.shelf.progress ? t("继续读") : t("详情")}
+      </Link>}
+      {preview && <a href={preview} target="_blank" rel="noopener noreferrer" className="btn btn-soft btn-sm">{t("试读")}</a>}
+      {page && page !== preview && <a href={page} target="_blank" rel="noopener noreferrer" className="btn btn-soft btn-sm">{action}</a>}
+      {hasFile && <button className="btn btn-primary btn-sm" onClick={onPick}><Download size={15} aria-hidden />{ready ? t("下载到本机") : t("保存")}</button>}
+    </span>
+  </div>;
+}
+
+export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, onSaved, kind, updated, renew, ...seed }: Props) {
+  const [query, setQuery] = useState(seed.query ?? "");
+  const [language, setLanguage] = useState(seed.language ?? "");
+  const [volume, setVolume] = useState(seed.volume ?? "");
+  const [scope, setScope] = useState(false);
+  const [website, setWebsite] = useState<BookSource>();
+  const [selected, setSelected] = useState<{ row: Found; work: Work }>();
+  const [submitted, setSubmitted] = useState("");
+  const [job, setJob] = useState("");
+  // 下载引用只对这一行有效，关闭核对框后仍可取走文件，避免重复消耗网站额度。
+  const [prepared, setPrepared] = useState(new Map<string, BookReceipt & { expires: number }>());
+  // 本机文件只能取一次，未取的也会在三分钟后失效。
+  useEffect(() => {
+    if (!prepared.size) return;
+    const expires = Math.min(...Array.from(prepared.values(), r => r.expires));
+    const timer = window.setTimeout(() => {
+      setPrepared(prev => new Map([...prev].filter(([, r]) => r.expires > Date.now())));
+    }, Math.max(0, expires - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [prepared]);
+  const list = useRef<HTMLDivElement>(null);
+
+  const shelf: BookSource = { id: shelfId, name: t("我的书架"), enabled: true, kind: "opds", revision: "", search: true, browse: false, authenticated: false, url: "" };
+  const enabled = [shelf, ...sources.filter(s => s.enabled)];
+  const sites = enabled.filter(s => s.kind === "website");
+  const catalogs = enabled.filter(s => s.browse);
+  const options = enabled.filter(s => s.search && s.kind !== "website");
+  const [choice, setChoice] = useState(() => remember(options, last<Scope>(scopeMemory)));
+  const scopeNow = remember(options, choice, updated);
+  const scopeKey = JSON.stringify([...scopeNow]);
+  useEffect(() => {
+    setChoice(scopeNow);
+    keep(scopeMemory, scopeNow);
+  }, [scopeKey]);
+  const chosen = options.filter(s => scopeNow.get(s.id)?.checked);
+  const { current, request, search, back, drop } = useBookResults(enabled, shelfRev);
+  const busy = current.some(b => b.busy);
+  const restored = chosen.find(s => s.id === updated && submitted && !current.some(b => b.source.id === s.id));
+  const wanted = volumes(volume);
+  const works = groupEditions(current.flatMap(({ source, pages }) => {
+    const results = pages.at(-1)?.rows;
+    return results?.items?.map(book => ({ source, book, results })) ?? [];
+  }), language, wanted);
+  const rangeLabel = wanted ? volumeText([wanted]) : volume;
+  const jump = () => list.current?.scrollTo({ top: 0 });
+  const scopePicker = <>
+    <div className="bs-list">{options.map(s => {
+      const checked = chosen.includes(s);
+      const Icon = s.id === shelfId ? Library : s.kind === "opds" ? BookOpen : Globe;
+      return <button key={s.id} className="bs-row" role="checkbox" aria-checked={checked} onClick={() => {
+        setChoice(new Map(scopeNow).set(s.id, { revision: s.revision, checked: !checked }));
+        if (checked) drop(s.id);
+      }}>
+        <Icon size={18} aria-hidden />
+        <span><bdi>{s.name}</bdi><small>{s.id === shelfId ? t("漫画和小说") : s.kind === "opds" ? t("OPDS 目录") :
+          s.kind === "webform" ? t("网页表单检索") : t("仅查书目和版次")}</small></span>
+        <span className="bs-check">{checked && <Check size={14} strokeWidth={3} aria-hidden />}</span>
+      </button>;
+    })}</div>
+    <div className="bs-filters">
+      <label className="field"><span>{t("卷次")}</span>
+        <input value={volume} maxLength={32} placeholder="41–48" onChange={e => setVolume(e.target.value)} />
+      </label>
+      <label className="field"><span>{t("语言")}</span>
+        <input value={language} maxLength={32} placeholder="zh" onChange={e => setLanguage(e.target.value)} />
+      </label>
+    </div>
+    {volume.trim() && !wanted && <p className="form-error">{t("请输入卷号或范围，例如 41–48。")}</p>}
+    {sites.length > 0 && <div className="bs-list">{sites.map(s =>
+      <button key={s.id} className="bs-row" aria-haspopup="dialog" onClick={() => { setScope(false); setWebsite(s); }}>
+        <Globe size={18} aria-hidden /><span><bdi>{s.name}</bdi><small>{t("网页来源")}</small></span><ArrowUpRight size={17} aria-hidden />
+      </button>)}</div>}
+    <button className="link bs-add" onClick={() => { setScope(false); onSettings(); }}><Plus size={16} aria-hidden />{t("添加来源")}</button>
+  </>;
+  return <div className="bs-layout">
+    <aside className="bs-scope"><h3>{t("搜索范围")}</h3>{scopePicker}</aside>
+    <div className="bs-main">
+      <form className="book-query" onSubmit={e => {
+        e.preventDefault();
+        if (!query.trim() || !chosen.length) return;
+        setSubmitted(query.trim());
+        setPrepared(new Map());
+        search(query.trim(), chosen);
+        jump();
+      }}>
+        <label className="field"><Search size={17} aria-hidden /><input aria-label={t("书名、作者或 ISBN")} type="search" placeholder={t("书名、作者或 ISBN")} enterKeyHint="search"
           value={query} maxLength={160} onChange={e => setQuery(e.target.value)} /></label>
-        <button type="submit" className="btn btn-primary" disabled={busy && query.trim() === submitted}>
-          {busy ? <LoaderCircle className="spin" size={16} aria-hidden /> : <Search size={16} aria-hidden />}{t("搜索")}
+        <button type="submit" className="btn btn-primary" disabled={!query.trim() || !chosen.length}>
+          {t("搜索")}
         </button>
       </form>
-      {problem}
-      {busy && !page && <p className="set-note" role="status">{t("正在读取…")}</p>}
-      {(page?.title || submitted) && <div className="book-location">
-        <button type="button" className="link" disabled={busy} onClick={() => { setQuery(""); find(""); }}>{t("OPDS 目录")}</button>
-        <ChevronRight size={15} aria-hidden /><bdi className="ellipsis" title={page?.title || submitted}>{page?.title || submitted}</bdi>
-      </div>}
-      {page && <>
-        {!items.length && !folders.length ? <p className="set-note">{t("没有找到相关图书或漫画。")}</p> :
-          <div ref={list} className="book-editions" aria-label={t("选择版本")} role="group" aria-busy={busy}>
-            {folders.map(folder => <button key={folder.id} type="button" disabled={!folder.id || busy} onClick={() => find("", folder.id, folder.title)}>
-              <span className="book-catalog"><FolderOpen size={21} aria-hidden /></span>
-              <bdi title={folder.title}>{folder.title}</bdi>
-              <ChevronRight size={17} aria-hidden />
-            </button>)}
-            {items.map((b, i) => <button key={b.id || i} type="button" disabled={!b.id || busy} onClick={() => choose(b)}>
-              <span className="book-format">{b.format || <BookOpen size={18} aria-hidden />}</span>
-              <span><b title={b.title}>{b.title}</b><small>{details(b)}</small>{!b.id && <small>{t("暂不支持此格式")}</small>}</span>
-              {b.id && (saved.has(b.id) ? <Check size={17} aria-hidden /> : <Download size={18} aria-hidden />)}
-            </button>)}
+      <div className="bs-toolbar bs-scope-toggle">
+        <button className="link" onClick={() => setScope(true)} aria-haspopup="dialog"><SlidersHorizontal size={15} aria-hidden />
+          {t("搜索范围")} <span>{chosen.length}</span>
+        </button>
+        {sites.length > 0 && <button className="link" aria-haspopup="dialog" onClick={() => sites.length > 1 ? setScope(true) : setWebsite(sites[0])}>
+          <span className="ellipsis">{sites.length > 1 ? t("网页来源") : sites[0].name}</span><ArrowUpRight size={15} aria-hidden />
+        </button>}
+      </div>
+      <div className="bs-results" ref={list}>
+        <BookJobs refresh={job} onSaved={onSaved} onRenew={(id, revision) => {
+          const source = enabled.find(s => s.id === id && s.revision === revision && s.kind === "webform");
+          if (source) renew(source);
+          else toast.error(tError("book_changed", "图书连接已更改，请重新打开设置。"));
+        }} />
+        {(language.trim() || volume.trim()) && <button className="link bs-active" onClick={() => { setLanguage(""); setVolume(""); }}>
+          {[language, rangeLabel].filter(Boolean).join(" · ")} · {t("清除")}
+        </button>}
+        <div className="bs-hints" aria-live="polite">
+          {restored && <div><strong>{restored.name}</strong>
+            <button className="link" onClick={() => request(restored, { query: submitted })}>{t("重试")} · {submitted}</button>
           </div>}
-        {(pages.length > 1 || page.rows.next) && <div className="book-pager">
-          <button type="button" className="ib" aria-label={back} title={back} disabled={busy || pages.length < 2}
-            onClick={() => { setPages(pages.slice(0, -1)); setError(""); }}>
-            <ChevronLeft size={19} aria-hidden /></button>
-          <span aria-live="polite">{t("第 {n} 页", { n: page.number })}</span>
-          <button type="button" className="ib" aria-label={t("下一页")} title={t("下一页")} disabled={busy || !page.rows.next} onClick={() => find("", page.rows.next)}>
-            <ChevronRight size={19} aria-hidden /></button>
+          {current.map(({ source, busy, error, retry }) => (busy || error) && <div key={source.id}>
+            <strong>{source.name}</strong>
+            {busy ? <span><LoaderCircle className="spin" size={15} aria-hidden />{t("正在读取…")}</span> : <>
+              <ErrorLine error={error || null} />
+              {retry && <button className="link" onClick={() => request(source, retry)}>{t("重试")}</button>}
+              {source.kind === "webform" && bookWebsiteLink(source.url) ? <>
+                <a className="link" href={bookWebsiteLink(source.url)} target="_blank" rel="noopener noreferrer">{t("前往原站登录")}</a>
+                <button className="link" onClick={() => renew(source)}>{t("更新 Cookie")}</button>
+              </> : source.id !== shelfId && <button className="link" onClick={onSettings}>{t("管理来源")}</button>}
+            </>}
+          </div>)}
+        </div>
+        {current.map(({ pages, source, busy }) => {
+          const page = pages.at(-1);
+          if (!page || (!page.rows.folders?.length && !page.rows.next && pages.length <= 1)) return null;
+          const prev = page.number > 1 ? t("上一页") : t("上一级");
+          const location = [source.name, page.title && page.title !== submitted && page.title].filter(Boolean).join(" · ");
+          return <section key={source.id}>
+            <div className="book-pager">
+              <BookOpen size={16} aria-hidden />
+              <bdi className="bs-clamp" title={location}>{location}</bdi>
+              {(pages.length > 1 || page.rows.next) && <div className="bs-turn" role="group" aria-label={source.name}>
+                <button type="button" className="ib" disabled={busy || pages.length < 2} aria-label={prev} title={prev}
+                  onClick={() => { back(source.id); jump(); }}><ChevronLeft size={17} aria-hidden /></button>
+                <span>{t("第 {n} 页", { n: page.number })}</span>
+                <button type="button" className="ib" disabled={busy || !page.rows.next} aria-label={t("下一页")} title={t("下一页")}
+                  onClick={() => { request(source, { query: "", cursor: page.rows.next }); jump(); }}><ChevronRight size={17} aria-hidden /></button>
+              </div>}
+            </div>
+            {!!page.rows.folders?.length && <div className="bs-list">{page.rows.folders.map(folder =>
+              <button key={folder.id} className="bs-row" disabled={!folder.id || busy}
+                onClick={() => { request(source, { query: "", cursor: folder.id, folder: folder.title }); jump(); }}>
+                <FolderOpen size={18} aria-hidden /><bdi>{folder.title}</bdi><ChevronRight size={17} aria-hidden />
+              </button>)}</div>}
+          </section>;
+        })}
+        {works.map(work => {
+          const local = work.rows.find(row => row.book.shelf)?.book.shelf;
+          const gaps = wanted && missing(wanted, work.owned);
+          return <section key={work.key} className="bs-work">
+            <div className="bs-title">
+              {local ? <Cover item={local} /> : <div className={"cover tone-" + tone(work.title)}>
+                <div className="cover-fallback" aria-hidden><BookOpen size={18} /></div>
+              </div>}
+              <div>
+                <BookTitle title={work.title} />
+                {work.author && <p className="set-note">{work.author}</p>}
+                {!!work.owned.length && (work.owned.length > 1 || !!wanted || !!local?.book_volumes?.length) &&
+                  <small><Check size={14} aria-hidden />{t("书架卷次 · {n}", { n: volumeText(work.owned) })}</small>}
+                {!!gaps?.length && work.owned.length > 0 && <small>{t("可能缺卷 · {n}", { n: volumeText(gaps) })}</small>}
+              </div>
+            </div>
+            <div className="bs-list">{work.rows.map((row, i) =>
+              <EditionRow key={i} row={row} title={work.title} ready={prepared.has(row.book.id)} onPick={() => setSelected({ row, work })} onClose={onClose} />)}</div>
+          </section>;
+        })}
+        {!busy && !works.length && current.length > 0 && !current.some(s => s.error || s.pages.at(-1)?.rows.folders?.length)
+          && <p className="set-note">{t("没有找到相关图书或漫画。")}</p>}
+        {!!catalogs.length && <section className="bs-catalogs"><h3>{t("浏览目录")}</h3>
+          <div className="bs-list">{catalogs.map(s => <button key={s.id} className="bs-row" onClick={() => {
+            request(s, { query: "" }); jump();
+          }}><FolderOpen size={18} aria-hidden /><bdi>{s.name}</bdi><ChevronRight size={17} aria-hidden /></button>)}</div>
+        </section>}
+        {!current.length && !catalogs.length && <div className="bs-start">
+          <Library size={32} strokeWidth={1.5} aria-hidden />
+          <strong>{t("我的书架")}</strong>
+          <p className="set-note">{t("搜索已收藏的漫画和小说，或添加图书来源。")}</p>
+          <button className="btn btn-soft btn-sm" onClick={onSettings}>{t("管理来源")}</button>
         </div>}
-      </>}
-    </div>}
-  </Sheet>;
+      </div>
+    </div>
+    {scope && <Sheet title={t("搜索范围")} quiet cover onClose={() => setScope(false)}>
+      <div className="bs-scope-panel">{scopePicker}</div>
+      <div className="sheet-actions"><button className="btn btn-primary" onClick={() => setScope(false)}>{t("完成")}</button></div>
+    </Sheet>}
+    {website && <Website source={website} text={[query.trim(), rangeLabel, language].filter(Boolean).join(" ")} onClose={() => setWebsite(undefined)}
+      onImport={() => { onImport(website.id); setWebsite(undefined); }} />}
+    {selected && <BookDownload kind={kind} selected={selected.row} owned={selected.work.owned}
+      done={prepared.get(selected.row.book.id)}
+      onReady={receipt => {
+        const expires = Date.now() + 180_000;
+        setPrepared(prev => new Map(prev).set(selected.row.book.id, { ...receipt, expires }));
+      }}
+      onTaken={() => {
+        setPrepared(prev => {
+          const next = new Map(prev);
+          next.delete(selected.row.book.id);
+          return next;
+        });
+        setSelected(undefined);
+      }}
+      onRenew={() => { setSelected(undefined); renew(selected.row.source); }}
+      onClose={() => setSelected(undefined)} onQueued={id => { setJob(id); setSelected(undefined); jump(); }} />}
+  </div>;
 }

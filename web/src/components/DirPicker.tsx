@@ -8,7 +8,9 @@ import { Sheet } from "./Sheet";
 
 // DirPicker 是选 Lumibox 目录的弹窗：一层一层点进去，停在哪一层就选哪一层。
 // 路径和列表合起来一样高：读取中、空的、出错、路径长得折行，弹窗的高都不变，按钮一直在手指底下。
-export function DirPicker({ title, initial, onPick, onClose }: { title: string; initial: string; onPick: (path: string) => void; onClose: () => void }) {
+export function DirPicker({ title, initial, onPick, onClose, requireFolder }: {
+  title: string; initial: string; onPick: (path: string) => void; onClose: () => void; requireFolder?: boolean;
+}) {
   const [path, setPath] = useState(initial || "/");
   const [again, setAgain] = useState(0);
   const { data, error } = useGet<DirsData>(`/lumibox/dirs?path=${encodeURIComponent(path)}`, again);
@@ -94,7 +96,7 @@ export function DirPicker({ title, initial, onPick, onClose }: { title: string; 
         <button type="button" className="btn btn-soft" onClick={onClose}>
           {t("取消")}
         </button>
-        <button type="button" className="btn btn-primary" disabled={!data || !!error} onClick={() => onPick(path)}>
+        <button type="button" className="btn btn-primary" disabled={!data || !!error || (requireFolder && !parts.length)} onClick={() => onPick(path)}>
           {t("用这个目录")}
         </button>
       </div>

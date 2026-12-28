@@ -1,6 +1,7 @@
 // 只读授权不能夹带目录。确认操作要针对用户刚看到的内容，过期、被处理或提交不明时都不能再确认。
 import assert from "node:assert/strict";
-import { bookSourceOrigin, settingsLink, websiteOrigin } from "../src/bookAddress.ts";
+import { bookSourceOrigin, bookWebsiteLink, settingsLink, websiteOrigin } from "../src/bookAddress.ts";
+import { externalPage, groupEditions, missing, volumes, type Found } from "../src/pages/settings/bookEditions.ts";
 
 assert.equal(settingsLink(" HTTPS://Books.Example.com:443/opds/ "), "https://books.example.com");
 assert.equal(settingsLink("https://[2001:db8::1]:9443/opds"), "https://[2001:db8::1]:9443");
@@ -14,12 +15,34 @@ assert.equal(bookSourceOrigin("https://books.example.com"), "");
 assert.equal(bookSourceOrigin("invalid"), "");
 assert.equal(settingsLink("https://books.example.com/shelf/atom.xml"), "https://books.example.com/shelf/atom.xml");
 assert.equal(websiteOrigin("https://books.example.com/shelf/atom.xml"), "");
+assert.equal(bookWebsiteLink("https://books.example.com/login"), "https://books.example.com/login");
+assert.equal(bookWebsiteLink("https://books.example.com"), "https://books.example.com/");
+assert.equal(externalPage("javascript:alert(0)"), "");
+assert.equal(externalPage("https://name@books.example.com/"), "");
 for (const bad of ["0xc0000201", "192.0.2.01", "192.0.513", "example.com:", "example.com:0", "example.com/a/../feed", "example.com//abc", "example.com/%2e",
   "example.com?", "example.com/#", "example.com/opds?test", "a..example.com", "user@example.com",
   "[::]", "[::ffff:192.0.2.1]", "[ff02::1]", "[fe80::1]"]) {
   assert.equal(settingsLink("https://" + bad), "");
+  assert.equal(bookWebsiteLink("https://" + bad), "");
   assert.equal(websiteOrigin("https://" + bad), "");
 }
+// 同名不同作者不混在一起。文件卷次来自明确的卷号，不把书名里的年份当作卷。
+assert.deepEqual(volumes("云海航记（第6部：卷41~卷48）", true), { start: 41, end: 48 });
+assert.deepEqual(volumes("云海航记第41卷至第48卷", true), { start: 41, end: 48 });
+assert.equal(volumes("1984", true), null);
+assert.equal(volumes("48–41"), null);
+const found = (title: string, source: string, author = "") => ({
+  book: { title, author, language: "zho", shelf: source === "shelf" ? { dir: "/Comics", id: title } : undefined },
+  source: { id: source }, results: {},
+} as Found);
+const shelf = found("云海航记 第33–40卷", "shelf");
+const nextVolume = found("云海航记（第6部：卷41~卷48）", "catalog", "林溪");
+const grouped = groupEditions([shelf, nextVolume, nextVolume, found("云海航记 Vol. 41-48", "other", "林溪")], "zh", volumes("41–48"));
+assert.equal(grouped.length, 1);
+assert.equal(grouped[0].rows.length, 3);
+assert.deepEqual(missing({ start: 32, end: 44 }, grouped[0].owned), [{ start: 32, end: 32 }, { start: 41, end: 44 }]);
+assert.equal(groupEditions([nextVolume, found("云海航记 卷41", "other", "洛宁")], "", null).length, 2);
+assert.equal(groupEditions([nextVolume], "en", null).length, 0);
 import { folderChoices, folderGroups, grantInput, reviewState, toggleFolder } from "../src/resourceAccess.ts";
 import { initialResourceQuery, linkedResource, matchResource, resourceChoices, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
 import { followNaming, followSeed, reviewFollowSeed, reviewGrantMatches } from "../src/pages/downloads/followNaming.ts";

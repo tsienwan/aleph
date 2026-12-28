@@ -1,0 +1,44 @@
+/* 搜索、凭据、入库和选目录可以连续打开。只保留最上层，返回时恢复搜索和滚动位置。 */
+.bs-workspace .pop-cover[open]:has(.pop-cover[open]),
+.pop-cover[open]:has(> .sheet-body > :is(.bs-workspace, .book-import)):has(.pop-cover[open]),
+.sheet-body:has(> .bs-workspace) > .pop-cover[open]:has(~ .pop-cover[open]) {
+  visibility: hidden;
+}
+.bs-workspace .pop-cover[open]:has(.pop-cover[open])::backdrop,
+.pop-cover[open]:has(> .sheet-body > :is(.bs-workspace, .book-import)):has(.pop-cover[open])::backdrop,
+.sheet-body:has(> .bs-workspace) > .pop-cover[open]:has(~ .pop-cover[open])::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+.book-import .book-path, .book-import .book-folder, .book-import .book-summary, .book-assist, .book-queue { overflow-wrap: anywhere; }
+.book-import .book-folder { min-width: 0; }
+.book-import .book-folder svg, .book-inbox-actions svg { flex: none; }
+.book-drop {
+  position: relative; display: grid; justify-items: center; gap: 8px; text-align: center;
+  overflow: hidden; padding: 22px 14px; border: 1px dashed var(--line-2); border-radius: 16px;
+  overflow-wrap: anywhere; background: var(--chip); min-width: 0;
+}
+.book-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.book-drop:is(:focus-within,:hover) { border-color: var(--acc-fill); background: var(--acc-soft); }
+.book-drop svg, .book-queue-row svg { color: var(--acc-text); }
+.book-import small, .book-assist p, .book-queue-row small { display: block; font-size: 13px; color: var(--dim); }
+.book-importing, .book-inbox-actions, .book-queue-row, .book-import .link, .book-assist .link {
+  display: flex; align-items: center; gap: 8px;
+}
+.book-importing { justify-content: center; padding-block: 22px; }
+.book-name-row, .book-import-actions { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(100px, 1fr); gap: 12px; }
+.book-import-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.book-import-actions .btn { white-space: normal; overflow-wrap: anywhere; min-height: 44px; }
+.book-inbox-actions { justify-content: space-between; flex-wrap: wrap; }
+.book-inbox-list { display: grid; gap: 8px; }
+.book-import .link { font-size: 14px; min-height: 36px; }
+.book-assist summary, .book-queue summary { cursor: pointer; font-size: 14px; font-weight: 550; padding-block: 8px; }
+.book-assist p { margin-block: 6px; }
+.book-queue { min-width: 0; padding: 3px 12px; background: var(--chip); border-radius: var(--r-sm); }
+.book-queue-list { max-height: 150px; overflow: auto; }
+.book-queue-row { padding-block: 6px; font-size: 14px; }
+.book-queue-row svg { width: 17px; height: 17px; flex: none; }
+.book-queue-row + .book-queue-row { border-top: 1px solid var(--line); }
+.book-draft { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.book-draft .btn { justify-self: start; }
+.book-draft small { color: var(--dim); }

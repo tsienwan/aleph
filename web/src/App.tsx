@@ -19,6 +19,7 @@ import { renew } from "./push";
 // 每个页面的加载函数留着，登录后空闲时全部预先取一遍：这样 service worker 能把它们都存下，
 // 装到桌面的 Aleph 没网时照样能打开播放页、详情页和下载任务页。
 const loaders = {
+  handoff: () => import("./pages/settings/BookHandoff"),
   media: () => import("./pages/Media"),
   files: () => import("./pages/Files"),
   agent: () => import("./pages/Agent"),
@@ -31,6 +32,7 @@ const loaders = {
   drafts: () => import("./pages/Drafts"),
   history: () => import("./pages/History"),
 };
+const BookHandoff = lazy(loaders.handoff);
 const Media = lazy(loaders.media);
 const Files = lazy(loaders.files);
 const Agent = lazy(loaders.agent);
@@ -84,8 +86,19 @@ export default function App() {
   // 登录状态变了（登录、退出、会话过期）就重新读一次启动信息。
   const [rev, setRev] = useState(0);
   const { boot } = useBoot(rev);
+  const [handoff, setHandoff] = useState("");
   useEffect(() => {
-    const again = () => setRev((n) => n + 1);
+    const read = () => {
+      if (!/^#aleph-(?:book|file)=/.test(location.hash)) return;
+      setHandoff(location.hash.slice(0, 8193));
+      history.replaceState(history.state, "", location.pathname + location.search);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  useEffect(() => {
+    const again = () => { setHandoff(""); setRev((n) => n + 1); };
     window.addEventListener(authChanged, again);
     return () => window.removeEventListener(authChanged, again);
   }, []);
@@ -101,6 +114,9 @@ export default function App() {
         <Prefetch />
         <CodePrompt />
         <Dialogs />
+        {handoff && <Suspense fallback={null}>
+          <BookHandoff key={handoff} hash={handoff} onClose={() => setHandoff("")}/>
+        </Suspense>}
         <RandomPick />
         <Broken quiet>
           <SunnyLayer chat={!!boot.services?.sunny} eye={!!boot.services?.sunny_eye} />

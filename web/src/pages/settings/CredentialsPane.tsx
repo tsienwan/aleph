@@ -16,16 +16,16 @@ import type { SectionDef, SectionId } from "./sections";
 function BookEntry({ refresh, open, setOpen }: { refresh: () => void; open: boolean; setOpen: (open: boolean) => void }) {
   const { data, error } = useGet<BookConnection>(bookPath);
   return <>
-    <Label>{t("图书账号")}</Label>
+    <Label>{t("图书和漫画")}</Label>
     <div className="set-group">
       <button type="button" className="set-row set-row-btn" aria-haspopup="dialog"
         disabled={!data || !!error} onClick={() => setOpen(true)}>
         <Tile icon={BookOpen} />
         <span className="row-text">
-          <strong>{t("OPDS 目录")}</strong>
-          <span className="ellipsis">{data?.url || t("浏览、搜索和下载 OPDS 目录中的图书和漫画。")}</span>
+          <strong>{t("图书来源")}</strong>
+          <span className="ellipsis">{t("目录、在线书目和网页来源")}</span>
         </span>
-        <span className="book-link-state">{error ? t("状态未知") : !data ? t("正在读取…") : data.url ? t("已配置") : t("未配置")}</span>
+        <span className="book-link-state">{error ? t("状态未知") : !data ? t("正在读取…") : data.sources?.length || t("未配置")}</span>
         <ChevronRight className="set-chev" size={18} aria-hidden />
       </button>
     </div>

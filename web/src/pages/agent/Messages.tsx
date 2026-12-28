@@ -1,3 +1,5 @@
+import { parseBookReply } from "../../bookIntent";
+import { BookProposal, bookPrompt } from "./BookProposal";
 import { ArrowUp, Brain, Check, ChevronDown, ChevronRight, CircleHelp, CircleSlash, FilePenLine, FileText, LoaderCircle, MessagesSquare, RotateCcw, Send, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -146,7 +148,9 @@ export function Bubbles({ text, live, turn, group, allowSkill }: { text: string;
       return parseSkillProposal(text, visibleServices(hosts));
     }
   }, [allowSkill, live, group, text, hosts]);
-  const parts = useMemo(() => draft ? [] : bubbles(text), [draft, text]);
+  const book = allowSkill && !live && !group ? parseBookReply(text) : undefined;
+  const parts = useMemo(() => draft || book ? [] : bubbles(text), [draft, book, text]);
+  if (book) return <BookProposal key={turn} book={book} />;
   if (draft) return <SkillProposal key={turn} draft={draft} />;
   return parts.map((x, i) => (
     <div key={i} className={`bub${isDraft(x) ? " bub-bare" : x.length > 400 || /^\s*(\||`{3}|~{3})/m.test(x) ? " bub-wide" : ""}`}>
@@ -262,6 +266,9 @@ function ConfirmedMsg({ id, text }: { id: string; text: string }) {
 
 // 只折叠当前语言和可见服务下逐字相符的固定模板。实际需求完整展示，改过模板则整条照常显示。
 function skillQuestionOf(text: string, hosts: boolean) {
+  if (text.startsWith(bookPrompt()) && text.slice(bookPrompt().length).trim()) {
+    return { body: text.slice(bookPrompt().length), note: bookPrompt().trimEnd(), book: true };
+  }
   if (!text.includes("```aleph-skill")) return;
   const prefix = creatorPrompt("", hosts);
   if (!text.startsWith(prefix)) return;
@@ -283,7 +290,7 @@ export function UserMsg({ text, files, sending, waiting, draft, at, children }: 
         <div className="msg-bubble">
           <At text={shortcut.body} />
           <details className="specialist-note">
-            <summary><ChevronDown size={14} aria-hidden />{"task" in shortcut ? t("允许主智能体建议分工") : t("制作技能")}</summary>
+            <summary><ChevronDown size={14} aria-hidden />{"task" in shortcut ? t("允许主智能体建议分工") : "book" in shortcut ? t("搜索图书") : t("制作技能")}</summary>
             <div>{shortcut.note}</div>
             <CopyButton text={text} />
           </details>

@@ -49,7 +49,7 @@ export function useLibrarySkills(sums: ServiceStatus) {
   const custom = useGet<SkillList>(customSkillPath, rev);
   const status = { ...sums, books: {
     wait: !book.data && !book.error,
-    status: book.data && !book.error ? { ok: !!book.data.url, text: "" } : undefined,
+    status: book.data && !book.error ? { ok: !!book.data.sources?.some(s => s.enabled), text: "" } : undefined,
   } };
   const creator: SkillCard = {
     id: "aleph-skill-creator", title: t("制作技能"), badge: t("内置技能"),

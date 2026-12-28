@@ -1,5 +1,5 @@
 // Aleph 的 service worker：让装到桌面的 Aleph 在没网的时候也能打开，并播放“存到本机”的内容。
-// 只管同源的 GET 请求：
+// 除了接收系统分享，只管同源的 GET 请求：
 // - 存到本机的内容（aleph-saved）直接从本机取，视频按 Range 切出一段（拖动进度条要用）；
 // - 页面本身（index.html）和带哈希的脚本、样式、字体（aleph-shell）有网时照常取并顺手存一份，没网时用存下的；
 // - 启动信息（/api/v1/boot）同上，没网时页面才知道自己是登录着的。
@@ -165,11 +165,61 @@ async function cacheFirst(e, req) {
   return res;
 }
 
+// 系统分享只转给发起此次导航的页面。文件绝不进入离线缓存，接收不代表同意上传。
+// 系统中止 worker、分享过大或分享多个文件时打开普通选择器，由使用者重新选择。
+const shared = new Map();
+const shareLimit = 64 * 1024 * 1024;
+async function acceptShare(req) {
+  const go = path => Response.redirect(new URL(path, self.location.origin), 303);
+  const fallback = () => go("/#aleph-file=pick");
+  const site = req.headers.get("Sec-Fetch-Site");
+  if (site && !["none", "same-origin"].includes(site)) return new Response(null, { status: 403 });
+  if (!/^multipart\/form-data;/i.test(req.headers.get("Content-Type") || "")) return fallback();
+  const length = Number(req.headers.get("Content-Length"));
+  if (length > shareLimit + 65536) return fallback();
+  try {
+    // 导航请求可能不提供长度，在解析 multipart 之前也要约束实际读取量。
+    const reader = req.body.getReader();
+    let size = 0;
+    const chunks = [];
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > shareLimit + 65536) { void reader.cancel(); return fallback(); }
+      chunks.push(value);
+    }
+    const form = await new Response(new Blob(chunks), { headers: { "Content-Type": req.headers.get("Content-Type") } }).formData();
+    const files = form.getAll("book").filter(f => typeof f !== "string" && f.name);
+    if (!files.length) {
+      const params = new URLSearchParams();
+      for (const k of ["title", "text", "url"]) {
+        const val = form.get(k);
+        if (typeof val === "string" && val) params.set(k, val.slice(0, 4096));
+      }
+      return go("/search?" + params);
+    }
+    const file = files[0];
+    if (files.length !== 1 || !file.size || file.size > shareLimit ||
+      !/\.(?:pdf|txt|epub|mobi|azw3|cbz|cbr|zip|fb2|djvu)$/i.test(file.name)) return fallback();
+    const key = crypto.randomUUID();
+    for (const [id, book] of shared) if (book.until < Date.now()) shared.delete(id);
+    if (shared.size >= 2) return fallback();
+    shared.set(key, { file, until: Date.now() + 90000 });
+    setTimeout(() => shared.delete(key), 90000);
+    return go("/#aleph-file=" + key);
+  } catch { return fallback(); }
+}
+
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.method === "POST" && url.pathname === "/share" && req.mode === "navigate") {
+    e.respondWith(acceptShare(req));
+    return;
+  }
+  if (req.method !== "GET") return;
 
   if (url.pathname === "/api/v1/boot") {
     e.respondWith(
@@ -205,7 +255,14 @@ self.addEventListener("fetch", (e) => {
 
 // 页面退出登录时发来 clear：删掉存下的启动信息和所有存到本机的内容。
 self.addEventListener("message", (e) => {
+  if (e.data?.type === "take-book" && e.ports[0] && e.source?.type === "window" &&
+      new URL(e.source.url).origin === self.location.origin) {
+    const book = shared.get(e.data.key);
+    shared.delete(e.data.key);
+    e.ports[0].postMessage(book && book.until > Date.now() ? book.file : null);
+  }
   if (e.data === "clear") {
+    shared.clear();
     e.waitUntil(Promise.all([caches.delete(SAVED), caches.open(SHELL).then((c) => c.delete("/api/v1/boot"))]));
   }
 });

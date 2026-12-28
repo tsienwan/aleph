@@ -8,7 +8,7 @@ import { shownSections, type SectionId } from "./sections";
 export type ServiceStatus = Record<SectionId, Summary> & { books?: Summary };
 export function serviceName(id: CredentialId, records: CredentialRecord[] = []) {
   if (isCustomCredential(id)) return records.find(c => c.id === id)?.name ?? t("自定义凭据");
-  return id === "books" ? t("图书账号") : shownSections(true).find(s => s.id === id)?.label() ?? t("状态未知");
+  return id === "books" ? t("图书来源") : shownSections(true).find(s => s.id === id)?.label() ?? t("状态未知");
 }
 
 export function skillLinks(skills: CustomSkill[]) {
@@ -43,7 +43,7 @@ export function SkillServices({ ids, status, resource, records, onRead }: {
         </Link>;
       }
       const info = status[id];
-      const hint = id === "books" ? t("OPDS 目录") : resource && id === "lumibox" ? t("仅保存时需要") : "";
+      const hint = id === "books" ? t("目录、在线书目和网页来源") : resource && id === "lumibox" ? t("仅保存时需要") : "";
       return <Link key={id} to={id === "books" ? "/settings/credentials?open=books" : "/settings/" + id}>
         <span>{serviceName(id)}{hint && <small>{hint}</small>}</span>
         <small>{info?.wait ? t("正在读取…") : info?.status ? (info.status.ok ? t("已配置") : t("未配置")) : info?.sub || t("状态未知")}</small>
