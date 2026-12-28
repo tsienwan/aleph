@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronRight, FolderOpen, Inbox, LoaderCircle, Upload } from "lucide-react";
+import { BookOpen, Check, ChevronLeft, ChevronRight, FolderOpen, Inbox, LoaderCircle, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { authChanged, send, useGet } from "../../api";
@@ -17,7 +17,10 @@ interface Preview {
   path: string; duplicate: string; readable: boolean; unpack: boolean; chapters: number; pages: number;
 }
 interface Receipt { name: string; dir: string; path: string; kind: Kind; reused: boolean }
-interface Props { onLeave?: () => void; onClose: () => void; onSaved?: () => void; source?: string; file?: File; kind?: Kind; inbox?: boolean }
+interface Props {
+  onLeave?: () => void; onClose: () => void; onSaved?: () => void; source?: string; file?: File; kind?: Kind; inbox?: boolean;
+  panel?: { active: boolean; onSaving: (saving: boolean) => void };
+}
 
 function upload(params: URLSearchParams, file: File, signal: AbortSignal, update: (n: number) => void): Promise<Preview> {
   return new Promise((resolve, reject) => {
@@ -44,7 +47,7 @@ function release(id: string) {
   if (id) void send("DELETE", bookImportPath + "/" + encodeURIComponent(id)).catch(() => {});
 }
 
-export function BookImport({ source = "", file, kind: preferred, inbox = false, onSaved, onClose, onLeave }: Props) {
+export function BookImport({ source = "", file, kind: preferred, inbox = false, onSaved, onClose, onLeave, panel }: Props) {
   const { data, error: loadError } = useGet<DriveConfig>(bookImportPath + "?source=" + encodeURIComponent(source));
   const [pending, setPending] = useState(file);
   const [folder, setFolder] = useState<string>();
@@ -122,6 +125,7 @@ export function BookImport({ source = "", file, kind: preferred, inbox = false, 
   const filename = name ?? [title.trim(), volume.trim()].filter(Boolean).join(" ") + "." + work?.format;
   async function save() {
     if (!work || busy) return;
+    panel?.onSaving(true);
     setBusy(true);
     setError("");
     try {
@@ -131,16 +135,13 @@ export function BookImport({ source = "", file, kind: preferred, inbox = false, 
       setDone(receipt);
       onSaved?.();
     } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); panel?.onSaving(false); }
   }
   const problem = error && <ErrorLine error={error}/>;
   const spin = <div className="book-importing" role="status"><LoaderCircle size={18} className="spin"/>
     {progress !== undefined && progress < 100 ? t("正在上传 {p}%", { p: progress }) : t("正在校验文件…")}</div>;
 
-  return <Sheet title={mode && !work ? t("收件箱") : t("导入文件")} icon={<SkillLogo id="ebook-library" />} quiet keep cover onClose={() => {
-    if (!busy || !work) onClose();
-  }}>
-    <div className="skill-form book-import">
+  const content = <div className="skill-form book-import">
       {loadError ? <ErrorLine error={loadError}/> : !config ? <p role="status">{t("正在读取…")}</p> :
         !config.root ? <p className="set-note">{t("请先连接 Lumibox 并选择书架目录。")}</p> :
           done && work ? <>
@@ -177,11 +178,15 @@ export function BookImport({ source = "", file, kind: preferred, inbox = false, 
                 {busy ? <LoaderCircle className="spin" size={17}/> : <Check size={17}/>}{t("确认入库")}</button>
             </div>
           </> : busy ? spin : <>
-            {!inbox && <RadioCards label={t("导入文件")} className="segments book-mode" item="segment" value={mode ? "inbox" : "pick"}
+            {panel && mode && <div className="bs-toolbar">
+              <strong>{t("收件箱")}</strong>
+              <button type="button" className="link" onClick={() => { setMode(false); setError(""); }}><ChevronLeft size={16}/>{t("选择文件")}</button>
+            </div>}
+            {!panel && !inbox && <RadioCards label={t("导入文件")} className="segments book-mode" item="segment" value={mode ? "inbox" : "pick"}
               items={[{ key: "pick", label: k("选择文件") }, { key: "inbox", label: k("收件箱") }]}
               onPick={v => { setMode(v === "inbox"); setError(""); }}>{(_k, _on, label) => label}</RadioCards>}
             {problem}
-            {mode ? <BookInbox config={config} source={source} onPick={path => void prepare(path)} onChange={setFolder}/> : <>
+            {mode ? <BookInbox config={config} source={source} active={panel?.active} onPick={path => void prepare(path)} onChange={setFolder}/> : <>
               {!config.readOnly && <>
                 <label className="book-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); select(e.dataTransfer.files[0]); }}>
                   <input aria-label={t("选择文件")} type="file" accept={extensions} onChange={e => { select(e.target.files?.[0]); e.target.value = ""; }}/>
@@ -190,7 +195,10 @@ export function BookImport({ source = "", file, kind: preferred, inbox = false, 
                 </label>
                 {pending && <button className="btn btn-primary" onClick={() => void prepare(pending)}>{t("上传并核对")}</button>}
               </>}
-              <button type="button" className="book-folder" onClick={() => setPick("file")}><FolderOpen size={18}/><span>{t("从网盘选择")}</span><ChevronRight size={16}/></button>
+              <div className="bs-list">
+                <button type="button" className="bs-row" onClick={() => setPick("file")}><FolderOpen size={19}/><span>{t("从网盘选择")}</span><ChevronRight size={16}/></button>
+                {panel && <button type="button" className="bs-row" onClick={() => { setMode(true); setError(""); }}><Inbox size={19}/><span>{t("收件箱")}</span><ChevronRight size={16}/></button>}
+              </div>
               <p className="set-note">{t("只检查所选文件夹，确认后才入库。原文件会保留。")}</p>
               <details className="book-assist"><summary>{t("从其他应用导入")}</summary>
                 <p>{t("系统分享菜单里有 Aleph 时可直接分享文件。也可以先存到“文件”，再回这里选择。")}</p>
@@ -202,6 +210,9 @@ export function BookImport({ source = "", file, kind: preferred, inbox = false, 
       {config && pick === "file" && <DriveBooks initial={config.root} onClose={() => setPick(undefined)} onPick={p => void prepare(p)}/>}
       {config && pick === "dir" && <DirPicker title={t("选择目录")} initial={dir || config.root} onClose={() => setPick(undefined)}
         onPick={path => { setDir(path); setPick(undefined); }}/>}
-    </div>
-  </Sheet>;
+    </div>;
+  if (panel) return content;
+  return <Sheet title={mode && !work ? t("收件箱") : t("导入文件")} icon={<SkillLogo id="ebook-library" />} quiet keep cover onClose={() => {
+    if (!busy || !work) onClose();
+  }}>{content}</Sheet>;
 }

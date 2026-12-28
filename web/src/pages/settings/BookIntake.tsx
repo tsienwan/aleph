@@ -41,7 +41,8 @@ export function DriveBooks({ initial, onPick, onClose }: { initial: string; onPi
   </Sheet>;
 }
 
-export function BookInbox({ config, source, onPick, onChange }: {
+export function BookInbox({ config, source, onPick, onChange, active = true }: {
+  active?: boolean;
   config: DriveConfig; source: string; onPick: (path: string) => void; onChange: (path: string) => void;
 }) {
   const [scan, setScan] = useState<Scan>();
@@ -54,7 +55,7 @@ export function BookInbox({ config, source, onPick, onChange }: {
   useEffect(() => {
     setScan(undefined);
     setError("");
-    if (!inbox || inbox !== dir) return;
+    if (!active || !inbox || inbox !== dir) return;
     const ctl = new AbortController();
     let timer: number | undefined;
     async function refresh() {
@@ -69,7 +70,7 @@ export function BookInbox({ config, source, onPick, onChange }: {
     }
     void refresh();
     return () => { ctl.abort(); window.clearTimeout(timer); };
-  }, [drive, revision, source, inbox, dir, again]);
+  }, [active, drive, revision, source, inbox, dir, again]);
 
   async function change(value: string) {
     setSaving(true);

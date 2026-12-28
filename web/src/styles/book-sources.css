@@ -1,4 +1,4 @@
-/* 图书来源、书架和在线目录共用一个窗口。只有结果和来源列表各自滚动。 */
+/* 搜索、导入和管理共用一个窗口与固定页签，各自滚动。 */
 .pop-sheet.pop-wide:has(> .sheet-body > .bs-workspace),
 .pop-sheet > .sheet-body:has(> .bs-workspace) {
   max-height: min(90dvh, var(--room, 100dvh));
@@ -21,7 +21,7 @@
 .bs-workspace { gap: 16px; }
 .bs-stage { min-height: 0; flex: 1; }
 .bs-layout { height: 100%; }
-.bs-manager, .bs-scope, .bs-results {
+.bs-manager, .bs-import, .bs-scope, .bs-results {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -33,7 +33,10 @@
   align-content: start;
   gap: 16px;
 }
-.bs-manager { width: min(100%, 620px); align-self: center; }
+.bs-manager, .bs-import { width: min(100%, 620px); align-self: center; }
+.bs-import .book-import { padding: 3px 3px 12px; }
+.bs-import .book-mode { justify-self: start; max-width: 100%; }
+.bs-import .book-drop { min-height: clamp(130px, 22dvh, 190px); align-content: center; }
 .bs-manager .bs-toolbar + .bs-list { margin-top: -10px; }
 .bs-tabs.segments {
   flex: none;

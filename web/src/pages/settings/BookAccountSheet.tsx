@@ -48,7 +48,9 @@ type ImportChoice = { id?: string; inbox?: boolean };
 
 export function BookAccountSheet({ initial, browse, onSaved, ...props }: Props) {
   const [account, setAccount] = useState(initial);
-  const [tab, setTab] = useState<"search" | "manage">(browse ? "search" : "manage");
+  const [tab, setTab] = useState<"search" | "import" | "manage">(browse ? "search" : "manage");
+  const [importOpened, setImportOpened] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<{ source?: BookSource; provider?: Provider; renew?: boolean }>();
   const [updated, setUpdated] = useState("");
   const [upload, setUpload] = useState<ImportChoice>();
@@ -95,14 +97,19 @@ export function BookAccountSheet({ initial, browse, onSaved, ...props }: Props) 
     {tab === "manage" && <Sheet title={t("管理来源")} quiet cover onClose={() => setTab("search")}>{manager}</Sheet>}
     {dialogs}
   </>;
-  return <Sheet title={t("图书和漫画")} icon={<SkillLogo id="ebook-library" />} quiet keep wide cover onClose={props.onClose}>
+  return <Sheet title={t("图书和漫画")} icon={<SkillLogo id="ebook-library" />} quiet keep wide cover onClose={() => { if (!saving) props.onClose(); }}>
     <div className="bs-workspace">
       <div className="segments bs-tabs">
         <button className="segment" aria-pressed={tab === "search"} onClick={() => setTab("search")}>{t("搜索图书")}</button>
-        <button className="segment" aria-haspopup="dialog" onClick={() => setUpload({})}>{t("导入文件")}</button>
+        <button className="segment" aria-pressed={tab === "import"} onClick={() => { setImportOpened(true); setTab("import"); }}>{t("导入文件")}</button>
         <button className="segment" aria-pressed={tab === "manage"} onClick={() => setTab("manage")}>{t("管理来源")}</button>
       </div>
       <div hidden={tab !== "search"} className="bs-stage">{search}</div>
+      {/* 首次切到导入才读取网盘配置，换到其他页签时保留已选文件和核对进度。 */}
+      {importOpened && <div hidden={tab !== "import"} className="bs-stage bs-import">
+        <BookImport panel={{ active: tab === "import", onSaving: setSaving }} kind={props.kind}
+          onClose={props.onClose} onSaved={saved} />
+      </div>}
       {tab === "manage" && manager}
     </div>
     {dialogs}
