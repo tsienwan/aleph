@@ -1,4 +1,4 @@
-// Package bookcatalog 通过标准 OPDS 1.x 目录发现搜索、分类和可直接获取的图书。
+// Package bookcatalog 解析 OPDS 1.x / 2.0 目录与官方书目接口。只有目录声明的同源文件可直接获取。
 package bookcatalog
 
 import (
@@ -74,10 +74,19 @@ func NormalizeOrigin(raw string) (string, error) {
 // NormalizeService 允许另填完整 OPDS 入口。旧设置只保存源站，仍从 /opds/ 开始。
 // 与通用凭据的 NormalizeOrigin 分开，避免把阅读器密码发往误填的图书网站。
 func NormalizeService(raw string) (string, error) {
+	return normalizeURL(raw, false)
+}
+
+// NormalizeWebsite 保留用户确认的路径。仅供浏览器导航，不接收凭据或拼接搜索词。
+func NormalizeWebsite(raw string) (string, error) {
+	return normalizeURL(raw, true)
+}
+
+func normalizeURL(raw string, website bool) (string, error) {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || strings.ContainsAny(raw, "?#%\\") ||
-		len(raw) > 2048 || !servicePath.MatchString(u.Path) || strings.Contains(u.Path, "//") || sourceHost.MatchString(strings.ToLower(u.Hostname())) {
+		len(raw) > 2048 || !servicePath.MatchString(u.Path) || strings.Contains(u.Path, "//") || !website && sourceHost.MatchString(strings.ToLower(u.Hostname())) {
 		return "", errOrigin
 	}
 	origin, err := NormalizeOrigin("https://" + u.Host)
@@ -86,7 +95,9 @@ func NormalizeService(raw string) (string, error) {
 	}
 	switch u.Path {
 	case "", "/", "/opds", "/opds/":
-		return origin, nil
+		if !website {
+			return origin, nil
+		}
 	}
 	for part := range strings.SplitSeq(u.Path, "/") {
 		if part == "." || part == ".." {
@@ -108,19 +119,48 @@ type Page struct {
 	Next    string `json:"-"`
 }
 
+// 只检查会交给浏览器的书目字段。目录可能返回原始请求头，或把参数回显进标题。
+// 分页和下载网址仅作为服务端的内部引用，不参与展示。
+func (p Page) echoes(values ...string) bool {
+	contains := func(text string) bool {
+		for _, value := range values {
+			if value != "" && strings.Contains(text, value) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, folder := range p.Folders {
+		if contains(folder.Title) {
+			return true
+		}
+	}
+	for _, b := range p.Books {
+		if contains(b.Title) || contains(b.Author) || contains(b.Translator) || contains(b.Language) ||
+			contains(b.Identifier) || contains(b.InfoURL) || contains(b.PreviewURL) {
+			return true
+		}
+	}
+	return false
+}
+
 type Folder struct {
 	Title string
 	Href  string `json:"-"`
 }
 
 type Book struct {
-	Title, Author, Year, Language, Format, Size string
-	Href                                        string `json:"-"`
-	acquisition                                 string // 避免调用方把手填或改写的地址当成目录签发的获取链接。
+	Title, Author, Year, Language, Format, Size         string
+	Translator, Identifier, Access, InfoURL, PreviewURL string
+	Bytes                                               int64
+	Href                                                string `json:"-"`
+	acquisition                                         string // 避免调用方把手填或改写的地址当成目录签发的获取链接。
+	edition, listing                                    string
 }
 
 var (
 	ErrLogin       = errors.New("图书目录拒绝了登录凭据")
+	ErrAPIKey      = errors.New("请检查 Google Books API 密钥和权限。")
 	ErrLimit       = errors.New("图书目录访问次数超限")
 	ErrTarget      = errors.New("不允许访问这个图书地址")
 	ErrContent     = errors.New("图书目录或文件格式不符")
@@ -142,7 +182,11 @@ type catalog struct {
 }
 
 func New(origin, user, password string) (Provider, error) {
-	c, err := newCatalog(httpx.Client(10*time.Minute), origin, user, password)
+	return NewWithClient(httpx.Client(10*time.Minute), origin, user, password)
+}
+
+func NewWithClient(client *http.Client, origin, user, password string) (Provider, error) {
+	c, err := newCatalog(client, origin, user, password)
 	if err != nil {
 		return nil, err
 	}
@@ -175,11 +219,24 @@ func Probe(ctx context.Context, origin, user, password string) string {
 }
 
 func probe(ctx context.Context, client *http.Client, origin, user, password string) string {
+	status := CheckOPDS(ctx, client, origin, user, password)
+	if status == "browse" {
+		return "ok"
+	}
+	return status
+}
+
+// CheckOPDS 根据根目录的声明判断能否搜索，不为探测能力额外发送请求。
+func CheckOPDS(ctx context.Context, client *http.Client, origin, user, password string) string {
 	c, err := newCatalog(client, origin, user, password)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		defer cancel()
-		_, err = c.feed(ctx, c.root)
+		var f *atomFeed
+		f, err = c.feed(ctx, c.root)
+		if err == nil && !c.hasSearch(f) {
+			return "browse"
+		}
 	}
 	switch err {
 	case nil:
@@ -218,6 +275,10 @@ func port(u *url.URL) string {
 }
 
 func (c *catalog) get(ctx context.Context, u *url.URL, accept string) (*http.Response, error) {
+	return c.getRange(ctx, u, accept, 0, "")
+}
+
+func (c *catalog) getRange(ctx context.Context, u *url.URL, accept string, start int64, etag string) (*http.Response, error) {
 	if u == nil || u.Scheme != c.root.Scheme || u.Host != c.root.Host || u.User != nil {
 		return nil, ErrTarget
 	}
@@ -229,6 +290,13 @@ func (c *catalog) get(ctx context.Context, u *url.URL, accept string) (*http.Res
 		req.SetBasicAuth(c.user, c.password)
 	}
 	req.Header.Set("Accept", accept)
+	if accept == "*/*" {
+		req.Header.Set("Accept-Encoding", "identity")
+	}
+	if start > 0 {
+		req.Header.Set("Range", "bytes="+strconv.FormatInt(start, 10)+"-")
+		req.Header.Set("If-Range", etag)
+	}
 	resp, err := c.client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -236,7 +304,7 @@ func (c *catalog) get(ctx context.Context, u *url.URL, accept string) (*http.Res
 		}
 		return nil, ErrUnavailable
 	}
-	if resp.StatusCode == http.StatusOK {
+	if start == 0 && resp.StatusCode == http.StatusOK || start > 0 && resp.StatusCode == http.StatusPartialContent {
 		return resp, nil
 	}
 	resp.Body.Close()

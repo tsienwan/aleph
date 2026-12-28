@@ -3,11 +3,13 @@ package bookcatalog
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/xml"
 	"io"
 	"mime"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -26,9 +28,14 @@ type atomFeed struct {
 }
 
 type atomEntry struct {
-	Base    string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
-	Title   string `xml:"http://www.w3.org/2005/Atom title"`
-	Authors []struct {
+	Publication bool   `xml:"-"`
+	ID          string `xml:"http://www.w3.org/2005/Atom id"`
+	Identifier  string `xml:"identifier"`
+	Translator  string `xml:"translator"`
+	AuthorText  string `xml:"-"`
+	Base        string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
+	Title       string `xml:"http://www.w3.org/2005/Atom title"`
+	Authors     []struct {
 		Name string `xml:"http://www.w3.org/2005/Atom name"`
 	} `xml:"http://www.w3.org/2005/Atom author"`
 	Published string     `xml:"http://www.w3.org/2005/Atom published"`
@@ -100,12 +107,17 @@ func (f *atomFeed) catalogRoot(header string) bool {
 }
 
 func (c *catalog) readXML(ctx context.Context, u *url.URL, kind string, doc any) error {
-	resp, err := c.get(ctx, u, kind)
+	accept := kind
+	if kind == atomType {
+		accept += ", " + opdsJSON
+	}
+	resp, err := c.get(ctx, u, accept)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.ContentLength > maxFeed || mediaType(resp.Header.Get("Content-Type")) != kind {
+	actual := mediaType(resp.Header.Get("Content-Type"))
+	if resp.ContentLength > maxFeed || actual != kind && !(kind == atomType && actual == opdsJSON) {
 		return ErrContent
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeed+1))
@@ -119,6 +131,13 @@ func (c *catalog) readXML(ctx context.Context, u *url.URL, kind string, doc any)
 		return ErrContent
 	}
 	body = bytes.TrimSpace(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))
+	if actual == opdsJSON {
+		f, ok := doc.(*atomFeed)
+		if !ok {
+			return ErrContent
+		}
+		return decodeOPDS2(body, f)
+	}
 	if len(body) == 0 || body[0] != '<' {
 		return ErrContent
 	}
@@ -160,6 +179,26 @@ func (c *catalog) base(parent *url.URL, ref string) *url.URL {
 }
 
 var optionalTerm = regexp.MustCompile(`\{[A-Za-z0-9_:.-]+\?\}`)
+
+func (c *catalog) hasSearch(f *atomFeed) bool {
+	for _, link := range f.Links {
+		if link.Rel != "search" {
+			continue
+		}
+		base := c.base(c.base(c.root, f.Base), link.Base)
+		switch mediaType(link.Type) {
+		case atomType:
+			if _, err := c.expand(base, link.Href, "book"); err == nil {
+				return true
+			}
+		case descriptionType:
+			if _, err := c.resolve(base, link.Href); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func (c *catalog) expand(base *url.URL, template, query string) (*url.URL, error) {
 	if !strings.Contains(template, "{searchTerms}") || len(template) > 8192 || len(query) > 1024 {
@@ -264,10 +303,31 @@ func (c *catalog) page(f *atomFeed, u *url.URL) Page {
 	for _, entry := range f.Entries {
 		parent := c.base(base, entry.Base)
 		b := entry.metadata()
-		if parent == nil || b.Title == "" || len(b.Title) > 4096 || len(b.Author) > 4096 || len(b.Language) > 128 {
+		if parent == nil || !publicBook(b) {
 			continue
 		}
+		if len(entry.ID) <= 512 {
+			b.edition = clean(entry.ID)
+		}
+		if b.edition == "" && b.Identifier != "" {
+			b.edition = b.Identifier
+		}
+		b.listing = u.String()
+		access := ""
+		hasFile := false
 		for _, link := range entry.Links {
+			switch link.Rel {
+			case "http://opds-spec.org/acquisition/sample":
+				access = "preview"
+			case "http://opds-spec.org/acquisition/borrow":
+				if access == "" {
+					access = "borrow"
+				}
+			case "http://opds-spec.org/acquisition/buy":
+				if access == "" {
+					access = "buy"
+				}
+			}
 			if link.Price != nil || link.Indirect != nil {
 				continue
 			}
@@ -280,7 +340,7 @@ func (c *catalog) page(f *atomFeed, u *url.URL) Page {
 				continue
 			}
 			// 同一条目可以给出多种格式，限制展开后重复的书名、作者和长相对地址。
-			size := len(key) + len(b.Title) + len(b.Author) + len(b.Language)
+			size := len(key) + len(b.Title) + len(b.Author) + len(b.Language) + len(b.Translator) + len(b.edition)
 			if len(seen) >= 1024 || size > remaining {
 				return p
 			}
@@ -296,13 +356,25 @@ func (c *catalog) page(f *atomFeed, u *url.URL) Page {
 					continue
 				}
 				b.Format, b.Size, b.Href = format, fileSize(link.Length), key
+				b.Bytes = 0
+				if n, err := strconv.ParseInt(link.Length, 10, 64); err == nil && n > 0 {
+					b.Bytes = n
+				}
 				b.acquisition = b.Href
+				hasFile = true
 				p.Books = append(p.Books, b)
 			default:
 				continue
 			}
 			seen[key] = true
 			remaining -= size
+		}
+		if !hasFile && (entry.Publication || access != "") && len(p.Books) < 1024 {
+			if access == "" {
+				access = "catalog"
+			}
+			b.Access = access
+			p.Books = append(p.Books, b)
 		}
 	}
 	return p
@@ -333,5 +405,12 @@ func (c *catalog) Search(ctx context.Context, query, cursor string) (Page, error
 	if err != nil {
 		return Page{}, err
 	}
-	return c.page(f, u), nil
+	p := c.page(f, u)
+	if c.password != "" {
+		auth := base64.StdEncoding.EncodeToString([]byte(c.user + ":" + c.password))
+		if p.echoes(auth, clean(c.password), url.QueryEscape(c.password), url.PathEscape(c.password)) {
+			return Page{}, ErrContent
+		}
+	}
+	return p, nil
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/tsienwan/aleph/internal/httpx"
 )
 
 var (
@@ -21,32 +23,12 @@ var (
 	ErrUnavailable = errors.New("暂时无法读取该网站")
 )
 
-const maxCookie = 4096
+const maxCookie = httpx.MaxCookie
 
-// ParseCookie 在保存和使用时执行同一套校验，不接收响应属性和浏览器验证令牌。
 func ParseCookie(raw string) ([]*http.Cookie, error) {
-	if len(raw) > maxCookie || strings.ContainsAny(raw, "\r\n\t") {
+	cookies, err := httpx.ParseCookie(raw)
+	if err != nil {
 		return nil, ErrLogin
-	}
-	cookies, err := http.ParseCookie(raw)
-	if err != nil || len(cookies) == 0 {
-		return nil, ErrLogin
-	}
-	seen := make(map[string]bool, len(cookies))
-	for _, c := range cookies {
-		if seen[c.Name] || c.Value == "" || strings.ContainsAny(c.Value, " ,") {
-			return nil, ErrLogin
-		}
-		name := strings.ToLower(c.Name)
-		switch name {
-		case "path", "domain", "expires", "max-age", "secure", "httponly", "samesite", "partitioned", "priority",
-			"cf_clearance", "__cf_bm", "__cfseq", "__cfwaitingroom", "_cfuvid", "__cfruid", "cf-turnstile-response":
-			return nil, ErrLogin
-		}
-		if strings.HasPrefix(name, "$") || strings.HasPrefix(name, "cf_chl_") {
-			return nil, ErrLogin
-		}
-		seen[c.Name] = true
 	}
 	return cookies, nil
 }

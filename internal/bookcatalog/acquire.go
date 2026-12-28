@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -67,14 +70,13 @@ func fileSize(raw string) string {
 }
 
 func (entry atomEntry) metadata() Book {
-	b := Book{Title: clean(entry.Title), Language: clean(entry.Language)}
+	b := Book{Title: clean(entry.Title), Language: clean(entry.Language), Translator: clean(entry.Translator)}
+	if isbn := strings.TrimPrefix(clean(entry.Identifier), "urn:isbn:"); validISBN(isbn) {
+		b.Identifier = isbn
+	}
 	for _, date := range []string{entry.Issued, entry.Published} {
-		date = strings.TrimSpace(date)
-		if len(date) >= 4 {
-			if year, err := strconv.Atoi(date[:4]); err == nil && year >= 1000 {
-				b.Year = date[:4]
-				break
-			}
+		if b.Year = yearOf(date); b.Year != "" {
+			break
 		}
 	}
 	var authors []string
@@ -84,7 +86,59 @@ func (entry atomEntry) metadata() Book {
 		}
 	}
 	b.Author = strings.Join(authors, ", ")
+	if b.Author == "" {
+		b.Author = clean(entry.AuthorText)
+	}
 	return b
+}
+
+func yearOf(date string) string {
+	date = strings.TrimSpace(date)
+	if len(date) >= 4 {
+		if year, err := strconv.Atoi(date[:4]); err == nil && year >= 1000 {
+			return date[:4]
+		}
+	}
+	return ""
+}
+func validISBN(s string) bool {
+	if len(s) != 13 && len(s) != 10 {
+		return false
+	}
+	for i, c := range s {
+		if (c < '0' || c > '9') && !(i == 9 && len(s) == 10 && c == 'X') {
+			return false
+		}
+	}
+	return true
+}
+
+// 只有目录明确提供了版本编号和确切字节数，过期引用才有机会在原页更新一次。
+func (b Book) Refreshable() bool {
+	return b.edition != "" && b.listing != "" && b.Bytes > 0 && b.Href != "" && b.acquisition == b.Href
+}
+func (c *catalog) Refresh(ctx context.Context, b Book) (Book, error) {
+	if !b.Refreshable() {
+		return Book{}, ErrTarget
+	}
+	page, err := c.Search(ctx, "", b.listing)
+	if err != nil {
+		return Book{}, err
+	}
+	var result Book
+	for _, v := range page.Books {
+		if v.edition != b.edition || v.Format != b.Format {
+			continue
+		}
+		if result.Href != "" || v.Title != b.Title || v.Author != b.Author || v.Year != b.Year || v.Identifier != b.Identifier || v.Language != b.Language || v.Bytes != b.Bytes || v.Translator != b.Translator {
+			return Book{}, ErrContent
+		}
+		result = v
+	}
+	if result.Href == "" {
+		return Book{}, ErrContent
+	}
+	return result, nil
 }
 
 // Download 仅返回本目录给出的直接获取流。调用方在文件落盘后按签名核实内容，
@@ -111,8 +165,51 @@ func (c *catalog) Download(ctx context.Context, b Book) (io.ReadCloser, int64, e
 		resp.Body.Close()
 		return nil, 0, ErrContent
 	}
+	if etag := resp.Header.Get("ETag"); resp.ContentLength > 0 && resp.ContentLength <= maxDownload &&
+		strings.EqualFold(resp.Header.Get("Accept-Ranges"), "bytes") && strongTag.MatchString(etag) && resp.Header.Get("Content-Encoding") == "" {
+		return &resumableBook{ctx: ctx, c: c, u: u, resp: resp, total: resp.ContentLength, tag: etag}, resp.ContentLength, nil
+	}
 	return struct {
 		io.Reader
 		io.Closer
 	}{io.LimitReader(resp.Body, maxDownload+1), resp.Body}, resp.ContentLength, nil
+}
+
+var strongTag = regexp.MustCompile(`^"[!#-~]{1,512}"$`)
+
+// 只恢复在同一请求内中断的流。未拿到强 ETag、字节总数或明确 Range 支持时，不能拼接两个版本。
+type resumableBook struct {
+	ctx         context.Context
+	c           *catalog
+	u           *url.URL
+	resp        *http.Response
+	total, read int64
+	tag         string
+	retried     bool
+}
+
+func (b *resumableBook) Close() error { return b.resp.Body.Close() }
+func (b *resumableBook) Read(p []byte) (int, error) {
+	n, err := b.resp.Body.Read(p)
+	b.read += int64(n)
+	if err == nil || b.retried || b.read == 0 || b.read >= b.total || b.ctx.Err() != nil {
+		return n, err
+	}
+	b.retried = true
+	b.resp.Body.Close()
+	next, e := b.c.getRange(b.ctx, b.u, "*/*", b.read, b.tag)
+	if e != nil {
+		return n, e
+	}
+	expected := fmt.Sprintf("bytes %d-%d/%d", b.read, b.total-1, b.total)
+	if next.Header.Get("ETag") != b.tag || next.Header.Get("Content-Range") != expected ||
+		next.Header.Get("Content-Encoding") != "" || next.ContentLength != b.total-b.read {
+		next.Body.Close()
+		return n, ErrContent
+	}
+	b.resp = next
+	if n > 0 {
+		return n, nil
+	}
+	return b.resp.Body.Read(p)
 }

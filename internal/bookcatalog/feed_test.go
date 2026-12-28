@@ -177,8 +177,8 @@ func TestNoUnsupportedLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := c.Search(t.Context(), "", "")
-	if err != nil || len(p.Books)+len(p.Folders) != 0 || p.Next != "" {
-		t.Fatalf("不应显示这些链接 %+v %v", p, err)
+	if err != nil || len(p.Books) != 1 || len(p.Folders) != 0 || p.Next != "" || p.Books[0].Href != "" || p.Books[0].Access != "preview" {
+		t.Fatalf("只可说明提供试读，不应显示获取链接 %+v %v", p, err)
 	}
 	for _, target := range []string{"//other.example.com/foo", "https://example.com/", "http://" + c.root.Host + "/", "https://user@" + c.root.Host + "/", srv.URL + "/books#part", "javascript:alert(1)"} {
 		if _, err := c.Search(t.Context(), "", target); err != ErrTarget {
