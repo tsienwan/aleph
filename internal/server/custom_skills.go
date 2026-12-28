@@ -47,6 +47,7 @@ func registerCustomSkills(api *http.ServeMux, au *authn, st *store.Store) {
 	s := customSkillSettings{st}
 	api.HandleFunc("GET /api/v1/settings/custom-skills", s.list)
 	api.HandleFunc("POST /api/v1/settings/custom-skills", au.fresh(s.change))
+	api.HandleFunc("POST /api/v1/settings/custom-skills/{id}/read", au.fresh(s.readPage))
 	api.HandleFunc("PUT /api/v1/settings/custom-skills/{id}", au.fresh(s.change))
 	api.HandleFunc("DELETE /api/v1/settings/custom-skills/{id}", au.fresh(s.change))
 }

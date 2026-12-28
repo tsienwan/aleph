@@ -162,6 +162,87 @@ func TestCustomCredentialValidation(t *testing.T) {
 	credentialCall(h, "POST", "", credentialBody(" archive ", "password"), 409, "credential_duplicate")
 }
 
+func TestNormalizeCredentialCookie(t *testing.T) {
+	sid, stamp := rand.Text(), rand.Text()
+	want := "sid=" + sid + "==; __Host-stamp=\"" + stamp + "\""
+	for _, input := range []string{want, " cOokIE: sid=" + sid + "==;__Host-stamp=\"" + stamp + "\"  "} {
+		if got, err := normalizeCredentialCookie(input); err != nil || got != want {
+			t.Fatal("Cookie 规范化时丢失了名称、引号或值中的等号")
+		}
+	}
+	limit := "a=" + strings.Repeat("x", 4094)
+	if got, err := normalizeCredentialCookie(limit); err != nil || got != limit {
+		t.Fatal("未接受长度上限内的 Cookie")
+	}
+	for i, input := range []string{
+		"", " ", "Cookie:", "missing", "=value", "name=", "name=\"\"", "sid=a; sid=b", "sid=a;",
+		"name =value", "sid=a b", "sid=a,b", "sid=a\\b", "sid=甲", "sid=a\r\nX-Test: value", "sid=a\n",
+		"sid=a;\tlang=en", "sid=\x00", "sid=a\u2028b", "Set-Cookie: sid=a", "sid=a; HttpOnly",
+		"sid=a; path=/", "sid=a; DOMAIN=example.com", "sid=a; SameSite=Lax", "sid=a; Max-Age=300",
+		"sid=a; $Path=/", "sid=a; Cf_Clearance=b", "__CF_BM=a", "cf_chl_test=a", "__cfseq=b",
+		"cf-turnstile-response=a", "__cfwaitingroom=b", "_cfuvid=a", "__cfruid=b",
+		limit + "x", limit[:4092] + ";b=y",
+	} {
+		if got, err := normalizeCredentialCookie(input); err != errCredentialCookie || got != "" {
+			t.Fatalf("不应接受第 %d 个无效 Cookie", i)
+		}
+	}
+}
+
+func TestCustomCredentialCookie(t *testing.T) {
+	h := newHarness(t)
+	in := credentialBody("书目登录", "cookie")
+	session := rand.Text()
+	in["secret"] = "Cookie: sid=" + session
+	for _, origin := range []string{"", "  ", "http://example.com", "https://example.com/path", "https://user@example.com"} {
+		in["origin"] = origin
+		credentialCall(h, "POST", "", in, 400, "credential_origin")
+	}
+	in["origin"] = "https://Books.Example.com:443/"
+	in["user"] = rand.Text()
+	credentialCall(h, "POST", "", in, 400, "credential_invalid")
+	in["user"] = ""
+	x := credentialCall(h, "POST", "", in, 200, "")[0]
+	if x.Kind != "cookie" || x.Origin != "https://books.example.com" {
+		t.Fatal("Cookie 凭据没有绑定到规范化的 HTTPS 来源")
+	}
+	original := h.st.Get().CustomCredentials
+	file, err := loadCredentials[storedCredential](original)
+	if err != nil || file.Credentials[0].Secret != "sid="+session {
+		t.Fatal("未保存规范化的 Cookie")
+	}
+	in["revision"] = x.Revision
+	in["origin"] = "https://other.example.com"
+	credentialCall(h, "PUT", x.ID, in, 409, "credential_target")
+	in["origin"] = x.Origin
+	for _, cookie := range []string{"", "sid=" + session + "; HttpOnly", "sid=" + session + "\r\n", "cf_clearance=" + session} {
+		in["secret"] = cookie
+		credentialCall(h, "PUT", x.ID, in, 400, "credential_cookie")
+	}
+	if h.st.Get().CustomCredentials != original {
+		t.Fatal("轮换失败后不应更改旧凭据")
+	}
+	next := rand.Text()
+	in["secret"] = "sid=" + next
+	y := credentialCall(h, "PUT", x.ID, in, 200, "")[0]
+	if x.ID != y.ID || y.Revision == x.Revision || y.Origin != x.Origin {
+		t.Fatal("轮换 Cookie 应保留编号及来源并刷新版本")
+	}
+	credentialCall(h, "PUT", x.ID, in, 409, "credential_changed")
+	file, err = loadCredentials[storedCredential](h.st.Get().CustomCredentials)
+	if err != nil || file.Credentials[0].Secret != in["secret"] {
+		t.Fatal("轮换后未替换旧会话")
+	}
+	skillCall(h, "POST", "", skillBody("书目整理", y.ID), 200, "")
+	for _, path := range []string{credentialsPath, skillsPath, "/api/v1/settings"} {
+		w := h.do("GET", path, "")
+		if w.Code != 200 || strings.Contains(w.Body.String(), session) || strings.Contains(w.Body.String(), next) {
+			t.Fatal("接口异常或泄露 Cookie")
+		}
+	}
+	credentialCall(h, "DELETE", y.ID, map[string]string{"revision": y.Revision}, 409, "credential_in_use")
+}
+
 func TestCustomCredentialSkills(t *testing.T) {
 	h := newHarness(t)
 	in := credentialBody("目录", "bearer")

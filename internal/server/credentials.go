@@ -10,10 +10,11 @@ import (
 	"strings"
 
 	"github.com/tsienwan/aleph/internal/bookcatalog"
+	"github.com/tsienwan/aleph/internal/skillsite"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// 凭据只保管在本机。列表和技能只读这一份公开信息，不提供取回账号、秘密或代发请求的接口。
+// 凭据只保管在本机。列表和技能只读这一份公开信息，不提供取回账号或秘密的接口。
 type credentialInfo struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -39,6 +40,7 @@ var (
 	credentialID           = regexp.MustCompile(`^cred_[0-9a-f]{16}$`)
 	errCredentialInvalid   = errors.New("请检查凭据的名称、类型、账号和密钥。")
 	errCredentialOrigin    = errors.New("服务地址只接受 HTTPS 来源，不含账号、路径、参数或片段。")
+	errCredentialCookie    = errors.New("请填写单行登录 Cookie，格式为 名称=值，多个用分号分隔。请勿填写验证令牌。")
 	errCredentialChanged   = errors.New("凭据已更改或移除，请刷新后重试。")
 	errCredentialDuplicate = errors.New("该凭据名称已被使用，请换一个名称。")
 	errCredentialInUse     = errors.New("仍有技能使用这份凭据，请先移除引用。")
@@ -117,11 +119,37 @@ func readCredential(w http.ResponseWriter, r *http.Request, x *storedCredential)
 	return nil
 }
 
+// 只接受请求的 Cookie 值，不接受响应的 Set-Cookie 属性、重复名称或浏览器验证令牌。
+// 解析失败统一返回固定错误，不把原值或解析器的错误传到页面和日志。
+func normalizeCredentialCookie(raw string) (string, error) {
+	if len(raw) > 4096 || !validSkillText(raw, 4096, false) {
+		return "", errCredentialCookie
+	}
+	raw = strings.Trim(raw, " ")
+	if name, value, ok := strings.Cut(raw, ":"); ok && strings.EqualFold(name, "Cookie") {
+		raw = value
+	}
+	cookies, err := skillsite.ParseCookie(raw)
+	if err != nil {
+		return "", errCredentialCookie
+	}
+	parts := make([]string, 0, len(cookies))
+	for _, c := range cookies {
+		parts = append(parts, c.String())
+	}
+	value := strings.Join(parts, "; ")
+	if len(value) > 4096 {
+		return "", errCredentialCookie
+	}
+	return value, nil
+}
+
 func (x *storedCredential) validate() error {
-	if !validSkillText(x.Name, 48, false) || !validSkillText(x.Secret, 4096, false) {
+	if !validSkillText(x.Name, 48, false) || x.Kind != "cookie" && !validSkillText(x.Secret, 4096, false) {
 		return errCredentialInvalid
 	}
 	x.Name = strings.TrimSpace(x.Name)
+	x.Origin = strings.TrimSpace(x.Origin)
 	switch x.Kind {
 	case "password":
 		if !validSkillText(x.User, 256, false) {
@@ -131,10 +159,21 @@ func (x *storedCredential) validate() error {
 		if x.User != "" {
 			return errCredentialInvalid
 		}
+	case "cookie":
+		if x.User != "" {
+			return errCredentialInvalid
+		}
+		if x.Origin == "" {
+			return errCredentialOrigin
+		}
+		value, err := normalizeCredentialCookie(x.Secret)
+		if err != nil {
+			return err
+		}
+		x.Secret = value
 	default:
 		return errCredentialInvalid
 	}
-	x.Origin = strings.TrimSpace(x.Origin)
 	if x.Origin != "" {
 		// 图书入口还接受 /opds，此处不允许任何子路径。只整理地址，不连接服务。
 		u, err := url.Parse(x.Origin)
@@ -234,6 +273,8 @@ func (s credentialSettings) change(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "credential_invalid", err.Error())
 	case errCredentialOrigin:
 		writeErr(w, 400, "credential_origin", err.Error())
+	case errCredentialCookie:
+		writeErr(w, 400, "credential_cookie", err.Error())
 	case errCredentialChanged:
 		writeErr(w, 409, "credential_changed", err.Error())
 	case errCredentialDuplicate:
