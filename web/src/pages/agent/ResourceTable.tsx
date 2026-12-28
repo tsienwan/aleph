@@ -80,7 +80,7 @@ function ResourceTable({ rows, live, turn, group }: TableProps & { turn?: string
   const done = feed?.done.filter((item) => item.turn === turn) ?? [];
   const routed = turn && (items || feed?.routed.has(turn)) ? turn : undefined;
   return <Results key={JSON.stringify([feed?.url, params.get("c"), turn, live ? null : rows])} rows={display} live={live}
-    matched={matched} routed={routed} done={rows.map((row) => !!matchResource(row, done))} />;
+    matched={matched} routed={routed} done={rows.map((row) => row.ref === undefined && !!matchResource(row, done))} />;
 }
 
 // 保留点选时的顺序，轮询不能悄悄把别的候选换到手指下。
@@ -142,8 +142,8 @@ function Results({ rows, live, matched, library, routed, done }: TableProps & {
       }
     } else if (!routed) return;
     verified.current.clear();
-    const items = routed ? feed?.turns.get(routed) : undefined;
-    if (items?.length) setPick({ key: pick.key, row: pick.row, choices: resourceChoices(pick.row, items) });
+    const choices = resourceChoices(pick.row, routed ? feed?.turns.get(routed) ?? [] : []);
+    if (choices.length) setPick({ key: pick.key, row: pick.row, choices });
     else {
       setPick(null);
       toast.error(expired);
@@ -157,10 +157,16 @@ function Results({ rows, live, matched, library, routed, done }: TableProps & {
       return;
     }
     if (routed || library) {
-      const items = routed ? feed?.turns.get(routed) : undefined;
-      if (items?.length) setPick({ key: String(index), row, choices: resourceChoices(row, items) });
-      else toast.error(expired);
-      return;
+      const choices = resourceChoices(row, routed ? feed?.turns.get(routed) ?? [] : []);
+      if (choices.length) {
+        setPick({ key: String(index), row, choices });
+        return;
+      }
+      // 同轮可能已有另一位助手的回执，当前行仍在路上。仅为有行标的那一行补读一次。
+      if (!row.ref || library) {
+        toast.error(expired);
+        return;
+      }
     }
     // 正文有时比回执先显示。先刷新本地会话记录，再决定是否需要访问外部索引。
     if (feed?.url) {

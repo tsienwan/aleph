@@ -127,7 +127,12 @@ export function matchResource<T extends Facts>(row: ResourceRow, items: T[]): T 
 }
 
 // 只在同轮回执中供用户手选。推荐顺序不同于检索顺序，不能拿行号代替候选编号。
-export function resourceChoices<T extends Facts>(row: ResourceRow, items: T[]): T[] {
+export function resourceChoices<T extends Facts & { ref?: string; aliases?: string[] }>(row: ResourceRow, items: T[]): T[] {
+  // 显式关联只允许核对这一条，不能拿同名的其他助手或其他版本替代失效的回执。
+  if (row.ref !== undefined) {
+    const linked = linkedResource(row.ref, items);
+    return linked ? [linked] : [];
+  }
   const exact = matching(row, items);
   if (exact.length) return exact;
   const score = (it: T) => Number(visible(it.title) === visible(row.name)) * 4

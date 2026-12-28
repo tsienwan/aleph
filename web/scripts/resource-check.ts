@@ -296,6 +296,11 @@ console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过
   assert.equal(linkedResource(first.ref, [second]), null);
   assert.equal(linkedResource(first.ref, [first, { ...second, ref: first.ref }]), null);
   assert.equal(linkedResource("", [first, second]), null);
+  const tagged = { ...row, ref: first.ref };
+  assert.deepEqual(resourceChoices(tagged, [second]), []);
+  assert.deepEqual(resourceChoices(tagged, [first, second]), [first]);
+  assert.deepEqual(resourceChoices({ ...tagged, ref: "" }, [first, second]), []);
+  assert.deepEqual(resourceChoices(tagged, [first, { ...second, ref: first.ref }]), []);
   for (const bad of ["文件/目录", "Star Ocean/星海/文件", "Star Ocean/星海 密钥", "Star Ocean/星海 https://example.com", "Star Ocean/星海?x=1"]) {
     assert.equal(initialResourceQuery("[Group][" + bad + "][1080P][BDRip]").q, "");
   }
