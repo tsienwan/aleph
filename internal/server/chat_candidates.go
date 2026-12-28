@@ -16,10 +16,14 @@ type candidateRoute struct {
 	origin     store.CardOrigin
 	connection string
 	card       string
+	ref        string // 助手和页面都可见，只供本轮表格定位，不是点选或保存编号
 	rank       int
 }
 
 func (s *agentRes) bindCandidates(origin store.CardOrigin, g store.ResourceGrant, items []resourceView, st store.State) {
+	if origin.Scope == "" || origin.Turn == "" || (g.Mode != "confirm" && g.Mode != "auto") {
+		return
+	}
 	// 服务重启后候选即失效，只留下本轮走过助手确认流程的标记。
 	if err := s.rs.a.news.RememberResourceTurn(origin); err != nil {
 		return
@@ -29,8 +33,9 @@ func (s *agentRes) bindCandidates(origin store.CardOrigin, g store.ResourceGrant
 	for i, item := range items {
 		f, ok := s.rs.m[item.ID]
 		if ok && f.agent && f.grant == g.ID && f.revision == g.Revision && f.validFor(st.Indexer, time.Now()) {
-			f.chat = &candidateRoute{origin: origin, connection: st.Lumibox.Connection, card: store.NewID() + store.NewID(), rank: i}
+			f.chat = &candidateRoute{origin: origin, connection: st.Lumibox.Connection, card: store.NewID() + store.NewID(), ref: "R" + store.NewID(), rank: i}
 			s.rs.m[item.ID] = f
+			items[i].ref = f.chat.ref
 		}
 	}
 }
@@ -53,15 +58,17 @@ func (s *agentRes) reofferLocked(p approval) {
 }
 
 type chatCandidate struct {
-	Card    string `json:"card"`
-	Turn    string `json:"turn"`
-	Name    string `json:"name"`
-	Title   string `json:"title"`
-	Source  string `json:"source"`
-	Size    int64  `json:"size"`
-	Seeders int    `json:"seeders"`
-	Expires int64  `json:"expires"`
-	Review  string `json:"review,omitempty"`
+	Card    string   `json:"card"`
+	Ref     string   `json:"ref,omitempty"`
+	Aliases []string `json:"aliases,omitempty"`
+	Turn    string   `json:"turn"`
+	Name    string   `json:"name"`
+	Title   string   `json:"title"`
+	Source  string   `json:"source"`
+	Size    int64    `json:"size"`
+	Seeders int      `json:"seeders"`
+	Expires int64    `json:"expires"`
+	Review  string   `json:"review,omitempty"`
 
 	result string
 	found  found
@@ -98,7 +105,7 @@ func (s *agentRes) chatCandidates(scope string) []chatCandidate {
 		if !ok || g.Revision != f.revision || review == "" && !s.sent[id].IsZero() {
 			return
 		}
-		out = append(out, chatCandidate{Card: c.card, Turn: c.origin.Turn, Review: review, Name: g.Name, Title: f.Title,
+		out = append(out, chatCandidate{Card: c.card, Ref: c.ref, Turn: c.origin.Turn, Review: review, Name: g.Name, Title: f.Title,
 			Source: f.Source, Size: f.Size, Seeders: f.Seeders, Expires: f.exp.Unix(), result: id, found: f, grant: g})
 	}
 	for id, f := range s.rs.m {
@@ -140,12 +147,15 @@ func displayCandidates(rows []chatCandidate) []chatCandidate {
 		}
 		key := identity{f.chat.origin, row.grant.Target, f.grant, f.revision, f.chat.connection, row.Title, row.Source, f.Link, row.Size}
 		if i, ok := first[key]; ok {
-			// 输入已按新到旧排序。已有审批优先于普通候选，多张审批必须分别保留。
-			if row.Review == "" {
-				continue
-			}
-			if out[i].Review == "" {
-				out[i] = row
+			// 已有审批优先于普通候选，多张审批必须分别保留。折叠的行标仍指向同一条原始结果。
+			if row.Review == "" || out[i].Review == "" {
+				if row.Review != "" {
+					out[i], row = row, out[i]
+				}
+				if row.Ref != "" {
+					out[i].Aliases = append(out[i].Aliases, row.Ref)
+				}
+				out[i].Aliases = append(out[i].Aliases, row.Aliases...)
 				continue
 			}
 		}

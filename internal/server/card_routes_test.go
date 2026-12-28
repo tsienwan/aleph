@@ -73,7 +73,8 @@ func directDownloadRoutes(t *testing.T, mode string) {
 				w.WriteHeader(400)
 				return
 			}
-			if !strings.Contains(msg.Instructions, resourceTableHint) || strings.Contains(string(msg.Input), resourceTableHint) {
+			if !strings.Contains(msg.Instructions, resourceTableHint) || !strings.Contains(msg.Instructions, resourceRefTableHint) ||
+				strings.Contains(string(msg.Input), resourceTableHint) || strings.Contains(string(msg.Input), resourceRefTableHint) {
 				t.Error("汇总队友搜索结果的排版说明只应出现在本轮说明中")
 			}
 			codes <- m[1]
@@ -125,8 +126,11 @@ func directDownloadRoutes(t *testing.T, mode string) {
 		t.Fatal("不同话题的位置码不能相同")
 	}
 	// 不带位置码、伪造位置码的老客户端照常检索，但不会凭相同标题或助手名归入会话。
-	e.find("desktop")
-	e.tool("find_resources", map[string]any{"query": "desktop", "reply_to": store.NewID() + store.NewID()})
+	for _, args := range []map[string]any{{"query": "desktop"}, {"query": "desktop", "reply_to": store.NewID() + store.NewID()}} {
+		if text, ok := e.tool("find_resources", args); !ok || strings.Contains(text, "行标") {
+			t.Fatal("未核验位置码不能提供本轮行标")
+		}
+	}
 	if len(e.candidates(a.Chat))+len(e.candidates(b.Chat)) != 0 {
 		t.Fatal("旧客户端或虚假的位置码产生了卡片")
 	}
@@ -139,6 +143,37 @@ func directDownloadRoutes(t *testing.T, mode string) {
 	if w := e.do("POST", "/api/v1/resources/chats/"+b.Chat+"/pick", candidateBody(rows[0])); w.Code != http.StatusGone {
 		t.Fatal("另一会话不应使用本次回执")
 	}
+	if !strings.Contains(text, " · 行标 "+rows[0].Ref) || !strings.Contains(text, "|序号|名称|做种|大小|来源|行标|") {
+		t.Fatal("本轮只有一个候选时也要返回行标说明")
+	}
+	// 两个链接不同的同名资源不能共用行标。重复检索同一条时，之前的行标只在原轮次有效。
+	e.seed(2)
+	title := "[示例组][" + strings.Repeat("星海漫游", 54) + "][1080p]"
+	e.items[0]["title"], e.items[1]["title"] = title, title
+	e.items[0]["infoHash"], e.items[1]["infoHash"] = strings.Repeat("a", 40), strings.Repeat("b", 40)
+	refs := map[string]bool{rows[0].Ref: true}
+	validRef := regexp.MustCompile(`^R[0-9a-f]{16}$`)
+	var last [2]string
+	for pass := range 2 {
+		text, ok := e.tool("find_resources", map[string]any{"query": "星海", "reply_to": cb})
+		lines := strings.Split(strings.TrimSpace(text), "\n")
+		same := e.candidates(b.Chat)
+		if !ok || len(same) != 2 || len(lines) != 3 || strings.Contains(text, cb) || strings.Contains(text, testIndexerKey) {
+			t.Fatal("同名资源必须保留两行，不得泄露位置码或密钥")
+		}
+		for i, row := range same {
+			id := resID.FindStringSubmatch(lines[i+1])
+			if !validRef.MatchString(row.Ref) || refs[row.Ref] ||
+				len(id) != 2 || row.Ref[1:] == id[1] || row.Turn != b.Run || strings.Contains(text, row.Card) ||
+				!strings.Contains(lines[i+1], " · 行标 "+row.Ref) || !strings.HasSuffix(lines[i+1], title) ||
+				len(row.Aliases) != pass || pass > 0 && row.Aliases[0] != last[i] {
+				t.Fatal("行标必须与该行的真实候选一一对应，独立于保存编号和网页操作卡")
+			}
+			refs[row.Ref] = true
+			last[i] = row.Ref
+		}
+	}
+	e.seed(1)
 	save := func(code string) string {
 		ids := e.find("desktop")
 		if len(ids) != 1 {
@@ -255,7 +290,7 @@ func TestSearchOnlyTableHint(t *testing.T) {
 	}
 	e.bindCardMode(t, store.ResourceTarget{URL: panel.URL, Host: "web-2", Instance: "books", Profile: "search"}, "search")
 	got, _ := a.directGuide(ch, h, "next", true, team)
-	if strings.Count(got, resourceTableHint) != 2 || strings.Contains(got, "reply_to") || strings.Contains(got, "save_resource") || len(a.routes.active) != 0 {
+	if strings.Count(got, resourceTableHint) != 2 || strings.Contains(got, "行标") || strings.Contains(got, "reply_to") || strings.Contains(got, "save_resource") || len(a.routes.active) != 0 {
 		t.Fatal("只搜索时主助手和委派范例应只有排版提示，不应分配位置码")
 	}
 	if w := e.do("POST", "/api/v1/hostower/chats", `{"text":"找镜像","agents":[{"host":"web-1","kind":"hermes","profile":"main"}]}`); w.Code != 200 {
@@ -375,7 +410,7 @@ func TestLinkedDownloadRoutes(t *testing.T) {
 			}
 			text, _ := e.tool("find_resources", map[string]any{"query": "镜像", "reply_to": k})
 			rows := e.candidates("ch-1?hostower=1")
-			if tc.match != (len(rows) == 1) || len(e.candidates("ch-1")) != 0 {
+			if tc.match != (len(rows) == 1) || len(e.candidates("ch-1")) != 0 || tc.match != strings.Contains(text, " · 行标 R") {
 				t.Fatal("检索结果未按实际的接单主机和实例隔离")
 			}
 			if tc.name == "delegated" {

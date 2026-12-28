@@ -6,6 +6,7 @@ const dict: Record<string, string> = {
   "核对下载资源": "Vérifier le téléchargement",
   "请核对助手和资源，选择后再确认下载。": "Vérifiez l’assistant et la ressource, puis choisissez un résultat avant de confirmer le téléchargement.",
   "会话中选中的资源": "Ressource sélectionnée dans la discussion",
+  "这条回复未关联原始结果，正在按名称重新查找下载资源…": "Cette réponse n’est pas liée aux résultats d’origine. Nouvelle recherche du fichier à télécharger par nom…",
   "请只输入资源名，不含链接或隐私信息，最多 100 个字。": "Saisissez uniquement le nom de la ressource, sans lien ni donnée privée (100 caractères maximum).",
   "这行缺少作品名。请输入作品名或完整资源标题再搜索。": "Le titre manque dans cette ligne. Saisissez le titre de l’œuvre ou le nom complet de la ressource pour lancer la recherche.",
   "未找到唯一匹配的资源。请从当前结果中选择，再确认下载。": "Pas de correspondance unique. Choisissez un résultat avant de confirmer le téléchargement.",

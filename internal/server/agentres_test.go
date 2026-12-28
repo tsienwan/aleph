@@ -373,7 +373,7 @@ func TestAgentFindTableHint(t *testing.T) {
 			e.seed(n)
 			text, ok := e.tool("find_resources", map[string]any{"query": "片子"})
 			head, rows, _ := strings.Cut(text, "\n")
-			if !ok || strings.Contains(head, "Markdown") != (n > 1) || strings.Count(rows, "\n") != n || len(resID.FindAllString(rows, -1)) != n {
+			if !ok || strings.Contains(text, "行标") || strings.Contains(head, "Markdown") != (n > 1) || strings.Count(rows, "\n") != n || len(resID.FindAllString(rows, -1)) != n {
 				t.Fatalf("%s 模式的 %d 条搜索结果格式有误：%s", mode, n, text)
 			}
 			if n > 1 {

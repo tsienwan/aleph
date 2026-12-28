@@ -29,21 +29,25 @@ function saveItem(r: Result, tidy: Results["tidy"]): SaveItem {
   return { id: r.id, title: r.title, facts: facts(r), guess: r.guess, recommended: r.recommended, tidy: tidy ?? "" };
 }
 
-export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onClose: () => void; onSaved: (originalMatched: boolean) => void }) {
+export function ResourcePick({ row, cached, remember, onClose, onSaved }: {
+  row: ResourceRow; cached?: SaveItem; remember: (item: SaveItem | null) => void;
+  onClose: () => void; onSaved: (originalMatched: boolean) => void;
+}) {
   // 锁定点击瞬间的内容，后续流式消息变化不能发起另一轮外部搜索。
   const [original] = useState(row);
   const [initial] = useState(() => initialResourceQuery(original.name));
   const [input, setInput] = useState(initial.q);
-  const [request, setRequest] = useState(() => input ? { q: input, original: true } : null);
+  const [request, setRequest] = useState(() => input && !cached ? { q: input, original: true } : null);
   const [results, setResults] = useState<Results | null>(null);
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState<SaveItem | null>(null);
+  const [selected, setSelected] = useState<SaveItem | null>(cached ?? null);
   const items = results?.items ?? [];
   const statuses = useLibraryStatus(selected ? [] : items.map((r) => r.id));
   const field = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | null>(null);
   const query = resourceQuery(input);
   const loading = !!request && !results && !error;
+  const checking = loading && request.original;
   useEffect(() => {
     if (!request) return;
     const ctl = new AbortController();
@@ -62,10 +66,11 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
   }, [original, request]);
 
   // 只有直接核对成功时才能标记原行，手选的可能是另一个版本。
-  if (selected) return <SaveSheet item={selected} onClose={results ? () => setSelected(null) : onClose}
+  if (selected) return <SaveSheet item={selected} onClose={results ? () => setSelected(null) : () => { remember(selected); onClose(); }}
     onSaved={() => onSaved(!results)}
     onExpired={() => {
       // 过期只重新搜索，必须再次选中、确认，不能替用户重试下载。
+      remember(null);
       setSelected(null);
       setResults(null);
       setRequest(query ? { q: query, original: false } : null);
@@ -76,7 +81,9 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
       <strong><bdi>{breakable(original.name)}</bdi></strong>
       <span><bdi>{original.source}</bdi> · <bdi>{original.size}</bdi></span>
     </div>
-    <form className="field resource-pick-search" role="search" onSubmit={(e) => {
+    {checking ? <p className="resource-pick-note" role="status">
+      <LoaderCircle className="spin" size={16} aria-hidden />{t("这条回复未关联原始结果，正在按名称重新查找下载资源…")}
+    </p> : <form className="field resource-pick-search" role="search" onSubmit={(e) => {
       e.preventDefault();
       if (loading || !query) return;
       field.current?.blur();
@@ -93,11 +100,11 @@ export function ResourcePick({ row, onClose, onSaved }: { row: ResourceRow; onCl
           setError("");
         }} />
       <button type="submit" className="btn btn-primary" disabled={!query || loading}>{t("搜索")}</button>
-    </form>
+    </form>}
     {!query && <p className="resource-pick-note" role="status">
       {initial.needsTitle && !input.trim() ? t("这行缺少作品名。请输入作品名或完整资源标题再搜索。") : t("请只输入资源名，不含链接或隐私信息，最多 100 个字。")}
     </p>}
-    {loading && <p className="resource-pick-note" role="status">
+    {loading && !checking && <p className="resource-pick-note" role="status">
       <LoaderCircle className="spin" size={16} aria-hidden />{t("正在各个资源站里找，可能要十几秒…")}
     </p>}
     {error && <p role="alert" className="form-error">{error}</p>}

@@ -142,7 +142,7 @@ func (m *mcp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				note += "Search only. This grant cannot save or monitor downloads."
 			}
 			if g.Mode == "confirm" || g.Mode == "auto" {
-				note += " Pass the current Aleph reply_to to both find_resources and save_resource when provided, including on delegation. Delegated saves with a routing code require owner confirmation. Never omit it to avoid review or reuse a code from history."
+				note += " Always pass the current Aleph reply_to to both find_resources and save_resource when provided, including on delegation. Delegated saves with a routing code require owner confirmation. Never omit it to avoid review or reuse a code from history. Relay delegated results without repeating the search. Preserve each supplied row reference in the sixth 行标 column. Do not display links or save IDs, or use a row reference to save."
 			}
 			result["instructions"] = note
 		}

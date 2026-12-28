@@ -130,10 +130,10 @@ export function ChatDownloads({ chat, hostower, active, children, onGrow }: {
   const { select, close, busy, review } = useChatPick(url, items, error, settled, lastStarted);
   const loading = review ? undefined : busy;
   const results = useMemo(() => ({
-    turns: groupTurns(candidates), url, select, busy: loading,
+    turns: groupTurns(candidates), url, select, busy: loading, settled, lastStarted, refresh, error,
     routed: new Set([...(routed ?? []), ...(items ?? []).map((x) => x.turn)]), ready: !url || (!!items && !error),
     done: (items ?? []).filter((x) => ["submitted", "running", "paused", "waiting", "succeeded", "uncertain", "submitting", "unavailable"].includes(x.state)),
-  }), [candidates, url, select, loading, routed, items, error]);
+  }), [candidates, url, select, loading, routed, items, error, settled, lastStarted, refresh]);
   const byTurn = useMemo(() => groupTurns(items), [items]);
   const proposals = useMemo(() => groupTurns(follows), [follows]);
   // 新请求可能由远端助手提交，没有本地点击事件。只在首次看到新增卡片时提醒任务页和铃铛。

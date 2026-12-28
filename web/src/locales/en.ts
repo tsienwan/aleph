@@ -6,6 +6,7 @@ const en: Record<string, string> = {
   "核对下载资源": "Check download",
   "请核对助手和资源，选择后再确认下载。": "Check the assistant and resource, then choose an item to review before downloading.",
   "会话中选中的资源": "Selected in chat",
+  "这条回复未关联原始结果，正在按名称重新查找下载资源…": "This reply isn’t linked to the original results. Searching again by name for the download…",
   "请只输入资源名，不含链接或隐私信息，最多 100 个字。": "Enter only a resource name, up to 100 characters. Leave out links and personal information.",
   "这行缺少作品名。请输入作品名或完整资源标题再搜索。": "The title is missing from this row. Enter the work’s title or the full release name to search.",
   "未找到唯一匹配的资源。请从当前结果中选择，再确认下载。": "No unique match. Choose a result below before confirming your download.",

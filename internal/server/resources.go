@@ -153,6 +153,7 @@ type resourceView struct {
 	// 只用于展示建议，不参与授权、命名或下载。
 	saveKind string
 	advice   string
+	ref      string // 仅本轮助手回执的展示行标，不用于提交或网页搜索
 }
 
 func resourceResult(id string, it indexer.Item, recommendations map[string]string) resourceView {

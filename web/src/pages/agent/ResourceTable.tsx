@@ -4,20 +4,23 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { send } from "../../api";
 import { LibraryBadge, type LibraryStatus } from "../../components/LibraryStatus";
+import type { SaveItem } from "../../components/SaveSheet";
 import { Sheet, toast } from "../../components/Sheet";
 import { humanSize } from "../../files";
 import { t } from "../../i18n";
 import type { Block } from "../../md";
 import { resourceIntro, resourceRows, type ResourceRow } from "../../resourceRows";
 import { ResourcePick } from "./ResourcePick";
-import { matchResource, resourceChoices } from "./resourceMatch";
+import { linkedResource, matchResource, resourceChoices } from "./resourceMatch";
 
 export type Candidate = {
+  ref?: string; aliases?: string[];
   turn: string; card: string; name: string; title: string; source: string; size: number; seeders: number; expires: number; review?: string;
 };
 export const CandidateContext = createContext<{
   turns: Map<string, Candidate[]>; url: string; select: (candidate: Candidate) => void; busy?: string;
   ready: boolean; routed: Set<string>;
+  settled: number; lastStarted: () => number; refresh: () => void; error: string;
   done: Pick<Candidate, "turn" | "title" | "source" | "size">[];
 } | null>(null);
 
@@ -63,11 +66,20 @@ function ResourceTable({ rows, live, turn, group }: TableProps & { turn?: string
   const [params] = useSearchParams();
   const feed = useContext(CandidateContext);
   const items = turn ? feed?.turns.get(turn) : undefined;
-  // 群聊不能只按资源名推断是哪位发言者的授权，必须从带有助手名的检索表中选择。
-  const matched = rows.map((row) => items && !group ? matchResource(row, items) : null);
+  // 行标不能跨轮次。表里的名称、大小和来源都用原始记录，避免把助手改写的摘要当作下载目标。
+  const linked = rows.map(row => items && row.ref ? linkedResource(row.ref, items) : null);
+  const display = rows.map((row, i) => {
+    const it = linked[i];
+    return it ? { ...row, name: it.title, source: it.source || t("来源不明"),
+      size: it.size > 0 ? humanSize(it.size) : t("大小不明"), seeds: String(it.seeders) } : row;
+  });
+  // 群聊仍需核对发言助手。旧表格没有行标时，只按本轮唯一的完整记录关联。
+  const matched = rows.map((row, i) => items && !group
+    ? row.ref === undefined ? matchResource(row, items) : linked[i]
+    : null);
   const done = feed?.done.filter((item) => item.turn === turn) ?? [];
   const routed = turn && (items || feed?.routed.has(turn)) ? turn : undefined;
-  return <Results key={JSON.stringify([feed?.url, params.get("c"), turn, live ? null : rows])} rows={rows} live={live}
+  return <Results key={JSON.stringify([feed?.url, params.get("c"), turn, live ? null : rows])} rows={display} live={live}
     matched={matched} routed={routed} done={rows.map((row) => !!matchResource(row, done))} />;
 }
 
@@ -106,10 +118,37 @@ function Results({ rows, live, matched, library, routed, done }: TableProps & {
 }) {
   const feed = useContext(CandidateContext);
   const busy = feed?.busy ?? "";
-  const [pick, setPick] = useState<{ key: string; row: ResourceRow; choices?: Candidate[] } | null>(null);
+  const [pick, setPick] = useState<{ key: string; row: ResourceRow; choices?: Candidate[]; after?: number; cached?: SaveItem } | null>(null);
+  // 旧表格仅复用本页刚刚唯一核对成功的网页候选。关闭会话即清空，后端仍逐次检查有效期和连接。
+  const verified = useRef(new Map<string, SaveItem>());
   const [saved, setSaved] = useState<Set<string>>(() => new Set());
   const download = t("下载");
   const expired = t("这轮检索结果已失效，请让助手重新搜索。");
+  // 委派检索的回执可能比正文晚到。撤掉网页复查，切回本轮授权，不能留下锁住整张表的旧选择。
+  useLayoutEffect(() => {
+    if (!pick || pick.choices) return;
+    if (pick.after !== undefined) {
+      if (!feed || feed.settled <= pick.after) return;
+      const candidate = matched[Number(pick.key)];
+      if (!feed.ready || candidate) {
+        setPick(null);
+        if (candidate && feed.ready) feed.select(candidate);
+        else toast.error(feed.error || expired);
+        return;
+      }
+      if (!routed && pick.row.ref === undefined) {
+        setPick({ key: pick.key, row: pick.row, cached: verified.current.get(pick.key) });
+        return;
+      }
+    } else if (!routed) return;
+    verified.current.clear();
+    const items = routed ? feed?.turns.get(routed) : undefined;
+    if (items?.length) setPick({ key: pick.key, row: pick.row, choices: resourceChoices(pick.row, items) });
+    else {
+      setPick(null);
+      toast.error(expired);
+    }
+  }, [pick, routed, feed, matched, expired]);
   const choose = (row: ResourceRow, index: number) => {
     const candidate = matched[index];
     if (busy || live || pick || feed && !feed.ready) return;
@@ -123,18 +162,23 @@ function Results({ rows, live, matched, library, routed, done }: TableProps & {
       else toast.error(expired);
       return;
     }
-    // 仅从未收到过工具回执的旧消息允许手动核对。过期、已拒绝或撤权都不能改走个人下载。
-    setPick({ key: String(index), row });
+    // 正文有时比回执先显示。先刷新本地会话记录，再决定是否需要访问外部索引。
+    if (feed?.url) {
+      setPick({ key: String(index), row, after: feed.lastStarted() });
+      feed.refresh();
+    } else if (row.ref !== undefined) toast.error(expired);
+    else setPick({ key: String(index), row, cached: verified.current.get(String(index)) });
   };
   const action = (row: ResourceRow, index: number) => {
     const card = matched[index]?.card;
     const sent = saved.has(String(index)) || (!card && !!done?.[index]);
     const pending = !!matched[index]?.review;
     const label = sent ? t("已交给 Lumibox") : pending ? t("待确认") : t("存到 Lumibox：{name}", { name: row.name });
-    const Icon = busy === card ? LoaderCircle : sent ? CircleCheck : pending ? Clock3 : CloudDownload;
+    const loading = busy === card || (pick?.after !== undefined && pick.key === String(index));
+    const Icon = loading ? LoaderCircle : sent ? CircleCheck : pending ? Clock3 : CloudDownload;
     return <button type="button" className={sent ? "res-download sent" : "res-download"} aria-label={label} title={label}
       aria-haspopup="dialog" disabled={live || sent || !!pick || !!busy || feed?.ready === false} onClick={() => choose(row, index)}>
-      <Icon size={18} strokeWidth={1.8} className={busy === card ? "spin" : undefined} aria-hidden />
+      <Icon size={18} strokeWidth={1.8} className={loading ? "spin" : undefined} aria-hidden />
     </button>;
   };
   return (
@@ -173,7 +217,9 @@ function Results({ rows, live, matched, library, routed, done }: TableProps & {
         </table>
       </div>
       {pick?.choices && createPortal(<CandidateChoice row={pick.row} choices={pick.choices} onClose={() => setPick(null)} />, document.body)}
-      {pick && !pick.choices && !routed && !library && createPortal(<ResourcePick row={pick.row} onClose={() => setPick(null)} onSaved={(originalMatched) => {
+      {pick && pick.after === undefined && !pick.choices && !routed && !library && createPortal(<ResourcePick row={pick.row}
+        cached={pick.cached} remember={item => item ? verified.current.set(pick.key, item) : verified.current.delete(pick.key)}
+        onClose={() => setPick(null)} onSaved={(originalMatched) => {
         if (originalMatched) setSaved((previous) => new Set(previous).add(pick.key));
         setPick(null);
       }} />, document.body)}

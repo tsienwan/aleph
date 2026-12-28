@@ -1,7 +1,7 @@
 import type { Block } from "./md";
 
 // 只改变助手回复的排版。序号、标题、来源、编号都来自正文，不能拿来代替工具回执或授权。
-export type ResourceRow = { rank: string; name: string; seeds: string; size: string; source: string; note?: string };
+export type ResourceRow = { rank: string; name: string; seeds: string; size: string; source: string; note?: string; ref?: string };
 // 编号只用于校验旧回复格式，保留在可复制的原文中，不进入展示行。
 type Field = keyof ResourceRow | "id";
 type Labels = Partial<Record<Field, string>>;
@@ -13,6 +13,7 @@ const aliases: Record<Field, RegExp> = {
   size: /^(?:大小|文件大小|Size)$/i,
   source: /^(?:来源|索引站|Source|Indexer)$/i,
   id: /^(?:候选编号|编号|(?:Candidate )?ID)$/i,
+  ref: /^(?:行标|行標|Row Ref|Ref)$/i,
   note: /^(?:备注|说明|Notes?)$/i,
 };
 
@@ -43,7 +44,10 @@ export function resourceRows(block: Block, labels: Labels = {}): ResourceRow[] |
       if (!/^\d+$/.test(rank) || !name || !seeds || !size || !source) return null;
       const id = get("id");
       if (id && !/^[a-f\d]{16}$/i.test(id)) return null;
-      rows.push({ rank, name, seeds, size, source, note: get("note") });
+      const row: ResourceRow = { rank, name, seeds, size, source, note: get("note") };
+      // 行标只在本轮回执里查找，不显示也不当作动作参数。抄错或缺失时不能改走个人搜索。
+      if (columns.includes("ref")) row.ref = /^R[0-9a-f]{16}$/.test(get("ref")) ? get("ref") : "";
+      rows.push(row);
     }
   } else if (block.kind === "list" && block.ordered && block.items.length >= 2) {
     // 旧消息有时用全角竖线分隔。必须整组匹配，不能拆开命令、普通列表或子列表。

@@ -1,7 +1,7 @@
 // 只读授权不能夹带目录。确认操作要针对用户刚看到的内容，过期、被处理或提交不明时都不能再确认。
 import assert from "node:assert/strict";
 import { folderChoices, folderGroups, grantInput, reviewState, toggleFolder } from "../src/resourceAccess.ts";
-import { initialResourceQuery, matchResource, resourceChoices, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
+import { initialResourceQuery, linkedResource, matchResource, resourceChoices, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
 import { followNaming, followSeed, reviewFollowSeed, reviewGrantMatches } from "../src/pages/downloads/followNaming.ts";
 import { videoTitle } from "../src/videoTitle.ts";
 
@@ -279,7 +279,24 @@ console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过
   const long = "[Group] Star Ocean (2022-2023) (Season 1 + 2 + Movie) [BDRip] [1080p Dual Audio HEVC 10 bits DDP] (Batch)";
   const dual = "[Group] STAR×OCEAN S03 v2 (Batch) [WEBRip 1080p AV1 Opus] (Dual Audio, Multi Subs, VF, VOSTFR) ｜ Star Ocean Season S3";
   const bare = "[Group] Star Ocean S01 Complete 2160p BluRay Remux HEVC TrueHD Atmos DTS-HD MA 5.1 Dual Audio English Japanese Multi Subs HDR10";
+  const bilingual = "[Group][Eiga Star Ocean Super! Adventures of the Little Divers/星海2025剧场版：深海！追寻星光的少年们][1080P][BDRip][HEVC-10bit][简繁外挂][FLAC][MKV](映画 星の海)";
+  const first = { ...item, ref: "R1234567890abcdef", aliases: ["R234567890abcdef0"] };
+  const second = { ...item, ref: "R34567890abcdef01" };
+  assert.equal(linkedResource(first.ref, [second, first]), first);
+  assert.equal(linkedResource(first.aliases[0], [second, first]), first);
+  assert.equal(linkedResource(first.ref, [second]), null);
+  assert.equal(linkedResource(first.ref, [first, { ...second, ref: first.ref }]), null);
+  assert.equal(linkedResource("", [first, second]), null);
+  for (const bad of ["文件/目录", "Star Ocean/星海/文件", "Star Ocean/星海 密钥", "Star Ocean/星海 https://example.com", "Star Ocean/星海?x=1"]) {
+    assert.equal(initialResourceQuery("[Group][" + bad + "][1080P][BDRip]").q, "");
+  }
+  assert.equal(initialResourceQuery(bilingual + " https://example.com").q, "");
+  assert.equal(initialResourceQuery("[Group][星海][1080P]").q, "星海");
+  assert.equal(initialResourceQuery("[Group][1080p][HEVC] Star Ocean").q, "[Group][1080p][HEVC] Star Ocean");
   for (const [name, q] of [
+    [bilingual, "Eiga Star Ocean Super! Adventures of the Little Divers"],
+    ["[Group][Star Ocean/星海剧场版：深海][1080P]", "Star Ocean"],
+    ["［Group］［星海剧场版：深海／Star Ocean］［1080p］", "星海剧场版"],
     [long, "Star Ocean"], [dual, "STAR×OCEAN S03 v2"], ["Star Ocean ｜ 星海", "Star Ocean"],
     [long.replace("[Group]", "【字幕组】"), "Star Ocean"], [bare, "Star Ocean S01 Complete"],
     [bare.replace("[Group]", "［发布组］"), "Star Ocean S01 Complete"],

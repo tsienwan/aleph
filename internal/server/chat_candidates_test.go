@@ -37,11 +37,13 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 	const path = "/api/v1/resources/chats/ch-1/pick?hostower=1"
 	id := resID.FindStringSubmatch(text)
 	if len(id) != 2 || c.Turn != turn || c.Name != "检索员" || c.Card == "" || strings.Contains(text, c.Card) ||
+		c.Ref == "" || !strings.Contains(text, " · 行标 "+c.Ref) ||
 		strings.Contains(e.do("GET", "/api/v1/resources/chats/ch-1?hostower=1", "").Body.String(), id[1]) {
 		t.Fatal("网页回执必须和助手候选分离")
 	}
 	for _, body := range []string{
 		candidateBody(chatCandidate{Card: id[1], Turn: turn}),
+		candidateBody(chatCandidate{Card: c.Ref, Turn: turn}),
 		candidateBody(chatCandidate{Card: c.Card, Turn: store.NewID()}),
 		fmt.Sprintf(`{"card":%q,"turn":%q,"dst":"/其他"}`, c.Card, c.Turn),
 		fmt.Sprintf(`{"card":%q,"turn":%q,"link":"https://example.com"}`, c.Card, c.Turn),
@@ -57,7 +59,7 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 	for _, choice := range []struct {
 		key  string
 		want int
-	}{{c.Card, 200}, {id[1], 409}} {
+	}{{c.Card, 200}, {id[1], 409}, {c.Ref, 409}} {
 		w := e.do("POST", check, fmt.Sprintf(`{"turn":%q,"cards":[%q]}`, turn, choice.key))
 		if w.Code != choice.want || strings.Contains(w.Body.String(), testIndexerKey) || strings.Contains(w.Body.String(), "/示例/") {
 			t.Fatal("媒体库状态只能按网页回执查，不能返回凭据或目录", w.Code)
@@ -65,6 +67,12 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 	}
 	if w := e.do("POST", "/api/v1/resources/"+c.Card+"/download", `{"dst":"/示例/镜像"}`); w.Code != http.StatusGone {
 		t.Fatal("不能用网页回执绕过审批")
+	}
+	if w := e.do("POST", "/api/v1/resources/"+c.Ref+"/download", `{"dst":"/示例/镜像"}`); w.Code != http.StatusGone {
+		t.Fatal("行标不能当作网页下载编号")
+	}
+	if msg, _ := e.tool("save_resource", map[string]any{"id": c.Ref, "folder": "/示例/资料"}); !strings.Contains(msg, "没有这个编号") {
+		t.Fatal("行标不能当作助手保存编号")
 	}
 	e.seed(0) // 索引已查不到这一条。点选原候选仍能预览，不应另行检索。
 	w := e.do("POST", path, candidateBody(c))
@@ -74,7 +82,7 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 	}
 	rows := e.candidates("ch-1?hostower=1")
 	again := e.do("POST", path, candidateBody(c))
-	if len(rows) != 1 || rows[0].Card != c.Card || rows[0].Review != picked.Card ||
+	if len(rows) != 1 || rows[0].Card != c.Card || rows[0].Review != picked.Card || rows[0].Ref != c.Ref ||
 		again.Code != 200 || again.Body.String() != w.Body.String() || len(e.queue()) != 2 {
 		t.Fatal("待确认时点选原结果必须定位到同一张卡，且仅有一个未决请求")
 	}
@@ -89,7 +97,7 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 		t.Fatal("拒绝本次请求失败")
 	}
 	rows = e.candidates("ch-1?hostower=1")
-	if len(rows) != 1 || rows[0].Review != "" || rows[0].Card == c.Card || rows[0].Expires != c.Expires || rows[0].Title != c.Title ||
+	if len(rows) != 1 || rows[0].Review != "" || rows[0].Card == c.Card || rows[0].Ref != c.Ref || rows[0].Expires != c.Expires || rows[0].Title != c.Title ||
 		e.do("POST", path, candidateBody(c)).Code != http.StatusGone {
 		t.Fatal("拒绝只允许所有者在有效期内重新点选，旧页面不能重放")
 	}
@@ -142,7 +150,7 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 func TestDisplayCandidates(t *testing.T) {
 	row := func(card, review string) chatCandidate {
 		return chatCandidate{
-			Card: card, Review: review, Turn: "first", Title: "示例镜像", Source: "站一", Size: 3 << 30,
+			Card: card, Ref: "R" + store.NewID(), Review: review, Turn: "first", Title: "示例镜像", Source: "站一", Size: 3 << 30,
 			found: found{grant: "one", revision: "current", chat: &candidateRoute{
 				origin: store.CardOrigin{Scope: "chat", Turn: "first"}, connection: "disk", card: card,
 			}},
@@ -164,11 +172,22 @@ func TestDisplayCandidates(t *testing.T) {
 	}{
 		{[]chatCandidate{newest, older}, "new"},
 		{[]chatCandidate{newest, first, older}, "first"},
+		{[]chatCandidate{newest, older, first}, "first"},
 		{[]chatCandidate{first, newest, second, older}, "first,second"},
 	} {
 		var cards []string
+		refs := make(map[string]int)
 		for _, item := range displayCandidates(tc.rows) {
 			cards = append(cards, item.Card)
+			refs[item.Ref]++
+			for _, alias := range item.Aliases {
+				refs[alias]++
+			}
+		}
+		for _, item := range tc.rows {
+			if refs[item.Ref] != 1 {
+				t.Fatal("原表格的每个行标必须恰好对应一张回执，审批替换也不能丢失")
+			}
 		}
 		if strings.Join(cards, ",") != tc.want {
 			t.Fatalf("展示候选 %v，应为 %s", cards, tc.want)
@@ -191,7 +210,7 @@ func TestDisplayCandidates(t *testing.T) {
 		other := row("other", "")
 		other.found.Link = link
 		change(&other)
-		if len(displayCandidates([]chatCandidate{newest, other})) != 2 {
+		if results := displayCandidates([]chatCandidate{newest, other}); len(results) != 2 || len(results[0].Aliases)+len(results[1].Aliases) != 0 {
 			t.Errorf("%s不同的候选不能合并", reason)
 		}
 	}

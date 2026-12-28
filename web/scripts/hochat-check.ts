@@ -29,6 +29,12 @@ const oldIntro = "按做种人数从高到低排序如下（依次为：做种�
 eq("仅收起旧表格的列顺序说明", resourceIntro(oldIntro, blocks(legacy)[0]), "按做种人数从高到低排序如下：");
 eq("未识别出表格时不改正文", resourceIntro(oldIntro, blocks(legacy + "\n5. 另见说明")[0]), null);
 const header = "|序号|名称|做种|大小|来源|\n|---:|---|---:|---:|---|\n";
+const linkedHeader = "|序号|名称|做种|大小|来源|行标|\n|---|---|---|---|---|---|\n";
+const linkedRow = { rank: "1", name: "镜像", seeds: "8", size: "1 GB", source: "示例", note: "" };
+eq("行标只用于定位，不进入资源名称、序号和备注", results(linkedHeader + "|1|镜像|8|1 GB|示例|R1234567890abcdef|"),
+  [[{ ...linkedRow, ref: "R1234567890abcdef" }]]);
+eq("抄错的行标不能被当作没有回执的旧表格", results(linkedHeader + "|1|镜像|8|1 GB|示例|1234567890abcdef|"),
+  [[{ ...linkedRow, ref: "" }]]);
 eq("资源表格按字段读取，名称中的转义竖线不串列", results(header + "|1|镜像\\|桌面版|32|5 GB|示例一|"), [[
   { rank: "1", name: "镜像|桌面版", seeds: "32", size: "5 GB", source: "示例一", note: "" },
 ]]);
