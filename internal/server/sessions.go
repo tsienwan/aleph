@@ -32,6 +32,9 @@ func (a *authn) forget(hash string) {
 	delete(a.stepUp, hash)
 	delete(a.touched, hash)
 	a.mu.Unlock()
+	if a.onForget != nil {
+		a.onForget(hash)
+	}
 }
 
 func (a *authn) sessions(w http.ResponseWriter, r *http.Request) {

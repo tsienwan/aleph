@@ -66,8 +66,8 @@ func TestStreamStopRanges(t *testing.T) {
 		wg.Go(func() {
 			w := httptest.NewRecorder()
 			h.h.ServeHTTP(w, req)
-			if i >= 2 && w.Body.String() != "b" {
-				t.Errorf("误停了其他会话、标签页或旧版请求 %d：%d", i, w.Code)
+			if (i == 2 || i == 4) && w.Body.String() != "b" {
+				t.Errorf("误停了其他会话或旧版请求 %d：%d", i, w.Code)
 			}
 		})
 	}
@@ -92,6 +92,17 @@ func TestStreamStopRanges(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("上游请求没有被取消")
 		}
+	}
+	if w := h.do("POST", "/api/v1/auth/logout", "{}"); w.Code != http.StatusOK {
+		t.Fatal(w.Code)
+	}
+	select {
+	case span := <-canceled:
+		if span != "bytes=3-" {
+			t.Fatalf("退出登录误停了 %s", span)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("退出登录后仍在读取原片")
 	}
 }
 

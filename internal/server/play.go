@@ -493,6 +493,11 @@ func (a *lb) stream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer done()
+		// 从路由验证到登记之间也可能刚好退出。登记后的退出由 stopSession 接手。
+		if _, valid := a.o.Store.CheckSession(key.session, time.Now().Unix()); !valid {
+			writeErr(w, http.StatusUnauthorized, "unauthorized", "请先登录。")
+			return
+		}
 		r = r.WithContext(ctx)
 	}
 	t, ok := a.locate(w, r, r.Context())

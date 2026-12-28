@@ -38,8 +38,9 @@ const (
 
 // authn 是登录：首次设置、密码加动态码、Passkey、会话。只有一个账号，就是所有者。
 type authn struct {
-	o  Options
-	mu sync.Mutex
+	o        Options
+	mu       sync.Mutex
+	onForget func(string) // 会话删除后停止该登录的播放读取
 	// check 让核对凭据的请求一个一个来：先看有没有锁住、再核对、再记下结果，整段不和别的请求交错。
 	// 否则同时发来的一批请求会在第一次失败被记下之前全部通过“锁住了没有”的检查，失败次数的上限就形同虚设；
 	// 动态码“同一个不能用两次”的检查和记下也要在同一段里完成。
@@ -475,7 +476,6 @@ func (a *authn) login(w http.ResponseWriter, r *http.Request) {
 func (a *authn) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		h := hashToken(c.Value)
-		a.forget(h)
 		if id, ok := a.o.Store.SessionID(h); ok {
 			a.o.Store.Update(func(st *store.State) {
 				st.Auth.Sessions = slices.DeleteFunc(st.Auth.Sessions, func(s store.Session) bool { return s.Hash == h })
@@ -483,6 +483,7 @@ func (a *authn) logout(w http.ResponseWriter, r *http.Request) {
 				st.Push.Subs = slices.DeleteFunc(st.Push.Subs, func(p store.PushSub) bool { return p.Session == id })
 			})
 		}
+		a.forget(h)
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.https(r), SameSite: http.SameSiteStrictMode})
 	// 附件、封面在浏览器缓存里能留几小时到几天，退出以后从历史记录还打得开，让它一起丢掉。只写 cache：语言、主题这些设置要留着。

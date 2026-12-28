@@ -85,9 +85,20 @@ func (s *streamControl) stop(key streamKey) {
 		delete(s.stopped, oldest)
 	}
 	s.stopped[key] = now.Add(streamStopTTL)
+	s.mu.Unlock()
+	s.cancelReads(func(k streamKey) bool { return k == key })
+}
+
+// 退出登录或撤销设备后，页面卸载时发来的停止请求已不能通过登录校验。
+func (s *streamControl) stopSession(hash string) {
+	s.cancelReads(func(k streamKey) bool { return k.session == hash })
+}
+
+func (s *streamControl) cancelReads(match func(streamKey) bool) {
+	s.mu.Lock()
 	var pending []context.CancelFunc
 	for read := range s.active {
-		if read.key == key {
+		if match(read.key) {
 			pending = append(pending, read.cancel)
 		}
 	}

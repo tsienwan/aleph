@@ -62,6 +62,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	ch.team, ch.leadNote = hw.guide, hw.leadNote
 	su := newSunny(o)
 	au := newAuthn(o)
+	au.onForget = a.streams.stopSession
 
 	// open 是不用登录就能访问的接口：只有启动信息和登录本身。
 	open := http.NewServeMux()
