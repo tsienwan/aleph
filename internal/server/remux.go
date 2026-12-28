@@ -42,13 +42,14 @@ type RemuxOptions struct {
 }
 
 type remuxJob struct {
-	ID       string  `json:"id"`
-	State    string  `json:"state"`           // waiting、running、done、failed
-	Ready    float64 `json:"ready,omitempty"` // 已完成的连续分片时长（秒）
-	Duration float64 `json:"duration,omitempty"`
-	Progress float64 `json:"progress"`
-	Mode     string  `json:"mode,omitempty"` // copy：只换封装；encode：重新编码视频
-	Error    string  `json:"error,omitempty"`
+	ID        string  `json:"id"`
+	State     string  `json:"state"`           // waiting、running、done、failed
+	Ready     float64 `json:"ready,omitempty"` // 已完成的连续分片时长（秒）
+	Duration  float64 `json:"duration,omitempty"`
+	Progress  float64 `json:"progress"`
+	Mode      string  `json:"mode,omitempty"` // copy：只换封装；encode：重新编码视频
+	Error     string  `json:"error,omitempty"`
+	ErrorCode string  `json:"error_code,omitempty"`
 	videoSource
 	policy   string
 	live     *liveIndex
@@ -86,10 +87,11 @@ type remuxer struct {
 }
 
 type remuxSource struct {
-	life context.Context // 撤销票据时一并取消正在读取的请求
-	c    *lumibox.Client
-	file string
-	read *atomic.Int64 // 不为空时记下 ffmpeg 一共读了多少字节，按它算“读完整个文件”的进度
+	issue *atomic.Pointer[videoError] // 仅记录源端失败类型，绝不传递上游正文
+	life  context.Context             // 撤销票据时一并取消正在读取的请求
+	c     *lumibox.Client
+	file  string
+	read  *atomic.Int64 // 不为空时记下 ffmpeg 一共读了多少字节，按它算“读完整个文件”的进度
 }
 
 func newRemuxer(o RemuxOptions) *remuxer {
@@ -143,6 +145,9 @@ func (r *remuxer) serveSource(w http.ResponseWriter, req *http.Request) {
 	defer stop()
 	res, err := src.c.Download(ctx, src.file, req.Header.Get("Range"), "")
 	if err != nil {
+		if src.issue != nil && ctx.Err() == nil {
+			src.issue.Store(sourceIssue(err))
+		}
 		var le *lumibox.Error
 		if errors.As(err, &le) && le.Status == http.StatusRequestedRangeNotSatisfiable {
 			http.Error(w, "超出范围", http.StatusRequestedRangeNotSatisfiable)
@@ -166,7 +171,9 @@ func (r *remuxer) serveSource(w http.ResponseWriter, req *http.Request) {
 		if src.read != nil {
 			out = countWriter{w, src.read}
 		}
-		io.Copy(out, res.Body)
+		if _, err := io.Copy(out, res.Body); src.issue != nil && errors.Is(err, io.ErrUnexpectedEOF) && ctx.Err() == nil {
+			src.issue.Store(videoRead)
+		}
 	}
 }
 
@@ -294,11 +301,11 @@ func remuxArgs(p probeInfo, in, out string) ([]string, string, error) {
 func videoArgs(p probeInfo, in, out, manifest, policy string) (args []string, mode string, err error) {
 	v, _ := p.tracks()
 	a, audioIndex := p.audioTrack()
-	if v.Codec == "" {
-		return nil, "", errors.New("这个文件里没有视频")
+	if v.Codec == "" && policy != "force" {
+		return nil, "", videoNoTrack
 	}
 	args = append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_threads", "1"}, ffInputLimits...)
-	args = append(args, "-i", in, "-map", "0:V:0", "-map", fmt.Sprintf("0:a:%d?", audioIndex), "-sn", "-dn", "-map_metadata", "-1")
+	args = append(args, "-rw_timeout", "60000000", "-i", in, "-map", "0:V:0", "-map", fmt.Sprintf("0:a:%d?", audioIndex), "-sn", "-dn", "-map_metadata", "-1")
 	allowed := policy == "auto" || slices.Contains(strings.Split(strings.TrimPrefix(policy, "allow:"), ","), v.Codec)
 	compatible := v.PixFmt == "yuv420p" || v.PixFmt == "yuvj420p" || v.PixFmt == ""
 	mode = "copy"
@@ -312,7 +319,7 @@ func videoArgs(p probeInfo, in, out, manifest, policy string) (args []string, mo
 		threads := min(2, max(1, runtime.GOMAXPROCS(0)/2))
 		args = append(args, "-c:v", "libx264", "-threads:v", strconv.Itoa(threads), "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-force_key_frames", "expr:gte(t,n_forced*2)")
 	}
-	if a.Codec == "" || policy != "force" && a.Codec == "aac" && a.Channels <= 2 {
+	if policy != "force" && (a.Codec == "" || a.Codec == "aac" && a.Channels <= 2) {
 		args = append(args, "-c:a", "copy")
 		if a.Codec == "aac" {
 			// TS 的 AAC 帧带 ADTS 头，分片 MP4 需要单独的解码配置。
@@ -332,41 +339,55 @@ func videoArgs(p probeInfo, in, out, manifest, policy string) (args []string, mo
 
 func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 	defer j.cancel()
-	fail := func(msg string) {
-		r.update(j, func(j *remuxJob) { j.State, j.Error, j.failedAt = "failed", msg, time.Now() })
+	fail := func(issue *videoError) {
+		r.update(j, func(j *remuxJob) {
+			j.State, j.Error, j.ErrorCode, j.failedAt = "failed", issue.message, issue.code, time.Now()
+		})
 	}
 	select {
 	case r.slot <- struct{}{}:
 	case <-ctx.Done():
-		fail("取消了")
+		fail(videoStopped)
 		return
 	}
 	defer func() { <-r.slot }()
 	r.update(j, func(j *remuxJob) { j.State = "running" })
 
 	if ctx.Err() != nil || !j.valid() {
-		fail("播放已停止")
+		fail(videoStopped)
 		return
 	}
 	p, err := r.inspect(ctx, j.c, j.file, j.key)
+	policy := j.policy
+	var fallback *videoError
 	if err != nil {
-		fail(err.Error())
+		// 探测器读不到片头、读取中断或超时时，让 FFmpeg 在原有输入限制下直接解码一次。
+		// 不猜编码、不复制未知轨道，也不绕过拒绝访问、文件不存在或排队失败。
+		if err != videoProbeFailed && err != videoSlow && err != videoRead {
+			fail(videoIssue(err))
+			return
+		}
+		fallback = videoIssue(err)
+		p, policy = probeInfo{}, "force"
+	} else if v, _ := p.tracks(); v.Codec == "" {
+		fail(videoNoTrack)
 		return
 	}
 	if ctx.Err() != nil || !j.valid() {
-		fail("播放已停止")
+		fail(videoStopped)
 		return
 	}
-	in, done := r.ticket(remuxSource{c: j.c, file: j.file})
+	var issue atomic.Pointer[videoError]
+	in, done := r.ticket(remuxSource{c: j.c, file: j.file, issue: &issue})
 	defer done()
 	dur := p.duration()
 	tmp := r.path(j.ID) + ".part"
 	manifest := r.path(j.ID) + ".m3u8.part"
 	defer os.Remove(manifest)
 	defer os.Remove(manifest + ".tmp")
-	args, mode, err := videoArgs(p, in, tmp, manifest, j.policy)
+	args, mode, err := videoArgs(p, in, tmp, manifest, policy)
 	if err != nil {
-		fail(err.Error())
+		fail(videoIssue(err))
 		return
 	}
 	r.update(j, func(j *remuxJob) { j.Mode, j.Duration = mode, dur })
@@ -391,24 +412,31 @@ func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 	timedOut := runCtx.Err() == context.DeadlineExceeded
 	stop()
 	<-watch
-	msg := "转换没有完成，请重试。"
+	reason := videoConvert
 	if ctx.Err() != nil || !j.valid() {
-		msg = "播放已停止"
-		err = context.Canceled
+		reason, err = videoStopped, context.Canceled
 	} else if timedOut {
-		msg = fmt.Sprintf("超过了 %d 小时还没转完，已经停掉", int(limit.Hours()))
-		err = context.DeadlineExceeded
+		reason, err = videoLimit, context.DeadlineExceeded
+	} else if cause := issue.Load(); cause != nil {
+		reason = cause
+		// 远端内容提前结束时 FFmpeg 仍可能正常退出，不能把半部视频写入完成缓存。
+		// 探索文件末端的范围请求可能正常返回 416，让 FFmpeg 自己判断。
+		if cause != videoRange {
+			err = cause
+		}
+	} else if fallback != nil {
+		reason = fallback
 	}
 	r.finishSubs(subID, subs, ".r.part", err == nil) // 字幕没取成不影响视频
 	if err != nil {
 		os.Remove(tmp)
-		fail(msg)
+		fail(reason)
 		return
 	}
 	r.refreshLive(j, manifest, tmp, true)
 	if err := r.finalize(ctx, j, tmp); err != nil {
 		os.Remove(tmp)
-		fail("无法保存转换后的视频。")
+		fail(videoSave)
 		return
 	}
 	r.update(j, func(j *remuxJob) { j.State, j.Progress = "done", 1 })

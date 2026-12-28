@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
@@ -202,10 +202,13 @@ func (r *remuxer) probe(ctx context.Context, in string) (probeInfo, error) {
 	cmd.Stdout = &limitWriter{w: &data, n: 2 << 20}
 	var p probeInfo
 	if err := cmd.Run(); err != nil {
-		return p, errors.New("ffprobe 读不出这个文件")
+		if ctx.Err() != nil {
+			return p, videoIssue(ctx.Err())
+		}
+		return p, videoProbeFailed
 	}
 	if err := json.Unmarshal([]byte(data.String()), &p); err != nil {
-		return p, errors.New("ffprobe 的输出看不懂")
+		return p, videoProbeFailed
 	}
 	return p, nil
 }
@@ -215,6 +218,8 @@ type pendingProbe struct {
 	done   chan struct{}
 	cancel context.CancelFunc
 	users  int
+	result probeInfo
+	err    error
 }
 
 func (r *remuxer) inspect(ctx context.Context, c *lumibox.Client, file, key string) (probeInfo, error) {
@@ -227,7 +232,7 @@ func (r *remuxer) inspect(ctx context.Context, c *lumibox.Client, file, key stri
 	if q == nil {
 		if len(r.probing) >= 16 {
 			r.mu.Unlock()
-			return probeInfo{}, errors.New("正在检查的视频太多，请稍后再试")
+			return probeInfo{}, videoBusy
 		}
 		work, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		q = &pendingProbe{done: make(chan struct{}), cancel: cancel}
@@ -239,13 +244,20 @@ func (r *remuxer) inspect(ctx context.Context, c *lumibox.Client, file, key stri
 			case r.probeSlot <- struct{}{}:
 				defer func() { <-r.probeSlot }()
 			case <-work.Done():
+				q.err = videoBusy
 				return
 			}
-			in, release := r.ticket(remuxSource{c: c, file: file})
+			var issue atomic.Pointer[videoError]
+			in, release := r.ticket(remuxSource{c: c, file: file, issue: &issue})
 			defer release()
-			if p, err := r.probe(work, in); err == nil && work.Err() == nil {
-				r.probes.put(key, p, 10*time.Minute)
+			q.result, q.err = r.probe(work, in)
+			if q.err != nil {
+				if reason := issue.Load(); reason != nil {
+					q.err = reason
+				}
+				return
 			}
+			r.probes.put(key, q.result, 10*time.Minute)
 		}()
 	}
 	q.users++
@@ -263,11 +275,9 @@ func (r *remuxer) inspect(ctx context.Context, c *lumibox.Client, file, key stri
 	case <-ctx.Done():
 		return probeInfo{}, ctx.Err()
 	case <-q.done:
+		// 以本次结果为准，即使此时缓存已经淘汰也不误报读取失败。
+		return q.result, q.err
 	}
-	if v, ok := r.probes.get(key); ok {
-		return v.(probeInfo), nil
-	}
-	return probeInfo{}, errors.New("读不到视频编码")
 }
 
 func (a *lb) videoProbe(w http.ResponseWriter, r *http.Request) {
@@ -282,7 +292,11 @@ func (a *lb) videoProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	v, s := p.tracks()
 	if err != nil || v.Codec == "" {
-		writeErr(w, http.StatusBadGateway, "lumibox_error", "读不到视频编码。")
+		issue := videoNoTrack
+		if err != nil {
+			issue = videoIssue(err)
+		}
+		writeErr(w, http.StatusBadGateway, issue.code, issue.message)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"video": v.Codec, "pixel": v.PixFmt, "profile": v.Profile, "audio": s.Codec, "channels": s.Channels, "duration": p.duration(), "width": v.Width, "height": v.Height})
