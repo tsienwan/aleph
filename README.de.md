@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.30.1** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.31.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -109,23 +109,23 @@ Wähle hier oder im Entwurf einer Fähigkeit **Zugangsdaten hinzufügen**. Beare
 
 Binde ein Anmelde-Cookie an eine öffentliche HTTPS-Website. Wähle das verknüpfte Cookie in einer gespeicherten Fähigkeit, gib einen Pfad wie `/articles` ein und wähle **Seite lesen**. Nach der Identitätsprüfung fragt Aleph nur diese Website einmal ab und folgt keinen Weiterleitungen. Prüfe die Vorschau auf private Daten und fragwürdige Anweisungen, bevor du sie in einen neuen Chatentwurf übernimmst. Agenten erhalten das Cookie nie. Melde dich bei Bedarf im Browser erneut an. Aleph kann die Cloudflare-Prüfung nicht umgehen.
 
-Verbinde unter **Zugangsdaten → Bibliothekskonto** einen OPDS-1.x-Katalog, den der Anbieter offiziell bereitstellt und für dich freigegeben hat. Gib die vollständige HTTPS-Adresse des Katalogs ohne Abfrageparameter ein. Lass bei öffentlichen Katalogen Benutzername und Passwort leer. Ist eine Anmeldung erforderlich, gib beides für dein Lesekonto ein. Bei Angabe der Startseite verwendet Aleph `/opds/`. Gib weder die Adresse noch das Passwort der Quellwebsite ein. Aleph kontaktiert den Dienst nur zur Prüfung oder Nutzung des Katalogs.
+Unter **Zugangsdaten → Buchquellen** kannst du bis zu 32 Verbindungen getrennt verwalten. Gib für OPDS 1.x oder 2.0 eine öffentliche HTTPS-Katalogadresse ohne Abfrageparameter ein. Bei Angabe der Startseite verwendet Aleph `/opds/`. Lass beide Anmeldefelder bei öffentlichen Katalogen leer. Open Library und Google Books (API-Schlüssel erforderlich) liefern Angaben zur Ausgabe und Links zum Anbieter.
 
-Öffne **Bücher und Comics suchen** unter **Comics**, **Romane** oder **Fähigkeiten**. Du kannst durch Kategorien und Seiten blättern. Bietet der Katalog eine Suchvorlage oder eine OpenSearch-Beschreibung, kannst du nach Titel, Autor oder ISBN suchen. Auch ohne Suche kannst du den Katalog durchstöbern.
+Wähle **Website**, um dich im Browser anzumelden und eine Datei zu beziehen. Bei einer vertrauenswürdigen Website mit passendem HTML-Suchformular unterstützt die **Webformularsuche** den öffentlichen Zugriff, die Anmeldung mit Benutzername und Passwort oder ein Anmelde-Cookie. Melde dich nach Ablauf der Sitzung auf der Website an und aktualisiere das Cookie. Schließe Browserprüfungen dort ab.
 
-Wähle eine Ausgabe, die du herunterladen darfst, und bestätige **Auf Gerät laden** oder **In Lumibox speichern**. Aleph akzeptiert nur direkte HTTPS-Links vom selben Ursprung wie der Katalog und folgt keinen Weiterleitungen. Dateien werden vor dem Speichern geprüft und dürfen jeweils höchstens 512 MiB groß sein. Wähle einen beschreibbaren Ordner. Vorhandene Dateien werden nicht überschrieben. Beim lokalen Download hast du nach der Bereitstellung 3 Minuten Zeit, die Datei abzurufen.
+Öffne **Bücher und Comics suchen** unter **Comics**, **Romane** oder **Fähigkeiten**. Wähle dein Regal und die gewünschten Quellen aus. Vergleiche Ausgaben und blättere in jeder Quelle einzeln. Auch OPDS-Kataloge ohne Suche kannst du nach Kategorien durchsuchen.
 
-[Bibliothekskonto · Desktop](docs/images/en/book-account.png) · [Bibliothekskonto · Smartphone](docs/images/en/book-account-phone.png) · [Katalog · Desktop](docs/images/en/book-search.png) · [Katalog · Smartphone](docs/images/en/book-search-phone.png)
+Bestätige Ausgabe und Dateinamen für einen erlaubten Download. Aleph prüft HTTPS-Dateien desselben Ursprungs bis 512 MiB und folgt keinen Weiterleitungen. Rufe eine bereitgestellte Datei innerhalb von 3 Minuten ab oder stelle das Speichern in einem beschreibbaren Lumibox-Ordner in die Warteschlange. Erlaubte Dateien lassen sich vom Gerät, Laufwerk oder aus dem optionalen Eingangsordner einer Quelle importieren. Aleph prüft auf Duplikate und überschreibt keine Dateien. `ebook-library` hilft beim Versionsvergleich und erhält keine Zugangsdaten.
+
+[Buchquellen · Desktop](docs/images/en/book-account.png) · [Buchquellen · Smartphone](docs/images/en/book-account-phone.png) · [Katalog · Desktop](docs/images/en/book-search.png) · [Katalog · Smartphone](docs/images/en/book-search-phone.png)
 
 Speichere unverschlüsselte AZW3- und MOBI-Dateien im Originalformat. Lege Comics im Comic-Ordner und Textausgaben im Romanordner ab. Aleph lädt Comicseiten bei Bedarf. Dafür muss dein Speicher das Lesen von Bytebereichen unterstützen. Pro Comic sind bis zu 4.096 Seiten mit jeweils höchstens 32 MiB möglich. Der Reader liest UTF-8-Text ohne Komprimierung oder mit PalmDOC- oder HUFF/CDIC-Komprimierung. Bücher lassen sich unter Umständen nicht öffnen, wenn der entpackte Text ohne Bilder größer als 16 MiB ist oder das Komprimierungswörterbuch fehlerhaft ist. MOBI/KF8-Hybridausgaben werden nicht unterstützt.
-
-Fehlt ein Katalog oder ein geeigneter Link, kannst du eine zum Speichern freigegebene Datei im Browser herunterladen und unter **Dateien** hochladen. Die Fähigkeit `ebook-library` erklärt die Schritte und hilft beim Versionsvergleich. Der Agent hat keinen Zugriff auf dein Konto und kann weder in deinem Namen suchen noch Bücher herunterladen. Cookies eigener Fähigkeiten gewähren keinen Katalogzugriff.
 
 [E-Book-Fähigkeit · Desktop](docs/images/en/book-skill.png) · [E-Book-Fähigkeit · Smartphone](docs/images/en/book-skill-phone.png)
 
 Unter **Fähigkeit erstellen** kannst du die Anleitung selbst schreiben oder beschreiben, was du brauchst. Im Einzelchat öffnest du das Formular auch mit `/skill` und einem Tipp auf das Sternchensymbol. Wähle **In Chat einfügen**, prüfe den Entwurf und sende ihn selbst ab. Unter **Vorschau der Fähigkeit** kannst du den Vorschlag vor dem Speichern prüfen und bearbeiten. **Fähigkeit nutzen** fügt die Anleitung als Entwurf in einen neuen Chat ein.
 
-Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten und die OPDS-Zugangsdaten lokal. Sicherungen der Einstellungen schließen diese Daten aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Das Upgrade von Format 37 auf 39 in `config.json` behält OPDS-Konten bei und entfernt Sitzungen der Buchwebsite, die eine Vorabversion gespeichert hat. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
+Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten und die Zugangsdaten der Buchquellen lokal. Sicherungen der Einstellungen schließen diese Daten aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Das Upgrade auf Format 40 von `config.json` behält die OPDS-Verbindung bei. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
 
 **Fähigkeiten für Hermes**
 

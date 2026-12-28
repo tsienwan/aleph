@@ -12,7 +12,8 @@ Include the affected version, steps to reproduce, and the impact you believe it 
 ## What matters most
 
 - Getting past sign-in, or past the authenticator code required for sensitive settings.
-- Tokens or keys appearing in API responses, logs or requests to the wrong address.
+- Tokens, keys, account passwords or session cookies appearing in API responses, logs or requests to the wrong address.
+- Using another session’s book download, or retaining access to a queue or inbox after its source or drive credentials change.
 - Content from files, agents or outside services running as code in the page.
 - Reading files outside the data directory, or making Aleph reach addresses it shouldn't.
 

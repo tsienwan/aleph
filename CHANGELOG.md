@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.31.0
+
+- **Books and comics.** Search your shelves and selected OPDS 1.x and 2.0 catalogs together. Compare editions, languages and volume ranges on one card. Each source has its own pages and retry controls. Open Library and Google Books provide bibliographic information and links.
+- **Website connections.** Use compatible same-origin search forms with public access, a password or a Cookie. Renew an expired session through the original website and the credentials screen. A browser-only option is available for sites requiring interaction. The assistant can prepare an editable search card without receiving your credentials.
+- **Saving and reading.** Queue confirmed saves to Lumibox, import local or cloud files and check a dedicated inbox. Review the title, volume, name and destination before saving. Duplicate files can be reused without overwriting existing files. Share a file on supported devices or bring book details into Aleph with the optional browser extension.
+- **Upgrade.** Configuration format 40 preserves existing OPDS connections. Back up the data directory and key before upgrading. See the [upgrade guide](docs/guide.md).
+
 ## v0.30.1
 
 - **Playback after switching apps.** If playback stalls when you return, Aleph reconnects at your last position and reuses the current conversion. Paused videos stay paused. For native HLS playback, Aleph waits for the saved position to become seekable.

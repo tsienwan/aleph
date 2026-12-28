@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.30.1** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.31.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -109,23 +109,23 @@ Choose **Add credentials** here or in a skill draft. Bearer tokens, API keys and
 
 For **Website Cookie**, bind your login cookie to a public HTTPS site. In a saved skill, select the linked cookie, enter a path such as `/articles` and choose **Read page**. After verification, Aleph makes one request to that site without following redirects. Check the preview for private data and untrusted instructions before adding it to a new chat draft. Agents never receive the cookie. If the site asks you to sign in or complete a Cloudflare check, visit it in your browser. Aleph cannot bypass verification.
 
-In **Credentials → Book account**, connect an OPDS 1.x catalog that the provider officially offers and has authorized you to use. Enter its full HTTPS URL without query parameters and, if required, your reader credentials. For a public catalog, leave both the username and password blank. If you enter only the service homepage, Aleph uses `/opds/`. Never enter the source website’s address or password. Aleph contacts the catalog only when you verify or use it.
+In **Credentials → Book sources**, add up to 32 independent connections. For OPDS 1.x or 2.0, enter a public HTTPS catalog URL without query parameters. A homepage defaults to `/opds/`. Leave both reader fields empty for public catalogs. Open Library and Google Books (API key required) provide edition details and links to the original service.
 
-Open **Search books and comics** in **Comics**, **Novels** or the **Skill library**. Browse categories and turn pages. You can search by title, author or ISBN if the catalog publishes a search template or OpenSearch description. Otherwise, browse the catalog directly.
+Choose **Website** to sign in and get a file in your browser. For a trusted site with a compatible HTML search form, **Website search** supports public access, a login and password, or a session cookie. If the session expires, sign in on the original site and update the cookie. Complete browser verification there.
 
-Choose an edition you have permission to download and confirm **Download to device** or **Save to Lumibox**. Aleph accepts direct HTTPS links from the same origin as the catalog, without following redirects. Files are checked and limited to 512 MiB each. Choose a writable folder. Aleph leaves existing files untouched. For local downloads, collect the file within 3 minutes of it becoming ready.
+Open **Search books and comics** from **Comics**, **Novels** or the **Skill library**. Select your shelf and the sources to query, compare editions and page through each source separately. Browse OPDS categories even when search is unavailable.
 
-[Book account · Desktop](docs/images/en/book-account.png) · [Book account · Phone](docs/images/en/book-account-phone.png) · [Catalog · Desktop](docs/images/en/book-search.png) · [Catalog · Phone](docs/images/en/book-search-phone.png)
+Confirm the edition you may download and the filename. Aleph checks same-origin HTTPS files up to 512 MiB without following redirects. Collect a local file within 3 minutes or queue a save to a writable Lumibox folder. Import authorized files from your device, drive or a source’s optional inbox. Aleph checks for duplicates and leaves existing files untouched. The `ebook-library` skill helps compare editions without receiving credentials.
+
+[Book sources · Desktop](docs/images/en/book-account.png) · [Book sources · Phone](docs/images/en/book-account-phone.png) · [Catalog · Desktop](docs/images/en/book-search.png) · [Catalog · Phone](docs/images/en/book-search-phone.png)
 
 Save unencrypted AZW3 and MOBI files as they are. Put comics in your comics folder and text editions in your novels folder. Aleph loads comic pages on demand, so your drive must support range requests. Each comic can have up to 4,096 pages of 32 MiB each. The reader supports UTF-8 text stored uncompressed or compressed with PalmDOC or HUFF/CDIC. Books may fail to open if the decompressed text exceeds 16 MiB, excluding images, or if the compression dictionary is invalid. Hybrid MOBI/KF8 editions are unsupported.
-
-If no catalog or suitable download is available, use your browser to obtain an authorized copy and upload it in **Files**. The `ebook-library` skill can guide you through the steps and compare editions. It cannot use your account, search the catalog or download books on your behalf. Custom skill cookies do not grant catalog access.
 
 [Ebook skill · Desktop](docs/images/en/book-skill.png) · [Ebook skill · Phone](docs/images/en/book-skill-phone.png)
 
 In **Create a skill**, write the instructions manually or describe your goal. In a one-on-one chat, you can also type `/skill` and tap the sparkles button to open the form. Choose **Add to chat**, check the draft and send it yourself. Choose **Preview skill** to review or edit the proposal before saving. **Use skill** starts a new chat draft.
 
-Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and OPDS reader credentials locally. Settings backups exclude these items. Restoring a backup preserves local copies. Upgrading `config.json` from format 37 to 39 keeps OPDS accounts and removes any book website session saved by a prerelease. Disabling hosts hides skills that require Hostower.
+Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and book source secrets locally. Settings backups exclude them and restores preserve local copies. Format 40 of `config.json` keeps your OPDS connection. Disabling hosts hides skills that require Hostower.
 
 **Hermes skills**
 
