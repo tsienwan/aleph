@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { LoaderCircle, Pause, Play, TriangleAlert, X } from "lucide-react";
 import { get, send } from "./api";
 import type { Part, Tweak } from "./api";
+import { wholeDuration } from "./compatibility";
 import { findSaved } from "./offline";
 import { filePosition, saveFilePosition } from "./filePosition";
 import { conversionStatus, PlaySource, streamQuery } from "./playSource";
@@ -41,7 +42,10 @@ interface PlayerCtx {
   failed: boolean;
   canConvert: boolean; // 服务器能把浏览器放不了的视频转成 mp4
   remux: Conversion | null;
+  adapt: () => void;
   convert: () => void;
+  retry: () => void;
+  seek: (time: number) => void;
   restore: () => void;
   subs: SubInfo[]; // 这一集旁边的外挂字幕，后面跟着视频里自带的
   subsRead: boolean; // 两种都列完了：这时还是空的才是没有字幕
@@ -163,9 +167,9 @@ const whole = (n: Now) => !beside(n.parts, n.part, 1);
 const series = (n: Now | null) => !!n && mains(n.parts).length > 1;
 
 function recordPosition(n: Now, video: HTMLVideoElement, outro: number, job: Conversion | null) {
-  if (job && !job.live && job.state !== "done") return;
-  const currentTime = video.currentTime;
-  const duration = job?.live ? job.duration : video.duration;
+  if (!video.readyState || (job && !job.live && job.state !== "done")) return;
+  const currentTime = video.currentTime + (job?.start ?? 0);
+  const duration = wholeDuration(video.duration, job);
   if (!duration || !Number.isFinite(duration)) return;
   if (n.kind === "file") return saveFilePosition(n.playback_key, currentTime, duration);
   // 放到设定的片尾里就算看完。
@@ -278,14 +282,14 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     video.playbackRate = video.defaultPlaybackRate;
     const onRate = () => {
       const r = video.playbackRate;
-      if (holding.current || r === video.defaultPlaybackRate || r < 0.25 || r > 4) return;
+      if (source.preparing || holding.current || r === video.defaultPlaybackRate || r < 0.25 || r > 4) return;
       video.defaultPlaybackRate = r;
       setRateState(r);
       saveRate(r);
     };
     video.addEventListener("ratechange", onRate);
     return () => video.removeEventListener("ratechange", onRate);
-  }, [video]);
+  }, [video, source]);
 
   const [cue, setCueState] = useState(loadCue);
   const setCue = useCallback((n: number) => {
@@ -327,13 +331,18 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     (list: Cue[]) => {
       cues.current = list;
       while (track.cues && track.cues.length) track.removeCue(track.cues[0]);
-      const d = tweakRef.current.sub;
+      // 字幕文件的时间是全片时间，视频元素以当前分片的第一帧为零。
+      const d = tweakRef.current.sub - (source.job?.start ?? 0);
       const moved = d ? list.map((c) => ({ ...c, start: Math.max(0, c.start + d), end: c.end + d })).filter((c) => c.end > 0) : list;
       setCues(moved); // 小葵看得到的字幕跟着换
       for (const c of moved) track.addCue(new VTTCue(c.start, c.end, cueText(c.text)));
     },
-    [track],
+    [track, source],
   );
+  const offset = remux?.start ?? 0;
+  useEffect(() => {
+    if (cues.current.length) putCues(cues.current);
+  }, [offset, putCues]);
 
   const setTweak = useCallback(
     async (tw: Tweak) => {
@@ -459,7 +468,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
   useEffect(() => {
     const leaving = (e: PageTransitionEvent) => {
       if (e.persisted) return;
-      if (nowRef.current?.kind === "file") recordPosition(nowRef.current, video, 0, source.job);
+      if (nowRef.current) recordPosition(nowRef.current, video, tweakRef.current.outro, source.job);
       release();
     };
     window.addEventListener("pagehide", leaving);
@@ -476,7 +485,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       nowRef.current = n;
       setNow(n);
       const saved = n.kind === "video" && findSaved(n.kind, n.dir, n.name)?.state === "done";
-      source.start(n, n.kind === "file" ? filePosition(n.playback_key) : resume, canConvert, saved);
+      source.start(n, n.kind === "file" ? filePosition(n.playback_key) : resume, canConvert, saved, series(n) ? tweakRef.current.intro : 0);
       loadSubs(n);
     },
     [video, loadSubs, source, canConvert],
@@ -498,35 +507,39 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     let before = 0; // 上一次 timeupdate 时放到哪
     const report = (force: boolean) => {
       const n = nowRef.current;
-      if (!n || !video.duration || (!force && Math.abs(video.currentTime - last) < 10)) return;
-      last = video.currentTime;
+      if (!n || !video.readyState || source.preparing) return;
+      if (!force && Math.abs(source.position - last) < 10) return;
+      last = source.position;
       recordPosition(n, video, tweakRef.current.outro, source.job);
     };
     const many = () => series(nowRef.current);
     const onMeta = () => {
       const { time, skipped } = source.takePosition(many() ? tweakRef.current.intro : 0);
-      if (time || video.currentSrc.endsWith(".m3u8")) video.currentTime = time;
+      if (time) video.currentTime = time;
       if (skipped) say(t("已跳过片头"));
-      before = video.currentTime;
+      before = source.position;
     };
     const onTime = () => {
       report(false);
       // 放到片尾就算放完。只在正常放着、刚好越过那一点时才算：自己拖到片尾里去看的不打断。
-      const at = video.currentTime;
+      const at = source.position;
       const outro = many() ? tweakRef.current.outro : 0;
-      const edge = (source.job?.live ? source.job.duration || Infinity : video.duration) - outro;
-      if (outro > 0 && !video.seeking && edge > video.duration / 2 && before < edge && at >= edge && at - before < 3 * video.playbackRate) onEnded();
+      const duration = wholeDuration(video.duration, source.job);
+      const edge = duration - outro;
+      if (outro > 0 && !video.seeking && edge > duration / 2 && before < edge && at >= edge && at - before < 3 * video.playbackRate) onEnded();
       before = at;
     };
     const onPause = () => report(true);
     const onEnded = () => {
       const n = nowRef.current;
-      if (!n || source.job?.live) return; // 尚未完成时不要把当前片段的末尾算成整集结束
+      if (!n || source.job && source.job.state !== "done") return; // 尚未完成时不要把当前片段的末尾算成整集结束
       const last = whole(n);
       const stop = sleepRef.current === "end";
       if (last && !stop && !video.ended) return; // 最后一集的片尾照常放完
-      if (n.kind === "video") saveProgress("video", n.dir, n.name, n.part, video.duration, video.duration, n.title, whole(n));
-      else saveFilePosition(n.playback_key, video.duration, video.duration);
+      const duration = wholeDuration(video.duration, source.job);
+      if (!duration) return;
+      if (n.kind === "video") saveProgress("video", n.dir, n.name, n.part, duration, duration, n.title, whole(n));
+      else saveFilePosition(n.playback_key, duration, duration);
       if (stop) {
         video.pause();
         setSleep(null);
@@ -554,12 +567,12 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
   useEffect(() => {
     if (!now || !("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
-    const seek = (d: number) => !source.job?.live && video.duration && (video.currentTime = Math.min(video.duration - 0.5, Math.max(0, video.currentTime + d)));
+    const seek = (d: number) => source.seek(source.position + d);
     const one = !series(now); // 只有一个文件时按钮是快进快退，有好几集时是上一集下一集（苹果的锁屏上两种只显示一种）
     const acts: [MediaSessionAction, MediaSessionActionHandler | null][] = [
-      ["play", () => void video.play().catch(() => null)],
-      ["pause", () => video.pause()],
-      ["seekto", (d) => !source.job?.live && d.seekTime !== undefined && void (video.currentTime = d.seekTime)],
+      ["play", () => source.setPlaying(true)],
+      ["pause", () => source.setPlaying(false)],
+      ["seekto", (d) => d.seekTime !== undefined && source.seek(d.seekTime)],
       ["seekbackward", one ? (d) => void seek(-(d.seekOffset || 10)) : null],
       ["seekforward", one ? (d) => void seek(d.seekOffset || 10) : null],
       ["previoustrack", beside(now.parts, now.part, -1) ? () => step(-1) : null],
@@ -574,10 +587,11 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     };
     acts.forEach(([a, h]) => set(a, h));
     const where = () => {
-      const duration = source.job?.live ? source.job.duration : video.duration;
+      if (source.preparing) return;
+      const duration = wholeDuration(video.duration, source.job);
       if (!duration || !Number.isFinite(duration) || duration <= 0) return;
       try {
-        ms.setPositionState?.({ duration, playbackRate: video.playbackRate, position: Math.min(duration, video.currentTime) });
+        ms.setPositionState?.({ duration, playbackRate: video.playbackRate, position: Math.min(duration, source.position) });
       } catch {
         // 倍速是 0 这类不接受的值
       }
@@ -589,7 +603,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       events.forEach((e) => video.removeEventListener(e, where));
       acts.forEach(([a]) => set(a, null));
     };
-  }, [video, now, step, source]);
+  }, [video, now, step, source, remux?.live]);
 
   // 系统的媒体控制上显示标题和封面。
   useEffect(() => {
@@ -623,7 +637,10 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       failed,
       canConvert,
       remux,
+      adapt: source.adapt,
       convert: source.force,
+      seek: source.seek,
+      retry: source.retry,
       restore: source.restore,
       subs,
       subsRead,
@@ -686,11 +703,11 @@ export function useSlot(active: boolean) {
   return ref;
 }
 
-// usePlaying 报告视频是不是在放，以及放到哪了（0 到 1）。
+// usePlaying 报告视频是不是在放，以及当前片段内的播放秒数。
 function usePlaying(video: HTMLVideoElement) {
-  const [state, setState] = useState({ playing: !video.paused, frac: 0 });
+  const [state, setState] = useState({ playing: !video.paused, time: 0 });
   useEffect(() => {
-    const update = () => setState({ playing: !video.paused, frac: video.duration ? video.currentTime / video.duration : 0 });
+    const update = () => setState({ playing: !video.paused, time: video.currentTime });
     const events = ["play", "pause", "timeupdate", "loadedmetadata", "emptied"];
     events.forEach((e) => video.addEventListener(e, update));
     update();
@@ -762,7 +779,7 @@ export function MiniPlayer() {
   const navigate = useNavigate();
   const slot = useSlot(!!now);
   const box = useRef<HTMLDivElement>(null);
-  const { playing, frac } = usePlaying(video);
+  const { playing, time } = usePlaying(video);
   const dismiss = () => {
     // 关闭会立即清空片源，不能等异步的暂停事件再记最后几秒。
     if (now && !video.paused && video.currentTime > 0) recordPosition(now, video, tweak.outro, remux);
@@ -775,6 +792,8 @@ export function MiniPlayer() {
   if (!now) return null;
   const part = now.parts.length > 1 ? now.parts.find((p) => p.id === now.part) : undefined;
   const converting = !remux?.live && (remux?.state === "waiting" || remux?.state === "running");
+  const duration = wholeDuration(video.duration, remux);
+  const at = converting ? remux.resume ?? 0 : (remux?.start ?? 0) + time;
   const blocked = remux?.state === "failed" && !video.hasAttribute("src");
   const status = remux && (remux.state !== "failed" || blocked) ? conversionStatus(remux) : null;
   const open = () => navigate(watchPath(now));
@@ -786,8 +805,8 @@ export function MiniPlayer() {
   return (
     <div className="mini" ref={box} role="region" aria-label={t("正在播放")}>
       <div className="mini-video" onClick={open}>
-        <div className="mini-slot" ref={slot} />
-        <progress className="mini-progress" value={converting ? remux.progress : remux?.live && remux.duration ? video.currentTime / remux.duration : frac} max={1} aria-hidden />
+        <div className="mini-slot" aria-hidden={converting} ref={slot} />
+        <progress className="mini-progress" value={duration ? at / duration : 0} max={1} aria-hidden />
       </div>
       <button type="button" className="mini-text" onClick={open}>
         <strong>{now.title}</strong>

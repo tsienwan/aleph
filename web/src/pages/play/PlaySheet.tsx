@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Undo2, X } from "lucide-react";
 import { Sheet, toast } from "../../components/Sheet";
 import { useMedia } from "../../components/ui";
+import { wholeDuration } from "../../compatibility";
 import { clock } from "../../gestures";
 import { k, t } from "../../i18n";
 import { MAX_INTRO, MAX_OUTRO, MAX_SHIFT } from "../../playback";
@@ -11,13 +12,14 @@ import { Label } from "../settings/parts";
 import { SleepRow, StepRow, Stepper } from "./parts";
 
 // useClock 跟着视频报告放到哪了（整秒）。
-function useClock(video: HTMLVideoElement): number {
-  const [at, setAt] = useState(() => Math.floor(video.currentTime));
+function useClock(video: HTMLVideoElement, start: number): number {
+  const [at, setAt] = useState(() => Math.floor(video.currentTime + start));
   useEffect(() => {
-    const on = () => setAt(Math.floor(video.currentTime));
+    const on = () => setAt(Math.floor(video.currentTime + start));
+    on();
     video.addEventListener("timeupdate", on);
     return () => video.removeEventListener("timeupdate", on);
-  }, [video]);
+  }, [video, start]);
   return at;
 }
 
@@ -46,9 +48,11 @@ function SkipRow({ name, value, at, ok, onSet }: { name: string; value: string; 
 // PlaySheet 是播放页的“播放设置”：定时停止、片头片尾、字幕大小和时间。倍速和选字幕在播放条上，这里不再放一份。
 export function PlaySheet({ multi, onKeys, onClose }: { multi: boolean; onKeys: () => void; onClose: () => void }) {
   const { video, sleep, setSleep, sub, cue, setCue, tweak, setTweak, remux } = usePlayer();
-  const at = useClock(video);
+  const start = remux?.start ?? 0;
+  const current = useClock(video, start);
+  const at = remux && !remux.live && remux.state !== "done" ? 0 : current;
   const mouse = useMedia("(hover: hover) and (pointer: fine)");
-  const dur = remux?.live ? remux.duration || 0 : video.duration || 0;
+  const dur = wholeDuration(video.duration, remux);
   const save = (p: Partial<Tweak>) => setTweak({ ...tweak, ...p }).catch((e: Error) => toast.error(e.message));
   const shift = (d: number) => save({ sub: Math.min(MAX_SHIFT, Math.max(-MAX_SHIFT, Math.round((tweak.sub + d) * 10) / 10)) });
   return (

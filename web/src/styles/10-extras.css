@@ -815,12 +815,12 @@ div.rename-note > p {
   display: inline-block;
 }
 
-/* 详情页、播放页那几排按钮看着矮一点，能点的有 44px */
-:is(.detail-acts, .watch-acts) .pill-btn {
+/* 详情页的按钮看着矮一点，能点的有 44px */
+.detail-acts .pill-btn {
   position: relative;
 }
 
-:is(.detail-acts, .watch-acts) .pill-btn::before {
+.detail-acts .pill-btn::before {
   position: absolute;
   inset: -4px;
   content: "";

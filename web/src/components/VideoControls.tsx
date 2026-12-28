@@ -47,22 +47,37 @@ export function solo(media: HTMLMediaElement) {
   return () => media.removeEventListener("play", quiet);
 }
 
+interface TimelineProps {
+  duration: number;
+  onHold?: (on: boolean) => void;
+}
+
 /** Seek 是现在放到哪、进度条和总时长。 */
-export function Seek({ media, duration, locked, onHold }: { media: HTMLMediaElement; duration: number; locked?: boolean; onHold?: (on: boolean) => void }) {
-  const [at, setAt] = useState(media.currentTime);
+export function Seek({ media, duration, start = 0, onSeek, onHold }: TimelineProps & { media: HTMLMediaElement; start?: number; onSeek?: (time: number) => void }) {
+  const [at, setAt] = useState(media.currentTime + start);
   const [ahead, setAhead] = useState(0);
   useEffect(() => {
     const update = () => {
-      setAt(media.currentTime);
+      setAt(media.currentTime + start);
       let end = 0;
       for (let i = 0; i < media.buffered.length; i++) if (media.buffered.start(i) <= media.currentTime + 1) end = Math.max(end, media.buffered.end(i));
-      setAhead(end);
+      setAhead(end + start);
     };
     const events = ["timeupdate", "seeking", "progress", "loadedmetadata", "emptied", "ended"];
     events.forEach((e) => media.addEventListener(e, update));
     update();
     return () => events.forEach((e) => media.removeEventListener(e, update));
-  }, [media]);
+  }, [media, start]);
+  const seek = (to: number) => {
+    if (onSeek) onSeek(to);
+    else media.currentTime = Math.max(0, to - start);
+    setAt(to); // 先画到那里，不等视频真的跳过去
+  };
+  return <Timeline at={at} ahead={ahead} duration={duration} onHold={onHold} onSeek={seek} />;
+}
+
+// 准备首个可播片段时还没有媒体时间轴，仍可按片源时长重新选择播放位置。
+export function Timeline({ at, ahead, duration, onHold, onSeek }: TimelineProps & { at: number; ahead: number; onSeek: (time: number) => void }) {
   return (
     <>
       <span className="vc-time vc-at">{clock(at)}</span>
@@ -74,12 +89,10 @@ export function Seek({ media, duration, locked, onHold }: { media: HTMLMediaElem
         text={`${clock(at)} / ${clock(duration)}`}
         hint={(v) => clock(v * duration)}
         step={duration ? 5 / duration : 0}
-        disabled={!duration || locked}
+        disabled={!duration}
         onHold={onHold}
         onChange={(v) => {
-          const to = Math.min(duration - 0.1, v * duration);
-          media.currentTime = to;
-          setAt(to); // 先画到那里，不等视频真的跳过去
+          onSeek(Math.max(0, Math.min(duration - 0.1, v * duration)));
           haptic("seek");
         }}
       />
@@ -219,7 +232,9 @@ interface Props {
   stage: RefObject<HTMLElement | null>; // 画面框：手势在它上面，全屏的也是它
   keys: "page" | "dialog" | null; // 快捷键归不归它管，见 gestures.ts
   auto?: boolean; // 打开就会自己放
-  liveDuration?: number; // 边转边播时浏览器报告的是片段时长，不等于全片时长
+  totalDuration?: number; // 转换时浏览器报告的是片段时长，不等于全片时长
+  start?: number;
+  onSeek?: (time: number) => void;
   rate?: number; // 倍速要记住的（播放页）由外面管；不给就只管这一个视频
   onRate?: (n: number) => void;
   onHold?: (on: boolean) => void;
@@ -232,10 +247,9 @@ interface Props {
 
 const rest = 2800; // 放着的时候，控件多久没人碰就收起
 
-export function Controls({ video, stage, keys, auto, liveDuration, rate, onRate, onHold, subs, onSubs, onNext, onPrev, onHelp }: Props) {
+export function Controls({ video, stage, keys, auto, totalDuration, start = 0, onSeek, rate, onRate, onHold, subs, onSubs, onNext, onPrev, onHelp }: Props) {
   const s = useMediaState(video);
-  const live = liveDuration !== undefined;
-  const duration = liveDuration ?? s.duration;
+  const duration = totalDuration ?? (s.duration ? start + s.duration : 0);
   const mouse = useMedia("(hover: hover) and (pointer: fine)");
   const [width, setWidth] = useState(0);
   const [on, setOn] = useState(true);
@@ -278,7 +292,9 @@ export function Controls({ video, stage, keys, auto, liveDuration, rate, onRate,
     },
     [busy, wake, video],
   );
-  const shown = s.begun && (on || open > 0);
+  // 暂停后跳到片头会换新流，浏览器的 played 会清空，此时也要保留进度条。
+  const begun = s.begun || (!!onSeek && duration > 0);
+  const shown = begun && (on || open > 0);
 
   useEffect(() => {
     const el = stage.current;
@@ -316,9 +332,9 @@ export function Controls({ video, stage, keys, auto, liveDuration, rate, onRate,
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
-    el.dataset.ui = shown ? "on" : s.begun ? "off" : "idle";
+    el.dataset.ui = shown ? "on" : begun ? "off" : "idle";
     return () => void delete el.dataset.ui;
-  }, [stage, shown, s.begun]);
+  }, [stage, shown, begun]);
 
   const now = rate ?? s.rate;
   const setRate = (n: number) => {
@@ -333,13 +349,15 @@ export function Controls({ video, stage, keys, auto, liveDuration, rate, onRate,
   };
   const { ripple, scrub, skip } = useVideoGestures(stage, video, {
     tap: () => {
-      if (!s.begun) toggle(video);
+      if (!begun) toggle(video);
       else if (shown) sleep();
       else wake(video.paused);
     },
     away: sleep,
     hold: fast,
-    live,
+    duration,
+    start,
+    onSeek,
     busy: () => menu.current,
     keys,
     next: onNext,
@@ -401,24 +419,24 @@ export function Controls({ video, stage, keys, auto, liveDuration, rate, onRate,
     <div className={`vc ${shown ? "vc-shown" : ""} ${auto ? "vc-auto" : ""}`}>
       {/* 鼠标点控件时不让焦点落到上面：不然接着按空格又按了一次这个按钮，而不是暂停 */}
       <div className="vc-in" onMouseDown={(e) => e.preventDefault()}>
-        {!s.begun && (
+        {!begun && (
           <button type="button" className="vc-big" data-vc onClick={press} aria-label={t("播放")} title={t("播放")}>
             <Play size={28} strokeWidth={0} fill="currentColor" aria-hidden />
           </button>
         )}
-        {!s.begun && duration > 0 && <span className="vc-len">{clock(duration)}</span>}
-        {s.begun && (
+        {!begun && duration > 0 && <span className="vc-len">{clock(duration)}</span>}
+        {begun && (
           <div className="vc-ui" inert={!shown}>
             {!mouse && (
               <div className="vc-mid">
-                {!live && <button type="button" className="vc-round" data-vc onClick={() => (skip(-1, 10), wake(video.paused))} aria-label={t("快退 {n} 秒", { n: 10 })}>
+                {duration > 0 && <button type="button" className="vc-round" data-vc onClick={() => (skip(-1, 10), wake(video.paused))} aria-label={t("快退 {n} 秒", { n: 10 })}>
                   <RotateCcw size={27} strokeWidth={1.6} aria-hidden />
                   <small aria-hidden>10</small>
                 </button>}
                 <button type="button" className="vc-big" data-vc onClick={press} aria-label={play}>
                   {s.waiting ? <LoaderCircle size={28} strokeWidth={2} className="spin" aria-hidden /> : <PlayIcon size={28} strokeWidth={0} fill="currentColor" aria-hidden />}
                 </button>
-                {!live && <button type="button" className="vc-round" data-vc onClick={() => (skip(1, 10), wake(video.paused))} aria-label={t("快进 {n} 秒", { n: 10 })}>
+                {duration > 0 && <button type="button" className="vc-round" data-vc onClick={() => (skip(1, 10), wake(video.paused))} aria-label={t("快进 {n} 秒", { n: 10 })}>
                   <RotateCw size={27} strokeWidth={1.6} aria-hidden />
                   <small aria-hidden>10</small>
                 </button>}
@@ -458,7 +476,7 @@ export function Controls({ video, stage, keys, auto, liveDuration, rate, onRate,
                   )}
                 </div>
               )}
-              <Seek media={video} duration={duration} locked={live} onHold={drag} />
+              <Seek media={video} duration={duration} start={start} onSeek={onSeek} onHold={drag} />
               {wide && picks}
               {canFull(video) && (
                 <button type="button" className="vc-ib" onClick={() => stage.current && toggleFull(stage.current, video)} aria-label={fullText} title={fullText}>
@@ -487,7 +505,7 @@ export function Controls({ video, stage, keys, auto, liveDuration, rate, onRate,
             {clock(Math.abs(scrub.delta))}
           </strong>
           <span>
-            {clock(scrub.target)} / {clock(s.duration)}
+            {clock(scrub.target)} / {clock(duration)}
           </span>
         </div>
       )}

@@ -1,7 +1,7 @@
 // 兼容性判断只模拟设备能力，不依赖本机安装的编码器或公网文件。
 import assert from "node:assert/strict";
 import { filePosition, saveFilePosition } from "../src/filePosition.ts";
-import { containsTime, isTransportStream, liveSource, playableMP4, playbackMode, unsupportedContainer } from "../src/compatibility.ts";
+import { canStart, containsTime, conversionStart, initialPosition, isTransportStream, playableMP4, playbackMode, unsupportedContainer, wholeDuration } from "../src/compatibility.ts";
 
 const can = (mime: string) => /avc1\.|mp4a\.|vp09\.|opus/.test(mime) ? "probably" : "";
 const clip = { video: "h264", profile: "High", pixel: "yuv420p", width: 1920, height: 1080, audio: "aac", channels: 2, duration: 120 };
@@ -24,13 +24,32 @@ assert.equal(await playbackMode({ ...clip, pixel: "yuv420p10le" }, "a.mkv", can)
 assert.equal(await playbackMode(clip, "a.mp4", can, { decodingInfo: async () => ({ supported: false }) }), "encode");
 assert.equal(await playbackMode(clip, "a.mp4", can, { decodingInfo: async () => { throw new TypeError(); } }), "direct");
 
-assert.equal(liveSource("a", 0, 0, true), "");
-assert.equal(liveSource("a", 2, 0, false), "/api/v1/remux/a/live.mp4");
-assert.equal(liveSource("a", 4, 5, false), "");
-assert.equal(liveSource("a", 8, 5, false), "/api/v1/remux/a/live.mp4");
-assert.equal(liveSource("a", 80, 60, false), "");
-assert.equal(liveSource("a", 59, 60, true), "");
-assert.equal(liveSource("a", 65, 60, true), "/api/v1/remux/a/live.m3u8");
+const ten = { ...clip, video: "hevc", pixel: "yuv420p10le", profile: "Main 10", channels: 6, audio: "ac3" };
+const main10 = (mime: string) => mime.includes("hvc1.2.") ? "probably" : can(mime);
+assert.deepEqual(playableMP4(main10), ["h264", "hevc10", "vp9"]);
+assert.equal(await playbackMode(ten, "sample.mkv", main10), "remux");
+assert.equal(await playbackMode(ten, "sample.mkv", () => "probably", { decodingInfo: async () => ({ supported: false }) }), "encode");
+assert.equal(await playbackMode({ ...ten, pixel: "yuv420p12le" }, "sample.mkv", main10), "encode");
+assert.equal(conversionStart(73.3029), 73.3029);
+assert.equal(conversionStart(3), 3);
+assert.equal(conversionStart(-3), 0);
+assert.equal(conversionStart(Infinity), 0);
+assert.equal(canStart(0, 0), false);
+assert.equal(canStart(2, 0), true);
+assert.equal(canStart(4, 73.3029, 69), false);
+assert.equal(canStart(8, 73.3029, 66), true);
+assert.equal(canStart(124, 73.3029), true);
+assert.equal(wholeDuration(6, { state: "running", start: 73 }), 0);
+assert.equal(wholeDuration(6, { state: "running", start: 73, duration: 480 }), 480);
+assert.equal(wholeDuration(407, { state: "done", start: 73 }), 480);
+assert.equal(wholeDuration(Infinity, { state: "done", start: 73 }), 0);
+assert.equal(wholeDuration(480), 480);
+assert.deepEqual(initialPosition(0, 42, 480), { time: 42, skipped: true });
+assert.deepEqual(initialPosition(73, 42, 480), { time: 73, skipped: false });
+assert.deepEqual(initialPosition(477, 42, 480), { time: 42, skipped: true });
+assert.deepEqual(initialPosition(477, 0, 480), { time: 0, skipped: false });
+assert.deepEqual(initialPosition(0, 42, 50), { time: 0, skipped: false });
+assert.deepEqual(initialPosition(73, 42, 0), { time: 73, skipped: false });
 const ranges = { length: 2, start: (i: number) => [0, 4][i], end: (i: number) => [1, 10][i] };
 assert.equal(containsTime(ranges, 0.5), true);
 assert.equal(containsTime(ranges, 3), false);

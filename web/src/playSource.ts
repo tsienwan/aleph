@@ -1,8 +1,10 @@
 import { get, send } from "./api";
 import type { RemuxJob } from "./api";
-import { containsTime, liveSource, playableMP4, playbackMode, unsupportedContainer } from "./compatibility";
+import { canStart, containsTime, conversionStart, initialPosition, playableMP4, playbackMode, unsupportedContainer, wholeDuration } from "./compatibility";
 import type { Probe } from "./compatibility";
-import { t, tError } from "./i18n";
+import { tError } from "./i18n";
+import { openLive } from "./livePlayback";
+export { conversionStatus } from "./conversionStatus";
 
 interface Source {
   kind: "video" | "file";
@@ -18,14 +20,6 @@ export interface Conversion extends RemuxJob {
   resume?: number;
 }
 
-export function conversionStatus(job: Conversion): string | null {
-  if (job.state === "failed") return t("转换失败：{error}", { error: job.error ?? "" });
-  if (job.state === "waiting") return t("排队中");
-  if (job.state !== "running") return null;
-  if (!job.mode) return t("正在读取视频信息…");
-  return job.duration ? t("转换中 {pct}%", { pct: Math.round(job.progress * 100) }) : t("正在转换视频…");
-}
-
 export const streamQuery = (n: Source) =>
   `kind=${n.kind}&dir=${encodeURIComponent(n.dir)}&name=${encodeURIComponent(n.name)}&part=${encodeURIComponent(n.part)}` +
   (n.playback_key ? `&playback_key=${encodeURIComponent(n.playback_key)}` : "");
@@ -33,20 +27,20 @@ export const streamQuery = (n: Source) =>
 // 离线保存需要完整的 MP4，不能存播放列表或正在写入的片段，也不参与小窗的取消逻辑。
 export const needsConvert = (file: string) => /\.(mkv|avi|ts|flv|wmv|mov|mpg|mpeg|rmvb|rm|3gp)$/i.test(file);
 
-export async function remuxReady(n: Source, onProgress: (j: RemuxJob) => void, signal: AbortSignal, options?: { play: string; force: boolean; codecs: string[] }): Promise<string> {
+export async function remuxReady(n: Source, onProgress: (j: RemuxJob) => void, signal: AbortSignal, options?: { play: string; force: boolean; codecs: string[]; start: number; exact: boolean }): Promise<string> {
   const { kind, dir, name, part, playback_key } = n;
   let j = await send<RemuxJob>("POST", "/remux", { kind, dir, name, part, playback_key, ...options }, signal);
   signal.throwIfAborted();
   while (j.state === "waiting" || j.state === "running") {
     onProgress(j);
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, options && !j.ready ? 450 : 1000));
     signal.throwIfAborted();
     j = await get<RemuxJob>(`/remux/${j.id}`, signal);
     signal.throwIfAborted();
   }
   if (j.state !== "done") {
     const message = j.error || tError("video_convert", "转换未完成，请尝试播放原片。");
-    throw new Error(j.error_code ? tError(j.error_code, message) : message);
+    throw Object.assign(new Error(j.error_code ? tError(j.error_code, message) : message), { code: j.error_code, mode: j.mode });
   }
   onProgress(j);
   return `/api/v1/remux/${j.id}/file`;
@@ -69,12 +63,16 @@ export class PlaySource {
   private readonly onFailed: (failed: boolean) => void;
   private readonly onFallback: (error: string) => void;
   private active?: AbortController;
-  private buffering?: AbortController;
+  private releaseLive?: () => void;
+  private sequential = false;
   private current?: Source;
   private auto = false;
-  private liveFailed = false;
+  private intent = true;
+  private awaiting = false;
   private exact = false;
   private resume = 0;
+  private knownDuration = 0;
+  private skippedIntro = false;
   job: Conversion | null = null;
 
   constructor(video: HTMLVideoElement, onJob: (v: Conversion | null) => void, onFailed: (v: boolean) => void, onFallback: (error: string) => void) {
@@ -85,6 +83,8 @@ export class PlaySource {
   }
 
   private update(job: Conversion | null) {
+    if (job?.duration) this.knownDuration = job.duration;
+    else if (job && this.knownDuration) job = { ...job, duration: this.knownDuration };
     this.job = job;
     this.onJob(job);
   }
@@ -92,7 +92,7 @@ export class PlaySource {
   private replace() {
     this.active?.abort();
     this.active = new AbortController();
-    this.liveFailed = false;
+    this.awaiting = false;
     this.onFailed(false);
     return this.active.signal;
   }
@@ -102,34 +102,82 @@ export class PlaySource {
     if (play) void this.video.play().catch(() => {}); // 不允许自动播放时保留播放按钮
   }
 
+  get preparing() {
+    return !!this.job && !this.job.live && this.job.state !== "done";
+  }
+
+  // 锁屏操作可能发生在预读期间。此时只更新目标状态，不打断静音定位。
+  setPlaying(play: boolean) {
+    this.intent = play;
+    if (this.preparing) return;
+    if (play) void this.video.play().catch(() => {});
+    else this.video.pause();
+  }
+
+  get position() {
+    if (this.preparing) return this.resume;
+    return this.video.currentTime + (this.job?.start ?? 0);
+  }
+
   private remember() {
-    if (this.buffering || this.liveFailed) return;
+    if (this.awaiting || this.preparing) return;
     if (this.video.readyState >= 1 || this.video.currentTime > 0) {
-      this.resume = this.video.currentTime;
+      this.resume = this.position;
       this.exact = true;
     }
   }
 
-  // 调用者只在加载完元数据后取一次续播位置。换源时要连开头几秒一起接上。
+  // 进度、手势和缓存共用原片时间。只有与 video 元素交互时才换成片段内的相对时间。
   takePosition(intro: number) {
-    if (this.buffering) return { time: 0, skipped: false };
+    const skipped = this.skippedIntro;
+    this.skippedIntro = false;
+    if (this.awaiting) return { time: 0, skipped };
     const { resume, exact } = this;
+    const start = this.job?.start ?? 0;
+    const duration = wholeDuration(this.video.duration, this.job);
     this.resume = 0;
     this.exact = false;
-    const duration = this.job?.live ? this.job.duration || Infinity : this.video.duration;
-    if (exact) return { time: Math.max(0, Math.min(resume, duration - 0.1)), skipped: false };
-    if (resume > 5 && resume < duration - 10) return { time: resume, skipped: false };
-    if (intro > 0 && intro < duration - 30 && !this.job?.live) return { time: intro, skipped: true };
-    return { time: 0, skipped: false };
+    if (!exact) return initialPosition(resume, intro, duration);
+    return { time: Math.max(0, Math.min(resume, (duration || Infinity) - 0.1) - start), skipped };
   }
 
-  start(n: Source, resume: number, canConvert: boolean, saved: boolean) {
+  start(n: Source, resume: number, canConvert: boolean, saved: boolean, intro: number) {
     this.current = n;
     this.resume = resume;
     this.exact = false;
+    this.skippedIntro = false;
+    this.knownDuration = 0;
+    this.intent = true;
     this.auto = canConvert && navigator.onLine !== false;
-    if (this.auto && !saved && unsupportedContainer(n.part || n.name, this.can)) this.convert(false, true);
-    else this.original(this.auto && !saved, true);
+    const file = n.part || n.name;
+    // MKV 容器能打开不代表音轨能播放。先共用服务端探测结果，避免原片和转换并行抢网盘。
+    const needsMP4 = unsupportedContainer(file, this.can);
+    if (this.auto && !saved && (needsMP4 || /\.mkv$/i.test(file))) {
+      const signal = this.replace();
+      this.video.pause();
+      this.video.removeAttribute("src");
+      this.video.load();
+      this.update({ id: "", state: "running", progress: 0, resume });
+      const { kind, dir, name, part, playback_key } = n;
+      void send<Probe>("POST", "/remux/probe", { kind, dir, name, part, playback_key }, signal)
+        .then(async (data) => {
+          const mode = await playbackMode(data, file, this.can, navigator.mediaCapabilities);
+          if (signal.aborted) return;
+          this.knownDuration = data.duration;
+          if (mode === "direct" && !needsMP4) return this.original(false, this.intent);
+          // 转换任务直接从片头之后开始，避免等首帧才发现需要再请求一次。
+          const pos = initialPosition(this.resume, intro, data.duration);
+          this.resume = pos.time;
+          this.exact = true;
+          this.skippedIntro = pos.skipped;
+          this.convert(mode === "encode", true);
+        })
+        .catch(() => {
+          if (signal.aborted) return;
+          if (needsMP4) this.convert(false, true);
+          else this.original(true, this.intent);
+        });
+    } else this.original(this.auto && !saved, true);
   }
 
   private can = (type: string) => this.video.canPlayType(type);
@@ -141,7 +189,7 @@ export class PlaySource {
     const id = playID();
     signal.addEventListener("abort", () => stop("stream", id), { once: true });
     this.update(null);
-    if (check) {
+    if (check || (this.auto && needsConvert(n.part || n.name))) {
       // 浏览器拿到片头才探测音视频编码，给首帧让路。检查不成功也不打断直放。
       const { kind, dir, name, part, playback_key } = n;
       const probe = async () => {
@@ -150,7 +198,7 @@ export class PlaySource {
         const mode = await playbackMode(data, part || name, this.can, navigator.mediaCapabilities);
         if (!signal.aborted && mode !== "direct" && !this.video.ended) this.convert(mode === "encode");
       };
-      this.video.addEventListener("loadedmetadata", () => void probe().catch(() => {}), { once: true, signal });
+      if (check) this.video.addEventListener("loadedmetadata", () => void probe().catch(() => {}), { once: true, signal });
       // 某些浏览器声称支持容器却一直不触发 loadedmetadata 或 error。
       if (needsConvert(part || name)) {
         const timer = window.setTimeout(() => {
@@ -164,114 +212,128 @@ export class PlaySource {
 
   // 用户选择原片后不再自动重试，防止在原片和转码之间来回跳。
   restore = () => {
+    if (this.video.readyState && !this.awaiting && !this.video.error) this.intent = !this.video.paused;
     this.remember();
     this.auto = false;
-    this.original(false, true);
+    this.original(false, this.intent);
   };
 
+  adapt = () => this.convert(false);
   force = () => this.convert(true);
+  retry = () => this.convert(!!this.job?.forced, true, this.awaiting ? this.resume : this.video.currentTime ? this.position : this.job?.resume);
 
-  // 已直放了几秒才切换到渐进式 MP4：等目标帧进缓冲区并确认跳转成功，再开始放。
-  // 不支持在本地缓冲里定位的设备回到等待状态，完整文件就绪后从原位置继续。
-  private bufferOpening(src: string, play: boolean, parent: AbortSignal) {
+  seek = (time: number) => {
+    if (!Number.isFinite(time)) return;
     const v = this.video;
-    const ctl = this.buffering = new AbortController();
-    const { signal } = ctl;
-    const target = this.resume;
-    const waitForFile = () => {
-      this.liveFailed = true;
-      ctl.abort();
-      v.removeAttribute("src");
-      v.load();
-    };
-    const timer = window.setTimeout(waitForFile, 8000);
-    parent.addEventListener("abort", () => ctl.abort(), { once: true, signal });
-    signal.addEventListener("abort", () => {
-      window.clearTimeout(timer);
-      this.buffering = undefined;
-      v.preload = "metadata";
-    }, { once: true });
-    let seeking = false;
-    const seek = () => {
-      if (seeking || !v.readyState) return;
-      // 即便目标帧已在缓冲区，浏览器也可能只接受 0 秒这一个跳转位置。
-      if (v.readyState >= 3 && !containsTime(v.seekable, target)) return waitForFile();
-      if (!containsTime(v.buffered, target) || !containsTime(v.seekable, target)) return;
-      seeking = true;
-      v.addEventListener("seeked", () => {
-        if (Math.abs(v.currentTime - target) > 0.5 || !this.job) return waitForFile();
-        ctl.abort();
-        this.resume = 0;
-        this.exact = false;
-        this.update({ ...this.job, live: true });
-        if (play) void v.play().catch(() => {});
-      }, { signal, once: true });
-      v.currentTime = target;
-    };
-    for (const event of ["progress", "loadedmetadata", "canplay"]) v.addEventListener(event, seek, { signal });
-    v.preload = "auto";
-    this.load(src, false);
-  }
+    const job = this.job;
+    const duration = wholeDuration(v.duration, job);
+    if (!duration) return;
+    const target = Math.max(0, Math.min(time, duration - 0.1));
+    const local = target - (job?.start ?? 0);
+    if (!job || (local >= 0 && (job.state === "done" ||
+        (job.live && canStart(job.ready ?? 0, local) && containsTime(v.seekable, local))))) {
+      v.currentTime = local;
+      return;
+    }
+    this.convert(!!job.forced, false, target, false, true);
+  };
 
-  private convert(force: boolean, opening = false) {
+  private convert(force: boolean, opening = false, target?: number, sequential = false, seeking = false) {
     const n = this.current;
     if (!n) return;
     const v = this.video;
-    const play = opening || v.readyState === 0 || !v.paused || !!v.error;
-    const canRestore = !opening && !this.job && !v.error && v.readyState >= 1;
-    if (!opening) this.remember();
+    const previous = this.job;
+    if (!opening && !v.error && v.readyState && !this.awaiting) {
+      this.intent = !v.paused || v.ended;
+      this.knownDuration = wholeDuration(v.duration, previous) || this.knownDuration;
+    }
+    const canRestore = !opening && !previous && !v.error && v.readyState >= 1;
+    if (target !== undefined) {
+      this.skippedIntro = false;
+      this.resume = target;
+      this.exact = true;
+    } else if (!opening) this.remember();
     const signal = this.replace();
+    this.sequential = sequential;
     const id = playID();
-    signal.addEventListener("abort", () => stop("remux", id), { once: true });
+    let posted = false;
+    signal.addEventListener("abort", () => {
+      this.releaseLive?.();
+      this.releaseLive = undefined;
+      if (posted) stop("remux", id);
+    }, { once: true });
     v.pause();
     v.removeAttribute("src");
     v.load();
+    const start = conversionStart(this.resume);
     this.update({ id: "", state: "waiting", progress: 0, forced: force, resume: this.resume });
-    // 部分 Chromium 也声称能读 HLS，却不刷新增长中的 EVENT 列表。
-    // 苹果原生播放器走 HLS，其他能增量读 MP4 的浏览器用连续响应。
     const hls = !!this.can("application/vnd.apple.mpegurl") && ("webkitSupportsPresentationMode" in v || "webkitEnterFullscreen" in v || !this.can("video/mp4"));
-    const options = { play: id, force, codecs: playableMP4(this.can) };
+    const options = { play: id, force, codecs: playableMP4(this.can), start, exact: !hls || sequential };
     let streaming = false;
-    let continuePlaying = play;
     const changed = (job: RemuxJob) => {
       if (job.state === "done") {
-        if (this.buffering) this.buffering.abort();
-        else if (streaming && !this.liveFailed && v.readyState) {
-          continuePlaying = !v.paused || v.ended;
+        if (streaming && v.readyState && !this.awaiting) {
+          this.intent = !v.paused || v.ended;
           this.remember();
         }
-        this.liveFailed = false;
+        this.releaseLive?.();
+        this.releaseLive = undefined;
+        this.awaiting = false;
+        this.onFailed(false);
         this.update({ ...job, forced: force });
         return;
       }
-      const src = !streaming && liveSource(job.id, job.ready ?? 0, this.resume, hls);
-      if (src) {
+      if (!streaming && canStart(job.ready ?? 0, this.resume, job.start)) {
         streaming = true;
-        if (!hls && this.resume > 0.75) this.bufferOpening(src, play, signal);
-        else {
-          if (!hls) this.resume = 0;
-          this.load(src, play);
-        }
+        const local = Math.max(0, this.resume - (job.start ?? 0));
+        this.awaiting = true;
+        const src = `/api/v1/remux/${job.id}/live.${hls && !sequential ? "m3u8" : "mp4"}`;
+        this.releaseLive = openLive(v, src, local, () => this.intent, () => {
+          if (signal.aborted || this.job?.state !== "running") return;
+          this.awaiting = false;
+          this.exact = false;
+          this.resume = 0;
+          this.update({ ...this.job, live: true, resume: undefined });
+        }, () => {
+          if (signal.aborted) return;
+          if (!sequential) this.convert(true, false, this.resume, true);
+          else {
+            // 已经是兼容编码，停止读取失败的流，完成后自动换到带索引的文件。
+            v.removeAttribute("src");
+            v.load();
+          }
+        });
       }
-      this.update({ ...job, forced: force, live: streaming && !this.liveFailed && !this.buffering, resume: this.resume });
+      this.update({ ...job, forced: force, live: streaming && !this.awaiting, resume: this.resume });
     };
-    remuxReady(n, changed, signal, options)
+    // 拖动只在松手时提交。锁屏连续点快进时，再合并短时间内的多次跨片定位。
+    const request = async () => {
+      if (seeking) await new Promise((resolve) => setTimeout(resolve, 160));
+      signal.throwIfAborted();
+      posted = true;
+      return remuxReady(n, changed, signal, options);
+    };
+    request()
       .then((src) => {
-        if (!signal.aborted) this.load(src, continuePlaying);
+        if (!signal.aborted) this.load(src, this.intent);
       })
-      .catch((e: Error) => {
+      .catch((e: Error & { mode?: string; code?: string }) => {
         if (signal.aborted) return;
         if (streaming) {
-          if (v.readyState && !this.buffering && !this.liveFailed) continuePlaying = !v.paused;
+          if (v.readyState && !this.awaiting) this.intent = !v.paused;
           this.remember();
         }
+        if (!force && e.mode === "copy" && e.code === "video_convert") {
+          this.convert(true, false, this.awaiting ? this.job?.resume : this.resume);
+          return;
+        }
         if (canRestore) {
-          // 原片本来能放，换源失败后按原来的暂停状态和位置恢复。
           this.auto = false;
-          this.original(false, continuePlaying);
+          this.original(false, this.intent);
           this.onFallback(e.message);
           return;
         }
+        if (this.awaiting) this.resume = this.job?.resume ?? this.resume;
         this.active?.abort();
         v.pause();
         v.removeAttribute("src");
@@ -280,19 +342,24 @@ export class PlaySource {
       });
   }
 
-  // 流式 MP4 不兼容时等完整文件。已转封装的文件仍解不了，最后尝试一次强制重编码。
   error = () => {
     const src = this.video.getAttribute("src");
-    if (!src || !this.current) return;
-    if (this.job?.live || (this.buffering && this.job)) {
-      this.remember();
-      this.liveFailed = true;
-      this.buffering?.abort();
-      this.update({ ...this.job, live: false });
-    } else if (this.auto && !this.job && src.startsWith("/api/v1/stream?")) {
+    if (!src || !this.current || !this.video.error) return;
+    if (this.auto && !this.job && src?.startsWith("/api/v1/stream?")) {
       this.convert(false);
+    } else if (this.job?.state === "running" && !this.sequential) {
+      this.convert(true, false, this.awaiting ? this.resume : this.position, true);
+    } else if (this.job?.state === "running" && this.sequential) {
+      // 兼容流在浏览器里仍然失败，保留断点，等带索引的成片就绪。
+      this.remember();
+      this.awaiting = true;
+      this.releaseLive?.();
+      this.releaseLive = undefined;
+      this.video.removeAttribute("src");
+      this.video.load();
+      this.update({ ...this.job, live: false, resume: this.resume });
     } else if (this.job?.state === "done" && this.job.mode !== "encode" && !this.job.forced) {
-      this.convert(true);
+      this.convert(true, false, this.video.currentTime ? this.position : this.resume);
     } else this.onFailed(true);
   };
 

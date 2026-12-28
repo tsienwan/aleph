@@ -15,6 +15,7 @@ type CanPlay = (mime: string) => string;
 const videoTags = {
   h264: "avc1.640028",
   hevc: "hvc1.1.6.L120.B0",
+  hevc10: "hvc1.2.4.L120.B0",
   vp9: "vp09.00.40.08",
   av1: "av01.0.08M.08",
 };
@@ -40,10 +41,10 @@ export async function playbackMode(probe: Probe, name: string, can: CanPlay, cap
   const webm = /\.webm$/i.test(name);
   let tag: string = webm && video === "vp8" ? "vp8" : videoTags[video as keyof typeof videoTags];
   // 检出了编码但没有匹配的解码能力，或色度采样与常见浏览器支持的 4:2:0 不同。
-  if (!tag || /422|444|gbrp/.test(pixel)) return "encode";
-  if (/10|12/.test(pixel)) {
+  if (!tag || /422|444|gbrp|12|16/.test(pixel)) return "encode";
+  if (/10/.test(pixel) || (video === "hevc" && /main\s*10/i.test(profile))) {
     if (video === "h264") return "encode";
-    if (video === "hevc") tag = "hvc1.2.4.L120.B0";
+    if (video === "hevc") tag = videoTags.hevc10;
     if (video === "vp9") tag = "vp09.02.40.10";
     if (video === "av1") tag = "av01.0.08M.10";
   } else if (video === "h264" && /baseline|main/i.test(profile)) {
@@ -92,14 +93,31 @@ export function isTransportStream(head: Uint8Array): boolean {
   });
 }
 
-// 流式 MP4 不能任意跳转，只有很靠前的位置值得等开头缓冲后尝试续播。
-// HLS 可以直接续播，但不能跳到尚未转换的位置。
-export function liveSource(id: string, ready: number, resume: number, hls: boolean) {
-  if (!(ready > 0) || (!hls && resume > 10) || (resume > 0 && ready < resume + 1)) return "";
-  return `/api/v1/remux/${id}/live.${hls ? "m3u8" : "mp4"}`;
+// 复制视频时服务端可能从更早的关键帧开始。用真实起点换算相对位置。
+export function conversionStart(target: number) {
+  return Number.isFinite(target) && target > 0 && target <= 604800 ? target : 0;
+}
+
+export function canStart(ready: number, target: number, start = 0) {
+  return ready > 0 && (target <= start || ready >= target - start + 0.5);
 }
 
 export function containsTime(ranges: TimeRanges, time: number) {
   for (let i = 0; i < ranges.length; i++) if (ranges.start(i) <= time && ranges.end(i) >= time) return true;
   return false;
+}
+
+// 直播分片只覆盖一部分影片，时长持续增长，不能用来推断看完或上报进度。
+// 只有带索引的成片才能用片段长度加起点还原全片时长。
+export function wholeDuration(length: number, job?: { state: string; start?: number; duration?: number } | null) {
+  if (job?.duration) return job.duration;
+  if (job && job.state !== "done") return 0;
+  return Number.isFinite(length) && length > 0 ? length + (job?.start ?? 0) : 0;
+}
+
+// 首次打开时，靠近片头或片尾的旧断点按重新观看处理。用户主动定位不受此规则影响。
+export function initialPosition(resume: number, intro: number, duration: number) {
+  if (resume > 5 && (!duration || resume < duration - 10)) return { time: resume, skipped: false };
+  if (intro > 0 && intro < duration - 30) return { time: intro, skipped: true };
+  return { time: 0, skipped: false };
 }

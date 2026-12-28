@@ -24,6 +24,37 @@ export interface Scrub {
 const step = 10;
 const twice = 260; // 两下隔多久以内算双击
 
+function seekKey(key: string, duration: number) {
+  if (!(duration > 0) || !Number.isFinite(duration)) return;
+  const delta = { j: -step, l: step, arrowleft: -5, arrowright: 5 }[key];
+  if (typeof delta === "number") return { delta };
+  if (/^[0-9]$/.test(key)) return { to: (duration * Number(key)) / 10 };
+}
+
+function ignoreKey(e: KeyboardEvent) {
+  const el = e.target instanceof HTMLElement ? e.target : null;
+  return e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+    el?.isContentEditable || !!el?.closest("input, textarea, select, [role=textbox], [role=slider], [role=menu], [role=listbox]");
+}
+
+// 换流时画面控件会卸载。临时接管定位键，连续按下时从刚选的位置继续累加。
+export function usePendingSeekKeys(enabled: boolean, at: number, duration: number, seek: (time: number) => void) {
+  useEffect(() => {
+    if (!enabled || !(duration > 0) || !Number.isFinite(at)) return;
+    let target = at;
+    const onKey = (e: KeyboardEvent) => {
+      if (ignoreKey(e) || document.querySelector("dialog[open], [role=dialog][aria-modal=true], [role=menu]:not([hidden])")) return;
+      const key = seekKey(e.key.toLowerCase(), duration);
+      if (!key) return;
+      e.preventDefault();
+      target = Math.max(0, Math.min(duration - 0.5, key.to ?? target + key.delta));
+      seek(target);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled, at, duration, seek]);
+}
+
 export const clock = (s: number) => {
   s = Number.isFinite(s) ? Math.max(0, Math.round(s)) : 0;
   const h = Math.floor(s / 3600);
@@ -43,7 +74,9 @@ export function seekBy(media: HTMLMediaElement, d: number) {
 }
 
 export interface VideoActs {
-  live?: boolean; // 边转边播还不能任意定位
+  duration: number; // 全片时长，未知时为 0
+  start: number; // 当前流在全片中的起点
+  onSeek?: (time: number) => void;
   tap: () => void; // 手指点了一下画面
   away: () => void; // 双击快进快退了：控件让开
   hold: (on: boolean) => void; // 按住画面、松开
@@ -63,11 +96,22 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
   const act = useRef(acts);
   act.current = acts;
 
+  // 键盘、双击和手势都按全片时间定位，跨出当前分片时由播放源决定是否另起转换。
+  const position = () => video.currentTime + act.current.start;
+  const targetAt = (time: number) => Math.max(0, Math.min(act.current.duration - 0.5, time));
+  const jump = (time: number) => {
+    const { duration, onSeek, start } = act.current;
+    if (!duration) return;
+    const to = targetAt(time);
+    if (onSeek) onSeek(to);
+    else video.currentTime = Math.max(0, to - start);
+  };
+
   // skip 快进快退，顺便显示提示；连续的同方向操作累加秒数。
   const shown = useRef<{ r: Ripple | null; timer: number }>({ r: null, timer: 0 });
   const skip = (dir: 1 | -1, secs: number) => {
-    if (act.current.live) return;
-    seekBy(video, dir * secs);
+    if (!act.current.duration) return;
+    jump(position() + dir * secs);
     const side = dir > 0 ? "fwd" : "back";
     const cur = shown.current;
     const r: Ripple = cur.r && cur.r.side === side ? { side, secs: cur.r.secs + secs, key: cur.r.key } : { side, secs, key: Date.now() };
@@ -106,7 +150,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       touched = e.pointerType !== "mouse" && !own(e);
       if (e.pointerType === "mouse" || !e.isPrimary || own(e) || act.current.busy()) return;
       const rect = el.getBoundingClientRect();
-      start = { x: e.clientX, y: e.clientY, t: Date.now(), w: rect.width, base: video.currentTime, id: e.pointerId };
+      start = { x: e.clientX, y: e.clientY, t: Date.now(), w: rect.width, base: position(), id: e.pointerId };
       swiping = false;
       delta = 0;
       window.clearTimeout(press);
@@ -118,7 +162,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       }, 450);
     };
     const move = (e: PointerEvent) => {
-      if (!start || e.pointerId !== start.id || act.current.live || !Number.isFinite(video.duration)) return;
+      if (!start || e.pointerId !== start.id || !act.current.duration) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
       if (held) return;
@@ -129,9 +173,9 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
         haptic("tap");
       }
       // 拖满整个画面宽度是 90 秒（短视频是整个时长）
-      const span = Math.min(90, video.duration);
+      const span = Math.min(90, act.current.duration);
       delta = (dx / start.w) * span;
-      const target = Math.min(video.duration - 0.5, Math.max(0, start.base + delta));
+      const target = targetAt(start.base + delta);
       setScrub({ delta: target - start.base, target });
     };
     const up = (e: PointerEvent) => {
@@ -141,7 +185,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       if (release()) return;
       if (swiping) {
         swiping = false;
-        if (!act.current.live && Number.isFinite(video.duration)) video.currentTime = Math.min(video.duration - 0.5, Math.max(0, s.base + delta));
+        jump(s.base + delta);
         haptic("seek");
         window.setTimeout(() => setScrub(null), 400);
         return;
@@ -155,7 +199,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       const chained = shown.current.r !== null && shown.current.r.side === side; // 已经在快进快退了，再点一下就再跳
       lastTap = { t: now, side };
       window.clearTimeout(single);
-      if (side === "mid" || act.current.live || !Number.isFinite(video.duration)) return act.current.tap();
+      if (side === "mid" || !act.current.duration) return act.current.tap();
       if (!again && !chained) {
         single = window.setTimeout(() => act.current.tap(), twice);
         return;
@@ -208,22 +252,19 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
   useEffect(() => {
     if (!keys) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !stage.current) return;
+      if (ignoreKey(e) || !stage.current) return;
       const t = e.target as HTMLElement | null;
       const dialog = document.querySelector("dialog[open]");
       if (keys === "page" ? dialog : !dialog?.contains(stage.current)) return;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       const k = e.key.toLowerCase();
+      const key = seekKey(k, act.current.duration);
       if (k === " " && t?.matches(":is(button, a, [role=slider], summary):focus-visible")) return;
       let handled = true;
       if (k === " " || k === "k") toggle(video);
-      else if (k === "j") skip(-1, step);
-      else if (k === "l") skip(1, step);
-      else if (k === "arrowleft") skip(-1, 5);
-      else if (k === "arrowright") skip(1, 5);
+      else if (key?.delta) skip(key.delta < 0 ? -1 : 1, Math.abs(key.delta));
+      else if (key?.to !== undefined) jump(key.to);
       else if (k === "f") toggleFull(stage.current, video);
       else if (k === "m") video.muted = !video.muted;
-      else if (/^[0-9]$/.test(k) && !act.current.live && Number.isFinite(video.duration)) video.currentTime = (video.duration * Number(k)) / 10;
       else if (e.key === ">") act.current.rate(1);
       else if (e.key === "<") act.current.rate(-1);
       else if (k === "c" && act.current.subs) act.current.subs();
