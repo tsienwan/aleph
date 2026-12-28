@@ -1009,6 +1009,7 @@ const dict: Record<string, string> = {
   "浏览器放不了这个格式，正在排队转换成 mp4…": "Le navigateur ne peut pas lire ce format. En attente de conversion en mp4…",
   "正在重新编码成浏览器能放的格式（比较慢）… {pct}%": "Réencodage dans un format lisible par le navigateur (lent)… {pct} %",
   "正在转换成浏览器能放的格式… {pct}%": "Conversion dans un format lisible par le navigateur… {pct} %",
+  "转换中 {pct}%": "Conversion {pct} %",
   "浏览器放不了这个视频。": "Le navigateur ne peut pas lire cette vidéo.",
   "浏览器放不了这个视频。mp4 和 webm 一般都能放；mkv、avi 这类格式要服务器上装了 ffmpeg 才能转换。": "Le navigateur ne peut pas lire cette vidéo. Les formats mp4 et webm passent généralement ; pour mkv, avi et similaires, ffmpeg doit être installé sur le serveur pour les convertir.",
   "没有声音或画面不对时，转成 mp4 再放": "S'il n'y a pas de son ou si l'image est incorrecte, convertissez en mp4 puis lisez",

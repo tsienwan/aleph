@@ -686,7 +686,7 @@ export function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: 
 // rev 变化时重新读取：新结果到之前、或者这一次没读到时，先留着同一个路径的旧内容，页面不会闪空。断网以后又连上也会重新读。
 // held 是一进来先用别处最后读到的那一份，同时照常重新读。path 是 null 时什么都不读（还不知道要不要读）。
 // read 是这次进来以后读到了没有：先画的可能是上次的，保存、删除这类会留下结果的事要等它。
-export function useGet<T>(path: string | null, rev = 0, held = false): { data: T | null; error: string | null; errorCode?: string; read: boolean } {
+export function useGet<T>(path: string | null, rev: number | string = 0, held = false): { data: T | null; error: string | null; errorCode?: string; read: boolean } {
   const key = `${path}#${rev}#${useNetRev()}`;
   const before = held && path !== null ? last<T>(path) : null;
   const [state, setState] = useState<{ path: string | null; key: string; data: T | null; error: string | null; errorCode?: string; read: boolean }>(() => ({ path, key, data: before, error: null, read: false }));
@@ -695,11 +695,12 @@ export function useGet<T>(path: string | null, rev = 0, held = false): { data: T
     const ctl = new AbortController();
     request<T>("GET", path, undefined, ctl.signal).then(
       (data) => {
+        if (ctl.signal.aborted) return;
         if (held) keep(path, data);
         setState({ path, key, data, error: null, read: true });
       },
       (e: Error & { code?: string }) => {
-        if (e.name !== "AbortError") setState((old) => ({ path, key, data: old.path === path ? old.data : held ? last<T>(path) : null, error: e.message, errorCode: e.code, read: old.path === path && old.read }));
+        if (!ctl.signal.aborted && e.name !== "AbortError") setState((old) => ({ path, key, data: old.path === path ? old.data : held ? last<T>(path) : null, error: e.message, errorCode: e.code, read: old.path === path && old.read }));
       },
     );
     return () => ctl.abort();

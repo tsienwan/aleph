@@ -395,6 +395,11 @@ func (a *lb) pages(w http.ResponseWriter, r *http.Request) {
 func (a *lb) page(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	if !a.beginPreview(ctx) {
+		w.WriteHeader(http.StatusGatewayTimeout)
+		return
+	}
+	defer a.endPreview()
 	t, ok := a.locate(w, r, ctx)
 	if !ok {
 		return

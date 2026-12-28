@@ -1009,6 +1009,7 @@ const dict: Record<string, string> = {
   "浏览器放不了这个格式，正在排队转换成 mp4…": "Der Browser kann dieses Format nicht abspielen. Warten auf Konvertierung in mp4 …",
   "正在重新编码成浏览器能放的格式（比较慢）… {pct}%": "Neukodierung in ein vom Browser abspielbares Format (das dauert) … {pct}%",
   "正在转换成浏览器能放的格式… {pct}%": "Konvertierung in ein vom Browser abspielbares Format … {pct}%",
+  "转换中 {pct}%": "Konvertierung {pct}%",
   "浏览器放不了这个视频。": "Der Browser kann dieses Video nicht abspielen.",
   "浏览器放不了这个视频。mp4 和 webm 一般都能放；mkv、avi 这类格式要服务器上装了 ffmpeg 才能转换。": "Der Browser kann dieses Video nicht abspielen. mp4 und webm funktionieren meist; Formate wie mkv oder avi lassen sich nur konvertieren, wenn ffmpeg auf dem Server installiert ist.",
   "没有声音或画面不对时，转成 mp4 再放": "Bei fehlendem Ton oder falschem Bild in mp4 konvertieren und diese abspielen",

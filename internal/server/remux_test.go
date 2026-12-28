@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,13 +10,62 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tsienwan/aleph/internal/lumibox"
 	"github.com/tsienwan/aleph/internal/store"
 )
+
+// 用老编码走一次真正的视频重编码，防止限线程的选项被用到错误的输入或输出上。
+func TestRemuxReencode(t *testing.T) {
+	dir := t.TempDir()
+	r := newRemuxer(RemuxOptions{})
+	r.ffmpeg, _ = exec.LookPath("ffmpeg")
+	r.ffprobe, _ = exec.LookPath("ffprobe")
+	if r.ffmpeg == "" || r.ffprobe == "" {
+		t.Skip("没有 ffmpeg 或 ffprobe")
+	}
+	proxy := httptest.NewServer(http.HandlerFunc(r.serveSource))
+	defer proxy.Close()
+	r.inURL = proxy.URL + "/in/"
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, r.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=duration=1:size=160x90:rate=10",
+		"-c:v", "mpeg4", "-f", "matroska", "pipe:1").Output()
+	if err != nil {
+		t.Skipf("无法生成测试视频：%v", err)
+	}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		http.ServeContent(w, req, "", time.Unix(1, 0), bytes.NewReader(b))
+	}))
+	defer up.Close()
+	in, done := r.ticket(remuxSource{c: lumibox.New(up.URL, store.NewID()), file: "/clip.mkv"})
+	defer done()
+	p, err := r.probe(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out.mp4")
+	args, mode, err := remuxArgs(p, in, out)
+	if err != nil || mode != "encode" {
+		t.Fatalf("没有重编码：%s %v", mode, err)
+	}
+	dec, enc, input := slices.Index(args, "-threads"), slices.Index(args, "-threads:v"), slices.Index(args, "-i")
+	if dec < 0 || dec >= input || enc <= input || !slices.Contains(args, "-filter_threads") {
+		t.Fatal("应分别限制解码、滤镜和编码线程数")
+	}
+	if err := runFFmpeg(ctx, r.ffmpeg, args, 1, func(float64) {}); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := exec.CommandContext(ctx, r.ffprobe, "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", out).Output()
+	if err != nil || !strings.Contains(string(probe), "h264") {
+		t.Fatalf("没有输出 H.264 视频：%s %v", probe, err)
+	}
+}
 
 // testVideo 用 ffmpeg 生成一个 3 秒的 mkv：H.264 画面、AC3 音轨、一条英文的文字字幕。机器上没有 ffmpeg 时跳过。
 func testVideo(t *testing.T, dir string) []byte {

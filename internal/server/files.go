@@ -87,7 +87,7 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		cfg = a.relearn(ctx, cfg)
 	}
 	if err != nil {
-		if ctx.Err() == nil {
+		if !errors.Is(err, context.Canceled) {
 			fail(w, err)
 		}
 		return
@@ -159,6 +159,11 @@ func (a *lb) fileThumb(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
+	if !a.beginPreview(ctx) {
+		w.WriteHeader(http.StatusGatewayTimeout)
+		return
+	}
+	defer a.endPreview()
 	if err := a.acquire(ctx); err != nil {
 		return
 	}

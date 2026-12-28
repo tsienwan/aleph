@@ -1064,6 +1064,7 @@ const en: Record<string, string> = {
   "浏览器放不了这个格式，正在排队转换成 mp4…": "The browser can't play this format. Waiting to convert it to mp4…",
   "正在重新编码成浏览器能放的格式（比较慢）… {pct}%": "Re-encoding to a format the browser can play (this is slow)… {pct}%",
   "正在转换成浏览器能放的格式… {pct}%": "Converting to a format the browser can play… {pct}%",
+  "转换中 {pct}%": "Converting {pct}%",
   "浏览器放不了这个视频。": "The browser can't play this video.",
   "浏览器放不了这个视频。mp4 和 webm 一般都能放；mkv、avi 这类格式要服务器上装了 ffmpeg 才能转换。": "The browser can't play this video. mp4 and webm usually work; mkv, avi and similar formats need ffmpeg on the server to be converted.",
   "没有声音或画面不对时，转成 mp4 再放": "If there's no sound or the picture is wrong, convert to mp4 and play that",

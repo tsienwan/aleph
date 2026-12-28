@@ -17,7 +17,7 @@ import (
 
 // 没有封面图片的视频，用 ffmpeg 从片子里截一帧当封面：跳到大约五分之一处（片头多半是黑屏和字幕），
 // 截一张最宽 720 像素的 jpg，存在转换目录里，以后直接用。ffmpeg 跳着读，只取那一小段，不用读完整个文件。
-// 一个首页可能一下子要好几张，同时最多截两张；截的过程不跟着请求结束，下次来要时已经在了。
+// 一个首页可能一下子要好几张，同时最多截两张；离开页面时取消排队，已经开始截的继续做完，供下次使用。
 
 func (r *remuxer) framePath(id string) string { return filepath.Join(r.o.Dir, id+".cover.jpg") }
 
@@ -28,19 +28,38 @@ func (r *remuxer) frame(ctx context.Context, c *lumibox.Client, file, id string)
 		return p, nil
 	}
 	r.mu.Lock()
-	ch, ok := r.frameJobs[id]
-	if !ok {
-		ch = make(chan struct{})
-		r.frameJobs[id] = ch
-		go func() {
-			r.grab(c, file, p)
-			close(ch)
-			r.mu.Lock()
-			delete(r.frameJobs, id)
-			r.mu.Unlock()
-		}()
-	}
+	ch := r.frameJobs[id]
 	r.mu.Unlock()
+	if ch == nil {
+		select {
+		case r.frameSlot <- struct{}{}:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		if err := ctx.Err(); err != nil {
+			<-r.frameSlot
+			return "", err
+		}
+		// 等名额时同一张图可能已有人在截，或者已经截好。
+		r.mu.Lock()
+		if ch = r.frameJobs[id]; ch != nil {
+			<-r.frameSlot
+		} else {
+			ch = make(chan struct{})
+			r.frameJobs[id] = ch
+			go func() {
+				if _, err := os.Stat(p); err != nil {
+					r.grab(c, file, p)
+				}
+				r.mu.Lock()
+				delete(r.frameJobs, id)
+				close(ch)
+				r.mu.Unlock()
+				<-r.frameSlot
+			}()
+		}
+		r.mu.Unlock()
+	}
 	select {
 	case <-ch:
 	case <-ctx.Done():
@@ -53,8 +72,6 @@ func (r *remuxer) frame(ctx context.Context, c *lumibox.Client, file, id string)
 }
 
 func (r *remuxer) grab(c *lumibox.Client, file, out string) {
-	r.frameSlot <- struct{}{}
-	defer func() { <-r.frameSlot }()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	in, done := r.ticket(remuxSource{c: c, file: file})
@@ -67,8 +84,8 @@ func (r *remuxer) grab(c *lumibox.Client, file, out string) {
 	if d, err := strconv.ParseFloat(p.Format.Duration, 64); err == nil && d > 0 {
 		at = min(d*0.2, 600)
 	}
-	args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", fmt.Sprintf("%.2f", at)}, ffInputLimits...)
-	args = append(args, "-i", in, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale='min(720,iw)':-2", "-q:v", "4", "-c:v", "mjpeg", "-f", "image2", out+".part")
+	args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_threads", "1", "-ss", fmt.Sprintf("%.2f", at)}, ffInputLimits...)
+	args = append(args, "-i", in, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale='min(720,iw)':-2", "-q:v", "4", "-c:v", "mjpeg", "-threads:v", "1", "-f", "image2", out+".part")
 	if exec.CommandContext(ctx, r.ffmpeg, args...).Run() != nil {
 		os.Remove(out + ".part")
 		return
@@ -112,6 +129,5 @@ func (a *lb) frameCover(ctx context.Context, c *lumibox.Client, dir string, targ
 	} else if _, ext := splitExt(target.Name); !videoExt[ext] {
 		return "", errNoCover
 	}
-	cfg := a.o.Store.Lumibox()
-	return a.rx.frame(ctx, c, file, jobID(fmt.Sprintf("frame\x00%s\x00%s\x00%d\x00%d", cfg.URL, file, e.Size, e.Mtime)))
+	return a.rx.frame(ctx, c, file, jobID(fmt.Sprintf("frame\x00%s\x00%s\x00%d\x00%d", c.URL(), file, e.Size, e.Mtime)))
 }

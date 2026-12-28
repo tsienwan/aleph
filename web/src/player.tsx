@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { useNavigate } from "react-router-dom";
-import { Pause, Play, X } from "lucide-react";
+import { LoaderCircle, Pause, Play, TriangleAlert, X } from "lucide-react";
 import { get, send } from "./api";
-import type { Boot, Part, RemuxJob, Tweak } from "./api";
+import type { Part, RemuxJob, Tweak } from "./api";
 import { useCoverColor, useTint } from "./color";
 import { t } from "./i18n";
 import { netBack, netDown, suspect } from "./net";
@@ -78,12 +78,14 @@ export const needsConvert = (file: string) => /\.(mkv|avi|ts|flv|wmv|mov|mpg|mpe
 
 // remuxReady 让服务器把一集视频转成 mp4，等它转好，返回转好的文件地址。onProgress 报告进度。
 export async function remuxReady(n: Pick<Now, "dir" | "name" | "part">, onProgress: (j: RemuxJob) => void, signal?: AbortSignal): Promise<string> {
-  let j = await send<RemuxJob>("POST", "/remux", { kind: "video", dir: n.dir, name: n.name, part: n.part });
+  let j = await send<RemuxJob>("POST", "/remux", { kind: "video", dir: n.dir, name: n.name, part: n.part }, signal);
+  signal?.throwIfAborted();
   while (j.state === "waiting" || j.state === "running") {
     onProgress(j);
     await new Promise((r) => setTimeout(r, 1000));
-    if (signal?.aborted) throw new DOMException("取消了", "AbortError");
-    j = await get<RemuxJob>(`/remux/${j.id}`);
+    signal?.throwIfAborted();
+    j = await get<RemuxJob>(`/remux/${j.id}`, signal);
+    signal?.throwIfAborted();
   }
   onProgress(j);
   if (j.state !== "done") throw new Error(j.error || "转换失败");
@@ -208,7 +210,7 @@ function still(video: HTMLVideoElement) {
   video.addEventListener("error", off);
 }
 
-export function PlayerProvider({ children }: { children: ReactNode }) {
+export function PlayerProvider({ children, canConvert }: { children: ReactNode; canConvert: boolean }) {
   useEffect(() => {
     void flushLate();
     window.addEventListener(netBack, flushLate);
@@ -225,7 +227,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [now, setNow] = useState<Now | null>(null);
   const [failed, setFailed] = useState(false);
   const [remux, setRemux] = useState<RemuxJob | null>(null);
-  const [canConvert, setCanConvert] = useState(false);
   const nowRef = useRef<Now | null>(null);
   const resumeAt = useRef(0);
   const converting = useRef<AbortController | null>(null);
@@ -239,7 +240,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [subFailed, setSubFailed] = useState(false);
   const [subLoading, setSubLoading] = useState(false);
   const [subProgress, setSubProgress] = useState<number | null>(null);
-  const subToken = useRef(0);
+  const listing = useRef<AbortController | null>(null);
+  const reading = useRef<AbortController | null>(null);
   const cues = useRef<Cue[]>([]); // 正在用的字幕原来的时间，挪动时从这里重新算
 
   const [tweak, setTweakState] = useState<Tweak>(NO_TWEAK);
@@ -359,7 +361,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const showSub = useCallback(
     (n: Now, id: string) => {
-      const token = ++subToken.current;
+      reading.current?.abort();
+      reading.current = new AbortController();
+      const { signal } = reading.current;
       track.mode = "hidden"; // 关着（disabled）时 cues 是 null，清不了
       putCues([]);
       track.mode = id ? "showing" : "disabled";
@@ -371,26 +375,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // 内嵌字幕还没取出来时服务器回 202 和进度，过两秒再要
       const load = async (): Promise<ArrayBuffer> => {
         for (;;) {
-          const r = await fetch(`/api/v1/subtitle?${streamQuery(n)}&sub=${encodeURIComponent(id)}`, { credentials: "same-origin" });
+          const r = await fetch(`/api/v1/subtitle?${streamQuery(n)}&sub=${encodeURIComponent(id)}`, { credentials: "same-origin", signal });
           if (r.status !== 202) return r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)));
           const j = (await r.json()) as { progress: number };
-          if (token !== subToken.current) return Promise.reject(new Error("stale"));
+          signal.throwIfAborted();
           setSubProgress(j.progress);
           await new Promise((ok) => setTimeout(ok, 2000));
-          if (token !== subToken.current) return Promise.reject(new Error("stale"));
+          signal.throwIfAborted();
         }
       };
       load()
         .then((buf) => {
-          if (token !== subToken.current) return;
+          if (signal.aborted) return;
           const format = id.startsWith("embed:") ? "vtt" : id.slice(id.lastIndexOf(".") + 1).toLowerCase();
           const list = parseSubtitle(format, decodeText(buf));
           if (!list.length) throw new Error("empty");
           putCues(list);
         })
-        .catch(() => token === subToken.current && setSubFailed(true))
+        .catch(() => !signal.aborted && setSubFailed(true))
         .finally(() => {
-          if (token !== subToken.current) return;
+          if (signal.aborted) return;
           setSubLoading(false);
           setSubProgress(null);
         });
@@ -402,31 +406,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // 外挂字幕列得快，先列；视频里自带的要服务器读一下文件头，随后补上。外挂的里面没有合适的，再从全部里挑。
   const loadSubs = useCallback(
     (n: Now) => {
+      listing.current?.abort();
+      listing.current = new AbortController();
+      const { signal } = listing.current;
       setSubs([]);
       setSubsRead(false);
       showSub(n, "");
+      const initial = reading.current;
       const auto = (list: SubInfo[]) => {
-        if (localStorage.getItem(subsOffKey) || subToken.current !== token) return;
+        if (localStorage.getItem(subsOffKey) || reading.current !== initial) return;
         const pick = pickSubtitle(list, document.documentElement.lang);
         if (pick) showSub(n, pick.id);
       };
-      const token = subToken.current;
-      const outside = get<{ subtitles: SubInfo[] }>(`/subtitles?${streamQuery(n)}`).then((r) => r.subtitles, () => [] as SubInfo[]); // 没网（存到本机的视频）或者列不出来：就当没有字幕
-      const inside = get<{ subtitles: SubInfo[] }>(`/subtitles?${streamQuery(n)}&embedded=1`).then((r) => r.subtitles, () => [] as SubInfo[]);
+      // 没网（存到本机的视频）或者列不出来：就当没有字幕。
+      const list = (extra: string) => get<{ subtitles: SubInfo[] }>(`/subtitles?${streamQuery(n)}${extra}`, signal).then((r) => r.subtitles, () => [] as SubInfo[]);
+      const outside = list("");
       outside.then((list) => {
-        if (nowRef.current !== n) return;
+        if (signal.aborted) return;
         setSubs(list);
         auto(list);
       });
-      Promise.all([outside, inside]).then(([a, b]) => {
-        if (nowRef.current !== n) return;
+      // 先让播放器读到文件头，避免同时起 ffprobe 争用网盘。直接播放失败时等转换后的
+      // 视频就绪，转换会顺便提取字幕，不用为了自动选字幕抢先再读一遍整个视频。
+      video.addEventListener("loadedmetadata", async () => {
+        const [a, b] = await Promise.all([outside, list("&embedded=1")]);
+        if (signal.aborted) return;
         setSubsRead(true);
         if (b.length === 0) return;
         setSubs([...a, ...b]);
-        auto([...a, ...b]); // 前面已经打开了一个外挂字幕的话，subToken 变了，这里不再改
-      });
+        auto([...a, ...b]);
+      }, { once: true, signal });
     },
-    [showSub],
+    [showSub, video],
   );
 
   const pickSub = useCallback(
@@ -440,11 +451,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [showSub],
   );
 
-  useEffect(() => {
-    get<Boot>("/boot")
-      .then((b) => setCanConvert(!!b.remux))
-      .catch(() => null);
-  }, []);
+  // pause 只停止播放，浏览器仍会预载。去掉地址再 load 才会断开旧文件的请求。
+  const dropStream = useCallback(() => {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  }, [video]);
+  // 只有关闭小窗、退出登录等才销毁播放。切换页面只移动视频，不中断播放和转换。
+  const release = useCallback(() => {
+    nowRef.current = null;
+    converting.current?.abort();
+    converting.current = null;
+    listing.current?.abort();
+    reading.current?.abort();
+    dropStream();
+  }, [dropStream]);
+  useEffect(() => release, [release]);
 
   // convert 让服务器把当前这一集转成 mp4，转好后从刚才的位置接着放。
   const convert = useCallback(() => {
@@ -453,23 +475,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const ctl = new AbortController();
     converting.current = ctl;
     const at = video.currentTime > 1 ? video.currentTime : resumeAt.current;
-    video.pause();
+    const fallback = !video.error && video.readyState >= video.HAVE_METADATA ? video.getAttribute("src") : null;
+    dropStream();
     setFailed(false);
     setRemux({ id: "", state: "waiting", progress: 0 });
     remuxReady(n, (j) => nowRef.current === n && setRemux(j), ctl.signal)
       .then((src) => {
-        if (nowRef.current !== n) return;
+        if (ctl.signal.aborted) return;
         resumeAt.current = at;
         video.src = src;
         video.play().catch(() => null);
       })
       .catch((e: Error) => {
-        if (nowRef.current === n && e.name !== "AbortError") setRemux({ id: "", state: "failed", progress: 0, error: e.message });
+        if (ctl.signal.aborted || e.name === "AbortError") return;
+        setRemux({ id: "", state: "failed", progress: 0, error: e.message });
+        if (fallback) {
+          // 原来能放、手动要求转换的，失败后仍可从原位置继续播放。
+          resumeAt.current = at;
+          video.src = fallback;
+        }
       })
       .finally(() => {
         if (converting.current === ctl) converting.current = null;
       });
-  }, [video]);
+  }, [video, dropStream]);
   const convertRef = useRef(convert);
   convertRef.current = convert;
   const canConvertRef = useRef(false);
@@ -668,17 +697,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (!same(nowRef.current, n)) start(n, resume);
       },
       close: () => {
-        video.pause();
+        release();
         setSleep(null);
-        video.removeAttribute("src");
-        video.load();
-        nowRef.current = null;
-        converting.current?.abort();
-        converting.current = null;
         setNow(null);
         setFailed(false);
         setRemux(null);
-        subToken.current++;
         putCues([]);
         track.mode = "disabled";
         setSubs([]);
@@ -687,7 +710,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       attach,
       detach,
     }),
-    [video, now, failed, canConvert, remux, convert, subs, subsRead, sub, subFailed, subLoading, subProgress, pickSub, rate, setRate, hold, sleep, setSleep, cue, setCue, tweak, setTweak, applyTweak, putCues, note, say, track, start, attach, detach],
+    [video, now, failed, canConvert, remux, convert, subs, subsRead, sub, subFailed, subLoading, subProgress, pickSub, rate, setRate, hold, sleep, setSleep, cue, setCue, tweak, setTweak, applyTweak, putCues, note, say, track, start, release, attach, detach],
   );
 
   return (
@@ -784,7 +807,7 @@ function useSwipeAway(ref: RefObject<HTMLElement | null>, active: boolean, onAwa
 
 // MiniPlayer：离开播放页后接着放的小窗。点画面或标题回到播放页；手机上在页签栏上面，电脑上在右下角。
 export function MiniPlayer() {
-  const { video, now, close } = usePlayer();
+  const { video, now, remux, close } = usePlayer();
   const navigate = useNavigate();
   const slot = useSlot(!!now);
   const box = useRef<HTMLDivElement>(null);
@@ -796,6 +819,13 @@ export function MiniPlayer() {
   });
   if (!now) return null;
   const part = now.parts.length > 1 ? now.parts.find((p) => p.id === now.part) : undefined;
+  const converting = remux?.state === "waiting" || remux?.state === "running";
+  const blocked = remux?.state === "failed" && !video.hasAttribute("src");
+  const status = remux?.state === "waiting"
+    ? t("排队中")
+    : remux?.state === "running"
+      ? t("转换中 {pct}%", { pct: Math.round(remux.progress * 100) })
+      : blocked ? t("转换失败：{error}", { error: remux.error ?? "" }) : null;
   const open = () => navigate(watchPath(now));
   const toggle = () => {
     haptic("tap");
@@ -807,15 +837,21 @@ export function MiniPlayer() {
       <div className="mini-video" ref={slot} onClick={open} />
       <button type="button" className="mini-text" onClick={open}>
         <strong>{now.title}</strong>
-        <span>{part ? part.title : t("正在播放")}</span>
+        <span>{status ?? part?.title ?? t("正在播放")}</span>
       </button>
-      <button type="button" className="ib" onClick={toggle} aria-label={playing ? t("暂停") : t("播放")} title={playing ? t("暂停") : t("播放")}>
-        {playing ? <Pause size={22} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden />}
-      </button>
+      {status ? (
+        <button type="button" className="ib" onClick={open} aria-label={status} title={status}>
+          {converting ? <LoaderCircle size={22} className="spin" aria-hidden /> : <TriangleAlert size={22} aria-hidden />}
+        </button>
+      ) : (
+        <button type="button" className="ib" onClick={toggle} aria-label={playing ? t("暂停") : t("播放")} title={playing ? t("暂停") : t("播放")}>
+          {playing ? <Pause size={22} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden />}
+        </button>
+      )}
       <button type="button" className="ib" onClick={() => (haptic("tap"), close())} aria-label={t("关闭")} title={t("关闭")}>
         <X size={22} strokeWidth={1.8} aria-hidden />
       </button>
-      <progress className="mini-progress" value={frac} max={1} aria-hidden />
+      <progress className="mini-progress" value={converting ? remux.progress : frac} max={1} aria-hidden />
     </div>
   );
 }

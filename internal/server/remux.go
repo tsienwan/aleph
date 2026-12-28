@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -74,6 +75,7 @@ type remuxer struct {
 }
 
 type remuxSource struct {
+	life context.Context // 撤销票据时一并取消正在读取的请求
 	c    *lumibox.Client
 	file string
 	read *atomic.Int64 // 不为空时记下 ffmpeg 一共读了多少字节，按它算“读完整个文件”的进度
@@ -123,7 +125,11 @@ func (r *remuxer) serveSource(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	res, err := src.c.Download(req.Context(), src.file, req.Header.Get("Range"), "")
+	ctx, cancel := context.WithCancel(req.Context())
+	defer cancel()
+	stop := context.AfterFunc(src.life, cancel)
+	defer stop()
+	res, err := src.c.Download(ctx, src.file, req.Header.Get("Range"), "")
 	if err != nil {
 		var le *lumibox.Error
 		if errors.As(err, &le) && le.Status == http.StatusRequestedRangeNotSatisfiable {
@@ -168,6 +174,8 @@ func (r *remuxer) ticket(src remuxSource) (string, func()) {
 	b := make([]byte, 24)
 	rand.Read(b)
 	id := hex.EncodeToString(b)
+	life, cancel := context.WithCancel(context.Background())
+	src.life = life
 	r.mu.Lock()
 	r.tickets[id] = src
 	r.mu.Unlock()
@@ -175,6 +183,7 @@ func (r *remuxer) ticket(src remuxSource) (string, func()) {
 		r.mu.Lock()
 		delete(r.tickets, id)
 		r.mu.Unlock()
+		cancel()
 	}
 }
 
@@ -188,7 +197,8 @@ func validRemuxID(id string) bool {
 // 给 ffmpeg 和 ffprobe 的输入限定：只能经 Aleph 在本机开的 http 地址读（不能读本机文件，也不能被播放列表带去别处），
 // 也只用认识的视频封装格式来解析，免得一个伪装成视频的播放列表（hls、concat 这类）让 ffmpeg 去访问别的地址。
 // 格式名是 ffmpeg 的解复用器名：mov 管 mp4、m4v、mov；matroska 管 mkv、webm；asf 管 wmv。
-var ffInputLimits = []string{"-protocol_whitelist", "http,tcp", "-format_whitelist", "mov,matroska,avi,mpegts,flv,asf"}
+// 探测、截帧、读字幕和转码可能同时进行，避免每个解码器都按宿主机核数开线程。
+var ffInputLimits = []string{"-protocol_whitelist", "http,tcp", "-format_whitelist", "mov,matroska,avi,mpegts,flv,asf", "-threads", "1"}
 
 // start 开始转换一个文件，或者返回已经在转、已经转好的那一个。key 决定转好的文件能不能复用：源文件变了 key 也会变。
 func (r *remuxer) start(c *lumibox.Client, file, key string) *remuxJob {
@@ -282,7 +292,7 @@ func remuxArgs(p probeInfo, in, out string) (args []string, mode string, err err
 	if vcodec == "" {
 		return nil, "", errors.New("这个文件里没有视频")
 	}
-	args = append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}, ffInputLimits...)
+	args = append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_threads", "1"}, ffInputLimits...)
 	args = append(args, "-i", in, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn")
 	mode = "copy"
 	switch {
@@ -295,7 +305,8 @@ func remuxArgs(p probeInfo, in, out string) (args []string, mode string, err err
 	default:
 		// 10 位的 H.264 和老格式浏览器都放不了，重新编码
 		mode = "encode"
-		args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p")
+		threads := min(4, max(1, runtime.GOMAXPROCS(0)/2))
+		args = append(args, "-c:v", "libx264", "-threads:v", strconv.Itoa(threads), "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p")
 	}
 	switch acodec {
 	case "", "aac", "mp3":
@@ -487,8 +498,7 @@ func (a *lb) sourceKey(ctx context.Context, t target, part string) (full, key st
 			}
 		}
 	}
-	cfg := a.o.Store.Lumibox()
-	return full, fmt.Sprintf("%s\x00%s\x00%d\x00%d", cfg.URL, full, size, mtime), nil
+	return full, fmt.Sprintf("%s\x00%s\x00%d\x00%d", t.c.URL(), full, size, mtime), nil
 }
 
 // jobID 是一个 key 对应的转换编号（32 位小写十六进制），也是转换目录里的文件名。

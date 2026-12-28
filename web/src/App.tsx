@@ -48,10 +48,14 @@ function usePrefetch() {
   useEffect(() => {
     let cancelled = false;
     let started = false;
-    const run = () => {
+    const run = async () => {
       if (cancelled || started) return;
       started = true;
-      for (const load of Object.values(loaders)) load().catch(() => null);
+      // 按顺序预取，避免同时加载十几个分包挤占首屏、播放和切页请求。
+      for (const load of Object.values(loaders)) {
+        if (cancelled) return;
+        await load().catch(() => null);
+      }
     };
     const idle = () => {
       // Safari 没有 requestIdleCallback
@@ -93,7 +97,7 @@ export default function App() {
   return (
     // 播放器在路由外面：换页面时视频不断，离开播放页就在小窗里接着放。
     <HostsShown value={boot.no_hosts ? "never" : boot.hosts ? "on" : "off"} key={lang}>
-      <PlayerProvider>
+      <PlayerProvider canConvert={!!boot.remux}>
         <Prefetch />
         <CodePrompt />
         <Dialogs />

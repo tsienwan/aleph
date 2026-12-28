@@ -129,8 +129,8 @@ func shrink(ctx context.Context, raw []byte, mime, ffmpeg string, sp shrinkSpec)
 	if err != nil {
 		if ffmpeg != "" {
 			cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "pipe",
-				"-max_pixels", strconv.Itoa(sp.pixels), "-i", "pipe:0",
-				"-vf", fmt.Sprintf("scale='min(%d,iw)':-2,crop=iw:'min(ih,iw*%d)':0:0", sp.width, sp.tall), "-frames:v", "1", "-q:v", "5", "-f", "mjpeg", "pipe:1")
+				"-filter_threads", "1", "-threads", "1", "-max_pixels", strconv.Itoa(sp.pixels), "-i", "pipe:0",
+				"-vf", fmt.Sprintf("scale='min(%d,iw)':-2,crop=iw:'min(ih,iw*%d)':0:0", sp.width, sp.tall), "-frames:v", "1", "-threads:v", "1", "-q:v", "5", "-f", "mjpeg", "pipe:1")
 			cmd.Stdin = bytes.NewReader(raw)
 			if out, err := cmd.Output(); err == nil && len(out) > 0 {
 				return out, "image/jpeg", nil

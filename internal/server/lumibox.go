@@ -29,6 +29,7 @@ const (
 	cacheLimit = 2000             // 缓存的条数上限，超过就清空
 	maxCover   = 12 << 20         // 一张封面最多转发多少字节
 	upstreamN  = 6                // 同时发给 Lumibox 的请求数
+	previewN   = upstreamN - 2    // 一屏预览同时加载时，给列目录和搜索留两个名额
 )
 
 var (
@@ -106,6 +107,7 @@ type lb struct {
 	linkMu     sync.Mutex // 切换连接与按原连接写回改名、下载结果互斥。列目录、等任务时不持有。
 	cache      ttlCache
 	slots      chan struct{}
+	previews   chan struct{}
 	rx         *remuxer
 	art        *coverStore
 	news       *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
@@ -127,7 +129,8 @@ type lb struct {
 }
 
 func newLB(o Options) *lb {
-	a := &lb{o: o, slots: make(chan struct{}, upstreamN), woken: make(chan struct{}, 1), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
+	a := &lb{o: o, slots: make(chan struct{}, upstreamN), previews: make(chan struct{}, previewN),
+		woken: make(chan struct{}, 1), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
 	if o.Store != nil {
 		a.art = newCoverStore(filepath.Join(o.Store.Dir(), "covers"))
 		var err error
@@ -154,6 +157,18 @@ func (a *lb) acquire(ctx context.Context) error {
 }
 
 func (a *lb) release() { <-a.slots }
+
+// 预览要先排自己的队，再逐次 acquire。找封面要列目录、读压缩包，也不能抢光前台名额。
+func (a *lb) beginPreview(ctx context.Context) bool {
+	select {
+	case a.previews <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (a *lb) endPreview() { <-a.previews }
 
 func (a *lb) list(ctx context.Context, c *lumibox.Client, dir string) ([]lumibox.Entry, error) {
 	key := "list\x00" + c.URL() + "\x00" + dir
@@ -610,7 +625,7 @@ func version(e lumibox.Entry) string { return fmt.Sprintf("%d-%d", e.Size, e.Mti
 
 // archiveCover 用压缩包里的第一张图当封面；ver 是压缩包的大小和修改时间。以前取过、存着的就不用再打开压缩包看。
 func (a *lb) archiveCover(ctx context.Context, c *lumibox.Client, file, ver string) (coverRef, error) {
-	if a.art.has(a.art.key(a.o.Store.Lumibox().URL, file, ver)) {
+	if a.art.has(a.art.key(c.URL(), file, ver)) {
 		return coverRef{file: file, version: ver}, nil
 	}
 	var entries []lumibox.ArchiveEntry
@@ -712,11 +727,18 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	c := lumibox.New(cfg.URL, cfg.Token)
 
-	key := "cover\x00" + kind + "\x00" + dir + "\x00" + name + "\x00" + q.Get("v")
+	// 排队期间可能切换连接，旧请求完成得再晚也不能覆盖新连接的封面。
+	key := "cover\x00" + cfg.Connection + "\x00" + kind + "\x00" + dir + "\x00" + name + "\x00" + q.Get("v")
 	var ref coverRef
-	if v, ok := a.cache.get(key); ok {
+	v, cached := a.cache.get(key)
+	if cached {
 		ref = v.(coverRef)
 	} else {
+		if !a.beginPreview(ctx) {
+			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		}
+		defer a.endPreview()
 		siblings, err := a.list(ctx, c, dir)
 		if err != nil {
 			http.Error(w, "读不到库目录", http.StatusBadGateway)
@@ -763,6 +785,13 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 	if b, ctype, ok := a.art.get(saved); ok {
 		writeCover(w, b, ctype)
 		return
+	}
+	if cached { // 只记得文件名，实际图片没存下来，仍要找 Lumibox 取。
+		if !a.beginPreview(ctx) {
+			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		}
+		defer a.endPreview()
 	}
 	if err := a.acquire(ctx); err != nil {
 		return
