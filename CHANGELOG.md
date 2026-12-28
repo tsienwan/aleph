@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.28.0
+
+- **MKV playback.** Aleph checks the video and audio tracks before opening an MKV. On devices that support HEVC Main 10, it can preserve the picture and convert incompatible audio to AAC.
+- **Resume and seek.** The player can start converting near your saved position or a new point on the timeline. Subtitles, progress and the mini player use the original timeline. Compatible completed segments can be reused.
+- **Playback controls.** Use the menu below the title to play the original or force transcoding. Click the title to open library details. Settings and download share a compact toolbar, and the player shows how far you can watch while conversion continues.
+- **Responsiveness.** Interactive conversions limit read-ahead and worker threads. Linux runs FFmpeg at a lower scheduling priority to leave more time for other requests.
+
 ## v0.27.1
 
 - **Drive playback.** When a download redirects, Aleph retries through the same Lumibox instance with the original permissions and byte range. If reading video metadata times out, is interrupted or fails to parse, Aleph tries decoding once. An interrupted transfer no longer leaves a partial video in the completed cache.
