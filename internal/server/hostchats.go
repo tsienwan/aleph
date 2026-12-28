@@ -122,14 +122,19 @@ type linkWait struct {
 // linkView 是给页面的一个会话：等批准的请求带上去批准的地址，会话带上在 Hostower 里打开的地址和排着队的几条。
 type linkView struct {
 	*hostower.LinkChat
-	Waits []linkWait `json:"waiting"`
-	URL   string     `json:"url,omitempty"`
+	Waits      []linkWait        `json:"waiting"`
+	URL        string            `json:"url,omitempty"`
+	MessageIDs map[string]string `json:"message_ids,omitempty"`
 	queueView
 }
 
 // linkViewOf 的调用方要拿着这个会话的 talk（见 hostLine）：读到的会话和队伍才对得上。
-func (h *ho) linkViewOf(base string, c *hostower.LinkChat) linkView {
+func (h *ho) linkViewOf(conf store.Hostower, id string, c *hostower.LinkChat) linkView {
+	base := conf.URL
 	v := linkView{LinkChat: c, Waits: []linkWait{}, URL: chatURL(base, c.ID), queueView: h.queueOf(h.line(base, c.ID))}
+	if (id == "" || c.ID == id) && h.o.Store.Watched() == conf {
+		v.MessageIDs = h.messageIDs(conf, c)
+	}
 	for _, x := range c.Waits {
 		v.Waits = append(v.Waits, linkWait{x, approveURL(base, x.ID)})
 	}
@@ -320,11 +325,12 @@ func (h *ho) linkChat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, base := h.link(w)
-	if c == nil {
+	conf, ok := h.linkConfig(w)
+	if !ok {
 		return
 	}
-	ln := h.line(base, id)
+	c := hostower.New(conf.URL, "", conf.ChatToken)
+	ln := h.line(conf.URL, id)
 	ln.talk.RLock()
 	v, err := c.Chat(r.Context(), id)
 	if err != nil {
@@ -332,7 +338,7 @@ func (h *ho) linkChat(w http.ResponseWriter, r *http.Request) {
 		linkFail(w, err)
 		return
 	}
-	view := h.linkViewOf(base, v)
+	view := h.linkViewOf(conf, id, v)
 	ln.talk.RUnlock()
 	if !v.Busy() {
 		ln.nudge()
@@ -409,13 +415,13 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 	ln := h.line(base, in.Chat)
 	ln.talk.Lock()
 	defer ln.talk.Unlock()
-	if id := h.heardAt(ln, in.ID); id != "" { // 上一次已经收下了，只是回应没送到
+	if id := h.heardAt(ln, conf, in.ID); id != "" { // 上一次已经收下了，只是回应没送到
 		v, err := c.Chat(ctx, id)
 		if err != nil {
 			linkFail(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"chat": h.linkViewOf(base, v)})
+		writeJSON(w, http.StatusOK, map[string]any{"chat": h.linkViewOf(conf, id, v)})
 		return
 	}
 	q := store.HostQueued{ID: in.ID, Text: m.Text, Write: m.Write, Provider: m.Provider, Model: m.Model, Effort: m.Effort, To: m.To, At: time.Now().Unix()}
@@ -432,8 +438,8 @@ func (h *ho) linkSend(w http.ResponseWriter, r *http.Request) {
 		linkFail(w, err)
 		return
 	}
-	h.hear(in.ID, v.ID)
-	out := map[string]any{"chat": h.linkViewOf(base, v)}
+	h.hear(conf, in.ID, m, v, warn)
+	out := map[string]any{"chat": h.linkViewOf(conf, in.Chat, v)}
 	if warn != "" {
 		out["warning"] = "Hostower：" + warn
 	}
@@ -445,11 +451,12 @@ func (h *ho) linkStop(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, base := h.link(w)
-	if c == nil {
+	conf, ok := h.linkConfig(w)
+	if !ok {
 		return
 	}
-	ln := h.line(base, id)
+	c := hostower.New(conf.URL, "", conf.ChatToken)
+	ln := h.line(conf.URL, id)
 	ln.talk.RLock()
 	defer ln.talk.RUnlock()
 	v, err := c.Stop(r.Context(), id)
@@ -460,7 +467,7 @@ func (h *ho) linkStop(w http.ResponseWriter, r *http.Request) {
 	if !v.Busy() {
 		ln.nudge()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chat": h.linkViewOf(base, v)})
+	writeJSON(w, http.StatusOK, map[string]any{"chat": h.linkViewOf(conf, id, v)})
 }
 
 // ---------- 文件 ----------

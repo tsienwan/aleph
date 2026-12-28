@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsienwan/aleph/internal/hostower"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -48,7 +50,10 @@ func newCueHostower(t *testing.T) *cueHostower {
 			say(status, map[string]any{"error": "Hostower 说的原因"})
 			return
 		}
-		chat := func() map[string]any { return map[string]any{"id": "ch-1", "title": "看看磁盘", "turns": f.turns} }
+		chat := func() map[string]any {
+			return map[string]any{"id": "ch-1", "title": "看看磁盘", "turns": f.turns,
+				"peers": []hostower.Peer{{Host: "web-1", Kind: "claude"}}}
+		}
 		switch r.Method + " " + p {
 		case "GET /chats":
 			say(200, map[string]any{"chats": []any{}})
@@ -62,7 +67,8 @@ func newCueHostower(t *testing.T) *cueHostower {
 			var in struct{ Text string }
 			json.Unmarshal(body, &in)
 			f.sent = append(f.sent, string(body))
-			f.turns = append(f.turns, map[string]any{"text": in.Text, "at": time.Now(), "replies": []map[string]any{{"host": "web-1", "kind": "claude", "state": "running", "start": time.Now().Add(-90 * time.Second)}}})
+			reply := map[string]any{"host": "web-1", "kind": "claude", "request": fmt.Sprintf("rq_%d", len(f.sent)), "state": "running", "start": time.Now().Add(-90 * time.Second)}
+			f.turns = append(f.turns, map[string]any{"text": in.Text, "at": time.Now(), "replies": []map[string]any{reply}})
 			if f.lose {
 				panic(http.ErrAbortHandler)
 			}
@@ -134,7 +140,8 @@ type farQueue struct {
 	Text   string            `json:"held_text"`
 	Item   *store.HostQueued `json:"item"`
 	Chat   *struct {
-		Turns []struct {
+		MessageIDs map[string]string `json:"message_ids"`
+		Turns      []struct {
 			Text    string
 			Replies []struct{ Elapsed int64 }
 		}
@@ -182,6 +189,108 @@ func farTexts(q []store.HostQueued) []string {
 		out = append(out, x.Text)
 	}
 	return out
+}
+
+// 新会话、排队、重新读取和重复提交都按实际回执关联。文字完全相同的两条也能区分。
+func TestFarMessageIDs(t *testing.T) {
+	h := newHarness(t)
+	f := newCueHostower(t)
+	h.linkFar(f)
+	const first = `{"id":"m_aaaaaaaa","agents":[{"host":"web-1","kind":"claude"}],"text":" 找书 "}`
+	want := map[string]string{"rq_1": "m_aaaaaaaa"}
+	check := func(v farQueue) {
+		t.Helper()
+		if v.Chat == nil || !maps.Equal(v.Chat.MessageIDs, want) {
+			t.Fatalf("消息关联不符，期望 %v，实际 %+v", want, v.Chat)
+		}
+	}
+	check(h.far("POST", "", first))
+	if f.asked() != 1 {
+		t.Fatal("关联消息不应多发请求")
+	}
+	if v := h.farSay("m_bbbbbbbb", "找书"); !v.Queued {
+		t.Fatal("第二条应当排队")
+	}
+	check(h.farSay("m_bbbbbbbb", "找书"))
+	f.finish("ok")
+	h.farLeft(0)
+	f.finish("ok")
+	want["rq_2"] = "m_bbbbbbbb"
+	check(h.far("GET", "/ch-1", ""))
+	check(h.far("POST", "", first))
+	check(h.farSay("m_bbbbbbbb", "找书"))
+	if got := f.texts(); !slices.Equal(got, []string{"找书", "找书"}) {
+		t.Fatalf("重复提交多发了消息：%v", got)
+	}
+	want["rq_3"] = "m_cccccccc"
+	check(h.farSay("m_cccccccc", "找书"))
+	delete(want, "rq_3")
+	check(h.far("POST", "/ch-1/stop", ""))
+}
+
+func TestFarMessageIdentity(t *testing.T) {
+	conf := store.Hostower{URL: "https://example.com", ChatToken: store.NewID()}
+	m := hostower.LinkMessage{Chat: "ch-1", Text: "找书"}
+	fresh := func() *hostower.LinkChat {
+		return &hostower.LinkChat{ID: m.Chat, Peers: []hostower.Peer{{Host: "web-1", Kind: "hermes", Profile: "books"}},
+			Turns: []hostower.LinkTurn{{At: time.Unix(100, 1), Text: m.Text, Replies: []hostower.LinkReply{
+				{Host: "web-1", Kind: "hermes", Profile: "books", Request: "rq_1", State: "ok"},
+			}}}}
+	}
+	h := &ho{}
+	h.hear(conf, "m_aaaaaaaa", m, fresh(), "")
+	if h.messageIDs(conf, fresh())["rq_1"] != "m_aaaaaaaa" {
+		t.Fatal("没有识别回执")
+	}
+	for name, change := range map[string]func(*hostower.LinkChat){
+		"换会话":  func(c *hostower.LinkChat) { c.ID = "ch-2" },
+		"群聊":   func(c *hostower.LinkChat) { c.Peers = append(c.Peers, c.Peers[0]) },
+		"定时工作": func(c *hostower.LinkChat) { c.Turns[0].Auto = true },
+		"主动消息": func(c *hostower.LinkChat) { c.Turns[0].Proactive = true },
+		"汇总":   func(c *hostower.LinkChat) { c.Turns[0].Summary = true },
+		"正文不符": func(c *hostower.LinkChat) { c.Turns[0].Text += "！" },
+		"时间不符": func(c *hostower.LinkChat) { c.Turns[0].At = time.Unix(100, 2) },
+		"换助手":  func(c *hostower.LinkChat) { c.Peers[0].Profile, c.Turns[0].Replies[0].Profile = "art", "art" },
+		"代答":   func(c *hostower.LinkChat) { c.Turns[0].Replies[0].Host = "web-2" },
+		"请求不符": func(c *hostower.LinkChat) { c.Turns[0].Replies[0].Request = "rq_2" },
+		"请求重复": func(c *hostower.LinkChat) { c.Turns = append(c.Turns, c.Turns[0]) },
+		"失败":   func(c *hostower.LinkChat) { c.Turns[0].Replies[0].State = "failed" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := fresh()
+			change(c)
+			if len(h.messageIDs(conf, c)) != 0 {
+				t.Fatal("读回的会话和发送回执对不上")
+			}
+			other := &ho{}
+			other.hear(conf, "m_aaaaaaaa", m, c, "")
+			if len(other.messageIDs(conf, fresh())) != 0 {
+				t.Fatal("不能靠后来的会话补回执")
+			}
+		})
+	}
+	changed := conf
+	changed.URL = "https://other.example.com"
+	if len(h.messageIDs(changed, fresh())) != 0 {
+		t.Fatal("换了 Hostower 仍能读到原来的关联")
+	}
+	changed = conf
+	changed.ChatToken = store.NewID()
+	if len(h.messageIDs(changed, fresh())) != 0 {
+		t.Fatal("换了会话令牌仍能读到原来的关联")
+	}
+	other := &ho{}
+	other.hear(conf, "m_aaaaaaaa", m, fresh(), "没有保存成功")
+	other.hear(conf, "m_bbbbbbbb", hostower.LinkMessage{Agents: []string{"web-2/hermes/books"}, Text: m.Text}, fresh(), "")
+	if len(other.messageIDs(conf, fresh())) != 0 {
+		t.Fatal("有警告或选错助手的回执不能关联")
+	}
+	later := fresh()
+	later.Turns[0].At = time.Unix(110, 1)
+	h.hear(conf, "m_bbbbbbbb", m, later, "")
+	if len(h.messageIDs(conf, fresh())) != 0 || len(h.messageIDs(conf, later)) != 0 {
+		t.Fatal("两个消息编号指向同一个请求")
+	}
 }
 
 // 上一条没答完时替它排着，答完了才发下一条；发的时候选的模型、改文件、点名都照旧。没有排着的时候一次都不多问。
@@ -338,6 +447,9 @@ func TestFarQueueUnsure(t *testing.T) {
 		t.Fatalf("发重了：%v", got)
 	}
 	h.farLeft(0)
+	if ids := h.far("GET", "/ch-1", "").Chat.MessageIDs; ids["rq_2"] != "" {
+		t.Fatalf("没有收到发送回执，不该按正文关联消息：%v", ids)
+	}
 }
 
 // 前面的代理回 502、其实那边收下了，中间还插进来一条定时工作自己发的：也不会再发一遍。

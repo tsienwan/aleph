@@ -537,6 +537,7 @@ export interface HoTurn {
 
 export interface HoChat {
   id: string;
+  message_ids?: Record<string, string>; // 单聊的回复请求编号对应本机确认发出的消息编号
   title: string;
   lead: boolean;
   peers: Peer[];

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"log"
 	"net/http"
@@ -44,8 +45,45 @@ type hostLine struct {
 	turns  int
 }
 
-// heardID 是已经收下的一条，和它在哪个会话里。
-type heardID struct{ id, chat string }
+// heardID 用来去重。只有明确收到单聊的发送回执时，才能把这条消息和回复对上。
+type heardID struct {
+	id, chat, scope string
+	turn            linkReceipt
+}
+
+type linkReceipt struct {
+	host, kind, profile, request string
+	at                           time.Time
+	text                         [sha256.Size]byte
+}
+
+// 只认同一个助手的单独回复。定时工作、主动消息和汇总不属于本人发出的回合。
+func receiptOf(c *hostower.LinkChat, t hostower.LinkTurn) linkReceipt {
+	if len(c.Peers) != 1 || !okPeer(c.Peers[0]) || t.Auto || t.Proactive || t.Summary || len(t.To) != 0 || t.At.IsZero() || len(t.Replies) != 1 {
+		return linkReceipt{}
+	}
+	p, r := c.Peers[0], t.Replies[0]
+	if r.Host != p.Host || r.Kind != p.Kind || r.Profile != p.Profile || !okLinkID(r.Request) ||
+		(r.State != "pending" && r.State != "running" && r.State != "ok") {
+		return linkReceipt{}
+	}
+	return linkReceipt{p.Host, p.Kind, p.Profile, r.Request, t.At.UTC(), sha256.Sum256([]byte(t.Text))}
+}
+
+// 同一个请求编号出现多次时，无法判断编号对应哪一条。
+func requestTurns(c *hostower.LinkChat) map[string]int {
+	turns := make(map[string]int)
+	for i, t := range c.Turns {
+		for _, r := range t.Replies {
+			if _, seen := turns[r.Request]; seen {
+				turns[r.Request] = -1
+			} else {
+				turns[r.Request] = i
+			}
+		}
+	}
+	return turns
+}
 
 // queueView 是页面看到的队伍。Held 是停着的原因：hold 开头的几个，或者一个错误代码，HeldText 是它的说明。
 type queueView struct {
@@ -106,24 +144,69 @@ func (h *ho) idle() bool {
 	return true
 }
 
-func (h *ho) hear(id, chat string) {
+func (h *ho) hear(conf store.Hostower, id string, m hostower.LinkMessage, c *hostower.LinkChat, warn string) {
+	chat := m.Chat
+	if chat == "" && c != nil {
+		chat = c.ID
+	}
+	x := heardID{id: id, chat: chat, scope: hostedScope(conf, chat)}
+	// 只认发送接口返回的最后一轮。断线后按正文推测已送达的，只去重，不补回执。
+	if c != nil && c.ID == chat && warn == "" && len(c.Turns) > 0 && len(m.To) == 0 {
+		t := c.Turns[len(c.Turns)-1]
+		if turn := receiptOf(c, t); turn.request != "" && t.Text == m.Text && requestTurns(c)[turn.request] >= 0 &&
+			(m.Chat != "" || len(m.Agents) == 1 && m.Agents[0] == c.Peers[0].Key()) {
+			x.turn = turn
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.heard = append(h.heard, heardID{id, chat})
+	h.heard = append(h.heard, x)
 	if n := len(h.heard) - maxHeard; n > 0 {
 		h.heard = slices.Delete(h.heard, 0, n)
 	}
 }
 
+// 每次读会话都重新核对回执。只返回页面发过来的编号，不把回执本身交给页面。
+func (h *ho) messageIDs(conf store.Hostower, c *hostower.LinkChat) map[string]string {
+	scope := hostedScope(conf, c.ID)
+	if scope == "" || len(c.Peers) != 1 {
+		return nil
+	}
+	receipts := make(map[string]heardID)
+	h.mu.Lock()
+	for _, x := range h.heard {
+		req := x.turn.request
+		if x.scope != scope || req == "" {
+			continue
+		}
+		if _, seen := receipts[req]; seen {
+			x = heardID{} // 两条消息都声称对应同一个请求，哪一条都不认。
+		}
+		receipts[req] = x
+	}
+	h.mu.Unlock()
+	if len(receipts) == 0 {
+		return nil
+	}
+	turns := requestTurns(c)
+	out := make(map[string]string)
+	for req, x := range receipts {
+		if i, ok := turns[req]; x.id != "" && ok && i >= 0 && receiptOf(c, c.Turns[i]) == x.turn {
+			out[req] = x.id
+		}
+	}
+	return out
+}
+
 // heardAt 是已经收下的这一条在哪个会话里，没收下过是空的。
-func (h *ho) heardAt(ln *hostLine, id string) string {
+func (h *ho) heardAt(ln *hostLine, conf store.Hostower, id string) string {
 	if slices.ContainsFunc(h.waiting(ln), func(q store.HostQueued) bool { return q.ID == id }) {
 		return ln.id
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, x := range h.heard {
-		if x.id == id {
+		if x.id == id && (ln.id == "" || x.chat == ln.id) && x.scope == hostedScope(conf, x.chat) {
 			return x.chat
 		}
 	}
@@ -246,7 +329,9 @@ func (h *ho) step(ln *hostLine, again bool) (sent bool, miss *refusal, over bool
 		return !x.Auto && strings.TrimSpace(x.Text) == q.Text
 	})
 	h.mu.Unlock()
+	m := hostower.LinkMessage{Chat: ln.id, To: q.To, Text: q.Text, Write: q.Write, Provider: q.Provider, Model: q.Model, Effort: q.Effort}
 	if unsure { // 上一次其实发出去了
+		h.hear(conf, q.ID, m, nil, "")
 		return true, nil, h.sentOut(ln, q)
 	}
 	if v.Busy() {
@@ -258,8 +343,9 @@ func (h *ho) step(ln *hostLine, again bool) (sent bool, miss *refusal, over bool
 	h.mu.Lock()
 	ln.unsure, ln.turns = q.ID, len(v.Turns)
 	h.mu.Unlock()
-	_, _, err = h.sendLinked(ctx, c, conf, hostower.LinkMessage{Chat: ln.id, To: q.To, Text: q.Text, Write: q.Write, Provider: q.Provider, Model: q.Model, Effort: q.Effort}, false)
+	v, warn, err := h.sendLinked(ctx, c, conf, m, false)
 	if err == nil {
+		h.hear(conf, q.ID, m, v, warn)
 		return true, nil, h.sentOut(ln, q)
 	}
 	if he := (*hostower.Error)(nil); errors.As(err, &he) && he.Status < 500 { // 那边说了没收。5xx 不算：可能是前面的代理等不及了，那边其实收下了
@@ -279,7 +365,6 @@ func (h *ho) step(ln *hostLine, again bool) (sent bool, miss *refusal, over bool
 
 // sentOut 把发出去的那条从队里拿掉；后面没有了就收工，返回 true。
 func (h *ho) sentOut(ln *hostLine, q store.HostQueued) bool {
-	h.hear(q.ID, ln.id)
 	if err := h.queue.Edit(ln.base, ln.id, func(l []store.HostQueued) []store.HostQueued {
 		return slices.DeleteFunc(l, func(x store.HostQueued) bool { return x.ID == q.ID })
 	}); err != nil {
