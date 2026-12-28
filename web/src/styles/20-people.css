@@ -2425,3 +2425,19 @@ button.steps-line {
     transition: none;
   }
 }
+
+/* 对话中的技能草稿只展示名称和简介，完整说明在预览里核对。 */
+.bub.skill-proposal {
+  width: min(100%, 420px);
+  padding-block: 14px;
+}
+
+.skill-proposal > p {
+  margin: 4px 0 12px;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.skill-proposal > .btn {
+  min-height: 40px;
+}

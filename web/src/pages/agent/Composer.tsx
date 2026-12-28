@@ -18,6 +18,8 @@ import { atChatEnd, showLastLine, watchKeyboard } from "./keyboard";
 import { Group, Menu, Option } from "./Menu";
 import { EFFORTS, MAX_FILE, MAX_FILES, fileURL, isImage, size } from "./Messages";
 import { PersonFace } from "./PersonFace";
+import { skillCommand } from "../../skillCredentials";
+import { SkillCreator } from "./SkillCreator";
 import type { Person } from "./people";
 
 // 正在传或者传好了的附件。
@@ -259,10 +261,14 @@ export function Composer({
   const chars = away ? length(text.trim()) : 0;
   const over = chars > MAX_TEXT;
   const canSend = (!!text.trim() || ready.length > 0) && !loading && !over && !wait;
+  const [creating, setCreating] = useState(false);
+  const request = !members && !draft && !uploads.length ? skillCommand(text) : null;
+  useEffect(() => setCreating(false), [id]);
 
   // 发出去就清空，接着写下一句：它还在回答、上一条还没交到，都照样能发。没发出去再放回来，等的时候又写了的接在后面
   const submit = async () => {
     if (!canSend) return;
+    if (request !== null) return setCreating(true);
     haptic("tap");
     setText("");
     setUploads([]);
@@ -342,6 +348,8 @@ export function Composer({
       }}
     >
       {stage}
+      {creating && request !== null && createPortal(<SkillCreator request={request} onClose={() => setCreating(false)}
+        onFill={prompt => { setCreating(false); setText(prompt); caret(prompt.length); }} />, document.body)}
       {!away && uploads.length > 0 && (
         <ul className="tray" aria-label={t("附件")}>
           {uploads.map((u) => (
@@ -528,8 +536,8 @@ export function Composer({
             <Square size={13} fill="currentColor" aria-hidden />
           </button>
         )}
-        <button type="submit" className="composer-btn" disabled={!canSend} aria-label={t("发送")} title={t("发送")}>
-          <ArrowUp size={18} aria-hidden />
+        <button type="submit" className="composer-btn" disabled={!canSend} aria-label={request !== null ? t("制作技能") : t("发送")} title={request !== null ? t("制作技能") : t("发送")}>
+          {request !== null ? <Sparkles size={18} aria-hidden /> : <ArrowUp size={18} aria-hidden />}
         </button>
       </div>
     </form>

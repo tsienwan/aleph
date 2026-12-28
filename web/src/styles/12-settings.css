@@ -1237,3 +1237,85 @@
   font: inherit;
   font-size: 16px;
 }
+
+/* 图书服务的网页登录与阅读器账号分区。窄屏时输入框逐行排列。 */
+.book-link-state {
+  font-size: 13px;
+  color: var(--acc-text);
+  flex: none;
+}
+
+.book-config, .book-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.book-fields {
+  display: grid;
+  gap: 16px;
+}
+
+.book-fields .field, .book-config input {
+  min-width: 0;
+}
+
+.book-config .field input {
+  font-size: 16px;
+}
+
+@media (min-width: 560px) {
+  .book-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.book-directions {
+  padding-block: 4px 14px;
+  border-block: 1px solid var(--line);
+}
+
+.book-signin,
+.book-controls button,
+.book-help summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--acc-text);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.book-signin[aria-disabled="true"] {
+  color: var(--dim);
+  cursor: default;
+}
+
+.set-svc + .book-controls, .form-error + .book-controls {
+  margin-top: 0;
+}
+
+.book-controls > :is(button, a) {
+  justify-content: space-between;
+  padding: 12px 16px;
+  width: 100%;
+  min-height: 48px;
+  text-align: start;
+  background: transparent;
+  border: 0;
+}
+
+.book-controls > button {
+  color: var(--text);
+  border-top: 1px solid var(--line);
+}
+
+.book-controls > :is(button, a):hover {
+  background: var(--card-press);
+}
+
+.book-help summary {
+  display: list-item;
+  padding-block: 10px;
+}
+
+.book-help p + p { margin-top: 6px; }

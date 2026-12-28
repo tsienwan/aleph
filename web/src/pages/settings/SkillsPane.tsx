@@ -17,6 +17,9 @@ import type { IndexerConf } from "./IndexerPane";
 import { ErrorLine } from "./parts";
 import { skillUsage } from "../../skillCatalog";
 import { SkillCatalog, type SkillCard } from "./SkillCatalog";
+import { useLibrarySkills } from "./LibrarySkills";
+import { SkillServices, type ServiceStatus } from "./SkillServices";
+import { builtinRequirements } from "../../skillCredentials";
 
 const resourceSkill = "aleph-resources";
 const skillPath = "/settings/skills/" + resourceSkill;
@@ -54,10 +57,12 @@ function problemOf(group: DirectGroup) {
 
 interface PaneProps {
   indexer: IndexerConf | null;
+  sums: ServiceStatus;
   onSaved: () => void;
 }
 
-export function SkillsPane({ indexer, onSaved }: PaneProps) {
+export function SkillsPane({ indexer, sums, onSaved }: PaneProps) {
+  const library = useLibrarySkills(sums);
   const hosts = useHosts();
   const panel = useGrantPanel(hosts);
   const [directory, setDirectory] = useState<DirectDirectory>();
@@ -80,7 +85,7 @@ export function SkillsPane({ indexer, onSaved }: PaneProps) {
   };
   const { installed, update, examples } = skillUsage(directory?.groups ?? [], (b) => b.skill);
   const title = t("资源搜索与保存");
-  const cards: SkillCard[] = [{
+  const cards: SkillCard[] = [library.creator, {
     id: resourceSkill, title, icon: <ResourceIcon />,
     summary: t("查找资源、保存文件、跟踪下载。"),
     installed, update, unavailable: !!error || (!installed && directory?.groups.some((g) => !!problemOf(g))),
@@ -89,7 +94,7 @@ export function SkillsPane({ indexer, onSaved }: PaneProps) {
         <AssistantFace profile={target.profile} face={panel.faceOf(target)} size={19} />
       </span>)}
     </span>,
-    detail: (close) => <ResourceSkillSheet {...{ title, panel, directory, loading, error, refresh, close, indexer, onSaved }}
+    detail: (close) => <ResourceSkillSheet {...{ title, panel, directory, loading, error, refresh, close, indexer, sums, onSaved }}
       onChange={(group, bot, skill) => {
         // 同名助手不共享安装状态，更新当前选中的那一行。
         setDirectory((d) => d && ({ ...d, groups: d.groups.map((g) => g !== group ? g : {
@@ -99,8 +104,13 @@ export function SkillsPane({ indexer, onSaved }: PaneProps) {
         if (directory?.groups.some((g) => g !== group && g.bots.some((b) =>
           b.target.instance === bot.target.instance && b.target.identity === bot.target.identity))) refresh();
       }} />,
-  }];
-  return <SkillCatalog items={cards} loading={loading} />;
+  }, library.ebook, ...library.saved];
+  return <>
+    <SkillCatalog items={cards} loading={loading} />
+    <ErrorLine error={library.error} />
+    {library.error && <button className="link" type="button" onClick={library.refresh}>{t("再试一次")}</button>}
+    <p className="set-foot">{t("最多 32 个自定义技能，仅保存在本机，不随备份导出。")}</p>
+  </>;
 }
 
 interface ResourceSheetProps extends PaneProps {
@@ -114,7 +124,7 @@ interface ResourceSheetProps extends PaneProps {
   onChange: (group: DirectGroup, bot: DirectBot, state: "installed" | "disabled") => void;
 }
 
-function ResourceSkillSheet({ title: skillTitle, panel, directory, loading, error, refresh, close, indexer, onSaved, onChange }: ResourceSheetProps) {
+function ResourceSkillSheet({ title: skillTitle, panel, directory, loading, error, refresh, close, indexer, sums, onSaved, onChange }: ResourceSheetProps) {
   const navigate = useNavigate();
   const hosts = useHosts();
   const [adding, setAdding] = useState(false);
@@ -186,6 +196,7 @@ function ResourceSkillSheet({ title: skillTitle, panel, directory, loading, erro
           <CopyButton text={example} bare />
         </div>
         <p className="skill-note">{t("安装不改变权限。自动保存会直接提交下载。")}</p>
+        <SkillServices ids={builtinRequirements[resourceSkill]} status={sums} resource />
         <div className="skill-toolbar">
           <h3>{t("安装到 Hermes")}</h3>
           <div>

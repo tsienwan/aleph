@@ -1,5 +1,5 @@
 import { shortcutDevice } from "../../shortcuts";
-import { Layers, Wallet, Activity, Archive, Bell, BookHeart, CircleArrowUp, Globe, PackageSearch, Puzzle, ShieldCheck, SlidersHorizontal, Smile } from "lucide-react";
+import { Layers, Wallet, Activity, Archive, Bell, BookHeart, CircleArrowUp, Globe, KeyRound, PackageSearch, Puzzle, ShieldCheck, SlidersHorizontal, Smile } from "lucide-react";
 import { CodexLogo, HermesLogo, HostowerLogo, LumiboxLogo, OpenClawLogo } from "../../components/Logos";
 import type { IconType } from "../../components/Logos";
 import { t } from "../../i18n";
@@ -22,6 +22,7 @@ export type SectionId =
   | "codex"
   | "hostower"
   | "account"
+  | "credentials"
   | "backup"
   | "diagnostics"
   | "update";
@@ -101,7 +102,7 @@ const sections: SectionDef[] = [
     icon: Puzzle,
     group: agents,
     label: () => t("技能库"),
-    has: () => ["aleph-resources", "Hermes", t("资源搜索")],
+    has: () => ["aleph-resources", "Hermes", t("资源搜索"), t("制作技能"), t("自定义技能"), "ebook-library", "Z-Library"],
   },
   {
     id: "openclaw",
@@ -132,6 +133,14 @@ const sections: SectionDef[] = [
     label: () => t("登录与设备"),
     lead: () => t("每次登录 30 天内有效。看到不认识的设备就让它退出，再换掉密码。"),
     has: () => ["Passkey", t("改密码"), t("换验证器"), t("恢复码"), t("动态码"), t("登录过的设备"), t("登录记录"), t("退出登录")],
+  },
+  {
+    id: "credentials",
+    icon: KeyRound,
+    group: () => t("账号"),
+    label: () => t("凭据管理"),
+    lead: () => t("集中管理服务账号与密钥。每项连接单独授权。"),
+    has: () => [t("图书账号"), "Z-Library", "OPDS", "API Key", t("阅读器密码")],
   },
   {
     id: "backup",

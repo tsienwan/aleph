@@ -348,6 +348,8 @@ func TestStepUp(t *testing.T) {
 		{"POST", "/api/v1/auth/passkeys/begin", `{}`},
 		{"DELETE", "/api/v1/auth/passkeys/x", ""},
 		{"PUT", "/api/v1/settings/meta", `{"tmdb_key":""}`},
+		{"PUT", "/api/v1/settings/books", `{}`},
+		{"DELETE", "/api/v1/settings/books", `{}`},
 		{"PUT", "/api/v1/settings/lumibox", `{"url":"https://files.example.com","token":"x"}`},
 		{"DELETE", "/api/v1/settings/lumibox", ""},
 		{"PUT", "/api/v1/settings/hostower", `{"url":"https://hosts.example.com","token":"x"}`},

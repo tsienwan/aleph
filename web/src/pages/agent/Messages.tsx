@@ -9,12 +9,17 @@ import { CopyButton, Markdown } from "../../components/Markdown";
 import { parseDraft, platformName } from "../../draft";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
+import { useHosts } from "../../hosts";
 import { k, t } from "../../i18n";
+import { visibleServices } from "../../skillCredentials";
+import { parseSkillProposal } from "../../skillProposal";
 import { askOf, bubbles, draftIn, isDraft, length } from "./hochat";
 import { MadeFiles } from "./Made";
 import { renderResourceTable } from "./ResourceTable";
 import { PeerFace } from "./PersonFace";
 import { questionOf } from "./proposal";
+import { creatorPrompt } from "./SkillCreator";
+import { SkillProposal } from "./SkillProposal";
 import { Ticker, span } from "./Ticker";
 
 export const MAX_FILE = 20 << 20;
@@ -134,8 +139,15 @@ function doing(m: { text: string; tools?: ToolUse[] }, mate: (x: string) => stri
 }
 
 // Bubbles 是它说的话：一条回复按段落拆成几个气泡；发布草稿有自己的卡片，不再套一层底色。
-export function Bubbles({ text, live, turn, group }: { text: string; live?: boolean; turn?: string; group?: boolean }) {
-  const parts = useMemo(() => bubbles(text), [text]);
+export function Bubbles({ text, live, turn, group, allowSkill }: { text: string; live?: boolean; turn?: string; group?: boolean; allowSkill?: boolean }) {
+  const hosts = useHosts();
+  const draft = useMemo(() => {
+    if (allowSkill && !live && !group && text.includes("```aleph-skill")) {
+      return parseSkillProposal(text, visibleServices(hosts));
+    }
+  }, [allowSkill, live, group, text, hosts]);
+  const parts = useMemo(() => draft ? [] : bubbles(text), [draft, text]);
+  if (draft) return <SkillProposal key={turn} draft={draft} />;
   return parts.map((x, i) => (
     <div key={i} className={`bub${isDraft(x) ? " bub-bare" : x.length > 400 || /^\s*(\||`{3}|~{3})/m.test(x) ? " bub-wide" : ""}`}>
       <Markdown text={x} renderBlock={(block, key, next) => renderResourceTable(block, key, next, live, turn, group)} />
@@ -184,15 +196,16 @@ export function Under({ text, took }: { text: string; took?: number }) {
 // 还在写的回答里，交文件的记号（MEDIA:路径）先不显示；写完以后后端会去掉它，换成下面的文件
 const marks = /^[ \t\-*•>`"'_]*MEDIA:.*$\n?/gim;
 
-export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: string; run?: string; id?: string; made?: Made[]; at?: number; think?: string; thought?: number; took?: number; since?: number; tools?: ToolUse[]; error?: string; state?: string }; live?: boolean; waiting?: boolean; onRetry?: () => void; recheck?: string }) {
+export function Answer({ m, live, waiting, onRetry, recheck }: { m: { text: string; run?: string; id?: string; made?: Made[]; at?: number; think?: string; thought?: number; took?: number; since?: number; tools?: ToolUse[]; error?: string; state?: string; proactive?: boolean }; live?: boolean; waiting?: boolean; onRetry?: () => void; recheck?: string }) {
   const { mate } = useContext(Speaker);
   const text = live ? m.text.replace(marks, "") : m.text;
   const stopped = m.state === "cancelled";
   const bad = !live && (!!m.error || m.state === "failed");
+  const allowSkill = m.state === "completed" && !waiting && !m.proactive && !m.error && !m.tools?.some(tool => tool.error);
   return (
     <div className="reply" data-mark={m.at ? `a${m.at}` : undefined}>
       <Steps think={m.think} thought={m.thought} tools={m.tools ?? []} live={live} />
-      {text.trim() && <Bubbles text={text} live={live} turn={m.run || m.id} />}
+      {text.trim() && <Bubbles text={text} live={live} turn={m.run || m.id} allowSkill={allowSkill} />}
       {!!m.made?.length && <MadeFiles made={m.made} at={m.at ?? 0} />}
       {stopped && !m.error && <Fail calm text={t("已停止")} onRetry={onRetry} recheck={recheck} />}
       {bad && <Fail calm={stopped} text={m.error || t("没有做成")} onRetry={onRetry} recheck={recheck} />}
@@ -247,11 +260,22 @@ function ConfirmedMsg({ id, text }: { id: string; text: string }) {
   );
 }
 
+// 只折叠当前语言和可见服务下逐字相符的固定模板。实际需求完整展示，改过模板则整条照常显示。
+function skillQuestionOf(text: string, hosts: boolean) {
+  if (!text.includes("```aleph-skill")) return;
+  const prefix = creatorPrompt("", hosts);
+  if (!text.startsWith(prefix)) return;
+  const body = text.slice(prefix.length);
+  if (!body || creatorPrompt(body, hosts) !== text) return;
+  return { body, note: prefix.trimEnd() };
+}
+
 // sending 是正在交给后端，waiting 是排着队（见 Queue）；children 接在气泡下面。
 export function UserMsg({ text, files, sending, waiting, draft, at, children }: { text: string; files?: Attachment[]; sending?: boolean; waiting?: boolean; draft?: Platform; at?: number; children?: ReactNode }) {
+  const hosts = useHosts();
   const confirmed = confirmOf(text);
   if (confirmed) return <ConfirmedMsg id={confirmed} text={text} />;
-  const shortcut = !draft && !files?.length && questionOf(text);
+  const shortcut = !draft && !files?.length && (questionOf(text) ?? skillQuestionOf(text, hosts));
   return (
     <div className={`msg msg-user ${sending ? "msg-sending" : waiting ? "msg-wait" : ""}`} data-mark={at ? `a${at}` : undefined}>
       {!!files?.length && <Files files={files} />}
@@ -259,7 +283,7 @@ export function UserMsg({ text, files, sending, waiting, draft, at, children }: 
         <div className="msg-bubble">
           <At text={shortcut.body} />
           <details className="specialist-note">
-            <summary><ChevronDown size={14} aria-hidden />{t("允许主智能体建议分工")}</summary>
+            <summary><ChevronDown size={14} aria-hidden />{"task" in shortcut ? t("允许主智能体建议分工") : t("制作技能")}</summary>
             <div>{shortcut.note}</div>
             <CopyButton text={text} />
           </details>

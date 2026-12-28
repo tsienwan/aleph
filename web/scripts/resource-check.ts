@@ -1,5 +1,14 @@
 // 只读授权不能夹带目录。确认操作要针对用户刚看到的内容，过期、被处理或提交不明时都不能再确认。
 import assert from "node:assert/strict";
+import { settingsLink } from "../src/bookAddress.ts";
+
+assert.equal(settingsLink(" HTTPS://Books.Example.com:443/opds/ "), "https://books.example.com/config");
+assert.equal(settingsLink("https://[2001:db8::1]:9443/opds"), "https://[2001:db8::1]:9443/config");
+for (const bad of ["0xc0000201", "192.0.2.01", "192.0.513", "example.com:", "example.com:0", "example.com/OPDS",
+  "example.com?", "example.com/#", "example.com/opds?test", "a..example.com", "user@example.com",
+  "[::]", "[::ffff:192.0.2.1]", "[ff02::1]", "[fe80::1]"]) {
+  assert.equal(settingsLink("https://" + bad), "");
+}
 import { folderChoices, folderGroups, grantInput, reviewState, toggleFolder } from "../src/resourceAccess.ts";
 import { initialResourceQuery, linkedResource, matchResource, resourceChoices, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
 import { followNaming, followSeed, reviewFollowSeed, reviewGrantMatches } from "../src/pages/downloads/followNaming.ts";
@@ -357,3 +366,46 @@ console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过
   assert.deepEqual(resourceChoices(row, []), []);
 }
 console.log("✓ 会话资源行匹配、歧义核对和手动下载隐私筛选检查通过");
+
+// 技能只接受一份完整、独立的草稿。多余字段和不可见的依赖都应保留原文，不能静默删掉。
+{
+  const { credentialIds, skillCommand, visibleServices } = await import("../src/skillCredentials.ts");
+  const { parseSkillProposal } = await import("../src/skillProposal.ts");
+  assert.equal(skillCommand("/skill"), "");
+  assert.equal(skillCommand(" /skill 整理笔记\n保留出处 "), "整理笔记\n保留出处");
+  for (const text of ["/skills", "/skill/draft", "说明 /skill", "`/skill`"]) assert.equal(skillCommand(text), null);
+  const skill = { name: "图书整理", description: "按主题列出书目", instructions: '保留“标题”。\n\t列出 "作者" 和年份。', requires: ["books", "lumibox"] };
+  const fenced = (text: string) => "```aleph-skill\n" + text + "\n```";
+  const block = (patch = {}) => fenced(JSON.stringify({ ...skill, ...patch }));
+  const parse = (text: string) => parseSkillProposal(text, credentialIds);
+  assert.deepEqual(parse(" \n" + block().replaceAll("\n", "\r\n") + "\n "), skill);
+  assert.deepEqual(parse(block({ requires: [] })), { ...skill, requires: [] });
+  assert.deepEqual(parse(block({ requires: credentialIds }))?.requires, credentialIds);
+  assert.equal(parseSkillProposal(block({ requires: ["books", "hostower"] }), visibleServices(false)), undefined);
+  const limits = { name: "📚".repeat(48), description: "介".repeat(180), instructions: "文".repeat(8000) };
+  assert.deepEqual(parse(block(limits)), { ...skill, ...limits });
+  for (const [key, value] of Object.entries(limits)) {
+    for (const invalid of [value + "字", "", "  ", null, true, 8, "甲\u0000乙", "甲\u202e乙", "甲\ud800乙"]) {
+      assert.equal(parse(block({ [key]: invalid })), undefined);
+    }
+  }
+  for (const requires of [undefined, null, {}, "books", ["books", "books"], ["unknown"], ["BOOKS"], ["toString"], [null], [{}]]) {
+    assert.equal(parse(block({ requires })), undefined);
+  }
+  for (const text of ["甲\u2028乙", "甲\u2029乙"]) {
+    assert.equal(parse(block({ name: text })), undefined);
+    assert.equal(parse(block({ description: text })), undefined);
+    assert.equal(parse(block({ instructions: text }))?.instructions, text);
+  }
+  for (const invalid of [
+    fenced("null"), fenced("{}"), fenced("[]"), fenced("{"), fenced(JSON.stringify(skill) + "{}"),
+    block({ name: "两\n行" }), block({ description: "带\t制表" }), block({ id: "other" }), block({ revision: "" }),
+    block({ auto: true }), block({ requires: [], commands: [] }), block({ instructions: undefined }),
+    block().replace("{", '{"requires":[],'),
+    block().replace("{", '{"\\u006eame":false,'),
+    block().slice(0, -1), "说明\n" + block(), block() + "\n说明", block() + "\n" + block(),
+    block().replace("aleph-skill", "json"), block().replace("aleph-skill\n", "aleph-skill "),
+    block().replaceAll("```", "~~~"), block().replaceAll("```", "````"),
+  ]) assert.equal(parse(invalid), undefined);
+}
+console.log("✓ 会话技能草稿的格式、长度和所需服务检查通过");

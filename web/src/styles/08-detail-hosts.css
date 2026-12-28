@@ -473,6 +473,11 @@ a.shelf-head:active {
   background: var(--chip);
 }
 
+/* 带图标的表单共用一条中线。头像、封面和返回按钮沿用各自的排版。 */
+.dispatch-head:has(> .head-icon > svg.lucide) > .icon-btn {
+  align-self: center;
+}
+
 .dispatch-head > .icon-btn::before {
   position: absolute;
   inset: -6px;

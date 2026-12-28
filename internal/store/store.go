@@ -212,6 +212,12 @@ var migrations = []func(raw map[string]any){
 			delete(f, "folder_style")
 		}
 	},
+	// 34 → 35：图书账号由所有者单独连接，旧设置不能预置这份凭据。
+	func(raw map[string]any) { delete(raw, "book_account") },
+	// 35 → 36：自定义技能只由本机所有者创建，旧配置不能预置。
+	func(raw map[string]any) { delete(raw, "custom_skills") },
+	// 36 → 37：仅允许从本机凭据设置新建，不接受旧文件中的同名字段。
+	func(raw map[string]any) { delete(raw, "custom_credentials") },
 }
 
 var formatVersion = len(migrations) + 1
@@ -330,6 +336,14 @@ type Indexer struct {
 	URL  string `json:"url"`
 	Key  string `json:"key"`
 	Kind string `json:"kind"` // prowlarr | torznab
+}
+
+// BookAccount 是所有者的只读图书连接，不授予助手访问权。账号和密码落盘前加密。
+type BookAccount struct {
+	URL      string `json:"url"` // 只含 HTTPS 协议、主机和可选端口
+	User     string `json:"user"`
+	Password string `json:"password"`
+	Revision string `json:"revision"` // 每次设置时重新生成的公开编号
 }
 
 // Weather 是小葵看哪里的天气。Place 为空表示没有选。坐标只留两位小数，查天气够用了。
@@ -512,6 +526,9 @@ type State struct {
 	Bookmarks         []Bookmark         `json:"bookmarks"` // 新加的在前
 	Push              Push               `json:"push"`
 	Indexer           Indexer            `json:"indexer"` // 找外部资源用的索引
+	BookAccount       BookAccount        `json:"book_account,omitzero"`
+	CustomSkills      string             `json:"custom_skills,omitempty"`      // 所有者编写的文本技能，整份 JSON 加密落盘
+	CustomCredentials string             `json:"custom_credentials,omitempty"` // 自定义凭据，包含名称和地址在内整份加密
 	ResourceEpoch     string             `json:"resource_epoch,omitempty"`
 	ChatFollowPermits []ChatFollowPermit `json:"chat_follow_permits,omitempty"`
 	ResourceFollows   []ResourceFollow   `json:"resource_follows,omitempty"`
@@ -535,7 +552,8 @@ func fresh() State {
 // secrets 是设置里落盘时要加密的那几项。
 func (s *State) secrets() []*string {
 	all := []*string{&s.Lumibox.Token, &s.Auth.TOTPSecret, &s.Hostower.MetricsToken, &s.Hostower.ChatToken, &s.Hermes.Key, &s.OpenClaw.Key,
-		&s.Meta.TMDBKey, &s.Push.Key, &s.Codex.Key, &s.Sunny.Key, &s.Sunny.Eye.Key, &s.Indexer.Key, &s.Backup.Password}
+		&s.Meta.TMDBKey, &s.Push.Key, &s.Codex.Key, &s.Sunny.Key, &s.Sunny.Eye.Key, &s.Indexer.Key, &s.Backup.Password,
+		&s.BookAccount.User, &s.BookAccount.Password, &s.CustomSkills, &s.CustomCredentials}
 	for i := range s.ResourceLinks {
 		all = append(all, &s.ResourceLinks[i].Key)
 	}

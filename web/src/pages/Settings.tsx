@@ -15,6 +15,7 @@ import type { PasskeyList } from "../passkey";
 import type { PushConf } from "../push";
 import { getTheme } from "../theme";
 import { AccountPane } from "./settings/AccountPane";
+import { CredentialsPane } from "./settings/CredentialsPane";
 import type { SessionInfo } from "./settings/AccountPane";
 import { BackupPane } from "./settings/BackupPane";
 import type { BackupState } from "./settings/BackupPane";
@@ -49,7 +50,7 @@ function useLatest<T>(path: string, rev: number): T | null {
   return data ?? last.current;
 }
 
-interface Summary {
+export interface Summary {
   status?: { ok: boolean; text: string };
   sub?: string;
   wait?: boolean; // 会有一行小字、还没读到：手机上先占着那一行，标题不会等它来了再往上挪
@@ -88,6 +89,7 @@ function useSummaries(lb: Lumibox | undefined, on: Boot["services"], rev: number
     sunny: sunny ? { sub: !pref("show") ? t("没显示") : sunny.connected ? sunny.model : t("还不会聊天") } : { wait: true },
     shortcuts: {},
     skills: {},
+    credentials: {},
     ledger: {},
     memory: {},
     lumibox: {
@@ -190,8 +192,11 @@ export default function Settings() {
 
   let pane: ReactNode;
   switch (id) {
+    case "credentials":
+      pane = <CredentialsPane sections={sections} sums={sums} />;
+      break;
     case "skills":
-      pane = <SkillsPane indexer={indexer} onSaved={bump} />;
+      pane = <SkillsPane indexer={indexer} onSaved={bump} sums={sums} />;
       break;
     case "shortcuts":
       pane = <Suspense fallback={null}><ShortcutsPane /></Suspense>;
