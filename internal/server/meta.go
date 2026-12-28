@@ -531,7 +531,7 @@ func tmdbDetail(ctx context.Context, key, id, lang string) (metaResult, error) {
 	return r, nil
 }
 
-// tmdbSeason 取一季每集的标题和简介。
+// tmdbSeason 一次取一季的集名、播出日期和片长。海报和简介只用整部剧的。
 func tmdbSeason(ctx context.Context, key, id string, season int, lang string) ([]store.Episode, error) {
 	if key == "" {
 		return nil, errMetaNoKey
@@ -541,11 +541,10 @@ func tmdbSeason(ctx context.Context, key, id string, season int, lang string) ([
 	h := tmdbAuth(key, v)
 	var out struct {
 		Episodes []struct {
-			N        int    `json:"episode_number"`
-			Name     string `json:"name"`
-			Overview string `json:"overview"`
-			Date     string `json:"air_date"`
-			Runtime  int    `json:"runtime"`
+			N       int    `json:"episode_number"`
+			Name    string `json:"name"`
+			Date    string `json:"air_date"`
+			Runtime int    `json:"runtime"`
 		} `json:"episodes"`
 	}
 	if err := metaGet(ctx, "GET", tmdbAPI+"/tv/"+num+"/season/"+strconv.Itoa(season)+"?"+v.Encode(), nil, h, &out); err != nil {
@@ -553,7 +552,7 @@ func tmdbSeason(ctx context.Context, key, id string, season int, lang string) ([
 	}
 	list := []store.Episode{}
 	for _, e := range out.Episodes {
-		list = append(list, episodeInfo(season, float64(e.N), 0, e.Name, e.Overview, e.Date, e.Runtime))
+		list = append(list, episodeInfo(season, float64(e.N), 0, e.Name, e.Date, e.Runtime))
 	}
 	return list, nil
 }
@@ -561,12 +560,9 @@ func tmdbSeason(ctx context.Context, key, id string, season int, lang string) ([
 // blankTitleRe 认出“第 7 集”“Episode 7”这种等于没有的标题。
 var blankTitleRe = regexp.MustCompile(`(?i)^(?:第\s*\d+\s*[集話话回]|(?:episode|épisode|episodio|folge|ep\.?|エピソード|에피소드)\s*\d+|\d+\s*화|제\s*\d+\s*화|#?\d{1,3})$`)
 
-// maxEpisodeAbout 是每集的简介最多多少字。
-const maxEpisodeAbout = 300
-
 // episodeInfo 整理一集的资料。集数不是整数的（12.5 集这种）对不上文件，返回的 E 是 0。
-func episodeInfo(season int, ep, total float64, title, about, date string, minutes int) store.Episode {
-	e := store.Episode{S: season, Title: lineText(title, 120), About: bodyText(about, maxEpisodeAbout), Date: dayText(date), Minutes: minutes}
+func episodeInfo(season int, ep, total float64, title, date string, minutes int) store.Episode {
+	e := store.Episode{S: season, Title: lineText(title, 120), Date: dayText(date), Minutes: minutes}
 	if ep == math.Trunc(ep) && ep > 0 {
 		e.E = int(ep)
 	}
@@ -783,7 +779,7 @@ func bgmDetail(ctx context.Context, id, lang string) (metaResult, error) {
 
 const bgmPage = 200 // Bangumi 的章节一页最多给几条
 
-// bgmEpisodes 取一个条目的本篇每集的标题和简介，算作第 season 季。want 是文件夹里有的集：
+// bgmEpisodes 取一个条目的本篇集名、播出日期和片长，算作第 season 季。want 是文件夹里有的集：
 // 超过一页的长篇再取一页，取有的集最多的那一页。
 func bgmEpisodes(ctx context.Context, id string, season int, want []int, lang string) ([]store.Episode, error) {
 	list := []store.Episode{}
@@ -795,7 +791,6 @@ func bgmEpisodes(ctx context.Context, id string, season int, want []int, lang st
 				Sort    float64 `json:"sort"`
 				Name    string  `json:"name"`
 				NameCN  string  `json:"name_cn"`
-				Desc    string  `json:"desc"`
 				Date    string  `json:"airdate"`
 				Seconds int     `json:"duration_seconds"`
 			} `json:"data"`
@@ -809,7 +804,7 @@ func bgmEpisodes(ctx context.Context, id string, season int, want []int, lang st
 			if e.NameCN != "" && strings.HasPrefix(textLang(lang), "zh") {
 				title = e.NameCN
 			}
-			list = append(list, episodeInfo(season, e.Ep, e.Sort, title, e.Desc, e.Date, (e.Seconds+30)/60))
+			list = append(list, episodeInfo(season, e.Ep, e.Sort, title, e.Date, (e.Seconds+30)/60))
 		}
 		return out.Total, nil
 	}

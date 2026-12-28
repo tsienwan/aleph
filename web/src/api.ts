@@ -103,7 +103,7 @@ export interface ItemData {
     countries: string[]; // 两个字母的国家代码
     overview_lang: string; // 简介是哪种语言，空的是不知道
     people: Person[];
-    episodes: Record<string, { title: string; about: string; date: string; minutes: number }>; // 键是 parts 里的 id
+    episodes: Record<string, { title: string; date: string; minutes: number }>; // 键是 parts 里的 id
     fill?: boolean; // 还有缺的：画出来以后让后台去补，下次打开就有
   } | null;
   favorite: boolean;

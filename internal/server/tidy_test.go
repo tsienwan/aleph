@@ -120,20 +120,24 @@ func TestTidyMovie(t *testing.T) {
 	}
 }
 
-// 一部剧先后下两集：第二集进同一个文件夹，不重写海报，只补这一集的标题。
+// 同剧跨季追更：只写一份整剧海报和简介。新的季补集名，刚查过的空集名不触发重复查询。
 func TestTidyEpisodes(t *testing.T) {
 	quickTidy(t)
 	v, s := newSaving(t, &shelfOfWorks{tmdb: []tmdbWork{{id: 900002, year: 2023, tv: true, zh: "群星渡口", own: "Ferry of Stars"}}})
 	s.body("/3/tv/900002", strings.Replace(portShow, `"poster_path":""`, `"poster_path":"/star.png"`, 1))
-	s.body("/3/tv/900002/season/1", `{"episodes":[{"episode_number":1,"name":"启航","air_date":"2023-03-01"},{"episode_number":2,"name":"迷雾","air_date":"2023-03-08"}]}`)
+	s.body("/3/tv/900002/season/1", `{"episodes":[{"episode_number":1,"name":"启航","air_date":"2023-03-01"},{"episode_number":2,"name":"迷雾","air_date":"2023-03-08"},{"episode_number":3,"name":"Episode 3"}]}`)
+	s.body("/3/tv/900002/season/2", `{"episodes":[{"episode_number":1,"name":"重逢"}]}`)
 	s.png("/t/p/w500/star.png")
 	const dir = "/影视/群星渡口 (2023)"
-	for n, title := range []string{"启航", "迷雾"} {
-		id := v.order(fmt.Sprintf("Ferry.of.Stars.S01E%02d.1080p.WEB-DL.mkv", n+1), "/影视")
+	for _, ep := range []struct {
+		s, n  int
+		title string
+	}{{1, 1, "启航"}, {1, 2, "迷雾"}, {1, 3, ""}, {2, 1, "重逢"}} {
+		id := v.order(fmt.Sprintf("Ferry.of.Stars.S%02dE%02d.1080p.WEB-DL.mkv", ep.s, ep.n), "/影视")
 		if p := v.plan(id); p.Path() != dir {
-			t.Fatalf("第 %d 集存到了 %s", n+1, p.Path())
+			t.Fatalf("第 %d 季第 %d 集存到了 %s", ep.s, ep.n, p.Path())
 		}
-		file := fmt.Sprintf("Season 01/群星渡口 S01E%02d.mkv", n+1)
+		file := fmt.Sprintf("Season %02d/群星渡口 S%02dE%02d.mkv", ep.s, ep.s, ep.n)
 		v.l.landed(dir, file)
 		v.l.end(id, "succeeded", 1, 1)
 		v.a.tidyAll(t.Context())
@@ -142,11 +146,14 @@ func TestTidyEpisodes(t *testing.T) {
 			<-ch
 		}
 		it, _ := v.a.o.Infos.Get("video", "/影视", "群星渡口 (2023)")
-		if e, ok := findEpisode(it.Episodes, epKey{1, n + 1}); !ok || e.Title != title {
-			t.Fatalf("第 %d 集的标题：%+v", n+1, it.Episodes)
+		if e, ok := findEpisode(it.Episodes, epKey{ep.s, ep.n}); !ok || e.Title != ep.title {
+			t.Fatalf("第 %d 季第 %d 集的标题：%+v", ep.s, ep.n, it.Episodes)
 		}
 	}
 	same(t, "写进去的", v.d.wrote(), []string{dir + "/poster.png", dir + "/tvshow.nfo"})
+	if len(v.d.over) != 0 || s.count("/3/tv/900002/season/") != 2 || s.count("/t/p/w500/star.png") != 1 {
+		t.Fatalf("已有海报不重复下载或覆盖，集名每季查一次：%v %v", v.d.over, s.hits)
+	}
 	if n := s.count("/3/tv/900002?"); n != 1 {
 		t.Fatalf("资料取了 %d 遍", n)
 	}

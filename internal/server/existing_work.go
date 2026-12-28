@@ -160,7 +160,7 @@ func (a *lb) savedVideo(ctx context.Context, c *lumibox.Client, dir string, t na
 		return d, false
 	}
 	var images []string
-	var file string
+	var file, seasonFile string
 	const limit = 512 << 10
 	for _, e := range entries {
 		if e.IsDir {
@@ -168,9 +168,17 @@ func (a *lb) savedVideo(ctx context.Context, c *lumibox.Client, dir string, t na
 		}
 		if strings.EqualFold(e.Name, root+".nfo") && e.Size <= limit {
 			file = e.Name
+		} else if root == "tvshow" && strings.EqualFold(e.Name, "season.nfo") && e.Size <= limit {
+			seasonFile = e.Name
 		}
 		if _, ext := splitExt(e.Name); imageExt[ext] {
 			images = append(images, e.Name)
+		}
+	}
+	// 单独入库的一季可以复用季简介。多季共用的目录只认整剧资料。
+	if file == "" && seasonFile != "" && t.Season != nil {
+		if _, _, season := names.ReadFolder(path.Base(dir)); season != nil && *season == *t.Season {
+			root, file = "season", seasonFile
 		}
 	}
 	if file == "" || namedImage(images) == "" {

@@ -80,11 +80,12 @@ func digits(s string) int {
 
 // target 是库里的一项。
 type target struct {
-	c    *lumibox.Client
-	kind string
-	dir  string // 所在的库目录
-	full string // 在 Lumibox 里的完整路径
-	e    lumibox.Entry
+	c      *lumibox.Client
+	kind   string
+	dir    string // 所在的库目录
+	full   string // 在 Lumibox 里的完整路径
+	e      lumibox.Entry
+	series bool // 下载计划已确定是剧集，即使当前目录里只有第一集。
 }
 
 // locate 按类型和名字找出库里的一项；找不到或参数不对时已经写好响应。

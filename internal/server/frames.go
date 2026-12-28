@@ -82,6 +82,9 @@ func (r *remuxer) grab(c *lumibox.Client, file, out string) {
 
 // frameCover 给库里一项视频截一帧封面：文件就截它自己，文件夹截里面按名字排第一的视频，最外层没有就看第一个季文件夹。
 func (a *lb) frameCover(ctx context.Context, c *lumibox.Client, dir string, target lumibox.Entry) (string, error) {
+	if episodeEntryName(target.Name) {
+		return "", errNoCover // 没有整剧目录的散集，不逐集截帧生成封面。
+	}
 	file, e := path.Join(dir, target.Name), target
 	if target.IsDir {
 		inside, err := a.list(ctx, c, file)

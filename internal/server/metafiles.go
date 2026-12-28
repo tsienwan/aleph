@@ -76,11 +76,20 @@ func coverBeside(dir string, e lumibox.Entry, ctype string) (into, name string) 
 	return dir, stem + posterSuffix + "." + ext
 }
 
-// writeBeside 把海报和资料文件写进作品的文件夹，单个文件的写在旁边。manual 是所有者自己点的：
+func wroteKind(it store.Info, kind string) bool {
+	return slices.ContainsFunc(it.Wrote, func(w store.Wrote) bool { return fileKind(w.Name) == kind })
+}
+
+// writeBeside 把海报和资料文件写进作品的文件夹，单部电影的写在旁边。manual 是所有者自己点的：
 // 以前 Aleph 写的、没改过的那份换成新的；自动的只新建，而且写过一次就不再写。写不进去不影响已经存下的资料。
 func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) []fileState {
+	if t.kind == "video" && !strings.HasPrefix(x.info.SourceID, "movie:") &&
+		(!t.e.IsDir && strings.HasPrefix(x.info.SourceID, "tv:") || episodeEntryName(t.e.Name)) {
+		// 散放的单集和以单集命名的目录没有独占的整剧目录，也不能把资料写进公共库根目录。
+		return nil
+	}
 	wrote := func(kind string) bool { // 自动的：这一种写过一次就不再写
-		return !manual && slices.ContainsFunc(x.info.Wrote, func(w store.Wrote) bool { return fileKind(w.Name) == kind })
+		return !manual && wroteKind(x.info, kind)
 	}
 	if wrote("cover") && wrote("info") {
 		return nil
@@ -159,7 +168,8 @@ func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) 
 		foreign := t.kind == "video" && t.e.IsDir && b.foreignNFO(ctx)
 		put("info", infoName, body, func(e lumibox.Entry) bool {
 			_, ext := splitExt(e.Name)
-			return foreign || strings.EqualFold(e.Name, infoName) || t.kind == "novel" && ext == "opf"
+			return foreign || strings.EqualFold(e.Name, infoName) || t.kind == "novel" && ext == "opf" ||
+				infoName == "tvshow.nfo" && strings.EqualFold(e.Name, "season.nfo")
 		})
 	}
 	if slices.ContainsFunc(out, func(f fileState) bool { return f.State == fileSaved }) {
@@ -313,7 +323,7 @@ func (b *beside) foreignNFO(ctx context.Context) bool {
 	return false
 }
 
-var nfoRe = regexp.MustCompile(`(?i)<(?:movie|tvshow)\b`)
+var nfoRe = regexp.MustCompile(`(?i)<(?:movie|tvshow|season)\b`)
 
 // infoFile 决定这部作品写哪一种资料文件，叫什么名字；不该写的返回空名字。
 //
@@ -334,7 +344,14 @@ func infoFile(t target, x applied, list []part) (name string, body []byte) {
 			seasons = seasons || dir != ""
 		}
 		typ, num, _ := strings.Cut(x.info.SourceID, ":")
-		show := typ == "tv" || x.info.Source != "tmdb" && (seasons || different > 1)
+		show := typ == "tv"
+		if x.info.Source != "tmdb" {
+			// Bangumi 电影和番剧的编号不区分类型，不能等第二集到齐才认作剧集。
+			_, _, season := names.ReadFolder(t.e.Name)
+			_, seasonDir := names.ReadSeasonFolder(t.e.Name)
+			show = t.series || seasons || different > 1 || season != nil || seasonDir ||
+				len(list) > 0 && episodeEntryName(list[0].ID)
+		}
 		switch {
 		case show && !t.e.IsDir, !show && different > 1:
 			return "", nil

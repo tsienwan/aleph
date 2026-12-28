@@ -52,6 +52,12 @@ func validPart(kind, id string) bool {
 // epNo 是第几季第几集。End 是双集文件的后一集，平常和 Ep 一样；Season 是 -1 时名字里没写第几季。
 type epNo struct{ Season, Ep, End int }
 
+// episodeEntryName 只认资源名里明确的集号。不能用剧内的宽松规则，把带数字的电影名也当成集数。
+func episodeEntryName(name string) bool {
+	g := names.Parse(name, nil)
+	return g.Kind == names.Series && g.Episode != nil && !g.Pack
+}
+
 // episodeOf 从一个文件名里认出第几集；work 是作品的文件夹名，里面的数字不算集数。tail 是集数后面还写着的东西。
 func episodeOf(work, file string) (e epNo, tail string, ok bool) {
 	title := yearTailRe.ReplaceAllString(work, "")

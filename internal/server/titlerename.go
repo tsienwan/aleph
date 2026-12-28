@@ -554,7 +554,9 @@ func (a *lb) incoming(ctx context.Context, c *lumibox.Client, full string) bool 
 	return false
 }
 
-func taskAlive(t lumibox.Task) bool { return t.State == "waiting" || t.State == "running" }
+func taskAlive(t lumibox.Task) bool {
+	return t.State == "waiting" || t.State == "running" || t.State == "paused"
+}
 
 // watchRename 重启后按记录里的地址恢复，绝不把旧任务编号拿到另一个 Lumibox 上问。
 func (a *lb) watchRename(ctx context.Context, r store.Rename) store.Rename {

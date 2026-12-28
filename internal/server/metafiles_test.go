@@ -191,6 +191,84 @@ func TestInfoFiles(t *testing.T) {
 	}
 }
 
+// 有实际海报时也只往整剧或单独一季的目录写，不能按集写，不能污染媒体库根目录。
+func TestSeriesSidecars(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, source, id, want string
+	}{
+		{"散放 S01E01.mkv", "", "tmdb", "tv:1", ""},
+		{"散放 第2集.mp4", "", "bangumi", "2", ""},
+		{"散放 EP03", "03.mkv", "bangumi", "2", ""},
+		{"散放 S01E04", "本集.mp4", "tmdb", "tv:1", ""},
+		{"第一季", "01.mkv", "bangumi", "2", "tvshow.nfo"},
+		{"群星渡口 第二季", "01.mkv", "bangumi", "2", "tvshow.nfo"},
+		{"群星渡口", "群星渡口 S01E01.mkv", "bangumi", "2", "tvshow.nfo"},
+		{"电影 2", "电影 2.mkv", "bangumi", "3", "movie.nfo"},
+		{"电影 2.mkv", "", "tmdb", "movie:2", "电影 2.nfo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := "/影视"
+			top := tc.name
+			if tc.file != "" {
+				top += "/"
+			}
+			d := newDrive(t, map[string][]lumibox.Entry{root: files(top), root + "/" + tc.name: files(tc.file)})
+			a := infoHarness(t, d)
+			tg, err := a.lookup(t.Context(), "video", root, tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := applied{info: store.Info{Source: tc.source, SourceID: tc.id, Title: "示例", CoverOld: "cover.img", Overview: "整部的简介"}, img: []byte("cover"), ctype: "image/jpeg"}
+			got := a.writeBeside(t.Context(), tg, x, true)
+			if tc.want == "" {
+				if len(got) != 0 || len(d.wrote()) != 0 {
+					t.Fatalf("散集不写海报或资料：%+v %v", got, d.wrote())
+				}
+				if _, err := a.frameCover(t.Context(), tg.c, root, tg.e); err != errNoCover {
+					t.Fatalf("散集不应自动截帧：%v", err)
+				}
+				return
+			}
+			prefix, poster := root+"/", "电影 2-poster.jpg"
+			if tg.e.IsDir {
+				prefix, poster = prefix+top, "poster.jpg"
+			}
+			same(t, tc.name, d.wrote(), []string{prefix + poster, prefix + tc.want})
+		})
+	}
+}
+
+func TestSeriesDescription(t *testing.T) {
+	const dir = "/影视/星港"
+	d := newDrive(t, map[string][]lumibox.Entry{"/影视": files("星港/"), dir: files("星港 S01E01.mkv")})
+	a := infoHarness(t, d)
+	tg, err := a.lookup(t.Context(), "video", "/影视", "星港")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.put(dir, "A S01E01.nfo", "<episodedetails><plot>单集</plot></episodedetails>")
+	d.put(dir, "01.nfo", "<episodedetails><plot>旧分集</plot></episodedetails>")
+	if got := a.description(t.Context(), tg); got != "" {
+		t.Fatalf("不应把单集简介当作整剧：%s", got)
+	}
+	d.put(dir, "Season.nfo", "<season><plot>一季</plot></season>")
+	a.cache.reset()
+	if got := a.description(t.Context(), tg); got != "一季" {
+		t.Fatalf("应使用这一季的简介：%s", got)
+	}
+	x := applied{info: store.Info{Source: "tmdb", SourceID: "tv:1", Title: "星港", Overview: "来自资料库"}}
+	before := d.wrote()
+	if got := a.writeBeside(t.Context(), tg, x, false); states(got) != "info=exists" || len(d.over) != 0 {
+		t.Fatalf("已有季简介，不应再写一份：%s", states(got))
+	}
+	same(t, "保留原有资料文件", d.wrote(), before)
+	d.put(dir, "TVSHOW.NFO", "<tvshow><plot>整剧</plot></tvshow>")
+	a.cache.reset()
+	if got := a.description(t.Context(), tg); got != "整剧" {
+		t.Fatalf("应优先读取整剧简介：%s", got)
+	}
+}
+
 // 不写的几种：令牌只读；有人自己放的（不分大小写）；目录里有别人写的资料文件；自动的写过一次就不再写。
 func TestWriteRefused(t *testing.T) {
 	s := newSite(t)

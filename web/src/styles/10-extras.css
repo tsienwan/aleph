@@ -826,15 +826,6 @@ div.rename-note > p {
   content: "";
 }
 
-/* 一集讲什么 */
-.ep-story {
-  margin: 0;
-  font-size: 15px;
-  line-height: 24px;
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-}
-
 /* ---------- 点开一个人 ----------
    给介绍留位置，避免弹窗在资料到达时跳动。角色介绍已经有了，按内容撑开。 */
 .pop-sheet .sheet-body:has(> .person-sheet:not(.person-character)) {
@@ -894,8 +885,12 @@ div.rename-note > p {
   font-variant-numeric: tabular-nums;
 }
 
-.person-sheet .ep-story {
+.person-sheet .person-bio {
+  margin: 0;
+  font-size: 15px;
   line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 /* 列宽只看弹窗，不随作品数量或长介绍的滚动条变化。 */

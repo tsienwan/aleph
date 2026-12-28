@@ -303,10 +303,10 @@ func TestShowInfo(t *testing.T) {
 	a.choose(t, "video", "/影视", "群星渡口 (2023)", "tmdb", "tv:900002")
 	in := a.openItem(t, "video", "/影视", "群星渡口 (2023)").Info
 	a.waitInfo()
-	if e := in.Episodes["Season 01/群星渡口 S01E01.mkv"]; e.Title != "灯塔" || e.About != "第 1 集的简介" || e.Date != "2023-01-01" || e.Minutes != 45 {
+	if e := in.Episodes["Season 01/群星渡口 S01E01.mkv"]; e.Title != "灯塔" || e.About != "" || e.Date != "2023-01-01" || e.Minutes != 45 {
 		t.Fatalf("第一集不对：%+v", e)
 	}
-	if e := in.Episodes["Season 01/群星渡口 S01E07.mkv"]; e.Title != "" || e.About == "" {
+	if e := in.Episodes["Season 01/群星渡口 S01E07.mkv"]; e.Title != "" || e.About != "" || e.Minutes != 45 {
 		t.Fatalf("“第 7 集”不该当标题：%+v", e)
 	}
 	if len(in.Episodes) != 58 || s.count("/3/tv/900002/season/") != 2 || in.Fill {
@@ -316,6 +316,20 @@ func TestShowInfo(t *testing.T) {
 		t.Fatalf("演职人员不对：%+v", p)
 	}
 	it, _ := a.o.Infos.Get("video", "/影视", "群星渡口 (2023)")
+	if it.Overview != "x" || slices.ContainsFunc(it.Episodes, func(e store.Episode) bool { return e.About != "" }) {
+		t.Fatal("只应保存整部剧的简介")
+	}
+	// 已经缓存的旧简介也不再随分集返回。
+	_, err := a.o.Infos.Change(it.Kind, it.Dir, it.Name, func(now *store.Info, _ bool) ([]store.Person, bool) {
+		now.Episodes[0].About = "旧的分集简介"
+		return nil, true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := a.openItem(t, "video", "/影视", it.Name).Info.Episodes["Season 01/群星渡口 S01E01.mkv"]; e.Title != "灯塔" || e.About != "" {
+		t.Fatalf("旧资料只显示集名：%+v", e)
+	}
 	if it.Original != "" || it.Minutes != 0 {
 		t.Fatalf("原名和标题一样时不该记：%+v", it)
 	}
@@ -373,7 +387,7 @@ func TestBookInfo(t *testing.T) {
 func bgmEps(from, to, first int) string {
 	var eps []string
 	for n := from; n <= to; n++ {
-		eps = append(eps, fmt.Sprintf(`{"ep":%d,"sort":%d,"name":"JP%d","name_cn":"中%d","desc":"","airdate":"2023-1-1","duration_seconds":1430}`, n, n+first, n, n))
+		eps = append(eps, fmt.Sprintf(`{"ep":%d,"sort":%d,"name":"JP%d","name_cn":"中%d","desc":"分集简介","airdate":"2023-1-1","duration_seconds":1430}`, n, n+first, n, n))
 	}
 	return strings.Join(eps, ",")
 }
@@ -427,7 +441,10 @@ func TestBangumiEpisodes(t *testing.T) {
 			t.Errorf("%s 用 %s：得到 %q，应该是 %q", c.name, c.id, got, c.want)
 		}
 	}
-	if e := a.openItem(t, "video", "/影视", "纸鸢物语").Info.Episodes["Season 01/纸鸢物语 S01E02.mkv"]; e.Minutes != 24 || e.Date != "" {
+	if it, _ := a.o.Infos.Get("video", "/影视", "纸鸢物语"); len(it.Episodes) == 0 || it.Episodes[0].About != "" {
+		t.Fatal("Bangumi 不应另存分集简介")
+	}
+	if e := a.openItem(t, "video", "/影视", "纸鸢物语").Info.Episodes["Season 01/纸鸢物语 S01E02.mkv"]; e.Minutes != 24 || e.Date != "" || e.About != "" {
 		t.Errorf("片长和日期不对：%+v", e)
 	}
 }
@@ -568,7 +585,7 @@ func TestPickText(t *testing.T) {
 		}
 	}
 	for title, blank := range map[string]bool{"第 7 集": true, "第7話": true, "Episode 12": true, "Folge 3": true, "エピソード4": true, "7화": true, "第 7 集：灯塔": false, "Episode of Bones": false, "1984": false, "12": true} {
-		if (episodeInfo(1, 1, 1, title, "", "", 0).Title == "") != blank {
+		if (episodeInfo(1, 1, 1, title, "", 0).Title == "") != blank {
 			t.Errorf("%q 当不当标题判断错了", title)
 		}
 	}

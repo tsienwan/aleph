@@ -33,6 +33,9 @@ var descTags = map[string]*regexp.Regexp{
 	"xml": regexp.MustCompile(`(?s)<Summary>(.*?)</Summary>`),
 }
 
+// 有些旧分集资料只写了数字文件名，要看内容才能和整剧简介分开。
+var episodeNFORe = regexp.MustCompile(`(?i)<episodedetails\b`)
+
 // Calibre 写的简介常是一段 HTML：换行的标签换成换行，别的去掉，当纯文本显示。
 var (
 	htmlBreakRe = regexp.MustCompile(`(?i)<br\s*/?>|</(?:p|div|li|h[1-6]|blockquote)>`)
@@ -59,12 +62,23 @@ func (a *lb) description(ctx context.Context, t target) string {
 			low := strings.ToLower(e.Name)
 			have[low] = e.Name
 			if strings.HasSuffix(low, ".nfo") {
+				if t.kind == "video" && (low == "tvshow.nfo" || low == "season.nfo") {
+					continue
+				}
 				nfos = append(nfos, e.Name)
 			}
 		}
 		for _, n := range descNames {
 			if real, ok := have[n]; ok {
 				names = append(names, real)
+			}
+		}
+		// 旧的分集资料可能比 tvshow.nfo 排得靠前，不能当成整部剧的简介。
+		if t.kind == "video" {
+			for _, n := range []string{"tvshow.nfo", "season.nfo"} {
+				if real := have[n]; real != "" {
+					names = append(names, real)
+				}
 			}
 		}
 		sort.Strings(nfos)
@@ -90,6 +104,11 @@ func (a *lb) description(ctx context.Context, t target) string {
 		}
 	}
 	for _, n := range names {
+		if t.kind == "video" {
+			if stem, ext := splitExt(n); ext == "nfo" && episodeEntryName(stem) {
+				continue
+			}
+		}
 		if s := readDesc(ctx, t.c, path.Join(dir, n)); s != "" {
 			return s
 		}
@@ -111,6 +130,9 @@ func readDesc(ctx context.Context, c *lumibox.Client, file string) string {
 	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	s := string(b)
 	if _, ext := splitExt(file); descTags[ext] != nil {
+		if ext == "nfo" && episodeNFORe.MatchString(s) {
+			return ""
+		}
 		m := descTags[ext].FindStringSubmatch(s)
 		if m == nil {
 			return ""

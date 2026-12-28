@@ -226,7 +226,7 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 	if at < 0 { // 改了名、移走了，不去猜是哪一个；有的网盘刚存完要过一会儿才列得出来
 		return false, errors.New("文件夹不在了")
 	}
-	t := target{c: c, kind: kind, dir: p.Dst, full: p.Path(), e: l.Items[at]}
+	t := target{c: c, kind: kind, dir: p.Dst, full: p.Path(), e: l.Items[at], series: names.Kind(p.Kind) == names.Series}
 	list, err := a.parts(ctx, t)
 	if err != nil {
 		return false, &offLumibox{err}
@@ -241,11 +241,19 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 	if a.o.Infos != nil {
 		if it, ok := a.o.Infos.Get(kind, p.Dst, p.Folder); ok && it.Gone == 0 && it.Connection == p.Connection { // 所有者已经选过的那条
 			source, id = it.Source, it.SourceID
+			if t.series && wroteKind(it, "cover") && wroteKind(it, "info") {
+				// 同一部剧新下了一集或一季。只补分集标题，不再读取图片、查旁注或写文件。
+				if !a.currentConnection(c, p.Connection) {
+					return false, &offLumibox{errDownloadStale}
+				}
+				a.fill(t, list, p.Lang, true)
+				return ready, nil
+			}
 			known = it.SourceID != "" && it.Overview != "" && it.CoverFile() != "" && a.o.Infos.HasImage(it.CoverFile())
 		}
 	}
 	if kind == "video" && !known {
-		target := names.Target{Kind: names.Kind(p.Kind), Title: p.Title, Year: p.Year}
+		target := names.Target{Kind: names.Kind(p.Kind), Title: p.Title, Year: p.Year, Season: p.Season}
 		if _, found := a.savedVideo(ctx, c, p.Path(), target); found {
 			// 已有本地海报和简介，保留这两份，不再按作品名联网查询。
 			if !a.currentConnection(c, p.Connection) {

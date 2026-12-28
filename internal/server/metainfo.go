@@ -327,7 +327,7 @@ func seasonsOf(want map[string]epKey) (out []int) {
 	return out
 }
 
-// episodes 取这几季每集的标题和简介，换掉 it 里原来的那几季；没取到的季留着原来的。at 是取的时间，一季都没去问时不变。
+// episodes 按季更新分集标题、日期和时长。没取到的季保留原记录，一季都没问时不更新时间。
 func (a *lb) episodes(ctx context.Context, it store.Info, want map[string]epKey, seasons []int, lang string) (list []store.Episode, at int64) {
 	list, at = slices.Clone(it.Episodes), it.EpisodesAt
 	have := []int{}
@@ -372,12 +372,16 @@ func (a *lb) needs(t target, it store.Info, list []part, force bool) (whole bool
 	_, lost := a.o.Infos.Cast(it)
 	whole = lost || now.Sub(time.UnixMilli(it.Filled)) > infoOld
 	want = episodesIn(t, it, list)
-	if !force && now.Sub(time.UnixMilli(it.EpisodesAt)) < episodesOld {
+	recent := now.Sub(time.UnixMilli(it.EpisodesAt)) < episodesOld
+	if !force && recent {
 		return whole, nil, want
 	}
 	short := map[string]epKey{}
 	for id, k := range want {
 		e, ok := findEpisode(it.Episodes, k)
+		if ok && recent {
+			continue // 资料站刚返回过的空集名，不因另一集下载完成再查整季。
+		}
 		if aired, err := time.Parse(time.DateOnly, e.Date); ok && (e.Title != "" || err == nil && now.Sub(aired) > airedOld) {
 			continue
 		}
@@ -389,7 +393,7 @@ func (a *lb) needs(t target, it store.Info, list []part, force bool) (whole bool
 func infoKey(t target) string { return t.kind + "\x00" + t.dir + "\x00" + t.e.Name }
 
 // fill 在后台补全一部作品的资料，返回补完时关上的通道；不缺、或者刚试过时马上就关上。
-// force 是刚下完一集：不管上次什么时候问过，只要这一集还没有标题就去问。
+// force 是刚下完一集：有新集号时立即查对应季。
 func (a *lb) fill(t target, list []part, lang string, force bool) <-chan struct{} {
 	key := infoKey(t)
 	if ch := a.fills.now(key); ch != nil {
@@ -525,8 +529,8 @@ func (a *lb) infoView(t target, list []part) (desc, from string, info map[string
 	whole, seasons, want := a.needs(t, in, list, false)
 	episodes := map[string]any{}
 	for id, k := range want {
-		if e, ok := findEpisode(in.Episodes, k); ok && (e.Title != "" || e.About != "") {
-			episodes[id] = map[string]any{"title": e.Title, "about": e.About, "date": e.Date, "minutes": e.Minutes}
+		if e, ok := findEpisode(in.Episodes, k); ok && (e.Title != "" || e.Date != "" || e.Minutes > 0) {
+			episodes[id] = map[string]any{"title": e.Title, "date": e.Date, "minutes": e.Minutes}
 		}
 	}
 	return in.Overview, in.Source, map[string]any{"source": in.Source, "source_id": in.SourceID, "title": in.Title, "original": in.Original, "author": in.Author,

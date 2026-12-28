@@ -23,7 +23,7 @@ assert.equal(read({ ...saved, info: null }).info, null);
 
 const fresh = { ...saved, info: {
   ...saved.info, original: "Letter", author: "", minutes: 43, countries: ["CN"], overview_lang: "zh",
-  episodes: { "1": { title: "初航", about: "出海", date: "2021-01-01", minutes: 43 } },
+  episodes: { "1": { title: "初航", date: "2021-01-01", minutes: 43 } },
   people: [{ ...saved.info.people[0], ref: "1", about: "演员", works: [{ title: "归航" }] }],
 } };
 assert.deepEqual(read(fresh), fresh);

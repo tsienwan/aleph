@@ -13,11 +13,10 @@ import type { Renamed } from "../components/RenameSheet";
 import { SaveButton } from "../components/SaveButton";
 import { Section } from "../components/ui";
 import { countryName, fullTitle, lasts, mains, onlyIn } from "../episodes";
-import type { Episode } from "../episodes";
 import { useCoverColor, useTint } from "../color";
 import { humanSize } from "../files";
 import { haptic } from "../haptics";
-import { Sheet, toast } from "../components/Sheet";
+import { toast } from "../components/Sheet";
 import { day, k, t, useLang } from "../i18n";
 import { usePlayer } from "../player";
 import { Desc } from "./play/parts";
@@ -29,16 +28,6 @@ const listTitle = { video: k("分集"), comic: k("目录"), novel: k("目录") }
 const startAction = { video: k("播放"), comic: k("开始看"), novel: k("开始读") } as const;
 const resumeAction = { video: k("继续播放"), comic: k("接着看"), novel: k("接着读") } as const;
 const peopleTitle = { video: k("演职人员"), comic: k("作者和角色"), novel: k("作者和角色") } as const;
-// EpisodeSheet 是点开一集的小按钮以后：标题、播出日期、片长和整段简介。
-function EpisodeSheet({ title, ep, onClose }: { title: string; ep: Episode; onClose: () => void }) {
-  const [y, m, d] = ep.date.split("-").map(Number);
-  const sub = [ep.date ? day(new Date(y, m - 1, d).getTime() / 1000) || ep.date : "", lasts(ep.minutes)].filter(Boolean).join(" · ");
-  return (
-    <Sheet title={title} sub={sub} narrow onClose={onClose}>
-      <p className="ep-story">{ep.about}</p>
-    </Sheet>
-  );
-}
 
 // Title 是一部作品的详情页：封面、标题、格式和大小这类信息、简介、剧集（目录），从这里开始播放或阅读，
 // 也在这里收藏、存到本机、联网查封面和简介。
@@ -52,7 +41,6 @@ export default function Title() {
   const [fav, setFav] = useState<{ key: string; on: boolean } | null>(null);
   const [meta, setMeta] = useState(false);
   const [rename, setRename] = useState(false);
-  const [story, setStory] = useState<string | null>(null); // 点开了哪一集的简介
   const [moving, setMoving] = useState<string | null>(null); // 改得慢、还没改完的那一次
   const hero = useRef<HTMLElement>(null);
   useTint(hero, useCoverColor(data?.cover));
@@ -267,11 +255,8 @@ export default function Title() {
       )}
       {parts.length > 1 && (
         <Section title={count > 1 ? t(listTitle[k2]) : k2 === "video" ? t("版本") : t("格式")} aside={count > 1 && t(partCount[k2], { n: count })}>
-          <EpisodeList parts={parts} episodes={info?.episodes} onAbout={setStory} current={mine ? player.now!.part : null} savedIndex={savedIndex} onPick={(id) => navigate(at(id))} />
+          <EpisodeList parts={parts} episodes={info?.episodes} current={mine ? player.now!.part : null} savedIndex={savedIndex} onPick={(id) => navigate(at(id))} />
         </Section>
-      )}
-      {story !== null && info?.episodes[story] && (
-        <EpisodeSheet title={fullTitle(parts.find((p) => p.id === story)?.title ?? "", info.episodes[story])} ep={info.episodes[story]} onClose={() => setStory(null)} />
       )}
       {rename && (
         <RenameSheet

@@ -128,7 +128,7 @@ function PersonSheet({ who, data, onClose }: { who: Person; data: ItemData; onCl
               <span className="skel skel-line skel-w60" />
             </div>
           ) : got.about ? (
-            <p className="ep-story">{got.about}</p>
+            <p className="person-bio">{got.about}</p>
           ) : (
             <p className="form-hint">
               {got.state === "no_key" ? (

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tsienwan/aleph/internal/names"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -65,6 +66,31 @@ func TestExistingWorkFromDirectory(t *testing.T) {
 	v.a.tidyAll(t.Context())
 	if !v.plan(1).Done || site.count("") != 0 || len(v.d.over) != 0 || v.d.files[existingDir+"/tvshow.nfo"] != existingShow || v.d.files[existingDir+"/poster.jpg"] != pngHead {
 		t.Fatal("已有海报和简介时，下载完成后不能重新检索或覆盖资料")
+	}
+}
+
+func TestExistingSeasonDirectory(t *testing.T) {
+	v, _ := newSaving(t, &shelfOfWorks{})
+	const seasonDir = "/影视/群星渡口 第二季"
+	for _, dir := range []string{seasonDir, existingDir} {
+		v.l.landed(dir, "群星渡口 S02E01.mkv")
+		v.d.put(dir, "Season.nfo", "<season><title>群星渡口</title><plot>重逢。</plot></season>")
+		v.d.put(dir, "poster.jpg", pngHead)
+	}
+	tg, err := v.a.lookup(t.Context(), "video", "/影视", "群星渡口 第二季")
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := names.Target{Kind: names.Series, Title: "群星渡口", Season: new(2)}
+	if doc, ok := v.a.savedVideo(t.Context(), tg.c, seasonDir, work); !ok || doc.Plot != "重逢。" {
+		t.Fatal("独立的季目录应复用本季海报和简介")
+	}
+	if _, ok := v.a.savedVideo(t.Context(), tg.c, existingDir, work); ok {
+		t.Fatal("不能把一季的简介当成整剧资料")
+	}
+	work.Season = new(1)
+	if _, ok := v.a.savedVideo(t.Context(), tg.c, seasonDir, work); ok {
+		t.Fatal("不能跨季复用季简介")
 	}
 }
 

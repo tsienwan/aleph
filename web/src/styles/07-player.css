@@ -283,20 +283,6 @@
   min-width: 0;
 }
 
-.ep-about {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  color: var(--dim);
-}
-
-.ep-about:active {
-  background: var(--chip-2);
-}
-
 .ep {
   display: flex;
   align-items: center;

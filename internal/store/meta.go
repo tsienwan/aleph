@@ -40,7 +40,7 @@ type Info struct {
 	Minutes   int      `json:"minutes,omitempty"`
 	Countries []string `json:"countries,omitempty"`
 	People    []Credit `json:"people,omitempty"`
-	// 每集的标题和简介，只有文件夹里有的那几季；EpisodesAt 是上次取的时间。
+	// 各季的分集标题、日期和片长，只有文件夹里有的那几季；EpisodesAt 是上次取的时间。
 	Episodes   []Episode `json:"episodes,omitempty"`
 	EpisodesAt int64     `json:"episodes_at,omitempty"`
 	Filled     int64     `json:"filled,omitempty"` // 上次把资料取全的时间，0 是还没取全
@@ -75,7 +75,7 @@ type Episode struct {
 	E       int    `json:"e"`
 	N       int    `json:"n,omitempty"`
 	Title   string `json:"title,omitempty"`
-	About   string `json:"about,omitempty"`
+	About   string `json:"about,omitempty"` // 只保留旧资料中的值，新分集不采集简介。
 	Date    string `json:"date,omitempty"`
 	Minutes int    `json:"minutes,omitempty"`
 }
