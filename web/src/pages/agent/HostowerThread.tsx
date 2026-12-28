@@ -89,7 +89,8 @@ function Reply({ chat, peers, turn, r, agents, group, onRetry }: { chat: HoChat;
   const direct = kind === "ok" && !group && !request.summary && !request.auto && !request.proactive &&
     request.replies.length === 1 && chat.peers.length === 1 && samePeer(chat.peers[0], r);
   const canSuggest = direct && r.text?.includes("aleph-specialist");
-  const answer = <Bubbles text={r.text} turn={request.at} group={group} allowSkill={direct} />;
+  const answer = <Bubbles text={r.text} turn={request.at} group={group} allowSkill={direct}
+    question={direct ? { id: chat.message_ids?.[r.request], text: request.text } : undefined} />;
   const asked = r.asked?.map((id) => peerName({ host: r.host, kind: r.kind, profile: id }, agents)).join(t("、"));
   return (
     <div className={group ? "reply reply-named" : "reply"} data-mark={`t${turn}`}>

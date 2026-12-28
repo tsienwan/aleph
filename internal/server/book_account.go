@@ -52,7 +52,7 @@ func registerBookAccount(api *http.ServeMux, au *authn, st *store.Store) {
 	api.HandleFunc("DELETE /api/v1/settings/books", au.fresh(b.disconnect))
 }
 
-func bookView(w http.ResponseWriter, st store.State) {
+func bookView(w http.ResponseWriter, st store.State, saved *store.BookSource) {
 	w.Header().Set("Cache-Control", "no-store")
 	sources := make([]map[string]any, 0, len(st.BookSources))
 	for _, b := range st.BookSources {
@@ -64,11 +64,16 @@ func bookView(w http.ResponseWriter, st store.State) {
 		})
 	}
 	a := st.DefaultBookAccount()
-	writeJSON(w, http.StatusOK, map[string]any{"url": a.URL, "revision": a.Revision, "sources": sources})
+	view := map[string]any{"url": a.URL, "revision": a.Revision, "sources": sources}
+	// 同名来源可以属于不同账号。页面只对本次保存的连接版本应用搜索范围。
+	if saved != nil {
+		view["saved_revision"] = saved.Revision
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (b bookSettings) get(w http.ResponseWriter, _ *http.Request) {
-	bookView(w, b.st.Get())
+	bookView(w, b.st.Get(), nil)
 }
 
 func bookChanged(w http.ResponseWriter) {
@@ -169,7 +174,7 @@ func (b bookSettings) connect(w http.ResponseWriter, r *http.Request) {
 		next := old
 		next.Disabled = !*enabled
 		if next.Disabled == old.Disabled {
-			bookView(w, st)
+			bookView(w, st, nil)
 			return
 		}
 		next.Revision = store.NewID()
@@ -285,7 +290,7 @@ func (b bookSettings) check(w http.ResponseWriter, r *http.Request) {
 			b.replace(w, current, &next)
 			return
 		}
-		bookView(w, b.st.Get())
+		bookView(w, b.st.Get(), nil)
 	}
 }
 
@@ -326,7 +331,7 @@ func (b bookSettings) replace(w http.ResponseWriter, old bookSelection, next *st
 	})
 	switch err {
 	case nil:
-		bookView(w, b.st.Get())
+		bookView(w, b.st.Get(), next)
 	case changed:
 		bookChanged(w)
 	case limit:

@@ -1,7 +1,11 @@
 // 法语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
-  "选择来源并搜索": "Choisir les sources",
+  "{n} 个来源": "Sources · {n}",
+  "加入搜索范围": "Inclure dans les recherches",
+  "在此浏览器中，单聊找书时会自动搜索已选来源。下载前仍需确认。": "Dans ce navigateur, les demandes de livres en discussion individuelle lancent une recherche sur les sources sélectionnées. Les téléchargements nécessitent votre confirmation.",
+  "请先在搜索范围中勾选来源。": "Choisissez d’abord une source dans le périmètre de recherche.",
+  "调整搜索": "Modifier",
   "请把我的找书需求整理成一个 aleph-book JSON 代码块。只返回书目，不访问网站，不填凭据、链接或路径。选填项不确定时请省略。": "Résumez ma recherche dans un seul bloc JSON aleph-book. Renvoyez uniquement les données bibliographiques. Ne visitez aucun site et omettez identifiants, liens, chemins et champs facultatifs inconnus.",
   "导入文件": "Importer",
   "收件箱": "Boîte de réception",
@@ -2692,7 +2696,6 @@ const dict: Record<string, string> = {
   "前往原站登录": "Se connecter au site",
   "登录方式": "Mode de connexion",
   "验证和检索时，Aleph 会把这些凭据发送到上方网站。请确认网址可信，勿填写验证码。": "Aleph envoie ces identifiants au site indiqué pour vérifier l’accès et effectuer les recherches. Vérifiez l’adresse. Ne saisissez aucun code de vérification.",
-  "仅在勾选此来源后，搜索词才会发往该平台。": "Les mots-clés ne sont envoyés que si vous sélectionnez cette source.",
   "启用来源": "Activer la source",
   "前往原站": "Ouvrir le site",
   "移除来源“{name}”？": "Retirer « {name} » ?",

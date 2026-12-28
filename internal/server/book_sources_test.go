@@ -92,6 +92,24 @@ func TestWebsiteAndOfficialSettings(t *testing.T) {
 	}
 }
 
+func TestBookScopeSavedRevision(t *testing.T) {
+	h := newHarness(t)
+	b := bookSettings{st: h.st, webform: func(context.Context, string, string, string) error { return nil }}
+	for i := range 2 {
+		rec := httptest.NewRecorder()
+		in := `{"name":"书库","kind":"webform","url":"https://books.example.com/","revision":"","enabled":true}`
+		b.connect(rec, httptest.NewRequest("PUT", booksPath, strings.NewReader(in)))
+		var view struct {
+			Saved string `json:"saved_revision"`
+		}
+		sources := h.st.Get().BookSources
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &view) != nil ||
+			len(sources) != i+1 || view.Saved == "" || view.Saved != sources[i].Revision {
+			t.Fatal("应能精确识别刚保存的同名来源")
+		}
+	}
+}
+
 func TestWebFormCookieChangesAreAtomic(t *testing.T) {
 	h := newHarness(t)
 	old, newCookie := "reader="+rand.Text(), "reader="+rand.Text()

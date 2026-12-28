@@ -5,6 +5,7 @@ import { Sheet, toast } from "../../components/Sheet";
 import { SkillLogo } from "../../components/SkillLogo";
 import { k, t, tError } from "../../i18n";
 import { bookSourceOrigin, bookWebsiteLink, settingsLink } from "../../bookAddress";
+import { selectSource, useBookScope } from "./bookScope";
 import { BookImport } from "./BookImport";
 import { BookSearch, type BookBrowserProps } from "./BookSearch";
 import { Disconnect, ErrorLine, FormActions, RadioCards, Switch } from "./parts";
@@ -15,7 +16,7 @@ export interface BookSource {
   id: string; kind: Provider; name: string; url: string; revision: string;
   enabled: boolean; authenticated: boolean; cookie?: boolean; search: boolean; browse: boolean;
 }
-export interface BookConnection { revision: string; sources: BookSource[] | null }
+export interface BookConnection { revision: string; saved_revision?: string; sources: BookSource[] | null }
 
 const providers = {
   opds: { name: k("OPDS 目录"), icon: BookOpen, note: k("浏览、搜索和下载 OPDS 目录中的图书和漫画。") },
@@ -32,8 +33,11 @@ function sourceLabel(source: BookSource) {
 }
 
 export function BookBrowser(props: BookBrowserProps) {
-  const { data, error } = useGet<BookConnection>(bookPath);
-  if (!data || error) return <Sheet title={t("图书和漫画")} quiet cover onClose={props.onClose}>
+  const { data, error } = useGet<BookConnection>(props.shelfOnly ? null : bookPath);
+  if (props.shelfOnly) return <BookAccountSheet initial={{ revision: "", sources: [] }} browse {...props} />;
+  if (props.inline && !data) return error ? <><ErrorLine error={error} />
+    <button className="link" onClick={props.onClose}>{t("返回")}</button></> : <p role="status">{t("正在读取…")}</p>;
+  if (!data || (error && !props.inline)) return <Sheet title={t("图书和漫画")} quiet cover onClose={props.onClose}>
     {error ? <ErrorLine error={error} /> : <p role="status">{t("正在读取…")}</p>}
   </Sheet>;
   return <BookAccountSheet initial={data} browse {...props} />;
@@ -44,7 +48,7 @@ type ImportChoice = { id?: string; inbox?: boolean };
 
 export function BookAccountSheet({ initial, browse, onSaved, ...props }: Props) {
   const [account, setAccount] = useState(initial);
-  const [manage, setManage] = useState(!browse);
+  const [tab, setTab] = useState<"search" | "manage">(browse ? "search" : "manage");
   const [editing, setEditing] = useState<{ source?: BookSource; provider?: Provider; renew?: boolean }>();
   const [updated, setUpdated] = useState("");
   const [upload, setUpload] = useState<ImportChoice>();
@@ -54,38 +58,29 @@ export function BookAccountSheet({ initial, browse, onSaved, ...props }: Props) 
     setRev(n => n + 1);
     onSaved?.();
   }
-  return <Sheet title={t("图书和漫画")} icon={<SkillLogo id="ebook-library" />} quiet keep wide cover onClose={props.onClose}>
-    <div className="bs-workspace">
-      <div className="segments bs-tabs">
-        <button className="segment" aria-pressed={!manage} onClick={() => setManage(false)}>{t("搜索图书")}</button>
-        <button className="segment" aria-haspopup="dialog" onClick={() => setUpload({})}>{t("导入文件")}</button>
-        <button className="segment" aria-pressed={manage} onClick={() => setManage(true)}>{t("管理来源")}</button>
-      </div>
-      <div hidden={manage} className="bs-stage">
-        <BookSearch {...props} onSaved={saved} shelfRev={rev} sources={sources} onImport={id => setUpload({ id })}
-          onSettings={() => setManage(true)} updated={updated}
-          renew={source => setEditing({ provider: source.kind, source, renew: true })} />
-      </div>
-      {manage && <div className="bs-manager">
-        <div className="bs-toolbar">
-          <strong>{t("图书来源")}</strong>
-          <button className="link" aria-haspopup="dialog" onClick={() => setEditing({})}><Plus size={16} aria-hidden />{t("添加来源")}</button>
-        </div>
-        {sources.length > 0 && <div className="bs-list">{sources.map(s => {
-          const Icon = providers[s.kind].icon;
-          return <button key={s.id} className="bs-row" aria-haspopup="dialog" onClick={() => setEditing({ source: s, provider: s.kind })}>
-            <span className="bs-icon"><Icon size={19} aria-hidden /></span>
-            <span><bdi>{s.name}</bdi><small>{[sourceLabel(s), s.url].filter(Boolean).join(" · ")}</small></span>
-            <ChevronRight size={17} aria-hidden />
-          </button>;
-        })}</div>}
-        {!sources.length && <ProviderList pick={provider => setEditing({ provider })} />}
-        <div className="bs-list"><button className="bs-row" onClick={() => setUpload({ inbox: true })}>
-          <span className="bs-icon"><Inbox size={19} aria-hidden /></span><span>{t("收件箱")}</span><ChevronRight size={17} aria-hidden />
-        </button></div>
-        <p className="set-note">{t("只会在你使用图书目录时连接服务，不会将凭据交给智能体。")}</p>
-      </div>}
+  const search = <BookSearch {...props} onSaved={saved} shelfRev={rev} sources={sources} onImport={id => setUpload({ id })}
+    onSettings={() => setTab("manage")} updated={updated}
+    renew={source => setEditing({ provider: source.kind, source, renew: true })} />;
+  const manager = <div className="bs-manager">
+    <div className="bs-toolbar">
+      <strong>{t("图书来源")}</strong>
+      <button className="link" aria-haspopup="dialog" onClick={() => setEditing({})}><Plus size={16} aria-hidden />{t("添加来源")}</button>
     </div>
+    {sources.length > 0 && <div className="bs-list">{sources.map(s => {
+      const Icon = providers[s.kind].icon;
+      return <button key={s.id} className="bs-row" aria-haspopup="dialog" onClick={() => setEditing({ source: s, provider: s.kind })}>
+        <span className="bs-icon"><Icon size={19} aria-hidden /></span>
+        <span><bdi>{s.name}</bdi><small>{[sourceLabel(s), s.url].filter(Boolean).join(" · ")}</small></span>
+        <ChevronRight size={17} aria-hidden />
+      </button>;
+    })}</div>}
+    {!sources.length && <ProviderList pick={provider => setEditing({ provider })} />}
+    <div className="bs-list"><button className="bs-row" onClick={() => setUpload({ inbox: true })}>
+      <span className="bs-icon"><Inbox size={19} aria-hidden /></span><span>{t("收件箱")}</span><ChevronRight size={17} aria-hidden />
+    </button></div>
+    <p className="set-note">{t("只会在你使用图书目录时连接服务，不会将凭据交给智能体。")}</p>
+  </div>;
+  const dialogs = <>
     {editing && (editing.provider ?
       <SourceSheet provider={editing.provider} source={editing.source} renew={editing.renew}
         onChange={next => { setAccount(next); setUpdated(editing.renew ? editing.source!.id : ""); }}
@@ -94,6 +89,23 @@ export function BookAccountSheet({ initial, browse, onSaved, ...props }: Props) 
         <ProviderList pick={provider => setEditing({ provider })} />
       </Sheet>)}
     {upload && <BookImport onLeave={props.onClose} source={upload.id} kind={props.kind} inbox={upload.inbox} onClose={() => setUpload(undefined)} onSaved={saved} />}
+  </>;
+  if (props.inline) return <>
+    {search}
+    {tab === "manage" && <Sheet title={t("管理来源")} quiet cover onClose={() => setTab("search")}>{manager}</Sheet>}
+    {dialogs}
+  </>;
+  return <Sheet title={t("图书和漫画")} icon={<SkillLogo id="ebook-library" />} quiet keep wide cover onClose={props.onClose}>
+    <div className="bs-workspace">
+      <div className="segments bs-tabs">
+        <button className="segment" aria-pressed={tab === "search"} onClick={() => setTab("search")}>{t("搜索图书")}</button>
+        <button className="segment" aria-haspopup="dialog" onClick={() => setUpload({})}>{t("导入文件")}</button>
+        <button className="segment" aria-pressed={tab === "manage"} onClick={() => setTab("manage")}>{t("管理来源")}</button>
+      </div>
+      <div hidden={tab !== "search"} className="bs-stage">{search}</div>
+      {tab === "manage" && manager}
+    </div>
+    {dialogs}
   </Sheet>;
 }
 
@@ -114,6 +126,8 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
   onInbox: (id: string) => void; onClose: () => void; onStale: () => void;
 }) {
   const info = providers[provider];
+  const inScope = useBookScope();
+  const [include, setInclude] = useState(() => source ? !!renew && inScope(source) : provider === "opds");
   const web = provider === "website";
   const form = provider === "webform";
   const opds = provider === "opds";
@@ -148,6 +162,10 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
         action === "save" ? { ...body, name: name.trim(), kind: provider, url: url.trim(), user: user.trim(), password, enabled: source?.enabled ?? true }
           : action === "toggle" ? { ...body, enabled: !source?.enabled } : body, ctl.signal);
       if (ctl.signal.aborted) return;
+      if (action === "save" && !web) {
+        const saved = next.sources?.find(s => s.revision === next.saved_revision && (!source || s.id === source.id));
+        if (saved?.search) selectSource(saved, include);
+      }
       onChange(next);
       if (action === "check") {
         toast.ok(t("书目可用"));
@@ -182,7 +200,7 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
           <input type="url" required disabled={busy} autoComplete="off" autoCapitalize="none" inputMode="url"
             placeholder={web || form ? "https://books.example.com/" : "https://books.example.com/opds/"} spellCheck={false}
             onBlur={() => { if (url.trim() && invalid) setError(invalidAddress); }}
-            value={url} onChange={e => { setURL(e.target.value); setUser(""); setPassword(""); setError(null); }} />
+            value={url} onChange={e => { setURL(e.target.value); setUser(""); setPassword(""); setError(null); if (source) setInclude(false); }} />
           <small>{web ? t("登录信息只留在浏览器里，Aleph 不读取密码或 Cookie。") : form ?
             t("请填写带搜索框的网站首页。遇到验证或无法搜索时，可改用网页来源。") :
             t("填写 HTTPS 目录地址。只填服务首页时，默认使用 /opds/。请勿填写图书来源站的网址。")}</small>
@@ -236,7 +254,11 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
       {key && <label className="field"><span>{t("API 密钥")}</span>
         <input type="password" required disabled={busy} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
       </label>}
-      {!opds && !web && <p className="set-note">{t("仅在勾选此来源后，搜索词才会发往该平台。")}</p>}
+      {!web && !renew && <div className="set-group"><div className="set-row">
+        <span className="row-text"><strong>{t("加入搜索范围")}</strong>
+          <span>{t("在此浏览器中，单聊找书时会自动搜索已选来源。下载前仍需确认。")}</span></span>
+        <Switch label={t("加入搜索范围")} on={include} disabled={busy} onChange={setInclude} />
+      </div></div>}
       <ErrorLine error={error} />
       <FormActions busy={busy} disabled={incomplete} busyLabel={web ? t("正在保存…") : t("正在检查…")} label={web ? t("保存") : t("验证并保存")}
         onCancel={!busy ? onClose : undefined} />

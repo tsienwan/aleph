@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { parseBookIntent, parseBookReply, searchTerms, takeBookIntent } from "../src/bookIntent.ts";
+import { bookCommand, parseBookIntent, parseBookReply, requestedTerms, searchRequest, searchTerms, shelfOnly, takeBookIntent } from "../src/bookIntent.ts";
 import { groupEditions, missing, volumes, volumeText, type Found } from "../src/pages/settings/bookEditions.ts";
 
 const book = { title: "云海航记", volume: "41-48", kind: "comic" };
@@ -13,6 +13,33 @@ assert.equal(parseBookReply("另有文字\n" + fenced), undefined);
 assert.equal(parseBookReply(fenced + "\n" + fenced), undefined);
 assert.equal(takeBookIntent("#aleph-book=%xy"), undefined);
 assert.equal(searchTerms({ title: "书", isbn: "0-12345678-9" }), "0123456789");
+for (const question of ["帮我找《云海航记》第41至48卷，中文漫画，优先 AZW3", "请搜索漫画《云海航记》，不要下载",
+  "帮我在书库里找电子书《星河》", "找这本书 ISBN 0-12345678-9", "Find the manga Cloud Sea Voyage"]) {
+  assert.equal(bookCommand(question), true, question);
+}
+for (const question of ["怎么搜索漫画？", "请不要联网搜漫画《云海航记》", "请搜索电影《云海航记》", "找《云海航记》",
+  "查看漫画目录的权限", "写一个漫画的故事", "如何设置图书 Cookie", "搜索漫画 https://example.com/", fenced]) {
+  assert.equal(bookCommand(question), false, question);
+}
+assert.equal(searchRequest("帮我找《云海航记》"), true);
+assert.equal(searchRequest("不要搜索云海航记"), false);
+assert.equal(bookCommand("拾光，帮我在 Z-Library 搜索漫画《云海航记》", "拾光"), true);
+assert.equal(bookCommand("这是一段示例，帮我搜索漫画《云海航记》", "拾光"), false);
+for (const request of ["找漫画《云海航记》，只在我的书架里找", "搜索漫画《云海航记》，不联网", "帮我在书架上找漫画《云海航记》"]) {
+  assert.equal(bookCommand(request), true);
+  assert.equal(shelfOnly(request), true);
+}
+assert.equal(shelfOnly("云海航记，只查书架"), true);
+assert.equal(shelfOnly("Find the manga in my library"), true);
+assert.equal(shelfOnly("在 Z-Library 搜索漫画《云海航记》"), false);
+assert.equal(shelfOnly("搜索漫画《云海航记》并下载到本地"), false);
+assert.equal(searchRequest("《云海航记》", true), true);
+assert.equal(searchRequest("不要搜索漫画《云海航记》", true), false);
+assert.equal(searchRequest("《云海航记》 cookie: abc", true), false);
+assert.equal(requestedTerms("帮我找《云海航记》第41卷", { title: "云海航记", author: "未提及", isbn: "0123456789" }), "云海航记");
+assert.equal(requestedTerms("找林溪的《云海航记》", { title: "云海航记", author: "林溪" }), "云海航记 林溪");
+assert.equal(requestedTerms("ISBN 0-12345678-9", { title: "未提及", isbn: "0123456789" }), "0123456789");
+assert.equal(requestedTerms("搜索漫画《云海航记》", { title: "其他对话里的书名" }), undefined);
 for (const extra of [{ source: "1" },{ dir: "/" },{ download: true },{ kind: "audio" },
   { title: "https://example.com" },{ author: "Cookie: a=b" },{ title: " " },{ volume: "go" },{ isbn: "123" }]) {
   assert.equal(parseBookIntent(JSON.stringify({ ...book, ...extra })), undefined);

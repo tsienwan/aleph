@@ -1,11 +1,11 @@
 import { ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Download, FolderOpen, Globe, Library, LoaderCircle, Plus, Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { bookWebsiteLink } from "../../bookAddress";
 import { Cover, detailPath, playPath, tone } from "../../components/Cover";
 import { Sheet, toast } from "../../components/Sheet";
 import { t, tError } from "../../i18n";
-import { keep, last } from "../../keep";
+import { selectSource, useBookScope } from "./bookScope";
 import type { BookSource } from "./BookAccountSheet";
 import { BookDownload, type BookReceipt } from "./BookDownload";
 import { BookJobs } from "./BookJobs";
@@ -13,22 +13,9 @@ import { externalPage, groupEditions, missing, volumes, volumeText, type Found, 
 import { shelfId, useBookResults } from "./useBookResults";
 import { ErrorLine } from "./parts";
 
-const scopeMemory = "books.scope";
-type Scope = Map<string, { revision: string; checked: boolean }>;
-
-// 不记书名或登录资料。只有本人更新同一来源的 Cookie 时允许保留勾选。
-function remember(options: BookSource[], before: Scope | null, renewed?: string): Scope {
-  return new Map(options.map(s => {
-    const saved = before?.get(s.id);
-    const checked = saved && (saved.revision === s.revision || s.id === renewed)
-      ? saved.checked : !before && s.kind === "opds";
-    return [s.id, { revision: s.revision, checked }];
-  }));
-}
-
 export interface BookBrowserProps {
   onClose: () => void; kind?: "comic" | "novel"; onSaved?: () => void;
-  query?: string; language?: string; volume?: string;
+  inline?: boolean; shelfOnly?: boolean; query?: string; language?: string; volume?: string;
 }
 interface Props extends BookBrowserProps {
   sources: BookSource[]; shelfRev: number; onSettings: () => void; onImport: (id: string) => void;
@@ -108,7 +95,7 @@ function EditionRow({ row, title, onPick, onClose, ready }: {
   </div>;
 }
 
-export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, onSaved, kind, updated, renew, ...seed }: Props) {
+export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, onSaved, kind, updated, renew, inline, ...seed }: Props) {
   const [query, setQuery] = useState(seed.query ?? "");
   const [language, setLanguage] = useState(seed.language ?? "");
   const [volume, setVolume] = useState(seed.volume ?? "");
@@ -135,15 +122,9 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
   const sites = enabled.filter(s => s.kind === "website");
   const catalogs = enabled.filter(s => s.browse);
   const options = enabled.filter(s => s.search && s.kind !== "website");
-  const [choice, setChoice] = useState(() => remember(options, last<Scope>(scopeMemory)));
-  const scopeNow = remember(options, choice, updated);
-  const scopeKey = JSON.stringify([...scopeNow]);
-  useEffect(() => {
-    setChoice(scopeNow);
-    keep(scopeMemory, scopeNow);
-  }, [scopeKey]);
-  const chosen = options.filter(s => scopeNow.get(s.id)?.checked);
-  const { current, request, search, back, drop } = useBookResults(enabled, shelfRev);
+  const inScope = useBookScope();
+  const chosen = seed.shelfOnly ? [shelf] : options.filter(inScope);
+  const { current, request, search, back, drop } = useBookResults(inline ? chosen : enabled, shelfRev);
   const busy = current.some(b => b.busy);
   const restored = chosen.find(s => s.id === updated && submitted && !current.some(b => b.source.id === s.id));
   const wanted = volumes(volume);
@@ -153,20 +134,42 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
   }), language, wanted);
   const rangeLabel = wanted ? volumeText([wanted]) : volume;
   const jump = () => list.current?.scrollTo({ top: 0 });
+  function submit() {
+    const text = query.trim();
+    if (!text || !chosen.length) return;
+    setSubmitted(text);
+    setPrepared(new Map());
+    search(text, chosen);
+    jump();
+  }
+  // 仅刚收到的找书回复或用户主动点开的历史卡片会挂载内嵌搜索。
+  // 普通图书页、分享链接只预填；来源刷新、翻页和编辑检索词不重发。
+  const start = useEffectEvent(submit);
+  useEffect(() => {
+    if (!inline) return;
+    const id = window.setTimeout(start, 0);
+    return () => window.clearTimeout(id);
+  }, [inline]);
+  const field = <label className="field"><Search size={17} aria-hidden /><input aria-label={t("书名、作者或 ISBN")}
+    type="search" placeholder={t("书名、作者或 ISBN")} enterKeyHint="search" value={query} maxLength={160}
+    onChange={e => setQuery(e.target.value)} /></label>;
   const scopePicker = <>
-    <div className="bs-list">{options.map(s => {
-      const checked = chosen.includes(s);
-      const Icon = s.id === shelfId ? Library : s.kind === "opds" ? BookOpen : Globe;
-      return <button key={s.id} className="bs-row" role="checkbox" aria-checked={checked} onClick={() => {
-        setChoice(new Map(scopeNow).set(s.id, { revision: s.revision, checked: !checked }));
-        if (checked) drop(s.id);
-      }}>
-        <Icon size={18} aria-hidden />
-        <span><bdi>{s.name}</bdi><small>{s.id === shelfId ? t("漫画和小说") : s.kind === "opds" ? t("OPDS 目录") :
-          s.kind === "webform" ? t("网页表单检索") : t("仅查书目和版次")}</small></span>
-        <span className="bs-check">{checked && <Check size={14} strokeWidth={3} aria-hidden />}</span>
-      </button>;
-    })}</div>
+    {seed.shelfOnly ? <p className="set-note">{t("我的书架")}</p> : <>
+      <p className="set-note">{t("在此浏览器中，单聊找书时会自动搜索已选来源。下载前仍需确认。")}</p>
+      <div className="bs-list">{options.map(s => {
+        const checked = chosen.includes(s);
+        const Icon = s.id === shelfId ? Library : s.kind === "opds" ? BookOpen : Globe;
+        return <button key={s.id} className="bs-row" role="checkbox" aria-checked={checked} onClick={() => {
+          selectSource(s, !checked);
+          if (checked) drop(s.id);
+        }}>
+          <Icon size={18} aria-hidden />
+          <span><bdi>{s.name}</bdi><small>{s.id === shelfId ? t("漫画和小说") : s.kind === "opds" ? t("OPDS 目录") :
+            s.kind === "webform" ? t("网页表单检索") : t("仅查书目和版次")}</small></span>
+          <span className="bs-check">{checked && <Check size={14} strokeWidth={3} aria-hidden />}</span>
+        </button>;
+      })}</div>
+    </>}
     <div className="bs-filters">
       <label className="field"><span>{t("卷次")}</span>
         <input value={volume} maxLength={32} placeholder="41–48" onChange={e => setVolume(e.target.value)} />
@@ -180,40 +183,46 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
       <button key={s.id} className="bs-row" aria-haspopup="dialog" onClick={() => { setScope(false); setWebsite(s); }}>
         <Globe size={18} aria-hidden /><span><bdi>{s.name}</bdi><small>{t("网页来源")}</small></span><ArrowUpRight size={17} aria-hidden />
       </button>)}</div>}
-    <button className="link bs-add" onClick={() => { setScope(false); onSettings(); }}><Plus size={16} aria-hidden />{t("添加来源")}</button>
+    {!seed.shelfOnly && <button className="link bs-add" onClick={() => { setScope(false); onSettings(); }}><Plus size={16} aria-hidden />
+      {inline ? t("管理来源") : t("添加来源")}
+    </button>}
   </>;
   return <div className="bs-layout">
-    <aside className="bs-scope"><h3>{t("搜索范围")}</h3>{scopePicker}</aside>
+    {!inline && <aside className="bs-scope"><h3>{t("搜索范围")}</h3>{scopePicker}</aside>}
     <div className="bs-main">
-      <form className="book-query" onSubmit={e => {
-        e.preventDefault();
-        if (!query.trim() || !chosen.length) return;
-        setSubmitted(query.trim());
-        setPrepared(new Map());
-        search(query.trim(), chosen);
-        jump();
-      }}>
-        <label className="field"><Search size={17} aria-hidden /><input aria-label={t("书名、作者或 ISBN")} type="search" placeholder={t("书名、作者或 ISBN")} enterKeyHint="search"
-          value={query} maxLength={160} onChange={e => setQuery(e.target.value)} /></label>
-        <button type="submit" className="btn btn-primary" disabled={!query.trim() || !chosen.length}>
-          {t("搜索")}
+      {inline ? <div className="bs-chat-head">
+        <BookOpen size={20} aria-hidden />
+        <div><strong><bdi>{submitted || seed.query}</bdi></strong>
+          <small title={current.map(b => b.source.name).join(t("、"))}>
+            {[language, rangeLabel, seed.shelfOnly ? shelf.name : current.length > 0 && t("{n} 个来源", { n: current.length })].filter(Boolean).join(" · ")}
+          </small>
+        </div>
+        <button className="btn btn-soft btn-sm" aria-haspopup="dialog" onClick={() => setScope(true)}>
+          <SlidersHorizontal size={15} aria-hidden />{t("调整搜索")}
         </button>
-      </form>
-      <div className="bs-toolbar bs-scope-toggle">
-        <button className="link" onClick={() => setScope(true)} aria-haspopup="dialog"><SlidersHorizontal size={15} aria-hidden />
-          {t("搜索范围")} <span>{chosen.length}</span>
-        </button>
-        {sites.length > 0 && <button className="link" aria-haspopup="dialog" onClick={() => sites.length > 1 ? setScope(true) : setWebsite(sites[0])}>
-          <span className="ellipsis">{sites.length > 1 ? t("网页来源") : sites[0].name}</span><ArrowUpRight size={15} aria-hidden />
-        </button>}
-      </div>
+      </div> : <>
+        <form className="book-query" onSubmit={e => { e.preventDefault(); submit(); }}>
+          {field}
+          <button type="submit" className="btn btn-primary" disabled={!query.trim() || !chosen.length}>
+            {t("搜索")}
+          </button>
+        </form>
+        <div className="bs-toolbar bs-scope-toggle">
+          <button className="link" onClick={() => setScope(true)} aria-haspopup="dialog"><SlidersHorizontal size={15} aria-hidden />
+            {t("搜索范围")} <span>{chosen.length}</span>
+          </button>
+          {sites.length > 0 && <button className="link" aria-haspopup="dialog" onClick={() => sites.length > 1 ? setScope(true) : setWebsite(sites[0])}>
+            <span className="ellipsis">{sites.length > 1 ? t("网页来源") : sites[0].name}</span><ArrowUpRight size={15} aria-hidden />
+          </button>}
+        </div>
+      </>}
       <div className="bs-results" ref={list}>
-        <BookJobs refresh={job} onSaved={onSaved} onRenew={(id, revision) => {
+        {(!inline || job) && <BookJobs refresh={job} onSaved={onSaved} onRenew={(id, revision) => {
           const source = enabled.find(s => s.id === id && s.revision === revision && s.kind === "webform");
           if (source) renew(source);
           else toast.error(tError("book_changed", "图书连接已更改，请重新打开设置。"));
-        }} />
-        {(language.trim() || volume.trim()) && <button className="link bs-active" onClick={() => { setLanguage(""); setVolume(""); }}>
+        }} />}
+        {!inline && (language.trim() || volume.trim()) && <button className="link bs-active" onClick={() => { setLanguage(""); setVolume(""); }}>
           {[language, rangeLabel].filter(Boolean).join(" · ")} · {t("清除")}
         </button>}
         <div className="bs-hints" aria-live="polite">
@@ -278,12 +287,13 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
         })}
         {!busy && !works.length && current.length > 0 && !current.some(s => s.error || s.pages.at(-1)?.rows.folders?.length)
           && <p className="set-note">{t("没有找到相关图书或漫画。")}</p>}
-        {!!catalogs.length && <section className="bs-catalogs"><h3>{t("浏览目录")}</h3>
+        {!inline && !!catalogs.length && <section className="bs-catalogs"><h3>{t("浏览目录")}</h3>
           <div className="bs-list">{catalogs.map(s => <button key={s.id} className="bs-row" onClick={() => {
             request(s, { query: "" }); jump();
           }}><FolderOpen size={18} aria-hidden /><bdi>{s.name}</bdi><ChevronRight size={17} aria-hidden /></button>)}</div>
         </section>}
-        {!current.length && !catalogs.length && <div className="bs-start">
+        {inline && !chosen.length && <p className="set-note">{t("请先在搜索范围中勾选来源。")}</p>}
+        {!inline && !current.length && !catalogs.length && <div className="bs-start">
           <Library size={32} strokeWidth={1.5} aria-hidden />
           <strong>{t("我的书架")}</strong>
           <p className="set-note">{t("搜索已收藏的漫画和小说，或添加图书来源。")}</p>
@@ -292,8 +302,17 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
       </div>
     </div>
     {scope && <Sheet title={t("搜索范围")} quiet cover onClose={() => setScope(false)}>
-      <div className="bs-scope-panel">{scopePicker}</div>
-      <div className="sheet-actions"><button className="btn btn-primary" onClick={() => setScope(false)}>{t("完成")}</button></div>
+      <div className="bs-scope-panel">
+        {inline && <form className="bs-chat-query" onSubmit={e => {
+          e.preventDefault();
+          if (query.trim() && chosen.length) { setScope(false); submit(); }
+        }}>{field}</form>}
+        {scopePicker}
+      </div>
+      <div className="sheet-actions"><button className="btn btn-primary" disabled={inline && (!query.trim() || !chosen.length)} onClick={() => {
+        setScope(false);
+        if (inline) submit();
+      }}>{inline ? t("搜索") : t("完成")}</button></div>
     </Sheet>}
     {website && <Website source={website} text={[query.trim(), rangeLabel, language].filter(Boolean).join(" ")} onClose={() => setWebsite(undefined)}
       onImport={() => { onImport(website.id); setWebsite(undefined); }} />}

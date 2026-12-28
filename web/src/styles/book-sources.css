@@ -155,8 +155,8 @@ button.bs-row:focus-visible { outline-offset: -3px; }
   color: var(--dim);
 }
 .bs-main .book-query { flex: none; gap: 10px; }
-.bs-main .book-query .field { position: relative; }
-.bs-main .book-query .field svg {
+:is(.book-query, .bs-chat-query) .field { position: relative; }
+:is(.book-query, .bs-chat-query) .field svg {
   position: absolute;
   inset-inline-start: 14px;
   top: 50%;
@@ -164,7 +164,7 @@ button.bs-row:focus-visible { outline-offset: -3px; }
   color: var(--dim);
   pointer-events: none;
 }
-.bs-main .book-query .field input { width: 100%; border-radius: 22px; padding-inline: 40px 14px; }
+:is(.book-query, .bs-chat-query) .field input { width: 100%; border-radius: 22px; padding-inline: 40px 14px; font-size: 16px; }
 .bs-main .book-query .btn { min-height: 44px; min-width: 76px; border-radius: 22px; }
 .bs-scope-toggle {
   flex: none;
@@ -261,3 +261,41 @@ button.bs-row:focus-visible { outline-offset: -3px; }
   .pop-sheet > .sheet-body:has(> .bs-workspace) { overflow-y: auto; }
   .bs-workspace { min-height: 310px; }
 }
+
+/* 对话内先给出版本和操作，编辑搜索条件时再展开范围。结果过多时保留会话上下文。 */
+.bub.book-chat {
+  width: min(100%, 600px);
+  max-width: 100%;
+  padding: 12px;
+}
+.book-chat .bs-layout { display: block; height: auto; }
+.book-chat .bs-results {
+  flex: auto;
+  max-height: min(46svh, 460px);
+  margin-top: 10px;
+  padding: 0;
+  overscroll-behavior: auto;
+}
+.bs-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 4px;
+  line-height: 1.38;
+}
+.bs-chat-head > svg { color: var(--acc-text); flex: none; }
+.bs-chat-head > div { flex: 1; min-width: 0; }
+.bs-chat-head small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.bs-chat-head .btn { min-height: 40px; max-width: 45%; white-space: normal; padding-inline: 12px; }
+.bs-chat-head .btn svg { flex: none; }
+.book-chat .bs-edition { padding: 10px 12px; }
+.book-chat .bs-title { margin-inline: 12px; gap: 12px; padding-block: 12px; }
+.book-chat .bs-title h3 { font-size: 16px; }

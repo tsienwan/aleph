@@ -1,23 +1,54 @@
-import { useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { BookOpen, Search } from "lucide-react";
-import { searchTerms, type BookIntent } from "../../bookIntent";
+import { requestedTerms, searchRequest, searchTerms, shelfOnly, type BookIntent } from "../../bookIntent";
+import type { ChatMessage } from "../../api";
 import { t } from "../../i18n";
 import { BookBrowser } from "../settings/BookAccountSheet";
+import { BookTurns } from "./bookTurns";
+import { MadeSlot } from "./Made";
 
-// 只有使用者按下按钮才挂载图书来源页面。消息回放、流式片段和群聊不能启动检索。
-export function BookProposal({ book }: { book: BookIntent }) {
-  const [open, setOpen] = useState(false);
+// 历史消息只能手动重查。自动搜索须核对本次发送的消息编号和用户给出的检索词。
+export function BookProposal({ book, question }: { book: BookIntent; question?: Pick<ChatMessage, "id" | "text"> }) {
+  const turns = useContext(BookTurns);
+  const turn = question?.id ? turns.get(question.id) : undefined;
+  const [query, setQuery] = useState("");
+  const mount = useRef<HTMLDivElement>(null);
+  const slot = useContext(MadeSlot);
+  useEffect(() => {
+    if (!turn || turn.used || query) return;
+    turn.used = true;
+    const terms = requestedTerms(turn.request, book);
+    if (terms) setQuery(terms);
+  }, [turn, query, book]);
+  useEffect(() => {
+    const el = mount.current;
+    if (!el || !slot || !query) return;
+    const resize = new ResizeObserver(slot.grow);
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, [slot, query]);
+
+  if (query) return <div className="bub book-chat" ref={mount}>
+    <BookBrowser inline query={query} shelfOnly={shelfOnly(turn?.request ?? question?.text ?? "")}
+      volume={book.volume} language={book.language} kind={book.kind} onClose={() => setQuery("")} />
+  </div>;
   return <div className="bub book-draft skill-form">
     <div className="book-summary">
       <small><BookOpen size={15} aria-hidden/> {t("图书和漫画")}</small>
       <strong>{book.title}</strong>
       <small>{[book.author, book.isbn, book.language, book.volume].filter(Boolean).join(" · ")}</small>
     </div>
-    <button type="button" className="btn btn-primary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      <Search size={16} aria-hidden/>{t("选择来源并搜索")}
+    <button type="button" className="btn btn-primary" onClick={() => setQuery(searchTerms(book))}>
+      <Search size={16} aria-hidden/>{t("搜索图书")}
     </button>
-    {open && <BookBrowser query={searchTerms(book)} volume={book.volume} language={book.language} kind={book.kind} onClose={() => setOpen(false)}/>}
   </div>;
+}
+
+export function bookRequest(text: string) {
+  const prefix = bookPrompt();
+  const template = text.startsWith(prefix);
+  const body = template ? text.slice(prefix.length).trim() : text;
+  return searchRequest(body, template) ? body : "";
 }
 
 export function bookPrompt() {

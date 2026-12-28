@@ -1,7 +1,11 @@
 // 英文词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
-  "选择来源并搜索": "Choose sources and search",
+  "{n} 个来源": "Sources · {n}",
+  "加入搜索范围": "Include in searches",
+  "在此浏览器中，单聊找书时会自动搜索已选来源。下载前仍需确认。": "In this browser, book requests in one-on-one chats automatically search selected sources. Downloads still require confirmation.",
+  "请先在搜索范围中勾选来源。": "Select a source in the search scope first.",
+  "调整搜索": "Edit search",
   "请把我的找书需求整理成一个 aleph-book JSON 代码块。只返回书目，不访问网站，不填凭据、链接或路径。选填项不确定时请省略。": "Turn my book request into a single aleph-book JSON code block. Return only bibliographic data. Do not visit sites or include credentials, links or paths. Omit unknown optional fields.",
   "导入文件": "Import file",
   "收件箱": "Inbox",
@@ -2745,7 +2749,6 @@ const en: Record<string, string> = {
   "前往原站登录": "Sign in on site",
   "登录方式": "Sign-in method",
   "验证和检索时，Aleph 会把这些凭据发送到上方网站。请确认网址可信，勿填写验证码。": "Aleph sends these credentials to the site above for verification and search. Check that you trust the address. Never enter a verification code here.",
-  "仅在勾选此来源后，搜索词才会发往该平台。": "Only searches with this source selected are sent to the platform.",
   "启用来源": "Enable source",
   "前往原站": "Open site",
   "移除来源“{name}”？": "Remove “{name}”?",

@@ -20,6 +20,9 @@ import { t } from "../i18n";
 import { useKept, useLastKnown, usePatient } from "../keep";
 import { backForm, jobKey, jobPath, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
+import { bookPrompt, bookRequest } from "./agent/BookProposal";
+import { bookCommand } from "../bookIntent";
+import { BookTurns, useBookTurns } from "./agent/bookTurns";
 import { Composer, Welcome, putBack } from "./agent/Composer";
 import { EditBot, useEditsAway } from "./agent/EditBot";
 import { GroupSheet, LibrarySheet, ProfileSheet, useLibrary } from "./agent/Extras";
@@ -130,6 +133,7 @@ export default function Agent() {
   const unread = useUnread(people, listed && (!hl.on || hl.listed), hl.on, current);
   // 正在看的地方：几个人的新话题各算各的
   const spot = current === "new" ? `new:${person?.key ?? ""}` : current;
+  const books = useBookTurns(spot, born);
   const here = useRef<string | null | undefined>(spot); // 请求回来时看还开着没有；离开这一页以后哪个都不是
   useLayoutEffect(() => {
     here.current = spot;
@@ -518,7 +522,8 @@ export default function Agent() {
         return null;
       }
     };
-    return post({ at: from, text, files, draft: as, n: 0 }, give).then((back) => (retry ? "" : back));
+    const request = !as && !files.length && !group ? bookRequest(text) : "";
+    return post({ at: from, text, files, draft: as, n: 0 }, books.track(request, give)).then((back) => (retry ? "" : back));
   };
 
   // 群聊里能点名的人；点了谁就只有谁回答
@@ -527,7 +532,8 @@ export default function Agent() {
     const from = into();
     if (!from) return Promise.resolve("");
     near.current = true;
-    return post({ at: from, text, files: [], draft: "", n: hs.chat?.turns.length ?? 0 }, (id, key) => hs.give(id, key, text, to, retry)).then((back) => (retry ? "" : back));
+    const give = books.track(!group && !to ? bookRequest(text) : "", (id, key) => hs.give(id, key, text, to, retry));
+    return post({ at: from, text, files: [], draft: "", n: hs.chat?.turns.length ?? 0 }, give).then((back) => (retry ? "" : back));
   };
   // 没做成的那条再发一次
   const again = useRef({ mine: (_: ChatMessage) => {}, far: (_: HoTurn, __: HoReply) => {} });
@@ -670,7 +676,8 @@ export default function Agent() {
         const old = messages[i - 1];
         const ask = i === messages.length - 1 && !running && m.role === "assistant" && !m.proactive ? messages.slice(0, i).findLast((x) => x.role === "user") : undefined;
         const recheck = ask && confirmOf(ask.text);
-        const bubble = <Bubble m={m} onRetry={ask && !recheck ? () => again.current.mine(ask) : undefined} recheck={recheck} />;
+        const bubble = <Bubble m={m} question={old?.role === "user" && !old.draft ? old : undefined}
+          onRetry={ask && !recheck ? () => again.current.mine(ask) : undefined} recheck={recheck} />;
         return (
           <div key={i} className="said">
             {m.role === "user" && m.at > 0 && (!old || m.at - old.at > 3600) && <time className="stamp">{stampOf(m.at)}</time>}
@@ -740,22 +747,24 @@ export default function Agent() {
         {nobody && ready && noOne}
         <ChatDownloads chat={viaHo ? hs.chat?.id : chat?.agent === "hermes" ? chat.id : undefined} hostower={viaHo} active={viaHo ? hs.running || hs.moving : running} onGrow={grow}>
           <SpecialistSource source={source} topic={current} open={newBot}>
-            <MadeSlot.Provider value={madeSlot}>
-              <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar}>
-                {viaHo && queue}
-              </HostowerThread>
-              <Speaker.Provider value={speaker}>
-                <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
-                {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
-                {(run || running) && (
-                  <DraftSlot.Provider value={slotLive}>
-                    <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
-                    {runID && <DownloadSlot turn={runID} />}
-                  </DraftSlot.Provider>
-                )}
-                {!viaHo && queue}
-              </Speaker.Provider>
-            </MadeSlot.Provider>
+            <BookTurns.Provider value={books.turns}>
+              <MadeSlot.Provider value={madeSlot}>
+                <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar}>
+                  {viaHo && queue}
+                </HostowerThread>
+                <Speaker.Provider value={speaker}>
+                  <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
+                  {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
+                  {(run || running) && (
+                    <DraftSlot.Provider value={slotLive}>
+                      <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
+                      {runID && <DownloadSlot turn={runID} />}
+                    </DraftSlot.Provider>
+                  )}
+                  {!viaHo && queue}
+                </Speaker.Provider>
+              </MadeSlot.Provider>
+            </BookTurns.Provider>
           </SpecialistSource>
         </ChatDownloads>
         {live && <ApprovalCard key={live.approval?.id} run={live} onError={setError} grow={grow} />}
@@ -782,7 +791,11 @@ export default function Agent() {
           pick={pick}
           options={options}
           onPick={setPick}
-          onSend={viaHo ? (text) => sendHo(text, members && mentioned(text, members)?.map((m) => m.peer)) : sendText}
+          onSend={(text, files) => {
+            const findBook = !group && !draft && !files.length && bookCommand(text, person?.name);
+            const body = findBook ? bookPrompt() + text : text;
+            return viaHo ? sendHo(body, members && mentioned(text, members)?.map((m) => m.peer)) : sendText(body, files);
+          }}
           onStop={hs.id ? ((hs.running ? hs.chat?.mine : hs.moving) ? hs.stop : undefined) : stop}
           seed={seed}
           draft={draft}
