@@ -23,11 +23,12 @@ import (
 
 // fileEntry 是文件页里的一行。
 type fileEntry struct {
-	Name  string `json:"name"`
-	Size  int64  `json:"size"`
-	Mtime int64  `json:"mtime"`
-	IsDir bool   `json:"is_dir"`
-	Thumb string `json:"thumb,omitempty"` // 图片才有：缩略图的地址
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
+	Mtime       int64  `json:"mtime"`
+	IsDir       bool   `json:"is_dir"`
+	Thumb       string `json:"thumb,omitempty"`        // 图片才有：缩略图的地址
+	PlaybackKey string `json:"playback_key,omitempty"` // 把本地续播点限定在这一连接、这一个文件版本
 }
 
 // client 返回到 Lumibox 的客户端；还没连接时写好响应并返回 nil。
@@ -97,6 +98,8 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		it := fileEntry{Name: e.Name, Size: e.Size, Mtime: e.Mtime, IsDir: e.IsDir}
 		if _, ext := splitExt(e.Name); !e.IsDir && imageExt[ext] {
 			it.Thumb = "/api/v1/files/thumb?" + url.Values{"path": {path.Join(dir, e.Name)}, "v": {version(e)}}.Encode()
+		} else if !e.IsDir && videoExt[ext] && cfg.Connection != "" {
+			it.PlaybackKey = jobID(videoKey(cfg.Connection, path.Join(dir, e.Name), e.Size, e.Mtime))
 		}
 		items = append(items, it)
 	}

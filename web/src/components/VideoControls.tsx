@@ -48,7 +48,7 @@ export function solo(media: HTMLMediaElement) {
 }
 
 /** Seek 是现在放到哪、进度条和总时长。 */
-export function Seek({ media, duration, onHold }: { media: HTMLMediaElement; duration: number; onHold?: (on: boolean) => void }) {
+export function Seek({ media, duration, locked, onHold }: { media: HTMLMediaElement; duration: number; locked?: boolean; onHold?: (on: boolean) => void }) {
   const [at, setAt] = useState(media.currentTime);
   const [ahead, setAhead] = useState(0);
   useEffect(() => {
@@ -74,7 +74,7 @@ export function Seek({ media, duration, onHold }: { media: HTMLMediaElement; dur
         text={`${clock(at)} / ${clock(duration)}`}
         hint={(v) => clock(v * duration)}
         step={duration ? 5 / duration : 0}
-        disabled={!duration}
+        disabled={!duration || locked}
         onHold={onHold}
         onChange={(v) => {
           const to = Math.min(duration - 0.1, v * duration);
@@ -219,6 +219,7 @@ interface Props {
   stage: RefObject<HTMLElement | null>; // 画面框：手势在它上面，全屏的也是它
   keys: "page" | "dialog" | null; // 快捷键归不归它管，见 gestures.ts
   auto?: boolean; // 打开就会自己放
+  liveDuration?: number; // 边转边播时浏览器报告的是片段时长，不等于全片时长
   rate?: number; // 倍速要记住的（播放页）由外面管；不给就只管这一个视频
   onRate?: (n: number) => void;
   onHold?: (on: boolean) => void;
@@ -231,8 +232,10 @@ interface Props {
 
 const rest = 2800; // 放着的时候，控件多久没人碰就收起
 
-export function Controls({ video, stage, keys, auto, rate, onRate, onHold, subs, onSubs, onNext, onPrev, onHelp }: Props) {
+export function Controls({ video, stage, keys, auto, liveDuration, rate, onRate, onHold, subs, onSubs, onNext, onPrev, onHelp }: Props) {
   const s = useMediaState(video);
+  const live = liveDuration !== undefined;
+  const duration = liveDuration ?? s.duration;
   const mouse = useMedia("(hover: hover) and (pointer: fine)");
   const [width, setWidth] = useState(0);
   const [on, setOn] = useState(true);
@@ -336,6 +339,7 @@ export function Controls({ video, stage, keys, auto, rate, onRate, onHold, subs,
     },
     away: sleep,
     hold: fast,
+    live,
     busy: () => menu.current,
     keys,
     next: onNext,
@@ -402,22 +406,22 @@ export function Controls({ video, stage, keys, auto, rate, onRate, onHold, subs,
             <Play size={28} strokeWidth={0} fill="currentColor" aria-hidden />
           </button>
         )}
-        {!s.begun && s.duration > 0 && <span className="vc-len">{clock(s.duration)}</span>}
+        {!s.begun && duration > 0 && <span className="vc-len">{clock(duration)}</span>}
         {s.begun && (
           <div className="vc-ui" inert={!shown}>
             {!mouse && (
               <div className="vc-mid">
-                <button type="button" className="vc-round" data-vc onClick={() => (skip(-1, 10), wake(video.paused))} aria-label={t("快退 {n} 秒", { n: 10 })}>
+                {!live && <button type="button" className="vc-round" data-vc onClick={() => (skip(-1, 10), wake(video.paused))} aria-label={t("快退 {n} 秒", { n: 10 })}>
                   <RotateCcw size={27} strokeWidth={1.6} aria-hidden />
                   <small aria-hidden>10</small>
-                </button>
+                </button>}
                 <button type="button" className="vc-big" data-vc onClick={press} aria-label={play}>
                   {s.waiting ? <LoaderCircle size={28} strokeWidth={2} className="spin" aria-hidden /> : <PlayIcon size={28} strokeWidth={0} fill="currentColor" aria-hidden />}
                 </button>
-                <button type="button" className="vc-round" data-vc onClick={() => (skip(1, 10), wake(video.paused))} aria-label={t("快进 {n} 秒", { n: 10 })}>
+                {!live && <button type="button" className="vc-round" data-vc onClick={() => (skip(1, 10), wake(video.paused))} aria-label={t("快进 {n} 秒", { n: 10 })}>
                   <RotateCw size={27} strokeWidth={1.6} aria-hidden />
                   <small aria-hidden>10</small>
-                </button>
+                </button>}
               </div>
             )}
             {!wide && (
@@ -454,7 +458,7 @@ export function Controls({ video, stage, keys, auto, rate, onRate, onHold, subs,
                   )}
                 </div>
               )}
-              <Seek media={video} duration={s.duration} onHold={drag} />
+              <Seek media={video} duration={duration} locked={live} onHold={drag} />
               {wide && picks}
               {canFull(video) && (
                 <button type="button" className="vc-ib" onClick={() => stage.current && toggleFull(stage.current, video)} aria-label={fullText} title={fullText}>

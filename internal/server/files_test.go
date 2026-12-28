@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -18,6 +19,33 @@ func connectFake(t *testing.T, h *harness) {
 	}
 	if rec := h.do("PUT", "/api/v1/settings/libraries", `{"video":["/视频"],"comic":["/漫画"],"novel":[]}`); rec.Code != http.StatusOK {
 		t.Fatalf("选媒体库：%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestFilePlaybackKey(t *testing.T) {
+	h := newHarness(t)
+	connectFake(t, h)
+	rec := h.do("GET", "/api/v1/files?path=/视频", "")
+	var listing struct{ Items []fileEntry }
+	if err := json.Unmarshal(rec.Body.Bytes(), &listing); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range listing.Items {
+		_, ext := splitExt(entry.Name)
+		if !videoExt[ext] || entry.IsDir {
+			if entry.PlaybackKey != "" {
+				t.Fatal("非视频不该有播放标识")
+			}
+			continue
+		}
+		count++
+		if entry.PlaybackKey != jobID(videoKey(h.st.Lumibox().Connection, "/视频/"+entry.Name, entry.Size, entry.Mtime)) {
+			t.Fatal("本地续播点没有绑定到当前连接和文件版本")
+		}
+	}
+	if count == 0 {
+		t.Fatal("没有可检验的文件播放标识")
 	}
 }
 

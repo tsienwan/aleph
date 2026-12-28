@@ -23,6 +23,7 @@ interface Entry {
   mtime: number;
   is_dir: boolean;
   thumb?: string;
+  playback_key?: string;
 }
 
 interface FilesData {

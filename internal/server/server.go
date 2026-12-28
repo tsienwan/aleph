@@ -62,7 +62,10 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	ch.team, ch.leadNote = hw.guide, hw.leadNote
 	su := newSunny(o)
 	au := newAuthn(o)
-	au.onForget = a.streams.stopSession
+	au.onForget = func(hash string) {
+		a.streams.stopSession(hash)
+		a.rx.viewers.stopSession(hash)
+	}
 
 	// open 是不用登录就能访问的接口：只有启动信息和登录本身。
 	open := http.NewServeMux()
@@ -192,6 +195,11 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/subtitles", a.subtitles)
 	api.HandleFunc("GET /api/v1/subtitle", a.subtitleFile)
 	api.HandleFunc("POST /api/v1/remux", a.remuxStart)
+	api.HandleFunc("POST /api/v1/remux/probe", a.videoProbe)
+	api.HandleFunc("POST /api/v1/remux/stop", a.remuxStop)
+	api.HandleFunc("GET /api/v1/remux/{id}/live.m3u8", a.livePlaylist)
+	api.HandleFunc("GET /api/v1/remux/{id}/chunks.mp4", a.liveChunks)
+	api.HandleFunc("GET /api/v1/remux/{id}/live.mp4", a.liveVideo)
 	api.HandleFunc("GET /api/v1/remux/{id}", a.remuxStatus)
 	api.HandleFunc("GET /api/v1/remux/{id}/file", a.remuxFile)
 	api.HandleFunc("GET /api/v1/text", a.text)

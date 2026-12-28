@@ -13,19 +13,23 @@ import { haptic } from "../../haptics";
 import { t } from "../../i18n";
 import { rateText } from "../../playback";
 import type { Sleep } from "../../playback";
-import { needsConvert, usePlayer, useSlot } from "../../player";
+import { usePlayer, useSlot } from "../../player";
 import { EpisodeList } from "./Episodes";
 import { KeysSheet, PlaySheet } from "./PlaySheet";
 import { Ambient, Desc, subNames } from "./parts";
 
 // Watch 是视频的播放页：左边（手机上是上面）是播放器、标题、操作和简介，右边（手机上是下面）是剧集列表。
 // 视频交给全局播放器放，离开这一页会在小窗里接着放。
-export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | null }) {
+type WatchData = Pick<ItemData, "dir" | "name" | "title" | "cover" | "parts" | "tweak"> &
+  Partial<Pick<ItemData, "description" | "info" | "progress" | "finished">> & { playback_key?: string };
+
+export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPart: string | null; loose?: boolean }) {
   const player = usePlayer();
   const navigate = useNavigate();
   const parts = data.parts;
   const saved = data.progress && !data.finished && parts.some((p) => p.id === data.progress!.part) ? data.progress : null;
-  const mine = player.now !== null && player.now.dir === data.dir && player.now.name === data.name;
+  const kind = loose ? "file" : "video";
+  const mine = player.now?.kind === kind && player.now.dir === data.dir && player.now.name === data.name && player.now.playback_key === data.playback_key;
   const wanted = urlPart !== null && parts.some((p) => p.id === urlPart) ? urlPart : null;
   const part = mine ? player.now!.part : (wanted ?? saved?.part ?? parts[0].id);
   const index = parts.findIndex((p) => p.id === part);
@@ -35,7 +39,7 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   useTint(page, useCoverColor(data.cover));
 
   const play = (id: string) =>
-    player.open({ kind: "video", dir: data.dir, name: data.name, title: data.title, cover: data.cover, parts, part: id }, id === saved?.part ? saved.pos : 0, mine ? undefined : data.tweak);
+    player.open({ kind, dir: data.dir, name: data.name, title: data.title, cover: data.cover, parts, part: id, playback_key: data.playback_key }, id === saved?.part ? saved.pos : 0, mine ? undefined : data.tweak);
 
   // 进来时：正在放的就是这一部（从小窗点回来）就接着放；否则从地址里指定的那一集、或上次看到的地方开始。
   useEffect(() => {
@@ -54,17 +58,19 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
   const savedIndex = saved ? parts.findIndex((p) => p.id === saved.part) : -1;
   const next = beside(parts, part, 1);
   const stage = useRef<HTMLDivElement>(null);
-  const silent = useSilent(player.video, mine && player.canConvert && needsConvert(part || data.name) && !player.remux);
+  const job = mine ? player.remux : null;
+  const busy = job?.state === "waiting" || job?.state === "running";
+  const silent = useSilent(player.video, mine && player.canConvert && !job);
   // 告诉小葵在看哪一集、放到哪；字幕只给已经放过的，而且你同意以后才给
   const about = useRef({ title: "", part: "", dir: "", name: "", file: "" });
   about.current = { dir: data.dir, name: data.name, file: part, title: data.title, part: count > 1 ? `${numberOf(parts, part) + 1} ${parts[index]?.title ?? ""}` : "" };
   useEffect(
     () =>
-      provideScene((withText) => {
+      loose ? undefined : provideScene((withText) => {
         const now = player.video.currentTime;
         return { kind: "video", ...about.current, pos: now, clock: clock(now), excerpt: withText ? subtitlesBefore(now) : "" };
       }),
-    [player.video],
+    [player.video, loose],
   );
   const [sheet, setSheet] = useState<"set" | "keys" | null>(null);
   const [held, setHeld] = useState(false);
@@ -98,19 +104,20 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
             stage={stage}
             keys="page"
             auto
+            liveDuration={job?.live ? job.duration ?? 0 : undefined}
             rate={player.rate}
             onRate={setRate}
             onHold={(on) => {
               player.hold(on);
               setHeld(on);
             }}
-            subs={{
+            subs={loose ? undefined : {
               value: hasSubs ? player.sub : "",
               options: hasSubs ? player.subs.map((s, i) => ({ value: s.id, label: names[i] })) : [],
               note: mine && player.subsRead ? t("没有字幕") : t("正在读取…"),
               onPick: player.pickSub,
             }}
-            onSubs={flipSubs}
+            onSubs={loose ? undefined : flipSubs}
             onNext={next ? () => pick(next.id) : null}
             onPrev={prev ? () => pick(prev.id) : null}
             onHelp={() => setSheet("keys")}
@@ -120,14 +127,14 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
               {player.note}
             </div>
           )}
-          {mine && player.remux && player.remux.state !== "done" && (
+          {mine && player.remux && player.remux.state !== "done" && !player.remux.live && (
             <div className={player.remux.state === "failed" ? "watch-failed" : "watch-failed watch-converting"} role={player.remux.state === "failed" ? "alert" : "status"}>
               {player.remux.state === "failed" ? <TriangleAlert size={22} strokeWidth={1.8} aria-hidden /> : <LoaderCircle size={22} strokeWidth={1.8} className="spin" aria-hidden />}
               <span>
                 {player.remux.state === "failed"
                   ? t("转换失败：{error}", { error: player.remux.error ?? "" })
                   : player.remux.state === "waiting"
-                    ? t("浏览器放不了这个格式，正在排队转换成 mp4…")
+                    ? t("排队中")
                     : player.remux.mode === "encode"
                       ? t("正在重新编码成浏览器能放的格式（比较慢）… {pct}%", { pct: Math.round(player.remux.progress * 100) })
                       : t("正在转换成浏览器能放的格式… {pct}%", { pct: Math.round(player.remux.progress * 100) })}
@@ -154,22 +161,31 @@ export function Watch({ data, urlPart }: { data: ItemData; urlPart: string | nul
         </div>
         <div className="watch-info">
           <h1>{multi ? parts[index]?.title : data.title}</h1>
+          {job?.live && <p className="watch-sub">{t("边转边播 · 已转换 {pct}%，完成后可任意跳转", { pct: Math.round(job.progress * 100) })}</p>}
+          {busy && !job.live && (job.resume ?? 0) > 0.75 && (
+            <p className="watch-sub">{t("将从 {time} 继续播放。部分设备需等转换完成。", { time: clock(job.resume!) })}</p>
+          )}
           {multi && <p className="watch-sub">{count > 1 ? t("{title} · 第 {n} 集，共 {m} 集", { title: data.title, n: numberOf(parts, part) + 1, m: count }) : data.title}</p>}
           <div className="watch-acts">
-            {mine && player.canConvert && needsConvert(part || data.name) && !player.remux && (
-              <button type="button" className={silent ? "pill-btn pill-main" : "pill-btn pill-soft"} onClick={player.convert} title={t("没有声音或画面不对时，转成 mp4 再放")}>
+            {mine && player.canConvert && (!job?.forced || job.state === "failed" || player.failed) && (
+              <button type="button" className={silent ? "pill-btn pill-main" : "pill-btn pill-soft"} onClick={player.convert} title={silent ? t("没有声音？转换后播放") : t("没有声音或画面不对时，转成 mp4 再放")}>
                 <RefreshCw size={18} strokeWidth={1.8} aria-hidden />
-                {silent ? t("没有声音？转换后播放") : t("转换后播放")}
+                {t("强制转码")}
+              </button>
+            )}
+            {job && (
+              <button type="button" className="pill-btn pill-soft" onClick={player.restore}>
+                {busy && !job.live ? t("取消转换") : t("播放原片")}
               </button>
             )}
             <button type="button" className={player.sleep ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"} onClick={() => setSheet("set")} aria-haspopup="dialog">
               {player.sleep ? <Timer size={18} strokeWidth={1.8} aria-hidden /> : <SlidersHorizontal size={18} strokeWidth={1.8} aria-hidden />}
               {player.sleep === "end" ? t("放完这集停") : player.sleep ? t("{n} 分钟后停", { n: sleepLeft }) : t("播放设置")}
             </button>
-            <Link to={detailPath({ kind: "video", id: data.name, dir: data.dir })} className="pill-btn pill-soft">
+            {!loose && <Link to={detailPath({ kind: "video", id: data.name, dir: data.dir })} className="pill-btn pill-soft">
               <Info size={18} strokeWidth={1.8} aria-hidden />
               {t("详情")}
-            </Link>
+            </Link>}
             <a className="pill-btn pill-soft" href={downloadURL(file)} download={file.slice(file.lastIndexOf("/") + 1)}>
               <Download size={18} strokeWidth={1.8} aria-hidden />
               {t("下载")}

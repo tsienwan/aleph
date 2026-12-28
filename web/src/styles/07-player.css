@@ -107,6 +107,7 @@
 }
 
 .watch-info h1 {
+  overflow-wrap: anywhere;
   font-size: 19px;
   line-height: 26px;
   font-weight: 700;
@@ -126,6 +127,26 @@
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+}
+
+@media (max-width: 520px) {
+  .watch-acts > .pill-btn {
+    flex: 1 0 auto;
+    justify-content: center;
+    max-width: 100%;
+    height: auto;
+    min-height: 36px;
+    padding: 7px 12px;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  /* 四项排成两行，避免下载单独落在第三行或角落。 */
+  .watch-acts:has(> :nth-child(4):last-child) > .pill-btn {
+    flex-basis: calc(50% - 4px);
+    min-width: 0;
+  }
 }
 
 .pill-btn.pill-soft {
@@ -484,14 +505,8 @@
   gap: 4px;
   height: 60px;
   padding: 0 6px 0 8px;
-  background: var(--glass-2);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
-  backdrop-filter: blur(16px) saturate(1.6);
+  background: var(--card);
   border-top: 1px solid var(--line);
-}
-
-.mini.tinted {
-  background: color-mix(in srgb, var(--tint) 30%, var(--glass-2));
 }
 
 .mini-video {

@@ -5,7 +5,8 @@ import { useSyncExternalStore } from "react";
 import type { MediaKind, Part } from "./api";
 import { get } from "./api";
 import type { Boot } from "./api";
-import { needsConvert, remuxReady, streamQuery } from "./player";
+import { needsConvert, remuxReady, streamQuery } from "./playSource";
+import { filePositionsKey } from "./filePosition";
 
 const CACHE = "aleph-saved-v1";
 const LIST = "aleph.saved.v1";
@@ -144,7 +145,7 @@ export async function save(item: { kind: MediaKind; dir: string; name: string; t
       const q = `${base}&part=${encodeURIComponent(p.id)}`;
       if (item.kind === "video") {
         // 浏览器多半放不了的格式先让服务器转成 mp4，存在原来的地址名下，没网时播放页照常取得到
-        const n = { dir: item.dir, name: item.name, part: p.id };
+        const n = { kind: "video" as const, dir: item.dir, name: item.name, part: p.id };
         const from = canConvert && needsConvert(p.id || item.name) ? await remuxReady(n, () => null, ctl.signal) : undefined;
         await store(`/api/v1/stream?${streamQuery(n)}`, from);
       } else if (item.kind === "novel") {
@@ -188,6 +189,7 @@ export async function clearAll() {
   running.forEach((c) => c.abort());
   commit([]);
   localStorage.removeItem("aleph.progress.late"); // 没来得及补报的进度（player.tsx）
+  localStorage.removeItem(filePositionsKey);
   localStorage.removeItem("aleph.chat.draft"); // 写了一半的话（pages/agent/Composer.tsx）
   localStorage.removeItem("aleph.hunch.new"); // 能不能新建、能不能上传，上次读到的（keep.ts）
   localStorage.removeItem("aleph.hunch.write");

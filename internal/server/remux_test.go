@@ -75,10 +75,16 @@ func testVideo(t *testing.T, dir string) []byte {
 	srt := filepath.Join(dir, "in.srt")
 	os.WriteFile(srt, []byte("1\n00:00:00,500 --> 00:00:02,000\nHello there\n"), 0o600)
 	src := filepath.Join(dir, "src.mkv")
-	gen := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=160x90:rate=10",
+	// 音视频源都已限定三秒。不要按最短的字幕流截断，部分版本生成样片时会一直等待。
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	gen := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=160x90:rate=10",
 		"-f", "lavfi", "-i", "sine=duration=3", "-i", srt, "-map", "0:v", "-map", "1:a", "-map", "2:s",
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-c:s", "srt", "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=English", "-shortest", src)
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-c:s", "srt", "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=English", src)
 	if out, err := gen.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			t.Fatalf("生成 MKV 样片超时：%v", ctx.Err())
+		}
 		t.Skipf("ffmpeg 生成测试视频失败：%v %s", err, out)
 	}
 	body, _ := os.ReadFile(src)

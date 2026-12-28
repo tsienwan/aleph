@@ -9,7 +9,7 @@ export type PreviewKind = "image" | "video" | "audio" | "text" | "pdf";
 
 const kinds: [RegExp, PreviewKind][] = [
   [/\.(jpe?g|png|webp|gif|avif|bmp)$/i, "image"],
-  [/\.(mp4|webm|m4v|mov|mkv)$/i, "video"],
+  [/\.(mp4|webm|m4v|mov|mkv|avi|flv|wmv)$/i, "video"],
   [/\.(mp3|flac|m4a|aac|ogg|oga|wav|opus)$/i, "audio"],
   [/\.(txt|md|log|csv|json|ya?ml|toml|ini|conf|srt|ass|vtt|xml|sh|py|go|js|ts|css|nfo)$/i, "text"],
   [/\.pdf$/i, "pdf"],

@@ -33,7 +33,8 @@ const (
 
 var (
 	// 浏览器能直接播放的只有一部分格式；其余的照样转发，放不了时界面会说明。
-	videoTypes = map[string]string{"mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "mov": "video/quicktime", "mkv": "video/x-matroska"}
+	videoTypes = map[string]string{"mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "mov": "video/quicktime", "mkv": "video/x-matroska",
+		"ts": "video/mp2t", "avi": "video/x-msvideo", "wmv": "video/x-ms-wmv", "flv": "video/x-flv"}
 	pageTypes  = map[string]string{"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif", "avif": "image/avif", "bmp": "image/bmp"}
 	pageArcExt = set("cbz", "zip")
 	textExt    = set("txt", "md", "epub")
@@ -501,16 +502,14 @@ func (a *lb) stream(w http.ResponseWriter, r *http.Request) {
 		}
 		r = r.WithContext(ctx)
 	}
-	t, ok := a.locate(w, r, r.Context())
-	if !ok {
-		return
-	}
-	full, _, err := a.resolve(r.Context(), t, r.URL.Query().Get("part"))
-	if err != nil || t.kind != "video" {
+	q := r.URL.Query()
+	src, err := a.videoSource(r.Context(), videoRequest{Kind: q.Get("kind"), Dir: q.Get("dir"), Name: q.Get("name"), Part: q.Get("part"), PlaybackKey: q.Get("playback_key")})
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	res, err := t.c.Download(r.Context(), full, r.Header.Get("Range"), r.Header.Get("If-Range"))
+	full := src.file
+	res, err := src.c.Download(r.Context(), full, r.Header.Get("Range"), r.Header.Get("If-Range"))
 	if err != nil {
 		var le *lumibox.Error
 		if errors.As(err, &le) && le.Status == http.StatusRequestedRangeNotSatisfiable {

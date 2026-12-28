@@ -43,6 +43,7 @@ export function seekBy(media: HTMLMediaElement, d: number) {
 }
 
 export interface VideoActs {
+  live?: boolean; // 边转边播还不能任意定位
   tap: () => void; // 手指点了一下画面
   away: () => void; // 双击快进快退了：控件让开
   hold: (on: boolean) => void; // 按住画面、松开
@@ -65,6 +66,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
   // skip 快进快退，顺便显示提示；连续的同方向操作累加秒数。
   const shown = useRef<{ r: Ripple | null; timer: number }>({ r: null, timer: 0 });
   const skip = (dir: 1 | -1, secs: number) => {
+    if (act.current.live) return;
     seekBy(video, dir * secs);
     const side = dir > 0 ? "fwd" : "back";
     const cur = shown.current;
@@ -116,7 +118,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       }, 450);
     };
     const move = (e: PointerEvent) => {
-      if (!start || e.pointerId !== start.id || !Number.isFinite(video.duration)) return;
+      if (!start || e.pointerId !== start.id || act.current.live || !Number.isFinite(video.duration)) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
       if (held) return;
@@ -139,7 +141,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       if (release()) return;
       if (swiping) {
         swiping = false;
-        if (Number.isFinite(video.duration)) video.currentTime = Math.min(video.duration - 0.5, Math.max(0, s.base + delta));
+        if (!act.current.live && Number.isFinite(video.duration)) video.currentTime = Math.min(video.duration - 0.5, Math.max(0, s.base + delta));
         haptic("seek");
         window.setTimeout(() => setScrub(null), 400);
         return;
@@ -153,7 +155,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       const chained = shown.current.r !== null && shown.current.r.side === side; // 已经在快进快退了，再点一下就再跳
       lastTap = { t: now, side };
       window.clearTimeout(single);
-      if (side === "mid" || !Number.isFinite(video.duration)) return act.current.tap();
+      if (side === "mid" || act.current.live || !Number.isFinite(video.duration)) return act.current.tap();
       if (!again && !chained) {
         single = window.setTimeout(() => act.current.tap(), twice);
         return;
@@ -221,7 +223,7 @@ export function useVideoGestures(stage: RefObject<HTMLElement | null>, video: HT
       else if (k === "arrowright") skip(1, 5);
       else if (k === "f") toggleFull(stage.current, video);
       else if (k === "m") video.muted = !video.muted;
-      else if (/^[0-9]$/.test(k) && Number.isFinite(video.duration)) video.currentTime = (video.duration * Number(k)) / 10;
+      else if (/^[0-9]$/.test(k) && !act.current.live && Number.isFinite(video.duration)) video.currentTime = (video.duration * Number(k)) / 10;
       else if (e.key === ">") act.current.rate(1);
       else if (e.key === "<") act.current.rate(-1);
       else if (k === "c" && act.current.subs) act.current.subs();

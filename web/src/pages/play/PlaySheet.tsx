@@ -45,10 +45,10 @@ function SkipRow({ name, value, at, ok, onSet }: { name: string; value: string; 
 
 // PlaySheet 是播放页的“播放设置”：定时停止、片头片尾、字幕大小和时间。倍速和选字幕在播放条上，这里不再放一份。
 export function PlaySheet({ multi, onKeys, onClose }: { multi: boolean; onKeys: () => void; onClose: () => void }) {
-  const { video, sleep, setSleep, sub, cue, setCue, tweak, setTweak } = usePlayer();
+  const { video, sleep, setSleep, sub, cue, setCue, tweak, setTweak, remux } = usePlayer();
   const at = useClock(video);
   const mouse = useMedia("(hover: hover) and (pointer: fine)");
-  const dur = video.duration || 0;
+  const dur = remux?.live ? remux.duration || 0 : video.duration || 0;
   const save = (p: Partial<Tweak>) => setTweak({ ...tweak, ...p }).catch((e: Error) => toast.error(e.message));
   const shift = (d: number) => save({ sub: Math.min(MAX_SHIFT, Math.max(-MAX_SHIFT, Math.round((tweak.sub + d) * 10) / 10)) });
   return (

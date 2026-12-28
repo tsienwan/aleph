@@ -137,7 +137,7 @@ export default function Title() {
     !data.is_dir && data.size > 0 ? humanSize(data.size) : "",
     day(data.added) ? t("{date} 加入", { date: day(data.added) }) : "",
   ].filter(Boolean);
-  const mine = player.now !== null && player.now.dir === data.dir && player.now.name === data.name;
+  const mine = player.now?.kind === "video" && player.now.dir === data.dir && player.now.name === data.name;
   const favKey = `${data.dir}\x00${data.name}`;
   const isFav = fav?.key === favKey ? fav.on : data.favorite;
   const toggleFav = async () => {

@@ -7,6 +7,8 @@ import { useReadPrefs } from "../components/Reader";
 import { provideScene } from "../companion/scene";
 import { beside, mains, numberOf } from "../episodes";
 import { t } from "../i18n";
+import { filesLink } from "../files";
+import { NO_TWEAK } from "../playback";
 import { saveProgress } from "../player";
 import { ComicView, PdfView } from "./play/Comic";
 import { FindSheet } from "./play/FindSheet";
@@ -27,7 +29,8 @@ export default function Play() {
   const dir = params.get("dir") ?? "";
   const urlPart = params.get("part");
   const base = `kind=${encodeURIComponent(kind)}&dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`;
-  const { data, error } = useGet<ItemData>(`/item?${base}`);
+  const loose = kind === "file";
+  const { data, error } = useGet<ItemData>(loose ? null : `/item?${base}`);
   const [chosen, setChosen] = useState<string | null>(null);
   const [jump, setJump] = useState<{ part: string; pos: number } | null>(null); // 跳到别的章节里的书签
   const [prefs, setPrefs] = useReadPrefs();
@@ -47,7 +50,7 @@ export default function Play() {
   const isPdf = /\.pdf$/i.test(part || (data?.name ?? ""));
   const View = kind === "video" ? null : isPdf ? PdfView : readers[kind as Exclude<MediaKind, "video">];
   const readKind = isPdf ? "comic" : kind; // PDF 用漫画的阅读设置
-  const back = () => (window.history.length > 1 ? navigate(-1) : navigate(`/media?kind=${kind}`));
+  const back = () => (window.history.length > 1 ? navigate(-1) : navigate(loose ? filesLink(dir) : `/media?kind=${kind}`));
   const resume =
     jump && jump.part === part ? jump.pos : part === saved?.part && (chosen === null || chosen === saved.part) ? saved.pos : 0;
   // 看漫画、小说时告诉小葵在看什么（视频由 Watch 登记）；正文只有你同意以后才给
@@ -55,7 +58,7 @@ export default function Play() {
   const aboutRef = useRef(about);
   aboutRef.current = about;
   useEffect(() => {
-    if (kind === "video") return;
+    if (kind === "video" || kind === "file") return;
     return provideScene((withText) => {
       const a = aboutRef.current;
       const here = ctl.current?.here();
@@ -89,7 +92,7 @@ export default function Play() {
   };
 
   return (
-    <div className={`play play-${kind}`}>
+    <div className={`play play-${loose ? "video" : kind}`}>
       <header className="play-bar">
         <button type="button" className="icon-btn" onClick={back} aria-label={t("返回")} title={t("返回")}>
           <ChevronLeft size={24} strokeWidth={1.8} aria-hidden />
@@ -117,6 +120,7 @@ export default function Play() {
         )}
       </header>
       {error && <Notice>{error}</Notice>}
+      {loose && <Watch loose data={{ dir, name, title: name, parts: [{ id: "", title: name }], cover: "", tweak: NO_TWEAK, playback_key: params.get("playback_key") ?? undefined }} urlPart={null} />}
       {data && parts.length === 0 && <Notice>{t("这种格式暂时打不开。视频要是视频文件，漫画要是图片文件夹或 cbz、zip，小说要是 txt、md 或 epub。")}</Notice>}
       {data && kind === "video" && parts.length > 0 && <Watch data={data} urlPart={urlPart} />}
       {data && View && index >= 0 && (

@@ -3,7 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"io"
@@ -50,40 +50,8 @@ type embedInfo struct {
 	Size     int64 // 文件大小，算进度用
 }
 
-// embeddedSubs 用 ffprobe 列出视频里的文字字幕。
-func (r *remuxer) embeddedSubs(ctx context.Context, c *lumibox.Client, file string) (embedInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	in, done := r.ticket(remuxSource{c: c, file: file})
-	defer done()
-	args := append([]string{"-v", "error"}, ffInputLimits...)
-	args = append(args, "-show_entries",
-		"stream=codec_type,codec_name:stream_tags=language,title:stream_disposition=default:format=duration,size",
-		"-of", "json", in)
-	out, err := exec.CommandContext(ctx, r.ffprobe, args...).Output()
-	if err != nil {
-		return embedInfo{}, errors.New("ffprobe 读不出这个文件")
-	}
-	var p struct {
-		Streams []struct {
-			Type  string `json:"codec_type"`
-			Codec string `json:"codec_name"`
-			Tags  struct {
-				Language string `json:"language"`
-				Title    string `json:"title"`
-			} `json:"tags"`
-			Disposition struct {
-				Default int `json:"default"`
-			} `json:"disposition"`
-		} `json:"streams"`
-		Format struct {
-			Duration string `json:"duration"`
-			Size     string `json:"size"`
-		} `json:"format"`
-	}
-	if err := json.Unmarshal(out, &p); err != nil {
-		return embedInfo{}, errors.New("ffprobe 的输出看不懂")
-	}
+// 字幕、设备兼容性和转码共享同一次探测。
+func embeddedSubs(p probeInfo) embedInfo {
 	info := embedInfo{Subs: []embedSub{}}
 	info.Duration, _ = strconv.ParseFloat(p.Format.Duration, 64)
 	info.Size, _ = strconv.ParseInt(p.Format.Size, 10, 64)
@@ -101,7 +69,7 @@ func (r *remuxer) embeddedSubs(ctx context.Context, c *lumibox.Client, file stri
 		}
 		n++
 	}
-	return info, nil
+	return info
 }
 
 func (r *remuxer) subPath(id string, n int) string {
@@ -260,7 +228,8 @@ func (a *lb) embedList(ctx context.Context, t target, part string) (full, key st
 	if v, ok := a.cache.get(ck); ok {
 		return full, key, v.(embedInfo), nil
 	}
-	info, err = a.rx.embeddedSubs(ctx, t.c, full)
+	p, err := a.rx.inspect(ctx, t.c, full, key)
+	info = embeddedSubs(p)
 	if err != nil {
 		return "", "", embedInfo{}, err
 	}
@@ -307,7 +276,7 @@ func (a *lb) embeddedSubtitleFile(w http.ResponseWriter, r *http.Request, t targ
 	p := a.rx.subPath(jid, n)
 	if _, err := os.Stat(p); err != nil {
 		// 这个视频正在转换的话，字幕会一起取出来，不另读一遍
-		if j, ok := a.rx.get(jid); ok && (j.State == "waiting" || j.State == "running") {
+		if j, ok := a.rx.converting(key); ok {
 			writeJSON(w, http.StatusAccepted, subExtract{State: "running", Progress: j.Progress})
 			return
 		}
