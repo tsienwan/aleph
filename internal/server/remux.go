@@ -84,24 +84,26 @@ type remuxer struct {
 	slot      chan struct{}
 	inURL     string // 给 ffmpeg 读源文件用的本机地址
 
-	subJobs map[string]*subExtract // 正在取（或取失败了）的内嵌字幕，按转换编号
-	subSlot chan struct{}
+	subJobs    map[string]*subExtract // 正在取（或取失败了）的内嵌字幕，按转换编号
+	subSlot    chan struct{}
+	subWindows chan struct{} // 交互式字幕片段和整片提取分别限流
 
 	frameJobs map[string]chan struct{} // 正在截的封面，按编号；截完关上
 	frameSlot chan struct{}
 }
 
 type remuxSource struct {
-	issue *atomic.Pointer[videoError] // 仅记录源端失败类型，绝不传递上游正文
-	life  context.Context             // 撤销票据时一并取消正在读取的请求
-	c     *lumibox.Client
-	file  string
-	read  *atomic.Int64 // 不为空时记下 ffmpeg 一共读了多少字节，按它算“读完整个文件”的进度
+	issue  *atomic.Pointer[videoError] // 仅记录源端失败类型，绝不传递上游正文
+	life   context.Context             // 撤销票据时一并取消正在读取的请求
+	c      *lumibox.Client
+	file   string
+	read   *atomic.Int64  // 不为空时记下 ffmpeg 一共读了多少字节，按它算“读完整个文件”的进度
+	window *subReadBudget // 仅短字幕请求使用，所有跳读共用一个上限
 }
 
 func newRemuxer(o RemuxOptions) *remuxer {
 	r := &remuxer{o: o, probing: make(map[string]*pendingProbe), probeSlot: make(chan struct{}, 2), jobs: map[string]*remuxJob{}, tickets: map[string]remuxSource{}, slot: make(chan struct{}, 1),
-		subJobs: map[string]*subExtract{}, subSlot: make(chan struct{}, 1),
+		subJobs: map[string]*subExtract{}, subSlot: make(chan struct{}, 1), subWindows: make(chan struct{}, 2),
 		frameJobs: map[string]chan struct{}{}, frameSlot: make(chan struct{}, 2)}
 	if o.Dir == "" {
 		return r
@@ -148,7 +150,12 @@ func (r *remuxer) serveSource(w http.ResponseWriter, req *http.Request) {
 	defer cancel()
 	stop := context.AfterFunc(src.life, cancel)
 	defer stop()
-	res, err := src.c.Download(ctx, src.file, req.Header.Get("Range"), "")
+	if src.window != nil && !src.window.allow() {
+		http.Error(w, "读取超限", http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+	rng := req.Header.Get("Range")
+	res, err := src.c.Download(ctx, src.file, rng, "")
 	if err != nil {
 		if src.issue != nil && ctx.Err() == nil {
 			src.issue.Store(sourceIssue(err))
@@ -162,6 +169,11 @@ func (r *remuxer) serveSource(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	defer res.Body.Close()
+	if src.window != nil && !subRangeMatches(rng, res) {
+		src.window.stop()
+		http.Error(w, "无法分段", http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
 	h := w.Header()
 	h.Set("Content-Type", "application/octet-stream")
 	h.Set("Accept-Ranges", "bytes")
@@ -176,7 +188,11 @@ func (r *remuxer) serveSource(w http.ResponseWriter, req *http.Request) {
 		if src.read != nil {
 			out = countWriter{w, src.read}
 		}
-		if _, err := io.Copy(out, res.Body); src.issue != nil && errors.Is(err, io.ErrUnexpectedEOF) && ctx.Err() == nil {
+		var body io.Reader = res.Body
+		if src.window != nil {
+			body = subBudgetReader{res.Body, src.window}
+		}
+		if _, err := io.Copy(out, body); src.issue != nil && errors.Is(err, io.ErrUnexpectedEOF) && ctx.Err() == nil {
 			src.issue.Store(videoRead)
 		}
 	}

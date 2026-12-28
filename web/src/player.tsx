@@ -15,6 +15,7 @@ import { haptic } from "./haptics";
 import { decodeText } from "./files";
 import { parseSubtitle, pickSubtitle } from "./subs";
 import type { Cue, SubInfo } from "./subs";
+import { readSubtitles } from "./subtitleReader";
 import { HOLD_RATE, NO_TWEAK, loadCue, loadRate, saveCue, saveRate } from "./playback";
 import { beside, mains } from "./episodes";
 import type { Sleep } from "./playback";
@@ -52,7 +53,7 @@ interface PlayerCtx {
   sub: string; // 正在显示的字幕（文件名，内嵌的是“embed:N”），空字符串表示关着
   subFailed: boolean; // 选中的字幕读不出来
   subLoading: boolean; // 正在取选中的字幕
-  subProgress: number | null; // 内嵌字幕第一次要从视频里取出来：取到多少了（0 到 1）
+  subProgress: number | null; // 只有退回整轨提取时才有进度（0 到 1）
   pickSub: (id: string) => void;
   rate: number; // 倍速，记在这台设备上
   setRate: (r: number) => void;
@@ -239,6 +240,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
   const [subProgress, setSubProgress] = useState<number | null>(null);
   const listing = useRef<AbortController | null>(null);
   const reading = useRef<AbortController | null>(null);
+  const syncSub = useRef<(() => void) | null>(null);
   const cues = useRef<Cue[]>([]); // 正在用的字幕原来的时间，挪动时从这里重新算
 
   const [tweak, setTweakState] = useState<Tweak>(NO_TWEAK);
@@ -343,6 +345,9 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
   useEffect(() => {
     if (cues.current.length) putCues(cues.current);
   }, [offset, putCues]);
+  useEffect(() => {
+    syncSub.current?.();
+  }, [offset, remux?.live, remux?.state, tweak.sub]);
 
   const setTweak = useCallback(
     async (tw: Tweak) => {
@@ -351,11 +356,14 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       const old = tweakRef.current;
       applyTweak(tw);
       if (tw.sub !== old.sub && cues.current.length) putCues(cues.current);
+      if (n.kind === "file") return; // 文件不写媒体库设置，偏移只跟随当前播放。
       try {
         await send("PUT", "/tweaks", { dir: n.dir, name: n.name, ...tw });
       } catch (e) {
-        applyTweak(old);
-        if (tw.sub !== old.sub && cues.current.length) putCues(cues.current);
+        if (nowRef.current === n && tweakRef.current === tw) {
+          applyTweak(old);
+          if (tw.sub !== old.sub && cues.current.length) putCues(cues.current);
+        }
         throw e;
       }
     },
@@ -375,34 +383,42 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       setSubLoading(!!id);
       setSubProgress(null);
       if (!id) return;
-      // 内嵌字幕还没取出来时服务器回 202 和进度，过两秒再要
-      const load = async (): Promise<ArrayBuffer> => {
-        for (;;) {
-          const r = await fetch(`/api/v1/subtitle?${streamQuery(n)}&sub=${encodeURIComponent(id)}`, { credentials: "same-origin", signal });
-          if (r.status !== 202) return r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)));
-          const j = (await r.json()) as { progress: number };
-          signal.throwIfAborted();
-          setSubProgress(j.progress);
-          await new Promise((ok) => setTimeout(ok, 2000));
-          signal.throwIfAborted();
-        }
-      };
-      load()
-        .then((buf) => {
-          if (signal.aborted) return;
-          const format = id.startsWith("embed:") ? "vtt" : id.slice(id.lastIndexOf(".") + 1).toLowerCase();
-          const list = parseSubtitle(format, decodeText(buf));
-          if (!list.length) throw new Error("empty");
-          putCues(list);
-        })
-        .catch(() => !signal.aborted && setSubFailed(true))
-        .finally(() => {
-          if (signal.aborted) return;
-          setSubLoading(false);
-          setSubProgress(null);
+      const embedded = id.startsWith("embed:");
+      const format = embedded ? "vtt" : id.slice(id.lastIndexOf(".") + 1).toLowerCase();
+      const url = `/api/v1/subtitle?${streamQuery(n)}&sub=${encodeURIComponent(id)}`;
+      const update = readSubtitles({
+        signal, embedded,
+        load: (at, signal, quick) => fetch(at === null ? url : `${url}&at=${at}${quick ? "&quick=1" : ""}`, { credentials: "same-origin", signal }),
+        parse: (data) => parseSubtitle(format, decodeText(data)),
+        show: putCues,
+        status: (loading, failed, progress) => {
+          setSubLoading(loading);
+          setSubFailed(failed);
+          setSubProgress(progress);
+        },
+      });
+      if (!embedded) return;
+      // 切换原片和转换片段、续播定位期间，video.currentTime 可能短暂归零。等目标位置就绪再取。
+      const sync = () => {
+        // 同一任务切换读取位置时，目标已经确定。小步快进保留仍能覆盖它的在途字幕。
+        const locating = source.preparing && source.job?.state === "running" && !!source.job.ready;
+        if (!locating && (!video.readyState || video.seeking || video.error || source.preparing)) return update(null);
+        update({
+          time: source.position,
+          duration: wholeDuration(video.duration, source.job),
+          shift: tweakRef.current.sub,
+          playing: !locating && !video.paused && !video.ended,
+          rate: video.playbackRate,
         });
+      };
+      syncSub.current = sync;
+      signal.addEventListener("abort", () => { syncSub.current = null; }, { once: true });
+      for (const event of ["loadedmetadata", "emptied", "seeking", "seeked", "timeupdate", "play", "ratechange", "error"]) {
+        video.addEventListener(event, sync, { signal });
+      }
+      sync();
     },
-    [track, putCues],
+    [track, putCues, source, video],
   );
 
   // loadSubs 列出这一集的字幕；没关过字幕时按界面语言自动打开一个。
@@ -415,10 +431,6 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       setSubs([]);
       setSubsRead(false);
       showSub(n, "");
-      if (n.kind === "file") {
-        setSubsRead(true);
-        return;
-      }
       const initial = reading.current;
       const auto = (list: SubInfo[]) => {
         if (localStorage.getItem(subsOffKey) || reading.current !== initial) return;
@@ -427,7 +439,8 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       };
       // 没网（存到本机的视频）或者列不出来：就当没有字幕。
       const list = (extra: string) => get<{ subtitles: SubInfo[] }>(`/subtitles?${streamQuery(n)}${extra}`, signal).then((r) => r.subtitles, () => [] as SubInfo[]);
-      const outside = list("");
+      // 文件页的播放授权只包括这个文件，不查同目录的外挂字幕。
+      const outside = n.kind === "file" ? Promise.resolve<SubInfo[]>([]) : list("");
       outside.then((list) => {
         if (signal.aborted) return;
         setSubs(list);
@@ -463,8 +476,10 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     nowRef.current = null;
     listing.current?.abort();
     reading.current?.abort();
+    putCues([]);
+    track.mode = "disabled";
     source.stop();
-  }, [source]);
+  }, [source, putCues, track]);
   useEffect(() => {
     const leaving = (e: PageTransitionEvent) => {
       if (e.persisted) return;
@@ -670,15 +685,16 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
         setNow(null);
         setFailed(false);
         setRemux(null);
-        putCues([]);
-        track.mode = "disabled";
         setSubs([]);
         setSub("");
+        setSubLoading(false);
+        setSubProgress(null);
+        setSubFailed(false);
       },
       attach,
       detach,
     }),
-    [video, now, failed, canConvert, remux, source, subs, subsRead, sub, subFailed, subLoading, subProgress, pickSub, rate, setRate, hold, sleep, setSleep, cue, setCue, tweak, setTweak, applyTweak, putCues, note, say, track, start, release, attach, detach],
+    [video, now, failed, canConvert, remux, source, subs, subsRead, sub, subFailed, subLoading, subProgress, pickSub, rate, setRate, hold, sleep, setSleep, cue, setCue, tweak, setTweak, applyTweak, note, say, start, release, attach, detach],
   );
 
   return (

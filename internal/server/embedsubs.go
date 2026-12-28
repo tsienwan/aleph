@@ -3,7 +3,6 @@ package server
 import (
 	"bufio"
 	"context"
-
 	"errors"
 	"fmt"
 	"io"
@@ -21,8 +20,8 @@ import (
 )
 
 // 视频文件里自带的字幕轨（mkv、mp4 里的文字字幕）。
-// 列出来只要 ffprobe 读一下文件头；取出来要 ffmpeg 把整个文件读一遍（字幕和画面交错存放），
-// 网盘慢的时候要读好一阵，所以：
+// 列出来只要 ffprobe 读一下文件头。播放时优先用完整缓存，否则带 at 的请求只读当前位置附近。
+// 旧客户端没有给播放位置时，才按整片处理：
 //   - 一个视频里所有的文字字幕一次全取出来转成 WebVTT，存在转换目录里，以后直接用；
 //   - 取的时候报进度，界面显示百分比；
 //   - 转换视频（remux.go）本来就要把整个文件读一遍，顺手把字幕也取出来。
@@ -123,7 +122,8 @@ func (r *remuxer) extractSubs(c *lumibox.Client, file, id string, info embedInfo
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if err != nil {
-			j.State, j.Error = "failed", err.Error()
+			// 工具错误可能包含本机票据和缓存路径，不传给播放器。
+			j.State, j.Error = "failed", "取不出视频里的字幕。"
 			return
 		}
 		delete(r.subJobs, id) // 文件已经在了，以后看文件
@@ -225,30 +225,34 @@ func runFFmpegOutput(ctx context.Context, bin string, args []string, consume fun
 const embedPrefix = "embed:"
 
 // embedList 列出一集视频里的文字字幕（ffprobe 的结果按源文件缓存）。没有 ffmpeg 或格式不会带字幕时是空的。
-func (a *lb) embedList(ctx context.Context, t target, part string) (full, key string, info embedInfo, err error) {
-	full, key, err = a.sourceKey(ctx, t, part)
+func (a *lb) embedList(r *http.Request) (videoSource, embedInfo, error) {
+	q := r.URL.Query()
+	src, err := a.videoSource(r.Context(), videoRequest{Kind: q.Get("kind"), Dir: q.Get("dir"), Name: q.Get("name"), Part: q.Get("part"), PlaybackKey: q.Get("playback_key")})
 	if err != nil {
-		return "", "", embedInfo{}, err
+		return videoSource{}, embedInfo{}, err
 	}
-	if _, ext := splitExt(full); !a.rx.available() || !embedSubFormat[ext] {
-		return full, key, embedInfo{Subs: []embedSub{}}, nil
+	if _, ext := splitExt(src.file); !a.rx.available() || !embedSubFormat[ext] {
+		return src, embedInfo{}, nil
 	}
-	ck := "embedsubs\x00" + key
+	ck := "embedsubs\x00" + src.key
 	if v, ok := a.cache.get(ck); ok {
-		return full, key, v.(embedInfo), nil
+		return src, v.(embedInfo), nil
 	}
-	p, err := a.rx.inspect(ctx, t.c, full, key)
-	info = embeddedSubs(p)
+	p, err := a.rx.inspect(r.Context(), src.c, src.file, src.key)
 	if err != nil {
-		return "", "", embedInfo{}, err
+		return videoSource{}, embedInfo{}, err
 	}
+	if !src.allowed(a.o.Store.Lumibox()) {
+		return videoSource{}, embedInfo{}, errNotFound
+	}
+	info := embeddedSubs(p)
 	a.cache.put(ck, info, time.Hour)
-	return full, key, info, nil
+	return src, info, nil
 }
 
 // embeddedSubtitles 是 /subtitles?embedded=1：列出视频里自带的文字字幕。
-func (a *lb) embeddedSubtitles(w http.ResponseWriter, r *http.Request, t target) {
-	_, _, info, err := a.embedList(r.Context(), t, r.URL.Query().Get("part"))
+func (a *lb) embeddedSubtitles(w http.ResponseWriter, r *http.Request) {
+	_, info, err := a.embedList(r)
 	if err != nil {
 		a.notFoundOrFail(w, err)
 		return
@@ -260,15 +264,20 @@ func (a *lb) embeddedSubtitles(w http.ResponseWriter, r *http.Request, t target)
 	writeJSON(w, http.StatusOK, map[string]any{"subtitles": out})
 }
 
-// embeddedSubtitleFile 发一条内嵌字幕（WebVTT）。还没取出来时开始取（或者等正在转换的视频顺手取出来），
-// 返回 202 和进度，界面隔一会儿再来要。
-func (a *lb) embeddedSubtitleFile(w http.ResponseWriter, r *http.Request, t target, id string) {
+// embeddedSubtitleFile 优先发完整的 WebVTT。还没有时，带播放位置只取片段，
+// 不带位置才开始整片提取或等转码一起提取，返回 202 和进度。
+func (a *lb) embeddedSubtitleFile(w http.ResponseWriter, r *http.Request, id string) {
 	n, err := strconv.Atoi(strings.TrimPrefix(id, embedPrefix))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "not_found", "没有这个字幕。")
 		return
 	}
-	full, key, info, err := a.embedList(r.Context(), t, r.URL.Query().Get("part"))
+	at, window, valid := subtitleAt(r.URL.RawQuery)
+	if !valid {
+		writeErr(w, http.StatusBadRequest, "extract_failed", "字幕位置无效。")
+		return
+	}
+	src, info, err := a.embedList(r)
 	if err != nil {
 		a.notFoundOrFail(w, err)
 		return
@@ -281,17 +290,21 @@ func (a *lb) embeddedSubtitleFile(w http.ResponseWriter, r *http.Request, t targ
 		writeErr(w, http.StatusNotFound, "not_found", "没有这个字幕。")
 		return
 	}
-	jid := jobID(key)
+	jid := jobID(src.key)
 	p := a.rx.subPath(jid, n)
 	if _, err := os.Stat(p); err != nil {
+		if window {
+			a.sendSubWindow(w, r, src, info, n, at)
+			return
+		}
 		// 这个视频正在转换的话，字幕会一起取出来，不另读一遍
-		if j, ok := a.rx.converting(key); ok {
+		if j, ok := a.rx.converting(src.key); ok {
 			writeJSON(w, http.StatusAccepted, subExtract{State: "running", Progress: j.Progress})
 			return
 		}
-		j := a.rx.extractSubs(t.c, full, jid, info)
+		j := a.rx.extractSubs(src.c, src.file, jid, info)
 		if j.State == "failed" {
-			writeErr(w, http.StatusBadGateway, "extract_failed", "取不出视频里的字幕："+j.Error)
+			writeErr(w, http.StatusBadGateway, "extract_failed", j.Error)
 			return
 		}
 		if _, err := os.Stat(p); err != nil {
@@ -305,7 +318,11 @@ func (a *lb) embeddedSubtitleFile(w http.ResponseWriter, r *http.Request, t targ
 		return
 	}
 	defer f.Close()
-	w.Header().Set("Content-Type", "application/octet-stream")
+	if !src.allowed(a.o.Store.Lumibox()) {
+		writeErr(w, http.StatusNotFound, "not_found", "没有这个字幕。")
+		return
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	out, done := gzipBody(w, r)
 	defer done()

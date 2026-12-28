@@ -125,13 +125,13 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
                   player.hold(on);
                   setHeld(on);
                 }}
-                subs={loose ? undefined : {
+                subs={loose && !hasSubs ? undefined : {
                   value: hasSubs ? player.sub : "",
                   options: hasSubs ? player.subs.map((s, i) => ({ value: s.id, label: names[i] })) : [],
                   note: mine && player.subsRead ? t("没有字幕") : t("正在读取…"),
                   onPick: player.pickSub,
                 }}
-                onSubs={loose ? undefined : flipSubs}
+                onSubs={flipSubs}
                 onNext={next ? () => pick(next.id) : null}
                 onPrev={prev ? () => pick(prev.id) : null}
                 onHelp={() => setSheet("keys")}
@@ -141,12 +141,12 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
                   {player.note}
                 </div>
               )}
-              {mine && player.sub && player.subProgress !== null && (
+              {mine && !held && !player.note && player.sub && player.subProgress !== null && (
                 <div className="watch-note" role="status">
-                  {t("正在从视频里取出字幕（第一次要把整个文件读一遍）… {pct}%", { pct: Math.round(player.subProgress * 100) })}
+                  {t("正在提取字幕… {pct}%", { pct: Math.round(player.subProgress * 100) })}
                 </div>
               )}
-              {mine && player.sub && player.subFailed && (
+              {mine && !held && !player.note && player.sub && player.subFailed && (
                 <div className="watch-note" role="status">
                   {t("这个字幕读不出来，换一个试试。")}
                 </div>

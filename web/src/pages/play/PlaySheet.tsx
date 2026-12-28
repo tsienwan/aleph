@@ -47,7 +47,7 @@ function SkipRow({ name, value, at, ok, onSet }: { name: string; value: string; 
 
 // PlaySheet 是播放页的“播放设置”：定时停止、片头片尾、字幕大小和时间。倍速和选字幕在播放条上，这里不再放一份。
 export function PlaySheet({ multi, onKeys, onClose }: { multi: boolean; onKeys: () => void; onClose: () => void }) {
-  const { video, sleep, setSleep, sub, cue, setCue, tweak, setTweak, remux } = usePlayer();
+  const { video, now, sleep, setSleep, sub, cue, setCue, tweak, setTweak, remux } = usePlayer();
   const start = remux?.start ?? 0;
   const current = useClock(video, start);
   const at = remux && !remux.live && remux.state !== "done" ? 0 : current;
@@ -106,7 +106,7 @@ export function PlaySheet({ multi, onKeys, onClose }: { multi: boolean; onKeys: 
                 </button>
               </StepRow>
             </div>
-            <p className="set-foot">{t("字幕比声音早出来就往晚挪，晚出来就往早挪。这部剧的每一集都用。")}</p>
+            <p className="set-foot">{now?.kind === "file" ? t("字幕时间只调整本次播放。") : t("字幕比声音早出来就往晚挪，晚出来就往早挪。这部剧的每一集都用。")}</p>
           </>
         )}
       </div>

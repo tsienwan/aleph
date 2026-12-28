@@ -59,16 +59,16 @@ func (a *lb) subtitleList(ctx context.Context, t target, part string) (dir strin
 
 // subtitles 列出一集视频的外挂字幕；带 embedded=1 时列出视频里自带的字幕（要读文件头，比较慢，所以分开请求）。
 func (a *lb) subtitles(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("embedded") == "1" {
+		a.embeddedSubtitles(w, r)
+		return
+	}
 	t, ok := a.locate(w, r, r.Context())
 	if !ok {
 		return
 	}
 	if t.kind != "video" {
 		writeErr(w, http.StatusNotFound, "not_found", "没有这一项。")
-		return
-	}
-	if r.URL.Query().Get("embedded") == "1" {
-		a.embeddedSubtitles(w, r, t)
 		return
 	}
 	_, subs, err := a.subtitleList(r.Context(), t, r.URL.Query().Get("part"))
@@ -82,15 +82,7 @@ func (a *lb) subtitles(w http.ResponseWriter, r *http.Request) {
 // subtitleFile 转发一个外挂字幕的原始字节；“embed:N”是视频里自带的字幕。
 func (a *lb) subtitleFile(w http.ResponseWriter, r *http.Request) {
 	if id := r.URL.Query().Get("sub"); strings.HasPrefix(id, embedPrefix) {
-		t, ok := a.locate(w, r, r.Context())
-		if !ok {
-			return
-		}
-		if t.kind != "video" {
-			writeErr(w, http.StatusNotFound, "not_found", "没有这一项。")
-			return
-		}
-		a.embeddedSubtitleFile(w, r, t, id)
+		a.embeddedSubtitleFile(w, r, id)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
