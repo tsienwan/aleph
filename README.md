@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.29.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.30.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -105,13 +105,21 @@ Click anywhere on a completed row to review it. **Automatic handoff** pauses whe
 
 Open **Settings → Credentials** to see which skills use a service, or check the services listed in the **Skill library**. These links describe what a skill needs. You decide which tools each agent can use.
 
-Choose **Add credentials** here or in a skill draft to store a Bearer token, API key or username and password. To rotate credentials, keep the same type and service address. If either changes, create a new entry. `GET /api/v1/settings/credentials` omits usernames and secrets. Linking a custom credential only records a dependency. Agents receive no credential details or additional permissions.
+Choose **Add credentials** here or in a skill draft. Bearer tokens, API keys and passwords are for linking only. To renew a credential, edit the same entry and save the new value. A different type or service address requires a new entry. `GET /api/v1/settings/credentials` omits usernames and secrets. Linking gives agents no credentials or permissions.
 
-For Z-Library, sign in on your own book service and give Aleph a separate OPDS reader account to check the catalog. To let Hermes search, download `ebook-library` from **Find and organize ebooks**, install it in the chosen profile and authorize its MCP tools separately.
+For **Website Cookie**, bind your login cookie to a public HTTPS site. In a saved skill, select the linked cookie, enter a path such as `/articles` and choose **Read page**. After verification, Aleph makes one request to that site without following redirects. Check the preview for private data and untrusted instructions before adding it to a new chat draft. Agents never receive the cookie. If the site asks you to sign in or complete a Cloudflare check, visit it in your browser. Aleph cannot bypass verification.
+
+In **Book account → Z-Library → Website sign-in**, enter the HTTPS homepage of a site you trust. Sign in with your email and password or a session cookie. No self-hosted service is required. Aleph uses the site’s unofficial EAPI, which may change. It stops at verification challenges and rejects verification tokens. The website session, OPDS reader account and custom skill cookies are independent.
+
+Open **Search books and comics** from the **Comics** or **Novels** toolbar or the **Skill library**. Search by title, author or ISBN, with up to 20 results per page. Choose an edition you have permission to download (up to 512 MiB per file). For a local download, collect the file within 3 minutes of it becoming ready. To save to Lumibox, select a folder. Existing files are never overwritten.
+
+Save unencrypted AZW3 and MOBI files as they are. Put comics in your comics folder and text editions in your novels folder. Aleph loads comic pages on demand, so your drive must support range requests. Each comic can have up to 4,096 pages of 32 MiB each. The reader supports UTF-8 text stored uncompressed or compressed with PalmDOC or HUFF/CDIC. Books may fail to open if the decompressed text exceeds 16 MiB, excluding images, or if the compression dictionary is invalid. Hybrid MOBI/KF8 editions are unsupported.
+
+If you run your own book service, choose **Self-hosted**. Enter its HTTPS address and click **Open book service** to visit its `/config` page. Give Aleph a separate OPDS reader account to check the catalog. To let Hermes search, download `ebook-library` from **Find and organize ebooks**, install it in the chosen profile and authorize its MCP tools separately.
 
 In **Create a skill**, write the instructions manually or describe your goal. In a one-on-one chat, you can also type `/skill` and tap the sparkles button to open the form. Choose **Add to chat**, check the draft and send it yourself. Choose **Preview skill** to review or edit the proposal before saving. **Use skill** starts a new chat draft.
 
-Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and OPDS reader credentials locally. Settings backups exclude all three. Restoring a backup preserves local copies. The `config.json` migration from format 36 to 37 adds custom credentials. Disabling hosts hides skills that require Hostower.
+Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials, OPDS reader credentials and book website sessions locally. Settings backups exclude these items. Restoring a backup preserves local copies. The website password is used only to sign in. The `config.json` format adds custom credentials in version 37 and book website sessions in version 38. Disabling hosts hides skills that require Hostower.
 
 **Hermes skills**
 

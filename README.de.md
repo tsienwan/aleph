@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.29.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.30.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -105,13 +105,21 @@ Klicke in die Zeile eines abgeschlossenen Schritts, um das Ergebnis zu lesen. Di
 
 Unter **Einstellungen → Zugangsdaten** siehst du, welche Fähigkeiten mit einem Dienst verknüpft sind. Unter **Fähigkeiten** findest du die jeweils benötigten Dienste. Den Zugriff auf Werkzeuge gibst du für jeden Agenten separat frei.
 
-Wähle hier oder im Entwurf einer Fähigkeit **Zugangsdaten hinzufügen**, um einen Bearer-Token, einen API-Schlüssel oder ein Konto mit Passwort zu speichern. Beim Erneuern bleiben Art und Dienstadresse gleich. Für Änderungen daran legst du einen neuen Eintrag an. `GET /api/v1/settings/credentials` gibt weder Benutzernamen noch Passwörter oder Schlüssel zurück. Eine Verknüpfung hält nur fest, welche Zugangsdaten benötigt werden. Agenten erhalten dadurch keine Berechtigungen oder Angaben zu deinen eigenen Zugangsdaten.
+Wähle hier oder im Entwurf einer Fähigkeit **Zugangsdaten hinzufügen**. Bearer-Token, API-Schlüssel und Konten mit Passwort lassen sich nur verknüpfen. Speichere neue Werte im selben Eintrag. Für eine andere Art oder Dienstadresse legst du einen neuen Eintrag an. `GET /api/v1/settings/credentials` gibt weder Benutzernamen noch Geheimnisse zurück. Eine Verknüpfung gibt Agenten keine Zugangsdaten oder Rechte.
 
-Melde dich für Z-Library bei deinem eigenen Bücherdienst an. Aleph prüft den Katalog mit einem separaten OPDS-Lesekonto. Damit Hermes suchen kann, lade `ebook-library` unter **E-Books finden und ordnen** herunter, installiere das Paket im gewünschten Profil und gib die MCP-Werkzeuge separat frei.
+Binde ein Anmelde-Cookie an eine öffentliche HTTPS-Website. Wähle das verknüpfte Cookie in einer gespeicherten Fähigkeit, gib einen Pfad wie `/articles` ein und wähle **Seite lesen**. Nach der Identitätsprüfung fragt Aleph nur diese Website einmal ab und folgt keinen Weiterleitungen. Prüfe die Vorschau auf private Daten und fragwürdige Anweisungen, bevor du sie in einen neuen Chatentwurf übernimmst. Agenten erhalten das Cookie nie. Melde dich bei Bedarf im Browser erneut an. Aleph kann die Cloudflare-Prüfung nicht umgehen.
+
+Gib unter **Bibliothekskonto → Z-Library → Website-Login** die HTTPS-Startseite einer vertrauenswürdigen Website ein. Für die Anmeldung mit E-Mail und Passwort oder einem Sitzungscookie brauchst du keinen eigenen Dienst. Aleph nutzt die inoffizielle EAPI der Website, die sich ändern kann. Bei einer Browserprüfung stoppt Aleph und lehnt Prüftoken ab. Die Website-Sitzung, das OPDS-Lesekonto und Cookies für eigene Fähigkeiten bleiben getrennt.
+
+Öffne **Bücher und Comics suchen** über die Symbolleiste unter **Comics** oder **Romane** oder über **Fähigkeiten**. Suche nach Titel, Autor oder ISBN. Jede Seite zeigt bis zu 20 Treffer. Wähle eine Ausgabe, die du herunterladen darfst (maximal 512 MiB pro Datei). Für den lokalen Download hast du nach der Bereitstellung 3 Minuten Zeit. Zum Speichern in Lumibox wähle einen Ordner. Vorhandene Dateien werden nicht überschrieben.
+
+Speichere unverschlüsselte AZW3- und MOBI-Dateien im Originalformat. Lege Comics im Comic-Ordner und Textausgaben im Romanordner ab. Aleph lädt Comicseiten bei Bedarf. Dafür muss dein Speicher das Lesen von Bytebereichen unterstützen. Pro Comic sind bis zu 4.096 Seiten mit jeweils höchstens 32 MiB möglich. Der Reader liest UTF-8-Text ohne Komprimierung oder mit PalmDOC- oder HUFF/CDIC-Komprimierung. Bücher lassen sich unter Umständen nicht öffnen, wenn der entpackte Text ohne Bilder größer als 16 MiB ist oder das Komprimierungswörterbuch fehlerhaft ist. MOBI/KF8-Hybridausgaben werden nicht unterstützt.
+
+Betreibst du einen eigenen Bücherdienst, wähle **Eigener Dienst**. Gib dessen HTTPS-Adresse ein und rufe mit **Bücherdienst öffnen** die Seite `/config` auf. Aleph prüft den Katalog mit einem separaten OPDS-Lesekonto. Damit Hermes suchen kann, lade `ebook-library` unter **E-Books finden und ordnen** herunter, installiere das Paket im gewünschten Profil und gib die MCP-Werkzeuge separat frei.
 
 Unter **Fähigkeit erstellen** kannst du die Anleitung selbst schreiben oder beschreiben, was du brauchst. Im Einzelchat öffnest du das Formular auch mit `/skill` und einem Tipp auf das Sternchensymbol. Wähle **In Chat einfügen**, prüfe den Entwurf und sende ihn selbst ab. Unter **Vorschau der Fähigkeit** kannst du den Vorschlag vor dem Speichern prüfen und bearbeiten. **Fähigkeit nutzen** fügt die Anleitung als Entwurf in einen neuen Chat ein.
 
-Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten und die OPDS-Zugangsdaten lokal. Sicherungen der Einstellungen schließen alle drei aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Der Wechsel von Format 36 auf 37 in `config.json` ergänzt eigene Zugangsdaten. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
+Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten, OPDS-Zugangsdaten und die Sitzung der Buchwebsite lokal. Sicherungen der Einstellungen schließen diese Daten aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Das Passwort der Website dient nur zur Anmeldung. In `config.json` ergänzt Format 37 eigene Zugangsdaten und Format 38 die Sitzung der Buchwebsite. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
 
 **Fähigkeiten für Hermes**
 

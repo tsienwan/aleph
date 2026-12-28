@@ -2,6 +2,18 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.30.0
+
+- **Book accounts.** Sign in to Z-Library in Aleph with your email and password or a login cookie. You can update an expired session in Credentials. Only self-hosted services open `/config`, fixing the 404 on the website. Direct access uses an unofficial API and stops if the site requires browser verification.
+- **Search and download.** Open Search books and comics from Comics, Novels or the Skill library. Page through matches by title, author or ISBN, then confirm the edition. Download an authorized copy to your device or save it to a writable Lumibox folder. Aleph checks files up to 512 MiB and leaves existing files untouched.
+- **Kindle reading.** Save unencrypted AZW3 and MOBI comics to the comics library for on-demand page loading, single or double pages and saved reading progress. When a cover is missing, Aleph tries the first image. Save text editions to the novels library. The reader supports UTF-8 text stored uncompressed or compressed with PalmDOC or HUFF/CDIC. Books may fail to open if the decompressed text exceeds 16 MiB, excluding images, or if the compression dictionary is invalid. Hybrid MOBI/KF8 editions are unsupported.
+- **Comic chapters and reading progress.** Aleph reads embedded tables of contents in AZW3 and MOBI files and recognizes volumes and chapters from folders and image names in CBZ and ZIP archives. Select a chapter in Contents to jump to its first page. Progress reflects the actual page number. Aleph resumes in the next volume only after you reach the last page of the current one.
+- **Navigation.** Turn a page of text by tapping the sides of the screen, swiping or using the keyboard. On phones, media filters now have their own row. Skill cards, details and credential links use matching icons.
+- **Embedded subtitles.** In Files and the media library, the player loads text subtitles around your current position and fetches the next section as you watch. Seeking keeps subtitles on the original timeline. Aleph prefers a cached full track and falls back to full extraction if the track cannot be read in sections.
+- **Seeking during conversion.** When you seek within the part of a video already converted, the server can stream from a nearby keyframe even if your device has yet to buffer that part. Playback and subtitles stay on the original timeline. Seeking outside the available range starts conversion near the requested position.
+- **Website cookies.** Bind a cookie to a public HTTPS site and link it to a custom skill. Choose a page to preview its text before adding it to a chat draft. You can replace the cookie without changing the skill. Agents do not receive the cookie or inherit access to the website.
+- **Upgrade.** Back up the full data volume and keep your original encryption key. `config.json` moves from format 37 to 38. The new website session starts empty and stays separate from existing OPDS accounts. Aleph encrypts the session locally, omits it from settings backups and preserves the local session on restore. The sign-in password is never saved.
+
 ## v0.29.0
 
 - **Chat downloads.** A row in a linked results table opens the original candidate for confirmation, even after a teammate reorders the list. The download URL stays on the server. Aleph checks for late results before searching again, recognizes bilingual titles inside brackets and reuses a unique match when you reopen an older row on the same page.

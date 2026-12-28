@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.29.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.30.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -105,13 +105,21 @@ Cliquez n’importe où sur la ligne d’une étape terminée pour en lire le co
 
 Dans **Réglages → Identifiants**, consultez les compétences liées à un service. La **Bibliothèque de compétences** indique les services requis pour chacune. Vous autorisez les outils séparément pour chaque agent.
 
-Sélectionnez **Ajouter des identifiants** ici ou depuis le brouillon d’une compétence pour enregistrer un jeton Bearer, une clé d’API ou un identifiant et son mot de passe. Le renouvellement conserve le type et l’adresse du service. Pour les modifier, créez une nouvelle entrée. `GET /api/v1/settings/credentials` ne renvoie ni nom de compte ni secret. L’association indique uniquement une dépendance. Les agents ne reçoivent aucune autorisation supplémentaire ni aucune information sur vos identifiants personnalisés.
+Sélectionnez **Ajouter des identifiants** ici ou dans le brouillon d’une compétence. Les jetons Bearer, les clés d’API et les comptes avec mot de passe servent uniquement à indiquer une dépendance. Enregistrez les nouvelles valeurs dans la même fiche. Si le type ou l’adresse du service change, créez une fiche. `GET /api/v1/settings/credentials` ne renvoie ni nom de compte ni secret. L’association ne transmet ni identifiants ni droits aux agents.
 
-Pour Z-Library, connectez-vous sur votre propre service de livres. Aleph vérifie le catalogue avec un compte de lecture OPDS distinct. Pour que Hermes puisse effectuer des recherches, téléchargez `ebook-library` depuis **Rechercher et classer des livres numériques**, installez-le dans le profil choisi et autorisez ses outils MCP séparément.
+Associez votre cookie de connexion à un site HTTPS public. Dans une compétence enregistrée, sélectionnez le cookie associé, indiquez un chemin tel que `/articles` et choisissez **Lire la page**. Après vérification de votre identité, Aleph envoie une seule requête au site, sans suivre les redirections. Repérez les données privées et les consignes suspectes dans l’aperçu avant de l’insérer dans un nouveau brouillon de discussion. Les agents ne reçoivent jamais le cookie. Si nécessaire, reconnectez-vous sur le site. Aleph ne contourne pas les vérifications de Cloudflare.
+
+Dans **Compte de bibliothèque → Z-Library → Connexion web**, entrez l’adresse HTTPS de la page d’accueil d’un site de confiance. Connectez-vous avec votre adresse e-mail et votre mot de passe ou un cookie de session, sans rien héberger. Aleph utilise l’EAPI non officielle du site, qui peut changer. Il s’arrête si le site exige une vérification du navigateur et refuse les jetons de vérification. La session du site, le compte de lecture OPDS et les cookies des compétences personnalisées restent indépendants.
+
+Ouvrez **Rechercher des livres et des BD** dans la barre d’outils de **BD** ou **Romans**, ou dans la **Bibliothèque de compétences**. Cherchez par titre, auteur ou ISBN, avec 20 résultats par page au maximum. Choisissez une édition que vous avez le droit de télécharger (512 MiB par fichier au maximum). Pour un téléchargement local, récupérez le fichier dans les 3 minutes suivant sa mise à disposition. Pour enregistrer dans Lumibox, choisissez un dossier. Les fichiers existants sont préservés.
+
+Conservez les fichiers AZW3 et MOBI non chiffrés tels quels. Placez les BD dans le dossier des BD et les livres de texte dans celui des romans. Aleph charge les pages de BD à la demande. Le stockage doit donc permettre la lecture par plages d’octets. Chaque album peut contenir jusqu’à 4 096 pages de 32 Mio maximum chacune. Le lecteur accepte le texte UTF-8 brut ou compressé avec PalmDOC ou HUFF/CDIC. L’ouverture peut échouer si le texte décompressé dépasse 16 Mio hors images ou si le dictionnaire de compression est invalide. Les éditions hybrides MOBI/KF8 ne sont pas prises en charge.
+
+Si vous hébergez votre propre service de livres, choisissez **Auto-hébergement**. Saisissez son adresse HTTPS et cliquez sur **Ouvrir le service de livres** pour accéder à sa page `/config`. Aleph vérifie le catalogue avec un compte de lecture OPDS distinct. Pour que Hermes puisse effectuer des recherches, téléchargez `ebook-library` depuis **Rechercher et classer des livres numériques**, installez-le dans le profil choisi et autorisez ses outils MCP séparément.
 
 Dans **Créer une compétence**, rédigez les instructions ou décrivez vos besoins. Dans une discussion individuelle, vous pouvez aussi saisir `/skill` et toucher l’icône en forme d’étoiles. Sélectionnez **Insérer dans la discussion**, vérifiez le brouillon et envoyez-le vous-même. Sélectionnez **Aperçu de la compétence** pour vérifier ou modifier la proposition avant de l’enregistrer. **Utiliser la compétence** prépare un brouillon dans une nouvelle discussion.
 
-Vous pouvez enregistrer, modifier ou supprimer jusqu’à 32 compétences textuelles. Aleph les chiffre localement avec les identifiants OPDS et jusqu’à 50 identifiants personnalisés. Les sauvegardes des réglages excluent ces trois catégories et la restauration conserve les données locales. Le passage du format 36 au format 37 de `config.json` ajoute les identifiants personnalisés. Désactiver les hôtes masque les compétences qui dépendent de Hostower.
+Vous pouvez enregistrer, modifier ou supprimer jusqu’à 32 compétences textuelles. Aleph les chiffre localement avec les identifiants OPDS, la session du site de livres et jusqu’à 50 identifiants personnalisés. Les sauvegardes des réglages excluent ces données et la restauration conserve les copies locales. Le mot de passe du site ne sert qu’à la connexion. Dans `config.json`, le format 37 ajoute les identifiants personnalisés et le format 38 la session du site de livres. Désactiver les hôtes masque les compétences qui dépendent de Hostower.
 
 **Compétences pour Hermes**
 
