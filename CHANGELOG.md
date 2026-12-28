@@ -2,6 +2,11 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.30.1
+
+- **Playback after switching apps.** If playback stalls when you return, Aleph reconnects at your last position and reuses the current conversion. Paused videos stay paused. For native HLS playback, Aleph waits for the saved position to become seekable.
+- **Player layout.** Subtle gradients soften the video edges and fade the cover color into the page background. The center stays clear for the picture and subtitles. The details arrow stays alongside long titles. On narrow screens or with reduced motion enabled, the player uses a static background to avoid sampling video frames.
+
 ## v0.30.0
 
 - **OPDS catalogs.** Connect an authorized OPDS 1.x catalog by its HTTPS URL. Leave both reader fields empty for a public catalog. Browse categories and pages even without search. If the catalog advertises a search template or OpenSearch description, you can also search by title, author or ISBN.
