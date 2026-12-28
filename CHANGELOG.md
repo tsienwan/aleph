@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.26.0
+
+- **Wide artwork on Home.** Matched videos show a landscape image when available, with the poster as a fallback. On the details page the poster color fades into the page background.
+- **Pause and resume downloads.** With Lumibox v0.8.0 you can control supported downloads from either app and remove finished entries while keeping the files saved to your drive. Solid icons distinguish pause and resume.
+- **Smoother navigation during playback.** Folder listings and searches keep capacity even when previews are slow. Conversion and prefetching use fewer resources, and switching episodes or closing the player releases old requests.
+- **Select a resource in place.** Review the selected row or choose between matches in a dialog without expanding the full results or losing your place in chat.
+- **Shared artwork and descriptions.** A series or a separately listed season shares one set of metadata. New episodes reuse existing details, and loose episodes no longer get individual posters.
+- **Page updates.** Aleph checks the interface version when you return, keeps saved offline content and avoids interrupting playback, uploads or editing.
+
 ## v0.25.1
 
 - **Clearer folder labels on phones and desktops.** Top-level folders now show just the name, centered vertically. Nested folders still show the parent path on a second line. Selecting the root itself shows a single `/`. Save paths are unchanged.
