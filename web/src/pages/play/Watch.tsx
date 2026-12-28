@@ -5,6 +5,7 @@ import type { ItemData } from "../../api";
 import { useCoverColor, useTint } from "../../color";
 import { detailPath } from "../../components/Cover";
 import { Drop } from "../../components/Drop";
+import { useMedia } from "../../components/ui";
 import { provideScene, subtitlesBefore } from "../../companion/scene";
 import { Controls, Timeline } from "../../components/VideoControls";
 import { conversionStatus, playableUntil } from "../../conversionStatus";
@@ -40,6 +41,7 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
   const slot = useSlot(true);
   const page = useRef<HTMLDivElement>(null);
   useTint(page, useCoverColor(data.cover));
+  const ambient = useMedia("(min-width: 900px) and (prefers-reduced-motion: no-preference)");
 
   const play = (id: string) =>
     player.open({ kind, dir: data.dir, name: data.name, title: data.title, cover: data.cover, parts, part: id, playback_key: data.playback_key }, id === saved?.part ? saved.pos : 0, mine ? undefined : data.tweak);
@@ -99,9 +101,9 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
 
   return (
     <div className={multi ? "watch" : "watch watch-single"} ref={page}>
-      {/* 环境光铺满整个页面宽度，四周渐渐淡掉，不在播放器那一栏的边上切出硬边 */}
+      {/* 环境光铺满整页。窄屏或减少动态效果时只用封面色，无需从视频取帧。 */}
       <div className="watch-glow" aria-hidden>
-        <Ambient video={player.video} cover={data.cover} />
+        {ambient && <Ambient video={player.video} cover={data.cover} />}
       </div>
       <div className="watch-main">
         <div className="watch-stage" ref={stage}>
@@ -226,7 +228,7 @@ function PlaybackMode({ job, blocked, silent, timer }: {
 // 按实际行数决定是否折叠，避免长文件名把操作挤到屏幕之外。
 function WatchTitle({ title, to }: { title: string; to?: string }) {
   const id = useId();
-  const line = useRef<HTMLHeadingElement>(null);
+  const line = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
   useEffect(() => {
@@ -236,10 +238,11 @@ function WatchTitle({ title, to }: { title: string; to?: string }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [title, open]);
+  const text = <span ref={line} className={open ? "" : "watch-clamp"}>{title}</span>;
   return (
     <div className="watch-title">
-      <h1 ref={line} id={id} className={open ? "" : "watch-clamp"}>
-        {to ? <Link to={to} title={t("详情")} aria-label={`${title} · ${t("详情")}`}>{title}<ChevronRight size={17} aria-hidden /></Link> : title}
+      <h1 id={id}>
+        {to ? <Link to={to} title={t("详情")} aria-label={`${title} · ${t("详情")}`}>{text}<ChevronRight size={17} aria-hidden /></Link> : text}
       </h1>
       {more && (
         <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} aria-label={open ? t("收起") : t("展开")}>

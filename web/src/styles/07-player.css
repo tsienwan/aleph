@@ -24,9 +24,9 @@
 
 /* ================= 播放页（视频）：播放器 + 环境光 + 简介 + 剧集 ================= */
 
-/* 视频页的顶栏只有“返回”：实底，不用渐隐的那一层 */
+/* 手机顶栏吸顶后仍要挡住滚过去的字，往画面一侧稍稍加深。 */
 .play-video .play-bar {
-  background: var(--bg);
+  background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 92%, #000));
 }
 
 .play-video .play-bar::before {
@@ -34,6 +34,7 @@
 }
 
 .watch {
+  --watch-color: var(--tint, color-mix(in srgb, var(--acc-fill) 60%, var(--bg)));
   position: relative;
   isolation: isolate;
   padding: 0 0 calc(var(--safe-b) + 24px);
@@ -77,9 +78,38 @@
   object-fit: contain;
 }
 
-/* 环境光：放大、模糊的画面垫在播放器后面；手机上播放器贴边，用不着 */
+/* 只在播放页柔化上沿和四角，让出底部中央的字幕。画中画和小窗拿走的仍是原画。 */
+.watch-stage:not(:is(:fullscreen, :-webkit-full-screen)) {
+  --watch-edge: color-mix(in srgb, var(--watch-color) 32%, #000);
+  --watch-shade:
+    linear-gradient(var(--watch-edge), transparent 10%),
+    radial-gradient(ellipse 60% 100% at 50% 33%, transparent 80%, var(--watch-edge));
+}
+
+.watch-stage:not(:is(:fullscreen, :-webkit-full-screen)) .watch-slot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--watch-shade);
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+/* 从画面下缘往简介逐渐淡回底色。没有封面、还没出画面时也有底色，手机只显示这一层。 */
 .watch-glow {
-  display: none;
+  --watch-wash: 34%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 100%;
+  height: min(calc(100svh - var(--play-bar) - var(--safe-t)), calc(56.25vw + 440px));
+  pointer-events: none;
+  background: radial-gradient(ellipse 120% 68% at 24% 32%, color-mix(in srgb, var(--watch-color) var(--watch-wash), transparent), transparent);
+}
+
+:root[data-theme="light"] .watch-glow {
+  --watch-wash: 14%;
 }
 
 .watch-status {
@@ -93,7 +123,7 @@
   padding: 12px 20px;
   overflow: auto;
   border-radius: inherit;
-  background: #000;
+  background: var(--watch-shade, none), #000;
   color: #fff;
   text-align: center;
   overflow-wrap: anywhere;
@@ -224,7 +254,7 @@
 .watch-heading {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 8px;
 }
 
 .watch-summary {
@@ -237,14 +267,21 @@
 }
 
 .watch-title a {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: fit-content;
+  max-width: 100%;
   color: inherit;
   text-decoration: none;
 }
 
+.watch-title a span {
+  min-width: 0;
+  text-wrap: pretty;
+}
+
 .watch-title a svg {
-  display: inline-block;
-  vertical-align: -1px;
-  margin-left: 3px;
   color: var(--dim);
 }
 
@@ -577,15 +614,11 @@
   /* 环境光：整页宽的一层垫在最下面，画面缩成 32×18 再放大、模糊（参考 YouTube 的氛围模式）；
      用椭圆的蒙版从播放器周围向四周慢慢淡到背景色，左右和下面都没有边 */
   .watch-glow {
-    display: block;
-    position: absolute;
     top: -72px;
     left: 50%;
-    z-index: -1;
     width: 100vw;
     height: min(118vh, 1180px);
     transform: translateX(-50%);
-    pointer-events: none;
     -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 40%, #000 0%, rgba(0, 0, 0, 0.75) 38%, rgba(0, 0, 0, 0.25) 68%, transparent 100%);
     mask-image: radial-gradient(ellipse 62% 58% at 50% 40%, #000 0%, rgba(0, 0, 0, 0.75) 38%, rgba(0, 0, 0, 0.25) 68%, transparent 100%);
   }
@@ -650,12 +683,6 @@
     padding: 0;
     max-height: calc(100svh - 72px);
     overflow-y: auto;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  canvas.ambient {
-    display: none;
   }
 }
 
