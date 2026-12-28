@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.27.0
+
+- **One player for Files and the library.** Aleph checks device support, plays originals when possible and converts incompatible tracks. You can force transcoding or switch back to the original. Files keeps resume positions on this device, separately for each drive connection and file version.
+- **Playback during conversion.** Supported browsers can start with the first segments and seek freely once conversion finishes. If the browser cannot read the stream or resume at the saved position, it waits for the complete file. Aleph limits encoder threads, converts one video at a time and stops unfinished streaming jobs when the last viewer leaves.
+- **Landscape artwork on your drive.** With write access, Aleph saves stills for new titles and fills gaps for existing TMDB matches in the background. It leaves existing posters, metadata and stills intact. A series or separately stored season shares one image. Continue Watching and Favorites can use artwork from the drive.
+- **Cards and mini player.** Only confirmed multi-episode or multi-title cards show stacked artwork. The mini player now has a neutral control bar that follows the light or dark theme.
+
 ## v0.26.1
 
 - **Landscape artwork.** Wide cards in Continue Watching and the video library prefer landscape stills and fall back to posters. Aleph looks up missing artwork for older TMDB matches as they approach the viewport. Seasons can share a still. Switching drives keeps titles and posters tied to their original connection.
