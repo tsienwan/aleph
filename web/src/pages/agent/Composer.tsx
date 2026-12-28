@@ -499,6 +499,10 @@ export function Composer({
             <Menu label={t("写成发布草稿")} icon={<FilePenLine size={14} aria-hidden />} value={draft ? platformName(draft) : t("草稿")} className={draft ? "mpick-lit" : "mpick-quiet"}>
               {(close) => (
                 <>
+                  <Link role="menuitem" className="mpick-opt mpick-more" to="/drafts/make">
+                    <span className="mpick-opt-text"><span className="mpick-name">{t("分工制作")}</span></span>
+                    <ChevronRight size={17} aria-hidden />
+                  </Link>
                   <Option
                     on={!draft}
                     title={t("不写草稿")}

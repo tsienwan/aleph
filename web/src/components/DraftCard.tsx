@@ -2,7 +2,7 @@ import { ArrowUpRight, FilePenLine, ImageIcon, LoaderCircle } from "lucide-react
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { send } from "../api";
-import { platformName, plainText, type Draft, type DraftContent } from "../draft";
+import { platformClass, platformName, plainText, type Draft, type DraftContent } from "../draft";
 import { toast } from "./Sheet";
 import { t } from "../i18n";
 import { CopyButton } from "./Markdown";
@@ -27,7 +27,7 @@ export function DraftCard({ draft, chat, live }: { draft: DraftContent; chat: st
   };
 
   return (
-    <section className={`draft-card draft-${draft.platform}`} aria-label={t("发布草稿")}>
+    <section className={`draft-card draft-${platformClass(draft.platform)}`} aria-label={t("发布草稿")}>
       <header className="draft-head">
         <span className="draft-plat">{platformName(draft.platform)}</span>
         <span className="draft-kind">{t("草稿 · 还没发布")}</span>

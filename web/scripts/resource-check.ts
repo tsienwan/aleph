@@ -409,3 +409,41 @@ console.log("✓ 会话资源行匹配、歧义核对和手动下载隐私筛选
   ]) assert.equal(parse(invalid), undefined);
 }
 console.log("✓ 会话技能草稿的格式、长度和所需服务检查通过");
+
+{
+  const { platformOf, videoPlatform, platformClass, isCustomPlatform } = await import("../src/draftPlatforms.ts");
+  const { inputProblem, finalBlock, stageReply } = await import("../src/pages/drafts/stages.ts");
+  assert.equal(platformOf("TikTok"), "tiktok");
+  assert.equal(platformOf("抖音"), "douyin");
+  assert.equal(platformOf("抖音 / TikTok"), "other");
+  for (const value of ["哔哩哔哩", "B站", "bilibili"]) assert.equal(platformOf(value), "bilibili");
+  for (const value of ["post:周刊", "video:City Walk"]) {
+    assert.ok(isCustomPlatform(value));
+    assert.equal(platformOf(value), value);
+    assert.equal(videoPlatform(value), value.startsWith("video:"));
+    assert.equal(platformClass(value), "other");
+  }
+  for (const value of ["video:", "post: 周刊", "post:周刊 ", "video:示例\u202e", "video:https://example.com", "video:" + "字".repeat(33)]) {
+    assert.equal(isCustomPlatform(value), false);
+  }
+  assert.equal(inputProblem("  "), "empty");
+  assert.equal(inputProblem("🌻".repeat(6000)), null);
+  assert.equal(inputProblem("🌻".repeat(6001)), "long");
+  const body = "平台: TikTok\n---\n开场";
+  const block = "```draft\n" + body + "\n```";
+  assert.equal(finalBlock(block), body);
+  for (const invalid of [body, "```draft\n开场\n```", block + "\n" + block, block + "\n解释"]) assert.equal(finalBlock(invalid), null);
+  const sent = { chat: "chat", id: "request", run: "run" };
+  const question = { role: "user", id: sent.id };
+  const answer = { role: "assistant", state: "completed", text: "回答", run: sent.run };
+  const view = { chat: { id: sent.chat, messages: [question, answer] } };
+  assert.deepEqual(stageReply(view, sent), { text: "回答" });
+  assert.equal(stageReply({ ...view, run: "run" }, sent), "waiting");
+  assert.equal(stageReply({ ...view, run: "other" }, sent), "changed");
+  for (const edit of [{ id: "other" }, { run: "" }, { chat: "other" }]) assert.equal(stageReply(view, { ...sent, ...edit }), "changed");
+  for (const messages of [[question, answer, question], [question, { ...answer, run: "" }], [question, { ...answer, proactive: true }]]) {
+    assert.equal(stageReply({ chat: { ...view.chat, messages } }, sent), "changed");
+  }
+  assert.equal(stageReply({ chat: { ...view.chat, messages: [question, { ...answer, state: "cancelled" }] } }, sent), "failed");
+}
+console.log("✓ 分工制作平台、成稿与交接身份检查通过");

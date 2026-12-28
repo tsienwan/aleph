@@ -1,4 +1,6 @@
 import { t } from "./i18n";
+import { isCustomPlatform, platformOf, type BuiltinPlatform, type Platform } from "./draftPlatforms";
+export { PLATFORMS, platformClass, videoPlatform, type Platform } from "./draftPlatforms";
 
 // 发布草稿：Agent 把要发布的内容写在 draft 代码块里，页面显示成草稿卡片。格式（键可以写中文或英文）：
 //   平台: 小红书
@@ -9,7 +11,6 @@ import { t } from "./i18n";
 //   正文
 // 没有 --- 时整块都算正文。
 
-export type Platform = "xiaohongshu" | "douyin" | "other";
 export type DraftStatus = "draft" | "confirmed" | "published";
 
 export interface DraftContent {
@@ -31,24 +32,22 @@ export interface Draft extends DraftContent {
   confirmed?: number;
 }
 
-export const PLATFORMS: Platform[] = ["xiaohongshu", "douyin", "other"];
-
 export function platformName(p: Platform): string {
+  if (isCustomPlatform(p)) return p.slice(p.indexOf(":") + 1);
+  if (p === "bilibili") return t("哔哩哔哩");
+  if (p === "tiktok") return "TikTok";
   return p === "xiaohongshu" ? t("小红书") : p === "douyin" ? t("抖音") : t("其他平台");
 }
 
 // 各平台的字数上限，只用来在编辑时提醒，超了也能存。
-export const LIMITS: Record<Platform, { title?: number; body?: number }> = {
+type Limits = { title?: number; body?: number };
+const limits: Partial<Record<BuiltinPlatform, Limits>> = {
   xiaohongshu: { title: 20, body: 1000 },
   douyin: { title: 55 },
-  other: {},
 };
 
-function platformOf(v: string): Platform {
-  const s = v.trim().toLowerCase();
-  if (/小红书|xiaohongshu|rednote|xhs/.test(s)) return "xiaohongshu";
-  if (/抖音|douyin|tiktok/.test(s)) return "douyin";
-  return "other";
+export function platformLimits(p: Platform): Limits {
+  return isCustomPlatform(p) ? {} : limits[p] ?? {};
 }
 
 const keys: Record<string, keyof DraftContent> = {

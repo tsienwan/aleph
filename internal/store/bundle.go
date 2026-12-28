@@ -117,6 +117,8 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	st := d.Store.Get()
 	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
 	st.Auth, st.Recall, st.AgentRes = Auth{}, Recall{}, AgentRes{}
+	st.BookAccount = BookAccount{}
+	st.CustomSkills, st.CustomCredentials = "", ""
 	st.ChatFollowPermits = nil
 	st.ResourceFollows, st.ResourceEpoch = nil, ""
 	st.ResourceLinks, st.LinkPending = nil, nil
@@ -131,6 +133,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	chats := d.Chats.f
 	chats.Chats = slices.Clone(chats.Chats)
 	for i := range chats.Chats {
+		chats.Chats[i].forgetProduction()
 		if !slices.ContainsFunc(chats.Chats[i].Messages, func(m Message) bool { return m.ContactRef != "" }) {
 			continue
 		}
@@ -249,6 +252,7 @@ func Unpack(b []byte) (*Packed, error) {
 		return nil, err
 	}
 	for i := range p.chats.Chats {
+		p.chats.Chats[i].forgetProduction()
 		p.chats.Chats[i].ClearContactRefs()
 	}
 	if _, err := upgrade(files["drafts.json"], "备份里的草稿", draftMigrations, &p.drafts); err != nil {
@@ -317,6 +321,8 @@ func (d Data) Restore(p *Packed) error {
 		was := *st
 		*st = clone(p.config)
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
+		st.BookAccount = was.BookAccount
+		st.CustomSkills, st.CustomCredentials = was.CustomSkills, was.CustomCredentials
 		st.ResourceLinks, st.LinkPending = was.ResourceLinks, was.LinkPending
 		// 不导入后台搜索和自动保存授权。保留本机规则，但需要重新选择当前连接。
 		st.ChatFollowPermits = nil

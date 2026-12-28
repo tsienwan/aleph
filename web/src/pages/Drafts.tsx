@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { get, send } from "../api";
 import { CopyButton } from "../components/Markdown";
-import { Empty, Segments } from "../components/ui";
-import { LIMITS, PLATFORMS, platformName, plainText, splitTags, type Draft, type DraftContent, type DraftStatus, type Platform } from "../draft";
+import { Empty } from "../components/ui";
+import { platformClass, platformLimits, platformName, plainText, splitTags, type Draft, type DraftContent, type DraftStatus, type Platform } from "../draft";
+import { PlatformPicker } from "./drafts/PlatformPicker";
 import { PageBack } from "../components/Back";
 import { Sheet, ask, toast } from "../components/Sheet";
 import { ago, t } from "../i18n";
+import Production from "./drafts/Production";
 
 // 发布草稿页：列表和编辑。草稿由 Agent 写、你来改；点“确认发布”之后，Aleph 才把这一版原样交回给写它的 Agent，
 // 由它用自己的工具发布。Aleph 自己不碰任何平台的账号。
@@ -18,6 +20,7 @@ function statusName(s: DraftStatus): string {
 
 export default function Drafts() {
   const { id } = useParams();
+  if (id === "make") return <Production />;
   return id ? <Editor id={id} /> : <DraftList />;
 }
 
@@ -37,6 +40,7 @@ function DraftList() {
       <PageBack />
       <header className="page-head">
         <h1>{t("发布草稿")}</h1>
+        <Link className="btn btn-primary btn-sm" to="/drafts/make"><FilePenLine size={16} aria-hidden />{t("分工制作")}</Link>
       </header>
       <p className="page-lead">{t("Agent 写好的待发布内容。在这里改好、确认之后，才会交回给 Agent，由它用自己的工具发布。")}</p>
       {error && (
@@ -64,7 +68,7 @@ function DraftList() {
               {g.items.map((d) => (
                 <li key={d.id}>
                   <Link to={`/drafts/${encodeURIComponent(d.id)}`} className="draft-row">
-                    <span className={`draft-plat draft-${d.platform}`}>{platformName(d.platform)}</span>
+                    <span className={`draft-plat draft-${platformClass(d.platform)}`}>{platformName(d.platform)}</span>
                     <span className="draft-row-text">
                       <strong className="ellipsis">{d.title || firstLine(d.body)}</strong>
                       <small className="ellipsis">{d.title ? firstLine(d.body) : ""}</small>
@@ -149,7 +153,7 @@ function Editor({ id }: { id: string }) {
   const content = fromForm(form);
   const dirty = JSON.stringify(content) !== JSON.stringify(fromForm(toForm(draft)));
   const locked = draft.status === "published";
-  const limit = LIMITS[form.platform];
+  const limit = platformLimits(form.platform);
   const set = (p: Partial<Form>) => setForm({ ...form, ...p });
 
   const save = async (): Promise<Draft | null> => {
@@ -248,10 +252,7 @@ function Editor({ id }: { id: string }) {
         }}
       >
         <fieldset disabled={locked} className="draft-fields">
-          <div className="draft-field">
-            <span className="draft-label">{t("平台")}</span>
-            <Segments<Platform> value={form.platform} options={PLATFORMS.map((p) => ({ key: p, label: platformName(p) }))} onChange={(p) => set({ platform: p })} />
-          </div>
+          <PlatformPicker value={form.platform} onChange={platform => set({ platform })} />
           <label className="draft-field">
             <span className="draft-label">
               {t("标题")}

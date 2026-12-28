@@ -569,7 +569,7 @@ export interface ChatMessage {
   made?: Made[];
   error?: string;
   state?: string;
-  draft?: "xiaohongshu" | "douyin" | "other"; // 这一条要 Agent 写成哪个平台的发布草稿
+  draft?: import("./draftPlatforms").Platform; // 这一条要 Agent 写成哪个平台的发布草稿
   took?: number; // 这条回答用了多少毫秒，等你的时间不算；以前的没有
   thought?: number; // 其中想了多少毫秒
   at: number;

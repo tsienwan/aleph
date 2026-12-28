@@ -194,12 +194,19 @@
   margin-bottom: 8px;
 }
 
+.draft-platform { min-width: 0; }
+.draft-platform .mpick-row { width: 100%; max-width: none; }
+.draft-platform .mpick-btn { min-height: 46px; }
+.draft-destination .segments { display: flex; }
+.draft-destination .segment { flex: 1; }
+.draft-destination .field input { font-size: 16px; }
 .draft-plat {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: none;
-  height: 24px;
+  max-width: min(60%, 18em);
+  overflow-wrap: anywhere;
+  min-height: 24px;
   padding: 0 10px;
   border-radius: 12px;
   background: var(--chip);
@@ -211,6 +218,7 @@
 /* 平台前面一个小圆点区分，文字照样写着平台名 */
 .draft-plat::before {
   content: "";
+  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;

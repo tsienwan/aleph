@@ -172,6 +172,9 @@ type run struct {
 	started time.Time
 	adrift  bool // 不知道 Hermes 那边怎么结束的
 
+	productionTarget string // 制作会话的所有轮次都要核实原助手
+	making           bool   // 仅首轮使用制作说明，不影响后来用户主动聊天或确认发布
+
 	tell    sync.Mutex     // “现在就说”正在问 Hermes 时拿着，这一轮要等它问完才收尾
 	settled chan struct{}  // 记进会话、下一条也接上以后关掉
 	batches int            // 做完过几批工具
@@ -765,7 +768,11 @@ func (c *chat) startTurn(w http.ResponseWriter, ch store.Chat, msg store.Message
 	ru := c.enter(ch)
 	c.mu.Unlock()
 	if err := c.launch(ru, ch, turn, true); err != nil {
-		botFail(w, ch.Bot, err)
+		if errors.Is(err, errProductionTarget) {
+			targetInvalid(w)
+		} else {
+			botFail(w, ch.Bot, err)
+		}
 		return "", false
 	}
 	return ru.view.ID, true
@@ -775,6 +782,7 @@ func (c *chat) startTurn(w http.ResponseWriter, ch store.Chat, msg store.Message
 func (c *chat) enter(ch store.Chat) *run {
 	now := time.Now()
 	ru := &run{view: RunView{ID: randomID("r_"), Chat: ch.ID, State: "running", Tools: []store.ToolUse{}},
+		productionTarget: ch.ProductionTarget, making: ch.ProductionTarget != "" && len(ch.Messages) == 1,
 		changed: make(chan struct{}), settled: make(chan struct{}), bot: ch.Bot, started: now, clock: startClock(now)}
 	if ch.Agent != "hermes" {
 		ru.ctx, ru.cancel = context.WithTimeout(context.Background(), runTimeout)
@@ -787,26 +795,49 @@ func (c *chat) enter(ch store.Chat) *run {
 // 不跟着页面的请求取消：请求断了，Hermes 那边可能已经开始答了。
 func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn, immediate bool) error {
 	turn.Session, turn.Provider, turn.Model, turn.Effort = ch.Session, ch.Model.Provider, ch.Model.Model, ch.Model.Effort
+	var h store.AgentConn
+	if ch.ProductionTarget != "" {
+		var ok bool
+		h, ok = c.productionConn(context.Background(), ch.Agent, ch.Bot.ID(), ch.ProductionTarget)
+		if !ok {
+			if ru.cancel != nil {
+				ru.cancel()
+			}
+			ru.fail(errProductionTarget.Error())
+			c.wrapUp(ru)
+			return errProductionTarget
+		}
+	}
 	switch ch.Agent {
 	case "openclaw":
-		cl, _ := c.claw()
+		if ch.ProductionTarget == "" {
+			h = c.o.Store.OpenClaw()
+		}
+		cl := openclaw.New(h.URL, h.Key)
 		go c.followClaw(ru.ctx, cl, ru, turn, ch.Session)
 		return nil
 	case "codex":
-		cl, _ := c.codexCl()
+		if ch.ProductionTarget == "" {
+			h = c.o.Store.Codex()
+		}
+		cl := codex.New(h.URL, h.Key)
 		go c.followCodex(ru.ctx, cl, ru, turn, ch)
 		return nil
 	}
-	turn.Guide = madeGuide
-	if c.team != nil {
-		turn.Guide += c.team(ch.Bot, ch.ID)
+	if !ru.making {
+		turn.Guide = madeGuide
+		if c.team != nil {
+			turn.Guide += c.team(ch.Bot, ch.ID)
+		}
 	}
 	// 连接和引用权限必须来自同一个快照，不能把上一台 Hermes 的主动消息发给新实例。
-	h := c.o.Store.Hermes()
-	if n := len(ch.Messages); n > 1 && ch.Messages[n-2].Proactive {
-		st := c.o.Store.Get()
-		h = st.Hermes
-		c.quoteContact(st, ch, &turn)
+	if ch.ProductionTarget == "" {
+		h = c.o.Store.Hermes()
+		if n := len(ch.Messages); n > 1 && ch.Messages[n-2].Proactive {
+			st := c.o.Store.Get()
+			h = st.Hermes
+			c.quoteContact(st, ch, &turn)
+		}
 	}
 	if ch.HermesTarget != "" && ch.HermesTarget != hermesChatTarget(h, ch) {
 		err := errors.New("这个话题使用的是另一台 Hermes。请连回原来的实例，或者新建话题。")
@@ -815,7 +846,7 @@ func (c *chat) launch(ru *run, ch store.Chat, turn hermes.Turn, immediate bool) 
 		return err
 	}
 	var route cardRoute
-	if c.cards != nil {
+	if !ru.making && c.cards != nil {
 		lead := c.leadNote != nil && c.leadNote(ch.Bot) != ""
 		turn.Guide, route = c.cards.directGuide(ch, h, ru.view.ID, lead, turn.Guide)
 	}
@@ -960,11 +991,13 @@ func (c *chat) wrapUp(ru *run) {
 		l := &legs[i]
 		x := RunView{Chat: v.Chat, State: l.State, Text: l.Text, Tools: l.Tools}
 		l.At = at + int64(i)
-		take = append(take, c.collect(&x, l.At))
+		if !ru.making {
+			take = append(take, c.collect(&x, l.At))
+		}
 		l.Text, l.Made = x.Text, x.made
 	}
 	last := &legs[len(legs)-1]
-	if c.cards != nil && c.cards.finishRoute(v.ID, v.State == "completed") {
+	if ru.making || c.cards != nil && c.cards.finishRoute(v.ID, v.State == "completed") {
 		last.Run = v.ID
 	}
 	v.Text, v.Tools, v.made = last.Text, last.Tools, last.Made
@@ -1261,9 +1294,8 @@ func (c *chat) answer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "no_question", "这个问题已经不用回答了。")
 		return
 	}
-	cl, ok := c.clientOf(ru.bot)
-	if !ok {
-		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
+	cl := c.runClient(w, r, ru)
+	if cl == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -1305,9 +1337,8 @@ func (c *chat) approve(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "no_approval", "这一轮没有在等审批。")
 		return
 	}
-	cl, ok := c.clientOf(ru.bot)
-	if !ok {
-		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
+	cl := c.runClient(w, r, ru)
+	if cl == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -1363,9 +1394,8 @@ func (c *chat) stop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
-	cl, ok := c.clientOf(ru.bot)
-	if !ok {
-		writeErr(w, http.StatusConflict, "hermes_not_connected", "还没有连接 Hermes。")
+	cl := c.runClient(w, r, ru)
+	if cl == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

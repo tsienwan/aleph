@@ -115,6 +115,9 @@ func (c *chat) contactTarget(ctx context.Context, r recipient, st store.State) d
 
 // 没记过原连接的话题只作为待核对的候选。已有标记不匹配时，不能尝试在新实例上查同名会话。
 func contactTopic(h store.Hermes, ch store.Chat) bool {
+	if ch.ProductionTarget != "" {
+		return false
+	}
 	target := hermesChatTarget(h, ch)
 	return target != "" && (ch.HermesTarget == "" || ch.HermesTarget == target)
 }

@@ -1,0 +1,126 @@
+/* 分工制作沿用发布草稿的阅读宽度，按当前任务展示需求、进度或成稿。 */
+.drafts .page-head { gap: 10px; flex-wrap: wrap; }
+.drafts .page-head a.btn { text-decoration: none; }
+.production .page-head h1 { min-width: 0; overflow-wrap: anywhere; }
+.production .page-head .btn { margin-left: auto; }
+.make-start { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 10px; }
+.production .draft-field { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.production textarea { font-size: 16px; min-height: 90px; padding-block: 8px; }
+.production textarea:focus { outline: none; border-color: var(--acc-fill); box-shadow: 0 0 0 3px var(--acc-soft); }
+.make-output p, .make-source p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.production .draft-plat { flex: none; max-width: 100%; line-height: 18px; padding-block: 3px; }
+.make-brief { border-radius: 16px; background: var(--card); }
+.make-brief .draft-plat { max-width: 40%; }
+.production .make-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 4px 8px;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0;
+}
+.make-heading span { font-variant-numeric: tabular-nums; }
+.make-team .make-step + .make-step { border-top: 1px solid var(--line); }
+.make-step .mpick-row { width: 100%; max-width: none; }
+.make-step .mpick-what { max-width: 52%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.make-step .mpick-btn { border-radius: 0; min-height: 44px; }
+.make-step .mpick-btn > .ellipsis:not(:has(.mpick-tail)) { white-space: nowrap; }
+
+/* 完成后整行都能展开，图标和分工选单对齐。 */
+.production summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 14px;
+  min-height: 44px;
+  font-size: 15px;
+  line-height: 20px;
+  cursor: pointer;
+  list-style: none;
+}
+.production summary::-webkit-details-marker { display: none; }
+.production summary:focus-visible { outline: 2px solid var(--acc-fill); outline-offset: -3px; }
+.make-check, .make-arrow { flex: none; }
+.make-check { color: var(--ok); }
+.make-arrow { color: var(--dim); }
+.production details[open] > summary .make-arrow { transform: rotate(90deg); }
+.make-stage { min-width: 0; overflow-wrap: anywhere; }
+.make-by {
+  margin-left: auto;
+  color: var(--dim);
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.make-step[open] .make-by { white-space: normal; overflow-wrap: anywhere; }
+.make-output { padding: 0 14px 6px; }
+.make-output p, .make-source p { margin: 2px 0 8px; max-height: 35dvh; overflow: auto; }
+.make-step .draft-field { margin-block: 4px; }
+.make-links, .make-chat, .make-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.make-links { justify-content: space-between; font-size: 14px; color: var(--dim); }
+.make-links .link { min-height: 40px; }
+.make-chat { gap: 3px; text-decoration: none; }
+.make-source { margin-top: 8px; color: var(--dim); }
+.make-source summary { border-radius: 14px; font-size: 14px; }
+.make-source summary > span:first-child { flex: none; }
+.make-source .ellipsis { flex: 1; min-width: 0; }
+.make-source[open] .ellipsis { visibility: hidden; }
+.make-source p { margin: 0 14px; padding-bottom: 12px; color: var(--text); }
+.make-actions { margin-top: 10px; }
+.make-actions .btn { flex: 1 1 auto; min-height: 44px; height: auto; white-space: normal; }
+.make-team + .make-auto { margin-top: 10px; }
+
+/* 成稿先于过程，手机上给保存、复制留足触控空间。 */
+.make-result { scroll-margin-top: calc(var(--safe-t) + var(--topbar) + 108px); }
+.make-result .draft-card { margin: 0; padding: 16px; overflow-wrap: anywhere; }
+.make-result .draft-head { justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
+.make-result .draft-title { font-size: 19px; line-height: 1.4; margin-bottom: 8px; }
+.make-result .draft-body { font-size: 15px; line-height: 1.6; }
+.make-result .draft-tags li, .make-result .draft-imgs li { min-width: 0; max-width: 100%; }
+.make-result .draft-acts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: stretch;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.make-result .draft-acts .pill-btn {
+  justify-content: center;
+  padding: 8px 10px;
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  border-radius: 22px;
+  white-space: normal;
+  line-height: 1.3;
+  text-align: center;
+  text-decoration: none;
+}
+.make-result .pill-btn > svg { flex: none; }
+.make-result .draft-all { grid-column: 1 / -1; justify-content: center; margin: 0; min-height: 36px; }
+.production :is(summary, textarea, .btn, .pill-btn, .link, .draft-all) {
+  scroll-margin-block: calc(var(--topbar) + var(--safe-t) + 12px) calc(var(--dock) + 16px);
+}
+@media (hover: hover) {
+  .production summary:hover { background: var(--chip); }
+}
+@media (min-width: 900px) {
+  .make-start { padding: 18px; }
+  .make-step textarea { min-height: 138px; }
+  .make-actions { justify-content: end; }
+  .make-actions .btn { flex: none; min-width: 160px; }
+  .make-result .draft-card { padding: 22px 24px 16px; }
+  .make-result .draft-title { font-size: 22px; }
+  .make-result .draft-body { font-size: 16px; }
+  .make-result .draft-acts { display: flex; gap: 10px; }
+  .make-result .draft-acts .pill-btn { padding-inline: 20px; min-width: 124px; }
+  .make-result .draft-all { margin-left: auto; }
+}

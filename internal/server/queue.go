@@ -74,6 +74,7 @@ func (c *chat) look(id string) (chatView, bool) {
 	}
 	c.dressUp(&ch)
 	ch.ClearContactRefs()
+	ch.ProductionTarget, ch.ProductionRequest = "", ""
 	// 没记下原地址的话题让用户明确确认当前 Hermes。只在页面副本上补，不能覆盖实际绑定。
 	if ch.HermesTarget == "" && ch.Agent == "hermes" && c.o.Store != nil {
 		if target := hermesChatTarget(c.o.Store.Hermes(), ch); target != "" {
@@ -510,12 +511,15 @@ func (c *chat) recall(ru *run) []hermes.Line {
 	ru.mu.Lock()
 	remote, spoke := ru.remote, ru.spoke
 	ru.mu.Unlock()
-	cl, ok := c.clientOf(ru.bot)
-	if !spoke || !ok {
+	if !spoke {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), recallTimeout)
 	defer cancel()
+	cl, ok := c.topicClient(ctx, ru.bot, ru.productionTarget)
+	if !ok {
+		return nil
+	}
 	lines, err := cl.Lines(ctx, remote)
 	if err != nil {
 		log.Printf("读不到 Hermes 里这一轮的记录：%v", err)
@@ -591,7 +595,7 @@ func (c *chat) steer(ru *run, ch store.Chat, q store.Queued) error {
 	ru.tell.Lock()
 	defer ru.tell.Unlock()
 	remote := ru.where()
-	cl, ok := c.clientOf(ch.Bot)
+	cl, ok := c.topicClient(context.Background(), ch.Bot, ru.productionTarget)
 	if ru.done() || remote == "" || !ok {
 		return errSteerLate
 	}

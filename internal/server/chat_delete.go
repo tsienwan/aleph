@@ -63,6 +63,14 @@ func (c *chat) removeHermes(w http.ResponseWriter, r *http.Request, ch store.Cha
 	}
 	c.deleting[ch.ID] = true
 	c.mu.Unlock()
+	if ch.ProductionTarget != "" {
+		if verified, ok := c.productionConn(r.Context(), ch.Agent, ch.Bot.ID(), ch.ProductionTarget); !ok || verified != h {
+			c.mu.Lock()
+			delete(c.deleting, ch.ID)
+			targetInvalid(w)
+			return false
+		}
+	}
 	err := hermes.NewBot(h.URL, h.Key, ch.Bot.ID()).DeleteSession(r.Context(), ch.Session, ch.HermesTarget == "")
 	c.mu.Lock()
 	delete(c.deleting, ch.ID)

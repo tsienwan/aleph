@@ -451,7 +451,7 @@ type got struct {
 func (c *chat) askFiles(ctx context.Context, ch store.Chat, paths []string, full bool) ([]got, error) {
 	list := slices.Repeat([]got{{state: "failed"}}, len(paths))
 	pick := ch.Model
-	cl, ok := c.clientOf(ch.Bot)
+	cl, ok := c.topicClient(ctx, ch.Bot, ch.ProductionTarget)
 	if !ok {
 		return list, errors.New("还没有连接 Hermes")
 	}

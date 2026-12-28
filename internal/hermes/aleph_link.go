@@ -34,6 +34,9 @@ type LinkDirectory struct {
 var linkID = regexp.MustCompile("^[a-f0-9]{32}$")
 var errLink = errors.New("请核对 Hermes 的直连插件、地址和授权")
 
+// ErrLinkMissing 只表示网关明确回了 404。登录失败、目录损坏、超时不能当作没装插件。
+var ErrLinkMissing = errors.New("Hermes 没有直连插件接口")
+
 // 技能版本只来自当前实例的插件。没有版本信息的旧插件仍按原来的协议工作。
 type SkillVersions struct {
 	SkillVersion string `json:"skill_version,omitempty"`
@@ -74,7 +77,12 @@ func (p LinkProfile) validSkill() bool {
 
 func (c *Client) LinkProfiles(ctx context.Context) (LinkDirectory, error) {
 	var d LinkDirectory
-	if c.do(ctx, http.MethodGet, "/plugins/aleph-link/targets", nil, &d) != nil || d.Version != 1 || !linkID.MatchString(d.Instance) || len(d.Targets) == 0 || len(d.Targets) > 256 {
+	err := c.do(ctx, http.MethodGet, "/plugins/aleph-link/targets", nil, &d)
+	var he *Error
+	if errors.As(err, &he) && he.Status == http.StatusNotFound {
+		return LinkDirectory{}, ErrLinkMissing
+	}
+	if err != nil || d.Version != 1 || !linkID.MatchString(d.Instance) || len(d.Targets) == 0 || len(d.Targets) > 256 {
 		return LinkDirectory{}, errLink
 	}
 	seen, ids := map[string]bool{}, map[string]bool{}

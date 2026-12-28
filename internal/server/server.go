@@ -301,6 +301,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/chats/search", ch.find)
 	api.HandleFunc("GET /api/v1/chats/library", ch.library)
 	api.HandleFunc("POST /api/v1/chats/send", ch.send)
+	registerProduction(api, ch)
 	api.HandleFunc("GET /api/v1/drafts", ch.listDrafts)
 	api.HandleFunc("POST /api/v1/drafts", ch.createDraft)
 	api.HandleFunc("GET /api/v1/drafts/{id}", ch.getDraft)

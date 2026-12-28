@@ -6,6 +6,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -591,13 +592,14 @@ type Upgrade struct {
 
 // Store 是打开的设置。可以并发使用。
 type Store struct {
-	path   string
-	aead   cipher.AEAD
-	mem    cipher.AEAD // 小葵的记忆另用一把钥匙
-	snap   cipher.AEAD // 本机快照也另用一把
-	ledger ledgerStore // 账本与设置分开加密、加锁
-	mu     sync.RWMutex
-	s      State
+	path       string
+	aead       cipher.AEAD
+	mem        cipher.AEAD // 小葵的记忆另用一把钥匙
+	snap       cipher.AEAD // 本机快照也另用一把
+	production []byte      // 制作会话的目标和输入摘要，只在本机核对
+	ledger     ledgerStore // 账本与设置分开加密、加锁
+	mu         sync.RWMutex
+	s          State
 
 	noHosts bool // 部署时禁用了主机，见 DisableHosts
 }
@@ -647,6 +649,9 @@ func Open(dir, secret string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "config.json"), aead: aead, mem: mem, snap: snap, s: fresh()}
+	if s.production, err = hkdf.Key(sha256.New, material, nil, "aleph production v1", 32); err != nil {
+		return nil, err
+	}
 	if s.ledger.key, err = derive("aleph ledger v1"); err != nil {
 		return nil, err
 	}
@@ -678,6 +683,14 @@ func Open(dir, secret string) (*Store, error) {
 		}
 	}
 	return s, nil
+}
+
+// ProductionTag 把制作会话固定到选定的连接和助手。签名不随备份转移。
+func (s *Store) ProductionTag(fields ...string) string {
+	b, _ := json.Marshal(fields)
+	h := hmac.New(sha256.New, s.production)
+	h.Write(b)
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
 }
 
 func clone(s State) State {

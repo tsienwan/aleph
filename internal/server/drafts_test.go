@@ -10,6 +10,21 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
+func TestDraftPlatform(t *testing.T) {
+	for id, name := range map[string]string{"bilibili": "哔哩哔哩", "tiktok": "TikTok", "douyin": "抖音", "other": "其他平台", "post:城市周刊": "城市周刊", "video:City Walk": "City Walk"} {
+		d := store.Draft{ID: "d_1", Platform: id, Title: "城市散步"}
+		if !validPlatform(id) || !strings.Contains(draftGuide(id), "平台: "+platformHeader(id)+"\n") ||
+			!strings.Contains(publishText(d), "发布到"+name+"，") || !strings.Contains(formatDraft(d), "平台: "+platformHeader(id)+"\n") {
+			t.Fatalf("平台未保留：%q", id)
+		}
+	}
+	for _, invalid := range []string{"", "post:", "post: name", "post:name ", "post:平台\n---", "video:示例\u202e", "video:https://example.com", "audio:音乐", "video:" + strings.Repeat("字", 33)} {
+		if validPlatform(invalid) {
+			t.Fatalf("非法平台 %q", invalid)
+		}
+	}
+}
+
 // TestDrafts 走一遍“先出草稿 → 你确认 → 再发”：要草稿时附上说明、存卡片、改、确认后原样交回给 Agent、标记已发布。
 func TestDrafts(t *testing.T) {
 	f := newFakeHermes(t)

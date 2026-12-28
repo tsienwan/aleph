@@ -23,7 +23,7 @@ var draftVersion = len(draftMigrations) + 1
 type Draft struct {
 	ID        string   `json:"id"`
 	Chat      string   `json:"chat"`     // 从哪个对话来的，确认之后交回给这个对话
-	Platform  string   `json:"platform"` // xiaohongshu、douyin 或 other
+	Platform  string   `json:"platform"` // 内置平台标识，或 post:名称、video:名称
 	Title     string   `json:"title"`
 	Body      string   `json:"body"`
 	Tags      []string `json:"tags"`

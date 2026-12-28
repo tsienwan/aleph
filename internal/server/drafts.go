@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,27 +31,57 @@ const (
 	maxDraftURL    = 2000
 )
 
-// platformNames 是平台在草稿块和给 Agent 的说明里的写法。
-var platformNames = map[string]string{"xiaohongshu": "小红书", "douyin": "抖音", "other": "其他平台"}
+// 内置平台和自定义平台都沿用草稿的 platform 字段。自定义名称只能是短标签，
+// 不接收地址、脚本、换行或发布动作。图文与视频分别走对应的制作流程。
+type draftPlatform struct {
+	name, guide string
+	video       bool
+}
+
+var draftPlatforms = map[string]draftPlatform{
+	"xiaohongshu": {"小红书", "标题最多 20 个字，正文最多 1000 字，话题标签 3 到 8 个。", false},
+	"douyin":      {"抖音", "标题（作品描述）最多 55 个字，正文写口播稿和短视频分镜。", true},
+	"bilibili":    {"哔哩哔哩", "给出视频标题、封面文案和简介，正文按章节整理讲解、画面和时间安排。", true},
+	"tiktok":      {"TikTok", "按目标受众的语言设计竖屏短视频，注明开场、节奏、字幕与镜头，附简短发布文案。", true},
+	"other":       {"其他平台", "", false},
+}
+
+var platformLabel = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,31}$`)
+
+func platformInfo(p string) (draftPlatform, bool) {
+	if info, ok := draftPlatforms[p]; ok {
+		return info, true
+	}
+	kind, name, ok := strings.Cut(p, ":")
+	if !ok || (kind != "post" && kind != "video") || !platformLabel.MatchString(name) || strings.TrimSpace(name) != name {
+		return draftPlatform{}, false
+	}
+	if kind == "video" {
+		return draftPlatform{name, "根据目标平台和受众编写视频标题、简介、口播与分镜。", true}, true
+	}
+	return draftPlatform{name, "根据目标平台和受众编写图文标题、正文和逐图排版建议。", false}, true
+}
+
+func platformHeader(p string) string {
+	if info, ok := draftPlatforms[p]; ok {
+		return info.name
+	}
+	return p
+}
 
 func validPlatform(p string) bool {
-	_, ok := platformNames[p]
+	_, ok := platformInfo(p)
 	return ok
 }
 
 // draftGuide 是附在消息后面、告诉 Agent 怎么写草稿的说明。
 func draftGuide(platform string) string {
 	var b strings.Builder
-	b.WriteString("（Aleph 的说明：这条要写成待发布的内容，平台是" + platformNames[platform] + "。")
-	switch platform {
-	case "xiaohongshu":
-		b.WriteString("标题最多 20 个字，正文最多 1000 字，话题标签 3 到 8 个。")
-	case "douyin":
-		b.WriteString("标题（作品描述）最多 55 个字；要拍视频的话，正文写口播稿和分镜。")
-	}
+	info, _ := platformInfo(platform)
+	b.WriteString("（Aleph 的说明：这条要写成待发布的内容，平台是「" + info.name + "」。" + info.guide)
 	b.WriteString("请把成稿放进一个 draft 代码块，格式见下面。Aleph 会把它显示成草稿卡片，我确认之后会再发消息让你发布；" +
 		"在那之前不要发布，也不要用别的办法发出去。图片只写能直接打开的网址，一行一个，没有就不写这一行。\n")
-	b.WriteString("```draft\n平台: " + platformNames[platform] + "\n标题: 标题\n标签: #标签一 #标签二\n图片: https://example.com/1.jpg\n---\n正文\n```）")
+	b.WriteString("平台字段请原样保留。\n```draft\n平台: " + platformHeader(platform) + "\n标题: 标题\n标签: #标签一 #标签二\n图片: https://example.com/1.jpg\n---\n正文\n```）")
 	return b.String()
 }
 
@@ -62,7 +93,7 @@ func formatDraft(d store.Draft) string {
 		fence += "`"
 	}
 	var b strings.Builder
-	b.WriteString(fence + "draft\n平台: " + platformNames[d.Platform] + "\n")
+	b.WriteString(fence + "draft\n平台: " + platformHeader(d.Platform) + "\n")
 	if title != "" {
 		b.WriteString("标题: " + title + "\n")
 	}
@@ -78,7 +109,8 @@ func formatDraft(d store.Draft) string {
 
 // publishText 是确认之后发回给 Agent 的那条消息。
 func publishText(d store.Draft) string {
-	return "我确认发布这份草稿（编号 " + d.ID + "）。请用你自己的工具把它发布到" + platformNames[d.Platform] +
+	info, _ := platformInfo(d.Platform)
+	return "我确认发布这份草稿（编号 " + d.ID + "）。请用你自己的工具把它发布到" + info.name +
 		"，标题、正文、标签和图片都照下面的来，不要改动。发好之后把链接发给我；发不了就告诉我原因，不要换别的办法发。\n\n" + formatDraft(d)
 }
 
