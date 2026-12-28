@@ -31,6 +31,11 @@ func TestVideoPolicy(t *testing.T) {
 	}{
 		{"h264", "yuv420p", "aac", 2, "allow:h264", "copy", "-c:a copy -bsf:a aac_adtstoasc"},
 		{"hevc", "yuv420p", "ac3", 6, "allow:hevc", "copy", "-tag:v hvc1 -c:a aac"},
+		{"hevc", "yuv420p10le", "ac3", 6, "allow:hevc10", "copy", "-tag:v hvc1 -c:a aac"},
+		{"hevc", "yuv420p10le", "ac3", 6, "allow:hevc", "encode", "-c:v libx264"},
+		{"hevc", "yuv420p10le", "ac3", 6, "auto", "encode", "-c:v libx264"},
+		{"hevc", "yuv420p12le", "ac3", 6, "allow:hevc,hevc10", "encode", "-c:v libx264"},
+		{"hevc", "yuv420p10le", "ac3", 6, "force", "encode", "-c:v libx264"},
 		{"hevc", "yuv420p", "aac", 6, "allow:h264", "encode", "-c:a aac -ac 2"},
 		{"h264", "yuv420p10le", "aac", 2, "allow:h264", "encode", "-c:v libx264"},
 		{"av1", "yuv420p", "aac", 2, "force", "encode", "-c:a aac"},
@@ -67,7 +72,7 @@ func TestLiveVideoRanges(t *testing.T) {
 	id := jobID("test")
 	j := &remuxJob{ID: id, State: "running", Ready: 1, live: &liveIndex{size: 4}, valid: func() bool { return true }}
 	r.jobs[id] = j
-	if err := os.WriteFile(r.path(id)+".part", []byte("abcdefgh"), 0600); err != nil {
+	if err := os.WriteFile(r.path(j)+".part", []byte("abcdefgh"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	q := httptest.NewRequest("GET", "/", nil)
@@ -116,7 +121,7 @@ func TestVideoSharedStop(t *testing.T) {
 		if status != 0 {
 			t.Fatal(status)
 		}
-		j, ok := r.start(src, "force", valid, ctx, release)
+		j, ok := r.start(src, "force", 0, false, valid, ctx, release)
 		if !ok {
 			t.Fatal("没有创建任务")
 		}

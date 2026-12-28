@@ -27,7 +27,7 @@ func (r *remuxer) converting(key string) (remuxJob, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, j := range r.jobs {
-		if j.key == key && (j.State == "running" || j.State == "waiting") {
+		if j.key == key && j.requested == 0 && (j.State == "running" || j.State == "waiting") {
 			return *j, true
 		}
 	}
@@ -112,6 +112,12 @@ func liveManifest(b []byte, limit int64, done bool) (string, int64, float64) {
 }
 
 func (r *remuxer) refreshLive(j *remuxJob, manifest, tmp string, done bool) {
+	r.mu.Lock()
+	locating := j.locating
+	r.mu.Unlock()
+	if locating {
+		return
+	}
 	st, err := os.Stat(manifest)
 	j.live.mu.RLock()
 	updated := j.live.updated
@@ -134,7 +140,12 @@ func (r *remuxer) refreshLive(j *remuxJob, manifest, tmp string, done bool) {
 	j.live.mu.Lock()
 	j.live.manifest, j.live.size, j.live.updated = text, size, st.Size()
 	j.live.mu.Unlock()
-	r.update(j, func(j *remuxJob) { j.Ready = duration })
+	r.update(j, func(j *remuxJob) {
+		j.Ready = duration
+		if j.Duration > j.Start {
+			j.Progress = max(j.Progress, min(0.99, duration/(j.Duration-j.Start)))
+		}
+	})
 }
 
 func (a *lb) liveJob(w http.ResponseWriter, req *http.Request) (remuxJob, bool) {
@@ -202,7 +213,7 @@ func (a *lb) liveChunks(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "video/mp4")
-	http.ServeContent(w, req, "", time.Time{}, io.NewSectionReader(liveReader{j, a.rx.path(j.ID)}, 0, n))
+	http.ServeContent(w, req, "", time.Time{}, io.NewSectionReader(liveReader{j, a.rx.path(&j)}, 0, n))
 }
 
 // 没有原生 HLS 的设备用此入口。转换中不给暂时的文件长度，避免浏览器在第一个分片结束时停止。
@@ -222,7 +233,7 @@ func (a *lb) liveVideo(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	out := http.NewResponseController(w)
-	reader := liveReader{j, a.rx.path(j.ID)}
+	reader := liveReader{j, a.rx.path(&j)}
 	var sent int64
 	buf := make([]byte, 128<<10)
 	ticker := time.NewTicker(250 * time.Millisecond)

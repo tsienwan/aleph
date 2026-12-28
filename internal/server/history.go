@@ -207,6 +207,8 @@ func (r *remuxer) clear() int64 {
 	if r.o.Dir == "" {
 		return 0
 	}
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
 	r.mu.Lock()
 	busy := map[string]bool{}
 	for id, j := range r.jobs {
@@ -214,13 +216,7 @@ func (r *remuxer) clear() int64 {
 			busy[id] = true
 			busy[jobID(j.key)] = true // 转换顺带取出的字幕使用独立于设备策略的编号。
 		} else {
-			if j.live != nil {
-				j.live.mu.Lock()
-				j.live.expired = true
-				os.Remove(r.path(id) + ".part")
-				j.live.mu.Unlock()
-			}
-			delete(r.jobs, id)
+			r.forgetLocked(j)
 		}
 	}
 	for id := range r.subJobs {

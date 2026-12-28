@@ -182,6 +182,19 @@ func (r *remuxer) runSubs(c *lumibox.Client, file, id string, info embedInfo, pr
 
 // runFFmpeg 运行 ffmpeg（参数里要有 -progress pipe:1），按 out_time_us 和总时长报进度；失败时返回 ffmpeg 说的最后一行。
 func runFFmpeg(ctx context.Context, bin string, args []string, dur float64, progress func(float64)) error {
+	return runFFmpegOutput(ctx, bin, args, func(line string) { reportFFmpegProgress(line, dur, progress) })
+}
+
+func reportFFmpegProgress(line string, dur float64, progress func(float64)) {
+	k, v, _ := strings.Cut(line, "=")
+	if k == "out_time_us" && dur > 0 {
+		if us, err := strconv.ParseFloat(v, 64); err == nil && us >= 0 {
+			progress(min(0.99, us/1e6/dur))
+		}
+	}
+}
+
+func runFFmpegOutput(ctx context.Context, bin string, args []string, consume func(string)) error {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	stdout, _ := cmd.StdoutPipe()
 	var stderr strings.Builder
@@ -189,14 +202,10 @@ func runFFmpeg(ctx context.Context, bin string, args []string, dur float64, prog
 	if err := cmd.Start(); err != nil {
 		return errors.New("启动 ffmpeg 失败：" + err.Error())
 	}
+	backgroundVideo(cmd.Process.Pid)
 	sc := bufio.NewScanner(stdout)
 	for sc.Scan() {
-		k, v, _ := strings.Cut(sc.Text(), "=")
-		if k == "out_time_us" && dur > 0 {
-			if us, err := strconv.ParseFloat(v, 64); err == nil && us >= 0 {
-				progress(min(0.99, us/1e6/dur))
-			}
-		}
+		consume(sc.Text())
 	}
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {

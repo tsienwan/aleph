@@ -28,6 +28,8 @@ type videoRequest struct {
 	Force       bool     `json:"force"`
 	Codecs      []string `json:"codecs"`
 	Play        string   `json:"play"`
+	Start       float64  `json:"start"`
+	Exact       bool     `json:"exact"`
 	PlaybackKey string   `json:"playback_key"`
 }
 
@@ -93,18 +95,23 @@ func videoKey(connection, file string, size, mtime int64) string {
 
 // 只允许设备报告预设的编码种类，参数绝不直接拼入命令行。空数组和未传区别对待。
 func (in videoRequest) policy() (string, bool) {
+	// 只有带播放编号的交互请求能截取片段，离线保存始终需要完整文件。
+	if in.Start < 0 || in.Start > 7*24*60*60 || math.IsNaN(in.Start) ||
+		(in.Start != 0 || in.Exact) && in.Play == "" {
+		return "", false
+	}
 	if in.Force {
 		return "force", true
 	}
 	if in.Codecs == nil {
 		return "auto", true
 	}
-	if len(in.Codecs) > 4 {
+	if len(in.Codecs) > 5 {
 		return "", false
 	}
 	for _, codec := range in.Codecs {
 		switch codec {
-		case "h264", "hevc", "vp9", "av1":
+		case "h264", "hevc", "hevc10", "vp9", "av1":
 		default:
 			return "", false
 		}
