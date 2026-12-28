@@ -2,6 +2,17 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.29.0
+
+- **Chat downloads.** A row in a linked results table opens the original candidate for confirmation, even after a teammate reorders the list. The download URL stays on the server. Aleph checks for late results before searching again, recognizes bilingual titles inside brackets and reuses a unique match when you reopen an older row on the same page.
+- **Navigation and forms.** Back buttons have more space above them and respect landscape safe areas. Credential dialogs align their icons, headings, dropdowns and close buttons.
+- **Create with agents.** Prepare illustrated posts for Xiaohongshu or video scripts for Bilibili, Douyin and TikTok. Douyin and TikTok have separate options. For a custom platform, enter a short name and choose an illustrated post or video script. Aleph saves the choice with the draft without creating a global template.
+- **Review and publish.** Directly connected agents plan, write, describe visuals, review and assemble a text draft. This process does not generate images or videos. Review each step or enable automatic handoff, which pauses when you leave the page. Click anywhere on a completed row to see the result. The final draft appears at the top. Publishing requires separate confirmation and depends on the final agent’s tools and permissions.
+- **Credentials.** Check which skills need a service and which services a skill needs. Add Bearer tokens, API keys or username and password pairs. Rotate them without changing the type or service address. The list endpoint `GET /api/v1/settings/credentials` omits usernames and secrets. Linking a custom credential grants no access and sends no credential details to agents.
+- **Book catalog.** Sign in to Z-Library on your own book service. Aleph uses a separate OPDS reader account to check the catalog without downloading books. Install the `ebook-library` package in the intended Hermes profile and authorize its MCP tools separately.
+- **Custom skills.** Write instructions yourself or describe a skill and review the chat draft before sending it. Edit a valid `aleph-skill` reply before saving. Reusing a skill fills a new chat draft for you to send. Aleph hides skills that require Hostower when hosts are disabled.
+- **Storage.** The `config.json` format moves from 34 to 37. The last step (36 → 37) adds custom credentials. Aleph encrypts up to 50 custom credentials, 32 custom text skills and OPDS reader credentials locally. Settings backups exclude all three. Restoring a backup preserves local copies. Restored production chats retain their messages but cannot resume work or confirm publication with an unverified agent. Back up the entire data volume and keep the original key before upgrading.
+
 ## v0.28.0
 
 - **MKV playback.** Aleph checks the video and audio tracks before opening an MKV. On devices that support HEVC Main 10, it can preserve the picture and convert incompatible audio to AAC.

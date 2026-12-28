@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.28.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.29.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -92,6 +92,26 @@ Aleph checks in the background even when the browser is closed. Each check may u
 For direct connections, update `aleph-link` to 1.2.0 or later. Hostower v0.51.0 or later supports this feature for managed Hermes containers. The chat token must allow unattended runs on that host. High-sensitivity hosts are excluded.
 
 [Phone settings](docs/images/en/proactive-phone.png) · [Proactive message on desktop](docs/images/en/proactive.png)
+
+**Draft posts and video scripts with agents**
+
+In **Drafts → Create with agents**, choose Xiaohongshu for a photo post or Bilibili, Douyin or TikTok for a video script. Douyin and TikTok are separate options. For **Custom platform**, enter a short name and choose **Photo post** or **Video script**. Aleph saves that choice with the draft without creating a global template.
+
+Assign a directly connected agent to each step. They plan the topic, write copy or narration, describe the images or shots, review the content and assemble a text draft. This workflow does not generate images or videos. Each step starts a new chat with your brief and the earlier results.
+
+Click anywhere on a completed row to review it. **Automatic handoff** pauses when you leave the page. The final draft appears at the top. Choose **Save as draft**, then **Open draft** to edit it. Check the destination and materials before confirming publication separately. The final agent needs the right tools and permissions to publish.
+
+**Credentials and custom skills**
+
+Open **Settings → Credentials** to see which skills use a service, or check the services listed in the **Skill library**. These links describe what a skill needs. You decide which tools each agent can use.
+
+Choose **Add credentials** here or in a skill draft to store a Bearer token, API key or username and password. To rotate credentials, keep the same type and service address. If either changes, create a new entry. `GET /api/v1/settings/credentials` omits usernames and secrets. Linking a custom credential only records a dependency. Agents receive no credential details or additional permissions.
+
+For Z-Library, sign in on your own book service and give Aleph a separate OPDS reader account to check the catalog. To let Hermes search, download `ebook-library` from **Find and organize ebooks**, install it in the chosen profile and authorize its MCP tools separately.
+
+In **Create a skill**, write the instructions manually or describe your goal. In a one-on-one chat, you can also type `/skill` and tap the sparkles button to open the form. Choose **Add to chat**, check the draft and send it yourself. Choose **Preview skill** to review or edit the proposal before saving. **Use skill** starts a new chat draft.
+
+Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and OPDS reader credentials locally. Settings backups exclude all three. Restoring a backup preserves local copies. The `config.json` migration from format 36 to 37 adds custom credentials. Disabling hosts hides skills that require Hostower.
 
 **Hermes skills**
 

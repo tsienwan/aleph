@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.28.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.29.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -92,6 +92,26 @@ Aleph effectue les vérifications en arrière-plan, même quand le navigateur es
 Pour une connexion directe, utilisez `aleph-link` 1.2.0 ou une version ultérieure. Hostower prend en charge cette fonction à partir de la version 0.51.0 pour les conteneurs Hermes gérés. Le jeton de discussion doit autoriser l’exécution sans intervention sur cet hôte. Les hôtes à sensibilité élevée sont exclus.
 
 [Réglages sur téléphone](docs/images/en/proactive-phone.png) · [Message spontané sur ordinateur](docs/images/en/proactive.png)
+
+**Préparer des publications et des scripts vidéo en équipe**
+
+Dans **Brouillons → Création en équipe**, choisissez Xiaohongshu pour un post illustré ou Bilibili, Douyin ou TikTok pour un script vidéo. Douyin et TikTok ont chacun leur propre option. Pour une **Plateforme personnalisée**, saisissez un nom court et choisissez **Post illustré** ou **Script vidéo**. Aleph enregistre ce choix avec le brouillon sans créer de modèle global.
+
+Attribuez chacune des cinq étapes à un agent connecté directement. Les agents choisissent le sujet, rédigent le texte ou la narration, décrivent les images ou les plans vidéo, vérifient le contenu et assemblent le brouillon. Ce processus produit du texte sans générer d’images ni de vidéos. Chaque étape ouvre une nouvelle discussion avec votre demande et les résultats précédents.
+
+Cliquez n’importe où sur la ligne d’une étape terminée pour en lire le contenu. Le **Relais automatique** se suspend lorsque vous quittez la page. Le brouillon final apparaît en haut. Sélectionnez **Enregistrer comme brouillon**, puis **Ouvrir le brouillon** pour le modifier. Vérifiez la destination et les éléments à publier avant de confirmer la publication séparément. L’agent chargé de la rédaction finale doit disposer des outils et autorisations nécessaires.
+
+**Identifiants et compétences personnalisées**
+
+Dans **Réglages → Identifiants**, consultez les compétences liées à un service. La **Bibliothèque de compétences** indique les services requis pour chacune. Vous autorisez les outils séparément pour chaque agent.
+
+Sélectionnez **Ajouter des identifiants** ici ou depuis le brouillon d’une compétence pour enregistrer un jeton Bearer, une clé d’API ou un identifiant et son mot de passe. Le renouvellement conserve le type et l’adresse du service. Pour les modifier, créez une nouvelle entrée. `GET /api/v1/settings/credentials` ne renvoie ni nom de compte ni secret. L’association indique uniquement une dépendance. Les agents ne reçoivent aucune autorisation supplémentaire ni aucune information sur vos identifiants personnalisés.
+
+Pour Z-Library, connectez-vous sur votre propre service de livres. Aleph vérifie le catalogue avec un compte de lecture OPDS distinct. Pour que Hermes puisse effectuer des recherches, téléchargez `ebook-library` depuis **Rechercher et classer des livres numériques**, installez-le dans le profil choisi et autorisez ses outils MCP séparément.
+
+Dans **Créer une compétence**, rédigez les instructions ou décrivez vos besoins. Dans une discussion individuelle, vous pouvez aussi saisir `/skill` et toucher l’icône en forme d’étoiles. Sélectionnez **Insérer dans la discussion**, vérifiez le brouillon et envoyez-le vous-même. Sélectionnez **Aperçu de la compétence** pour vérifier ou modifier la proposition avant de l’enregistrer. **Utiliser la compétence** prépare un brouillon dans une nouvelle discussion.
+
+Vous pouvez enregistrer, modifier ou supprimer jusqu’à 32 compétences textuelles. Aleph les chiffre localement avec les identifiants OPDS et jusqu’à 50 identifiants personnalisés. Les sauvegardes des réglages excluent ces trois catégories et la restauration conserve les données locales. Le passage du format 36 au format 37 de `config.json` ajoute les identifiants personnalisés. Désactiver les hôtes masque les compétences qui dépendent de Hostower.
 
 **Compétences pour Hermes**
 

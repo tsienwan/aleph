@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.28.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.29.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -92,6 +92,26 @@ Aleph prüft im Hintergrund, auch wenn der Browser geschlossen ist. Jede Prüfun
 Für eine direkte Verbindung brauchst du `aleph-link` ab Version 1.2.0. Über Hostower ab v0.51.0 funktioniert dies mit verwalteten Hermes-Containern. Das Chat-Token muss die unbeaufsichtigte Ausführung auf diesem Host erlauben. Hosts mit hoher Sensibilität sind ausgenommen.
 
 [Einstellungen auf dem Smartphone](docs/images/en/proactive-phone.png) · [Nachricht auf dem Computer](docs/images/en/proactive.png)
+
+**Beiträge und Videoskripte gemeinsam erstellen**
+
+Wähle unter **Entwürfe → Gemeinsam erstellen** Xiaohongshu für einen Bildbeitrag oder Bilibili, Douyin oder TikTok für ein Videoskript. Douyin und TikTok stehen getrennt zur Auswahl. Unter **Eigene Plattform** gibst du einen kurzen Namen ein und wählst **Bildbeitrag** oder **Videoskript**. Aleph speichert die Auswahl beim Entwurf und legt keine globale Vorlage an.
+
+Weise jedem der fünf Schritte einen direkt verbundenen Agenten zu. Die Agenten planen das Thema, schreiben den Beitrag oder Sprechtext, beschreiben die Bilder oder Videoszenen, prüfen den Inhalt und erstellen einen Textentwurf. Dabei entstehen keine Bilder oder Videos. Jeder Schritt beginnt in einem neuen Chat mit deinem Auftrag und den bisherigen Ergebnissen.
+
+Klicke in die Zeile eines abgeschlossenen Schritts, um das Ergebnis zu lesen. Die **Automatische Übergabe** pausiert, sobald du die Seite verlässt. Der fertige Entwurf steht oben. Wähle **Als Entwurf speichern** und dann **Entwurf öffnen**, um den Text zu bearbeiten. Prüfe das Ziel und das Material und bestätige die Veröffentlichung separat. Der letzte Agent braucht dafür die passenden Werkzeuge und Berechtigungen.
+
+**Zugangsdaten und eigene Fähigkeiten**
+
+Unter **Einstellungen → Zugangsdaten** siehst du, welche Fähigkeiten mit einem Dienst verknüpft sind. Unter **Fähigkeiten** findest du die jeweils benötigten Dienste. Den Zugriff auf Werkzeuge gibst du für jeden Agenten separat frei.
+
+Wähle hier oder im Entwurf einer Fähigkeit **Zugangsdaten hinzufügen**, um einen Bearer-Token, einen API-Schlüssel oder ein Konto mit Passwort zu speichern. Beim Erneuern bleiben Art und Dienstadresse gleich. Für Änderungen daran legst du einen neuen Eintrag an. `GET /api/v1/settings/credentials` gibt weder Benutzernamen noch Passwörter oder Schlüssel zurück. Eine Verknüpfung hält nur fest, welche Zugangsdaten benötigt werden. Agenten erhalten dadurch keine Berechtigungen oder Angaben zu deinen eigenen Zugangsdaten.
+
+Melde dich für Z-Library bei deinem eigenen Bücherdienst an. Aleph prüft den Katalog mit einem separaten OPDS-Lesekonto. Damit Hermes suchen kann, lade `ebook-library` unter **E-Books finden und ordnen** herunter, installiere das Paket im gewünschten Profil und gib die MCP-Werkzeuge separat frei.
+
+Unter **Fähigkeit erstellen** kannst du die Anleitung selbst schreiben oder beschreiben, was du brauchst. Im Einzelchat öffnest du das Formular auch mit `/skill` und einem Tipp auf das Sternchensymbol. Wähle **In Chat einfügen**, prüfe den Entwurf und sende ihn selbst ab. Unter **Vorschau der Fähigkeit** kannst du den Vorschlag vor dem Speichern prüfen und bearbeiten. **Fähigkeit nutzen** fügt die Anleitung als Entwurf in einen neuen Chat ein.
+
+Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten und die OPDS-Zugangsdaten lokal. Sicherungen der Einstellungen schließen alle drei aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Der Wechsel von Format 36 auf 37 in `config.json` ergänzt eigene Zugangsdaten. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
 
 **Fähigkeiten für Hermes**
 
