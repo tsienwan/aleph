@@ -72,6 +72,53 @@ func showHarness(t *testing.T) (h *harness, archives, images *atomic.Int32) {
 	return h, archives, images
 }
 
+func TestComicUpNext(t *testing.T) {
+	const first, last = "星海 Vol.01.azw3", "星海 Vol.02.mobi"
+	_, h := newTree(t, map[string][]string{"/漫画": {"星海/"}, "/漫画/星海": {first, last}})
+	save := func(part string, page int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"kind":"comic","name":"星海","part":%q,"pos":%d,"total":1600}`, part, page)
+		if rec := h.do("PUT", "/api/v1/progress", body); rec.Code != http.StatusOK {
+			t.Fatalf("保存第 %d 页失败：%s", page, rec.Body)
+		}
+	}
+	check := func(part string, page int, next, done bool) {
+		t.Helper()
+		var item struct {
+			Progress *store.Progress
+			Finished bool
+		}
+		rec := h.do("GET", "/api/v1/item?kind=comic&name=星海", "")
+		if json.Unmarshal(rec.Body.Bytes(), &item) != nil || item.Finished != done || item.Progress == nil ||
+			item.Progress.Part != part || item.Progress.Pos != float64(page) {
+			t.Fatalf("第 %d 页续读位置不对：%s", page, rec.Body)
+		}
+		for _, path := range []string{"/api/v1/home", "/api/v1/media?kind=comic"} {
+			var shelf struct{ Continue []Item }
+			res := h.do("GET", path, "")
+			if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &shelf) != nil {
+				t.Fatalf("读取 %s 失败：%s", path, res.Body)
+			}
+			if done && len(shelf.Continue) == 0 {
+				continue
+			}
+			if done || len(shelf.Continue) != 1 || shelf.Continue[0].Next != next || shelf.Continue[0].Progress != float64(page)/1600 {
+				t.Fatalf("%s 第 %d 页进度不对：%+v", path, page, shelf.Continue)
+			}
+		}
+	}
+	for _, page := range []int{1, 2, 31, 1552, 1599} {
+		save(first, page)
+		check(first, page, false, false)
+	}
+	save(first, 1600)
+	check(last, 0, true, false)
+	save(last, 1599)
+	check(last, 1599, false, false)
+	save(last, 1600)
+	check(last, 1600, false, true)
+}
+
 func TestUpNext(t *testing.T) {
 	h, _, _ := showHarness(t)
 	put := func(target, body string, want int) {

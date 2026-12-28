@@ -526,7 +526,11 @@ func (k *Book) Watch(kind, key, title, part string, pos, total float64, whole bo
 	w.Secs += add
 	k.dirty = true
 	enough := kind != "video" || s.secs >= total*0.6
-	if whole && total > 0 && pos >= total*0.97 && enough && (len(w.Done) == 0 || now.Sub(time.Unix(w.Done[len(w.Done)-1], 0)) > day/4) {
+	end := total * 0.97
+	if kind == "comic" {
+		end = total // 和续读一样，翻到末页才记作一起读完
+	}
+	if whole && total > 0 && pos >= end && enough && (len(w.Done) == 0 || now.Sub(time.Unix(w.Done[len(w.Done)-1], 0)) > day/4) {
 		w.Done = append(w.Done, now.Unix())
 		s.secs = 0
 		k.wrote = time.Time{}

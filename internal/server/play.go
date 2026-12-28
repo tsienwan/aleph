@@ -36,8 +36,9 @@ var (
 	videoTypes = map[string]string{"mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "mov": "video/quicktime", "mkv": "video/x-matroska",
 		"ts": "video/mp2t", "avi": "video/x-msvideo", "wmv": "video/x-ms-wmv", "flv": "video/x-flv"}
 	pageTypes  = map[string]string{"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif", "avif": "image/avif", "bmp": "image/bmp"}
-	pageArcExt = set("cbz", "zip")
-	textExt    = set("txt", "md", "epub")
+	pageArcExt = set("cbz", "zip", "azw3", "mobi")
+	textExt    = set("txt", "md", "epub", "azw3", "mobi")
+	kindleExt  = set("azw3", "mobi")
 	// PDF 在漫画库和小说库里都能打开：原样转发，由浏览器里的 pdf.js 一页一页画出来（见 doc）
 	docExt = set("pdf")
 )
@@ -119,6 +120,9 @@ func (a *lb) lookupIn(ctx context.Context, cfg store.Lumibox, kind, dir, name st
 }
 
 func (a *lb) notFoundOrFail(w http.ResponseWriter, err error) {
+	if writeKindleError(w, err) {
+		return
+	}
 	if errors.Is(err, errNotFound) {
 		writeErr(w, http.StatusNotFound, "not_found", "没有这一项。")
 		return
@@ -329,21 +333,46 @@ func (a *lb) item(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// 漫画的页由目录内的名字或 Kindle 索引确定。接口只接受页码，不接收路径或字节范围。
+type comicPages struct {
+	names []string
+	book  *kindleIndex
+}
+
+func (p comicPages) count() int {
+	if p.book != nil {
+		return len(p.book.pages)
+	}
+	return len(p.names)
+}
+
+func (p comicPages) version() string {
+	if p.book != nil {
+		return p.book.pageVersion()
+	}
+	sum := sha256.Sum256([]byte(strings.Join(p.names, "\n")))
+	return hex.EncodeToString(sum[:6])
+}
+
 // pageList 列出一话漫画的每一页，按顺序。
-func (a *lb) pageList(ctx context.Context, t target, id string) (full string, isDir bool, pages []string, err error) {
+func (a *lb) pageList(ctx context.Context, t target, id string) (full string, isDir bool, list comicPages, err error) {
 	full, isDir, err = a.resolve(ctx, t, id)
 	if err != nil {
 		return
 	}
+	if _, ext := splitExt(full); !isDir && kindleExt[ext] {
+		list.book, err = a.indexKindle(ctx, t, full)
+		return
+	}
 	key := "pages\x00" + full
 	if v, ok := a.cache.get(key); ok {
-		return full, isDir, v.([]string), nil
+		return full, isDir, comicPages{names: v.([]string)}, nil
 	}
-	pages = []string{}
+	pages := []string{}
 	if isDir {
 		inside, err := a.list(ctx, t.c, full)
 		if err != nil {
-			return "", false, nil, err
+			return "", false, comicPages{}, err
 		}
 		if id == "" {
 			pages = append(pages, loosePages(inside)...)
@@ -356,12 +385,12 @@ func (a *lb) pageList(ctx context.Context, t target, id string) (full string, is
 		}
 	} else {
 		if err := a.acquire(ctx); err != nil {
-			return "", false, nil, err
+			return "", false, comicPages{}, err
 		}
 		entries, err := t.c.Archive(ctx, full)
 		a.release()
 		if err != nil {
-			return "", false, nil, err
+			return "", false, comicPages{}, err
 		}
 		for _, e := range entries {
 			if _, ext := splitExt(e.Path); !e.IsDir && pageTypes[ext] != "" {
@@ -371,7 +400,7 @@ func (a *lb) pageList(ctx context.Context, t target, id string) (full string, is
 	}
 	sort.SliceStable(pages, func(i, j int) bool { return naturalLess(pages[i], pages[j]) })
 	a.cache.put(key, pages, pagesTTL)
-	return full, isDir, pages, nil
+	return full, isDir, comicPages{names: pages}, nil
 }
 
 func (a *lb) pages(w http.ResponseWriter, r *http.Request) {
@@ -388,9 +417,16 @@ func (a *lb) pages(w http.ResponseWriter, r *http.Request) {
 		a.notFoundOrFail(w, err)
 		return
 	}
-	// version 按页的文件名算：页的地址只带页码，浏览器会把每页缓存一天，文件夹里加了或改名了页，地址就得跟着变，免得显示成别的页。
-	sum := sha256.Sum256([]byte(strings.Join(pages, "\n")))
-	writeJSON(w, http.StatusOK, map[string]any{"count": len(pages), "version": hex.EncodeToString(sum[:6])})
+	// 目录按页名、Kindle 按文档版本生成页地址，避免文件变化后仍沿用原来的页码。
+	result := map[string]any{"count": pages.count(), "version": pages.version()}
+	if pages.book != nil {
+		if len(pages.book.chapters) > 0 {
+			result["chapters"] = pages.book.chapters
+		}
+	} else if chapters := namedChapters(pages.names); len(chapters) > 0 {
+		result["chapters"] = chapters
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 // page 转发一页漫画。n 是页码（从 0 开始），不是路径。
@@ -407,17 +443,42 @@ func (a *lb) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	full, isDir, pages, err := a.pageList(ctx, t, q.Get("part"))
 	n, perr := strconv.Atoi(q.Get("n"))
-	if err != nil || perr != nil || t.kind != "comic" || n < 0 || n >= len(pages) {
+	if perr != nil || t.kind != "comic" || n < 0 {
 		http.NotFound(w, r)
+		return
+	}
+	full, isDir, pages, err := a.pageList(ctx, t, q.Get("part"))
+	if err != nil && writeKindleError(w, err) {
+		return
+	}
+	if err != nil || n >= pages.count() {
+		http.NotFound(w, r)
+		return
+	}
+	if book := pages.book; book != nil {
+		v := q.Get("v")
+		if v != "" && v != book.pageVersion() {
+			http.NotFound(w, r)
+			return
+		}
+		data, mime, err := a.kindlePage(ctx, t, book, n)
+		if err != nil {
+			a.notFoundOrFail(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", mime)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		w.Write(data)
 		return
 	}
 	if err := a.acquire(ctx); err != nil {
 		return
 	}
 	defer a.release()
-	res, err := openPage(ctx, t, full, isDir, pages[n])
+	res, err := openPage(ctx, t, full, isDir, pages.names[n])
 	if err != nil {
 		http.Error(w, "取不到这一页", http.StatusBadGateway)
 		return
@@ -427,7 +488,7 @@ func (a *lb) page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "这一页太大了", http.StatusRequestEntityTooLarge)
 		return
 	}
-	_, ext := splitExt(pages[n])
+	_, ext := splitExt(pages.names[n])
 	h := w.Header()
 	h.Set("Content-Type", pageTypes[ext]) // 类型按扩展名定，不信上游说的
 	h.Set("Cache-Control", "private, max-age=86400")
@@ -455,14 +516,17 @@ func (a *lb) pageBytes(ctx context.Context, dir, name, part string, n int) (b []
 	if err != nil {
 		return nil, "", err
 	}
-	if n < 0 || n >= len(pages) {
+	if n < 0 || n >= pages.count() {
 		return nil, "", errNotFound
+	}
+	if pages.book != nil {
+		return a.kindlePage(ctx, t, pages.book, n)
 	}
 	if err := a.acquire(ctx); err != nil {
 		return nil, "", err
 	}
 	defer a.release()
-	res, err := openPage(ctx, t, full, isDir, pages[n])
+	res, err := openPage(ctx, t, full, isDir, pages.names[n])
 	if err != nil {
 		return nil, "", err
 	}
@@ -474,7 +538,7 @@ func (a *lb) pageBytes(ctx context.Context, dir, name, part string, n int) (b []
 	if len(b) > maxPage {
 		return nil, "", errors.New("这一页太大了")
 	}
-	_, ext := splitExt(pages[n])
+	_, ext := splitExt(pages.names[n])
 	return b, pageTypes[ext], nil
 }
 
@@ -589,11 +653,20 @@ func (a *lb) text(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "没有这一项。")
 		return
 	}
-	if _, ext := splitExt(full); ext == "epub" {
-		s, err := a.epubFromLumibox(ctx, t.c, full)
-		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, "bad_epub", "这个 epub 读不出文字（可能加了 DRM，或者文件坏了）。")
-			return
+	if _, ext := splitExt(full); ext == "epub" || kindleExt[ext] {
+		var s string
+		if kindleExt[ext] {
+			s, err = a.kindleText(ctx, t, full)
+			if err != nil {
+				a.notFoundOrFail(w, err)
+				return
+			}
+		} else {
+			s, err = a.epubFromLumibox(ctx, t.c, full)
+			if err != nil {
+				writeErr(w, http.StatusUnprocessableEntity, "bad_epub", "这个 epub 读不出文字（可能加了 DRM，或者文件坏了）。")
+				return
+			}
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -687,6 +760,13 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 
 // fraction 把进度折成 0 到 1，给封面上的进度条用；看完了（或还没开始）算 0。
 func fraction(p store.Progress) float64 {
+	if p.Kind == "comic" {
+		// 长篇漫画也要区分第 1 页和第 2 页，不能把开头几十页都算成 2%。
+		if p.Total <= 0 || p.Pos <= 0 || finished(p) {
+			return 0
+		}
+		return p.Pos / p.Total
+	}
 	if p.Total <= 0 {
 		return 0.02
 	}

@@ -19,8 +19,13 @@ const (
 	upNextTimeout = 4 * time.Second
 )
 
-// finished 判断这一集（一话、一章）看完了没有。
-func finished(p store.Progress) bool { return p.Total > 0 && p.Pos/p.Total >= 0.97 }
+// 漫画按页码判断，哪怕只剩最后一页也要留在这一卷。视频和小说沿用原有阈值。
+func finished(p store.Progress) bool {
+	if p.Kind == "comic" {
+		return p.Total > 0 && p.Pos >= p.Total
+	}
+	return p.Total > 0 && p.Pos/p.Total >= 0.97
+}
 
 // after 给出看完 p 之后接着看的那一部分；没有下一部分时 ok 是 false。同一集、同一部片的另一个版本不算下一部分。
 func after(list []part, p store.Progress) (next store.Progress, ok bool) {

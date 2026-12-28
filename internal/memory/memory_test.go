@@ -143,6 +143,19 @@ func TestWatch(t *testing.T) {
 	}
 }
 
+func TestWatchComicLastPage(t *testing.T) {
+	k, c, _, _ := open(t)
+	for _, page := range []float64{1551, 1552, 1599, 1600} {
+		k.Watch("comic", "w", "星海", "", page, 1600, true)
+		c.t = c.t.Add(time.Minute)
+		if page > 1551 {
+			if w := k.View().Works; len(w) != 1 || (len(w[0].Done) > 0) != (page == 1600) {
+				t.Fatalf("第 %.0f 页读完记录不正确：%+v", page, w)
+			}
+		}
+	}
+}
+
 func TestSecretPauseForget(t *testing.T) {
 	k, _, _, _ := open(t)
 	for _, s := range []string{"邮箱密码是 abc", "sk-abcdefg", "服务器在 192.0.2.7", "电话 13800000000", "a@example.com", "https://example.com/x"} {

@@ -34,7 +34,7 @@ const (
 
 var (
 	videoExt   = set("mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "flv", "wmv")
-	comicExt   = set("cbz", "zip", "cbr", "rar", "cb7", "7z", "pdf")
+	comicExt   = set("cbz", "zip", "cbr", "rar", "cb7", "7z", "pdf", "azw3", "mobi")
 	novelExt   = set("txt", "epub", "mobi", "azw3", "pdf", "md")
 	imageExt   = set("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
 	archiveExt = set("cbz", "zip", "epub")
@@ -88,6 +88,25 @@ func (c *ttlCache) put(k string, v any, ttl time.Duration) {
 	c.m[k] = cached{v, time.Now().Add(ttl)}
 }
 
+// 只有小容量索引逐条淘汰。优先丢弃已过期或最先到期的一条，更新已有条目不挤走其他书。
+func (c *ttlCache) putLimit(k string, v any, ttl time.Duration, limit int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = map[string]cached{}
+	} else if _, exists := c.m[k]; !exists && len(c.m) >= limit {
+		var victim string
+		var earliest time.Time
+		for key, entry := range c.m {
+			if earliest.IsZero() || entry.exp.Before(earliest) {
+				victim, earliest = key, entry.exp
+			}
+		}
+		delete(c.m, victim)
+	}
+	c.m[k] = cached{v, time.Now().Add(ttl)}
+}
+
 func (c *ttlCache) drop(k string) {
 	c.mu.Lock()
 	delete(c.m, k)
@@ -102,32 +121,35 @@ func (c *ttlCache) reset() {
 
 // lb 是和 Lumibox 有关的接口。
 type lb struct {
-	delivering sync.Map // 正在等回话的请求，暂时不能按掉线处理
-	o          Options
-	linkMu     sync.Mutex // 切换连接与按原连接写回改名、下载结果互斥。列目录、等任务时不持有。
-	cache      ttlCache
-	slots      chan struct{}
-	previews   chan struct{}
-	streams    streamControl // 一次原片播放可能有多个并发的范围请求
-	backdrops  chan struct{} // 按需补查横图，不占用 Lumibox 的目录和预览名额
-	wideQueue  chan struct{} // 滚动很快时也只保留有限的后台任务
-	artChecked ttlCache      // 只供旧片后台补图使用，不影响手动选片和前台读图
-	artWrites  sync.Map      // 按连接和目标文件合并手动选片、追更和后台补图
-	rx         *remuxer
-	art        *coverStore
-	news       *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
-	foot       *footprints // 足迹；打不开时里面是空的，不影响别的
-	jobs       renames     // 正在跟的改名（见 titlerename.go）
-	pics       *pictures   // 资料里的图片（见 metaimage.go）
-	fills      flights     // 正在补全的作品，和刚试过的（见 metainfo.go）
-	filled     rests
-	asks       flights // 正在取生平的人，和刚才没取到的（见 metaperson.go）
-	asked      rests
-	looked     ttlCache // 在资料库里搜过的（见 naming.go）
-	placed     placing  // Lumibox 支不支持整理名字
-	tidied     rests    // 下好的作品没配成资料的，多久以后再试（见 tidy.go）
-	woken      chan struct{}
-	acted      sync.Map // 演示时点过取消、重试、不要了的任务，编号 → 现在的样子
+	delivering  sync.Map // 正在等回话的请求，暂时不能按掉线处理
+	o           Options
+	linkMu      sync.Mutex // 切换连接与按原连接写回改名、下载结果互斥。列目录、等任务时不持有。
+	cache       ttlCache
+	slots       chan struct{}
+	previews    chan struct{}
+	bookReads   chan struct{} // Kindle 的索引和翻页只占用一部分上游名额
+	bookIndexes ttlCache      // 单独限制图书索引的内存，不挤占目录缓存
+	bookBuilds  kindleBuilds  // 书架封面与阅读器共用同一版本的索引任务
+	streams     streamControl // 一次原片播放可能有多个并发的范围请求
+	backdrops   chan struct{} // 按需补查横图，不占用 Lumibox 的目录和预览名额
+	wideQueue   chan struct{} // 滚动很快时也只保留有限的后台任务
+	artChecked  ttlCache      // 只供旧片后台补图使用，不影响手动选片和前台读图
+	artWrites   sync.Map      // 按连接和目标文件合并手动选片、追更和后台补图
+	rx          *remuxer
+	art         *coverStore
+	news        *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
+	foot        *footprints // 足迹；打不开时里面是空的，不影响别的
+	jobs        renames     // 正在跟的改名（见 titlerename.go）
+	pics        *pictures   // 资料里的图片（见 metaimage.go）
+	fills       flights     // 正在补全的作品，和刚试过的（见 metainfo.go）
+	filled      rests
+	asks        flights // 正在取生平的人，和刚才没取到的（见 metaperson.go）
+	asked       rests
+	looked      ttlCache // 在资料库里搜过的（见 naming.go）
+	placed      placing  // Lumibox 支不支持整理名字
+	tidied      rests    // 下好的作品没配成资料的，多久以后再试（见 tidy.go）
+	woken       chan struct{}
+	acted       sync.Map // 演示时点过取消、重试、不要了的任务，编号 → 现在的样子
 
 	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
 	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换
@@ -135,7 +157,7 @@ type lb struct {
 
 func newLB(o Options) *lb {
 	a := &lb{o: o, slots: make(chan struct{}, upstreamN), previews: make(chan struct{}, previewN),
-		backdrops: make(chan struct{}, 2), wideQueue: make(chan struct{}, 32),
+		bookReads: make(chan struct{}, 2), backdrops: make(chan struct{}, 2), wideQueue: make(chan struct{}, 32),
 		woken: make(chan struct{}, 1), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
 	if o.Store != nil {
 		a.art = newCoverStore(filepath.Join(o.Store.Dir(), "covers"))
@@ -542,7 +564,7 @@ func (a *lb) collect(ctx context.Context, c *lumibox.Client, kind string, dirs [
 				it.Title = e.Name
 			} else if exts[ext] {
 				it.Title = stem
-				hasCover = sidecar[stem] || archiveExt[ext] || kind == "video" && a.rx.available() // 视频可以截一帧
+				hasCover = sidecar[stem] || archiveExt[ext] || kind == "comic" && kindleExt[ext] || kind == "video" && a.rx.available()
 			} else {
 				continue
 			}
@@ -577,11 +599,12 @@ func (a *lb) added(ctx context.Context) []Item {
 	return all
 }
 
-// coverRef 说明一项的封面是哪张图：inner 为空时是普通图片（取缩略图），否则是压缩包里的一张图。
+// coverRef 说明一项的封面是哪张图：普通图片取缩略图，inner 指向压缩包内的图片，kindle 指向要读取首图的漫画。
 // local 不为空时是 Aleph 自己从视频里截的一帧（见 frames.go），在本机磁盘上。
 type coverRef struct {
 	file, inner, version string
 	local                string
+	kindle               string
 }
 
 var errNoCover = errors.New("没有封面")
@@ -669,7 +692,7 @@ func (a *lb) archiveCover(ctx context.Context, c *lumibox.Client, file, ver stri
 // resolveCover 找出库里某一项的封面。
 // 文件夹：里面叫 cover、poster、folder、封面的图片；没有就看旁边有没有“文件夹名.jpg”“文件夹名-poster.jpg”；
 // 再没有就用里面的第一张图（视频跳过横版剧照）；还没有就用第一个压缩包里的第一张图。
-// 文件：旁边同名的图片，或者“文件名-poster.jpg”；压缩包（cbz、zip、epub）用包里的第一张图。
+// 文件：旁边同名的图片，或者“文件名-poster.jpg”；压缩包用包里的第一张图，Kindle 漫画用阅读顺序的第一页。
 func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, kind, dir string, siblings []lumibox.Entry, target lumibox.Entry) (coverRef, error) {
 	full := path.Join(dir, target.Name)
 	if target.IsDir {
@@ -679,6 +702,7 @@ func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, kind, dir stri
 		}
 		byName := map[string]lumibox.Entry{}
 		var images, archives []string
+		var firstBook string
 		for _, e := range inside {
 			byName[e.Name] = e
 			if _, ext := splitExt(e.Name); !e.IsDir && imageExt[ext] {
@@ -688,6 +712,9 @@ func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, kind, dir stri
 				images = append(images, e.Name)
 			} else if !e.IsDir && archiveExt[ext] {
 				archives = append(archives, e.Name)
+			} else if kind == "comic" && !e.IsDir && kindleExt[ext] && validName(e.Name) && !strings.HasPrefix(e.Name, ".") &&
+				(firstBook == "" || naturalLess(e.Name, firstBook)) {
+				firstBook = e.Name
 			}
 		}
 		if n := namedImage(images); n != "" {
@@ -701,7 +728,13 @@ func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, kind, dir stri
 		}
 		if len(archives) > 0 {
 			sort.Strings(archives)
-			return a.archiveCover(ctx, c, path.Join(full, archives[0]), version(byName[archives[0]]))
+			ref, err := a.archiveCover(ctx, c, path.Join(full, archives[0]), version(byName[archives[0]]))
+			if firstBook == "" || !errors.Is(err, errNoCover) {
+				return ref, err
+			}
+		}
+		if firstBook != "" {
+			return coverRef{kindle: path.Join(full, firstBook)}, nil
 		}
 		return coverRef{}, errNoCover
 	}
@@ -711,6 +744,9 @@ func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, kind, dir stri
 	}
 	if archiveExt[ext] {
 		return a.archiveCover(ctx, c, full, version(target))
+	}
+	if kind == "comic" && kindleExt[ext] {
+		return coverRef{kindle: full}, nil
 	}
 	return coverRef{}, errNoCover
 }
@@ -778,6 +814,18 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 		ref, err = a.resolveCover(ctx, c, kind, dir, siblings, *target)
 		if err != nil && !errors.Is(err, errNoCover) {
 			http.Error(w, "找封面时出错", http.StatusBadGateway)
+			return
+		}
+		if ref.kindle != "" {
+			// 沿用漫画阅读器的连接检查和范围读取，自行管理上游名额，不走压缩包和普通缩略图接口。
+			w = &noStore{ResponseWriter: w}
+			data, mime, err := a.kindleCover(ctx, c, dir, *target, ref.kindle, cfg.Connection)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			writeCover(w, data, mime)
 			return
 		}
 		// 视频没有封面图片：从片子里截一帧

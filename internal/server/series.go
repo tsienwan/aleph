@@ -33,8 +33,8 @@ var otherWork = regexp.MustCompile(`^[\s_\-·:：.,，]*第\s*[0-9０-９零〇�
 // formatRank 越小越优先：浏览器能直接打开的、信息更全的排前面。
 var formatRank = map[string]map[string]int{
 	"video": {"mp4": 0, "m4v": 1, "webm": 2, "mov": 3, "mkv": 4},
-	"novel": {"epub": 0, "md": 1, "txt": 2},
-	"comic": {"cbz": 0, "zip": 1},
+	"novel": {"epub": 0, "md": 1, "txt": 2, "pdf": 3, "azw3": 4, "mobi": 5},
+	"comic": {"cbz": 0, "zip": 1, "pdf": 2, "azw3": 3, "mobi": 4},
 }
 
 func formatOrder(kind, ext string) int {
