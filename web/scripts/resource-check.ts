@@ -1,7 +1,7 @@
 // 只读授权不能夹带目录。确认操作要针对用户刚看到的内容，过期、被处理或提交不明时都不能再确认。
 import assert from "node:assert/strict";
 import { folderChoices, folderGroups, grantInput, reviewState, toggleFolder } from "../src/resourceAccess.ts";
-import { initialResourceQuery, matchResource, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
+import { initialResourceQuery, matchResource, resourceChoices, resourceQuery } from "../src/pages/agent/resourceMatch.ts";
 import { followNaming, followSeed, reviewFollowSeed, reviewGrantMatches } from "../src/pages/downloads/followNaming.ts";
 import { videoTitle } from "../src/videoTitle.ts";
 
@@ -323,4 +323,20 @@ console.log("✓ 助手目标、来源、单次配对和迟到密钥检查通过
     assert.equal(matchResource({ ...row, name: title }, [{ ...item, title }]), null);
   }
 }
-console.log("✓ 会话资源名隐私筛选和手动下载重新核对检查通过");
+// 推荐表第 2 行在这轮的原始结果中排第 1，连续空格在网页上看不出区别。
+{
+  const row = { rank: "2", name: "Ocean Voyage 2026 1080p BD", seeds: "144", size: "1.5 GB", source: "示例站" };
+  const hit = { title: "Ocean  Voyage 2026 1080p BD", size: 1.5 * 1024 ** 3, source: row.source, card: "first" };
+  const other = { ...hit, title: "Ocean Voyage 2026 720p", card: "second" };
+  const peer = { ...hit, card: "third", title: row.name };
+  assert.equal(matchResource(row, [hit, other]), hit);
+  assert.equal(matchResource(row, [hit, other, peer]), null);
+  assert.deepEqual(resourceChoices(row, [hit, other, peer]), [hit, peer]);
+  const incomplete = { ...row, name: "Ocean Voyage" };
+  const raw = [{ ...other, source: "另一来源" }, hit];
+  assert.equal(matchResource(incomplete, raw), null);
+  assert.deepEqual(resourceChoices(incomplete, raw), [hit, raw[0]]);
+  assert.equal(raw[0].card, "second");
+  assert.deepEqual(resourceChoices(row, []), []);
+}
+console.log("✓ 会话资源行匹配、歧义核对和手动下载隐私筛选检查通过");

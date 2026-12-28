@@ -466,6 +466,7 @@ type Task struct {
 	ID         int64  `json:"id"`
 	Kind       string `json:"kind"`
 	State      string `json:"state"`
+	CanPause   bool   `json:"can_pause,omitempty"`
 	Title      string `json:"title"`
 	DoneBytes  int64  `json:"done_bytes"`
 	TotalBytes int64  `json:"total_bytes"`
@@ -500,6 +501,15 @@ func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
 	err := c.getJSON(ctx, "/api/v1/tasks", nil, &ts)
 	slices.SortFunc(ts, func(a, b Task) int { return cmp.Compare(b.ID, a.ID) })
 	return ts, err
+}
+
+// PauseTask 和 ResumeTask 操作原任务，不重新提交下载来源。
+func (c *Client) PauseTask(ctx context.Context, id int64) (string, error) {
+	return c.taskDo(ctx, http.MethodPost, id, "/pause")
+}
+
+func (c *Client) ResumeTask(ctx context.Context, id int64) (string, error) {
+	return c.taskDo(ctx, http.MethodPost, id, "/resume")
 }
 
 // CancelTask 取消一个任务。warning 是取消了、但有东西没清干净时的说明。

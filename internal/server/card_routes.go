@@ -420,7 +420,7 @@ func (s *agentRes) chatScope(r *http.Request) string {
 func (s *agentRes) chatDownloads(w http.ResponseWriter, r *http.Request) {
 	before := s.chatScope(r)
 	rows := s.downloadCards(r.Context(), before)
-	candidates := s.chatCandidates(before)
+	candidates := displayCandidates(s.chatCandidates(before))
 	proposals := s.follows.proposalsFor(before)
 	routed := s.rs.a.news.ResourceTurns(before)
 	if before == "" || s.chatScope(r) != before {

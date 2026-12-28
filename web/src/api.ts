@@ -128,7 +128,9 @@ export interface InboxData {
 // 离线下载任务。
 export interface Task {
   id: number;
-  state: "waiting" | "running" | "succeeded" | "failed" | "canceled";
+  ref: string;
+  can_pause?: boolean;
+  state: "waiting" | "running" | "paused" | "succeeded" | "failed" | "canceled";
   title: string;
   done_items: number; // 存好了几个文件
   total_items: number;

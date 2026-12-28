@@ -927,6 +927,9 @@ button.file-row {
   min-height: 44px;
   align-items: center;
   text-align: left;
+  text-decoration: none;
+  color: inherit;
+  gap: 8px;
 }
 
 .upload-row > .btn {
@@ -934,15 +937,55 @@ button.file-row {
   border-radius: 22px;
 }
 
-/* 小叉看着小，能点的有 44px */
-.upload-row > .lib-remove {
-  position: relative;
+.task-controls {
+  display: flex;
+  flex: none;
+  margin-inline: -6px -8px;
 }
 
-.upload-row > .lib-remove::before {
-  position: absolute;
-  inset: -8px;
-  content: "";
+.task-control {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--dim);
+  border-radius: 50%;
+}
+
+/* 触控范围与相邻操作保持一致，图标沿用播放器的实心样式。 */
+.task-glyph {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--acc-text);
+  background: var(--acc-soft);
+}
+
+.task-control[data-action="resume"] svg {
+  transform: translateX(1px);
+}
+
+.task-control:enabled:active {
+  background: var(--card-press);
+}
+
+.task-control:disabled {
+  opacity: 0.5;
+}
+
+@media (max-width: 599px) {
+  .upload-row:has(.task-controls) {
+    gap: 8px;
+  }
+
+  .upload-row:has(.task-controls) .pill {
+    max-width: 28%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
 }
 
 .task-why {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { get } from "../../api";
 import { useNetRev } from "../../net";
 import { reviewChanged } from "../../resourceAccess";
@@ -23,6 +23,7 @@ export function announceReview() {
 
 interface Feed<T, C> {
   path: string;
+  settled: number;
   items: T[] | null;
   candidates?: C[];
   follows?: FollowProposal[];
@@ -32,14 +33,17 @@ interface Feed<T, C> {
 
 // 每个页面只维持一个请求。上一轮结束再计时，慢连接不会因为轮询被反复中止。
 export function useReviewFeed<T extends { id: string }, C = never>(path: string, active: boolean, delay: (items: T[], elapsed: number) => number, onChange?: () => void) {
-  const [feed, setFeed] = useState<Feed<T, C>>({ path: "", items: null, error: "" });
+  const [feed, setFeed] = useState<Feed<T, C>>({ path: "", settled: 0, items: null, error: "" });
+  // 按发起顺序标记每次读取，包括失败。改目录等本地替换不算重新取过列表。
+  const started = useRef(0);
+  const lastStarted = useCallback(() => started.current, []);
   const [rev, setRev] = useState(0);
   const net = useNetRev();
   const interval = useEffectEvent(delay);
   const changed = useEffectEvent(() => onChange?.());
   useEffect(() => {
     if (!path) {
-      setFeed({ path: "", items: null, error: "" });
+      setFeed({ path: "", settled: 0, items: null, error: "" });
       return;
     }
     const start = Date.now();
@@ -50,6 +54,7 @@ export function useReviewFeed<T extends { id: string }, C = never>(path: string,
       window.clearTimeout(timer);
       poll?.abort();
       if (document.visibilityState === "hidden") return;
+      const seq = ++started.current;
       poll = new AbortController();
       const { signal } = poll;
       try {
@@ -60,12 +65,12 @@ export function useReviewFeed<T extends { id: string }, C = never>(path: string,
         const ids = new Set(items.map((row) => row.id));
         if (previous?.some((id) => !ids.has(id))) changed();
         previous = [...ids];
-        setFeed({ path, items, candidates: data.candidates, follows: data.follows, routed: data.routed, error: "" });
+        setFeed({ path, settled: seq, items, candidates: data.candidates, follows: data.follows, routed: data.routed, error: "" });
         const ms = active ? 1600 : interval(items, Date.now() - start);
         if (ms) timer = window.setTimeout(load, ms);
       } catch (e) {
         if (signal.aborted) return;
-        setFeed((old) => ({ path, items: old.path === path ? old.items : null,
+        setFeed((old) => ({ path, settled: seq, items: old.path === path ? old.items : null,
           follows: old.path === path ? old.follows : undefined, error: (e as Error).message }));
         timer = window.setTimeout(load, 6000);
       }
@@ -94,5 +99,5 @@ export function useReviewFeed<T extends { id: string }, C = never>(path: string,
   // 跨主机或会话切换时，连第一次渲染也不能显示上一页的卡片。
   return { items: feed.path === path ? feed.items : null, candidates: feed.path === path ? feed.candidates : undefined,
     routed: feed.path === path ? feed.routed : undefined, follows: feed.path === path ? feed.follows : undefined,
-    error: feed.path === path ? feed.error : "", replace, refresh };
+    error: feed.path === path ? feed.error : "", settled: feed.path === path ? feed.settled : 0, lastStarted, replace, refresh };
 }

@@ -139,6 +139,64 @@ func (e *agentEnv) checkCandidateReview(c chatCandidate, text, turn string) {
 	t.Fatal("点选未返回本轮的审批卡")
 }
 
+func TestDisplayCandidates(t *testing.T) {
+	row := func(card, review string) chatCandidate {
+		return chatCandidate{
+			Card: card, Review: review, Turn: "first", Title: "示例镜像", Source: "站一", Size: 3 << 30,
+			found: found{grant: "one", revision: "current", chat: &candidateRoute{
+				origin: store.CardOrigin{Scope: "chat", Turn: "first"}, connection: "disk", card: card,
+			}},
+			grant: store.ResourceGrant{Target: store.ResourceTarget{Host: "web-1", Instance: "video", Profile: "main"}},
+		}
+	}
+	newest, older := row("new", ""), row("old", "")
+	if len(displayCandidates([]chatCandidate{newest, older})) != 2 {
+		t.Fatal("没有下载地址时不能根据显示信息合并")
+	}
+	const link = "https://example.com/item"
+	newest.found.Link, older.found.Link = link, link
+	newest.Seeders, older.Seeders = 9, 100
+	first, second := row("first", "review-1"), row("second", "review-2")
+	first.found.Link, second.found.Link = link, link
+	for _, tc := range []struct {
+		rows []chatCandidate
+		want string
+	}{
+		{[]chatCandidate{newest, older}, "new"},
+		{[]chatCandidate{newest, first, older}, "first"},
+		{[]chatCandidate{first, newest, second, older}, "first,second"},
+	} {
+		var cards []string
+		for _, item := range displayCandidates(tc.rows) {
+			cards = append(cards, item.Card)
+		}
+		if strings.Join(cards, ",") != tc.want {
+			t.Fatalf("展示候选 %v，应为 %s", cards, tc.want)
+		}
+	}
+	for reason, change := range map[string]func(*chatCandidate){
+		"会话":   func(c *chatCandidate) { c.found.chat.origin.Scope = "other" },
+		"轮次":   func(c *chatCandidate) { c.found.chat.origin.Turn = "other"; c.Turn = "other" },
+		"主机":   func(c *chatCandidate) { c.grant.Target.Host = "other" },
+		"实例":   func(c *chatCandidate) { c.grant.Target.Instance = "other" },
+		"助手":   func(c *chatCandidate) { c.grant.Target.Profile = "other" },
+		"授权":   func(c *chatCandidate) { c.found.grant = "other" },
+		"授权版本": func(c *chatCandidate) { c.found.revision = "other" },
+		"连接":   func(c *chatCandidate) { c.found.chat.connection = "other" },
+		"标题":   func(c *chatCandidate) { c.Title += " 2" },
+		"来源":   func(c *chatCandidate) { c.Source = "站二" },
+		"字节":   func(c *chatCandidate) { c.Size++ },
+		"地址":   func(c *chatCandidate) { c.found.Link += "-2" },
+	} {
+		other := row("other", "")
+		other.found.Link = link
+		change(&other)
+		if len(displayCandidates([]chatCandidate{newest, other})) != 2 {
+			t.Errorf("%s不同的候选不能合并", reason)
+		}
+	}
+}
+
 func TestCandidateExpiryAndIsolation(t *testing.T) {
 	e := newAgentEnv(t, "")
 	e.seed(1)
@@ -156,6 +214,16 @@ func TestCandidateExpiryAndIsolation(t *testing.T) {
 	if len(s.chatCandidates("chat")) != 1 || len(s.chatCandidates("other")) != 0 {
 		t.Fatal("候选未按会话隔离")
 	}
+	// 同一助手用不同关键词命中同一个索引地址，页面仅展示最新回执，原编号仍可核验。
+	repeated := base
+	repeated.exp = base.exp.Add(time.Second)
+	repeated.chat = &candidateRoute{card: store.NewID(), connection: base.chat.connection, origin: base.chat.origin}
+	secondID := store.NewID()
+	s.rs.m[secondID] = repeated
+	if shown := displayCandidates(s.chatCandidates("chat")); len(shown) != 1 || shown[0].Card != repeated.chat.card || len(s.chatCandidates("chat")) != 2 {
+		t.Fatal("展示去重不应修改原候选或点选范围")
+	}
+	delete(s.rs.m, secondID)
 	for _, change := range []func(*found){
 		func(f *found) { f.exp = time.Now().Add(-time.Minute) },
 		func(f *found) { f.from.Key = store.NewID() },

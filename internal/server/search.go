@@ -190,14 +190,29 @@ func (a *lb) downloads(w http.ResponseWriter, r *http.Request) {
 	if a.news != nil {
 		plans = a.plansFor(cfg.URL)
 	}
+	// 保持最新的在前，优先给未结束的下载留位置，避免旧的暂停任务被历史记录挤掉。
+	const limit = 100
+	history := limit
 	for _, t := range ts {
-		if t.Kind == "offline" {
-			t.Title = a.taskTitle(cfg.Connection, t)
-			out = append(out, taskRow{t, a.byAgent(cfg.Connection, t), a.savedOf(t, plans)})
+		if t.Kind == "offline" && taskAlive(t) {
+			history--
 		}
 	}
-	if len(out) > 100 {
-		out = out[:100]
+	for _, t := range ts {
+		if t.Kind != "offline" {
+			continue
+		}
+		if !taskAlive(t) {
+			if history <= 0 {
+				continue
+			}
+			history--
+		}
+		t.Title = a.taskTitle(cfg.Connection, t)
+		out = append(out, taskRow{Task: t, Ref: taskRef(cfg.Connection, t), Agent: a.byAgent(cfg.Connection, t), Saved: a.savedOf(t, plans)})
+		if len(out) == limit {
+			break
+		}
 	}
 	if !a.currentConnection(c, cfg.Connection) {
 		writeErr(w, http.StatusConflict, "task_changed", "这个下载刚刚变了样子，看一眼再点。")

@@ -715,6 +715,14 @@ func TestAgentDownloadsNewest(t *testing.T) {
 	if len(page.Tasks) != 100 || page.Tasks[0].ID != 130 || page.Tasks[99].ID != 31 {
 		t.Fatalf("下载任务页也是最近的 100 个，新的在前：%d 个，%+v", len(page.Tasks), page.Tasks[:1])
 	}
+	for _, row := range e.tasks {
+		row["state"] = "succeeded"
+	}
+	e.tasks[0]["state"] = "paused"
+	json.Unmarshal(e.do("GET", "/api/v1/offline", "").Body.Bytes(), &page)
+	if len(page.Tasks) != 100 || page.Tasks[0].ID != 130 || page.Tasks[99].ID != 1 {
+		t.Fatal("已结束的记录不应挤掉暂停中的下载")
+	}
 	for _, x := range e.tasks {
 		x["state"], x["finished_at"] = "failed", time.Now().Unix()
 	}

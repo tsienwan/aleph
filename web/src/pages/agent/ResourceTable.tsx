@@ -1,22 +1,22 @@
-import { ChevronDown, CircleCheck, Clock3, CloudDownload, Download, Globe, ListChecks, LoaderCircle } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleCheck, Clock3, CloudDownload, Download, Globe, ListChecks, LoaderCircle } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { send } from "../../api";
 import { LibraryBadge, type LibraryStatus } from "../../components/LibraryStatus";
-import { toast } from "../../components/Sheet";
+import { Sheet, toast } from "../../components/Sheet";
 import { humanSize } from "../../files";
 import { t } from "../../i18n";
 import type { Block } from "../../md";
 import { resourceIntro, resourceRows, type ResourceRow } from "../../resourceRows";
 import { ResourcePick } from "./ResourcePick";
-import { matchResource } from "./resourceMatch";
+import { matchResource, resourceChoices } from "./resourceMatch";
 
 export type Candidate = {
   turn: string; card: string; name: string; title: string; source: string; size: number; seeders: number; expires: number; review?: string;
 };
 export const CandidateContext = createContext<{
-  turns: Map<string, Candidate[]>; url: string; review: (card: string) => void;
+  turns: Map<string, Candidate[]>; url: string; select: (candidate: Candidate) => void; busy?: string;
   ready: boolean; routed: Set<string>;
   done: Pick<Candidate, "turn" | "title" | "source" | "size">[];
 } | null>(null);
@@ -48,7 +48,7 @@ export function CandidateTable({ items }: { items: Candidate[] }) {
     rank: String(i + 1), name: item.title, source: item.source || t("来源不明"), note: item.name,
     seeds: String(item.seeders), size: item.size > 0 ? humanSize(item.size) : t("大小不明"),
   }));
-  return <details ref={panel} id={"resource-candidates-" + turn} className="res-candidates" data-nofind onToggle={(e) => setOpen(e.currentTarget.open)}>
+  return <details ref={panel} className="res-candidates" data-nofind onToggle={(e) => setOpen(e.currentTarget.open)}>
     <summary><ListChecks size={17} aria-hidden />{t("本轮检索结果（{n}）", { n: items.length })}
       <ChevronDown size={16} aria-hidden />
     </summary>
@@ -67,8 +67,36 @@ function ResourceTable({ rows, live, turn, group }: TableProps & { turn?: string
   const matched = rows.map((row) => items && !group ? matchResource(row, items) : null);
   const done = feed?.done.filter((item) => item.turn === turn) ?? [];
   const routed = turn && (items || feed?.routed.has(turn)) ? turn : undefined;
-  return <Results key={JSON.stringify([params.get("c"), turn, live ? null : rows])} rows={rows} live={live}
+  return <Results key={JSON.stringify([feed?.url, params.get("c"), turn, live ? null : rows])} rows={rows} live={live}
     matched={matched} routed={routed} done={rows.map((row) => !!matchResource(row, done))} />;
+}
+
+// 保留点选时的顺序，轮询不能悄悄把别的候选换到手指下。
+function CandidateChoice({ row, choices, onClose }: { row: ResourceRow; choices: Candidate[]; onClose: () => void }) {
+  const feed = useContext(CandidateContext);
+  return <Sheet title={t("核对下载资源")} onClose={onClose} quiet wide>
+    <div className="resource-pick-original resource-pick-summary">
+      <span>{t("会话中选中的资源")}</span>
+      <strong><bdi>{row.name}</bdi></strong>
+      <span><bdi>{row.source}</bdi> · <bdi>{row.size}</bdi></span>
+    </div>
+    <p className="resource-pick-note">{t("请核对助手和资源，选择后再确认下载。")}</p>
+    <div className="resource-pick-list">
+      {choices.map((it) => <button key={it.card} type="button" aria-haspopup="dialog" onClick={() => {
+        const current = feed?.turns.get(it.turn)?.find((x) => x.card === it.card);
+        onClose();
+        if (current && feed?.ready) feed.select(current);
+        else toast.error(t("这轮检索结果已失效，请让助手重新搜索。"));
+      }}>
+        <span className="resource-pick-summary">
+          <strong><bdi>{it.title}</bdi></strong>
+          <span><bdi>{it.name}</bdi> · <bdi>{it.source || t("来源不明")}</bdi> · {it.size > 0 ? humanSize(it.size) : t("大小不明")}</span>
+          <span>{it.review ? t("待确认") : t("{n} 人做种", { n: it.seeders })}</span>
+        </span>
+        <ChevronRight size={17} aria-hidden />
+      </button>)}
+    </div>
+  </Sheet>;
 }
 
 // 回答中的行只用于和本轮工具回执核对。正文里的编号和链接不能发起保存。
@@ -77,37 +105,26 @@ function Results({ rows, live, matched, library, routed, done }: TableProps & {
   matched: (Candidate | null | undefined)[]; library?: Record<string, LibraryStatus>; routed?: string; done?: boolean[];
 }) {
   const feed = useContext(CandidateContext);
-  const [busy, setBusy] = useState("");
-  const [pick, setPick] = useState<{ key: string; row: ResourceRow } | null>(null);
+  const busy = feed?.busy ?? "";
+  const [pick, setPick] = useState<{ key: string; row: ResourceRow; choices?: Candidate[] } | null>(null);
   const [saved, setSaved] = useState<Set<string>>(() => new Set());
   const download = t("下载");
   const expired = t("这轮检索结果已失效，请让助手重新搜索。");
-  const choose = async (row: ResourceRow, index: number) => {
+  const choose = (row: ResourceRow, index: number) => {
     const candidate = matched[index];
     if (busy || live || pick || feed && !feed.ready) return;
-    if (!candidate || !feed) {
-      if (routed || library) {
-        const panel = document.getElementById("resource-candidates-" + routed);
-        if (panel instanceof HTMLDetailsElement) {
-          if (panel.open) panel.scrollIntoView({ block: "start" });
-          else panel.open = true;
-        } else toast.error(expired);
-        return;
-      }
-      // 仅从未收到过工具回执的旧消息允许手动核对。过期、已拒绝或撤权都不能改走个人下载。
-      setPick({ key: String(index), row });
+    if (candidate && feed) {
+      feed.select(candidate);
       return;
     }
-    setBusy(candidate.card);
-    try {
-      const { card } = await send<{ card: string }>("POST", endpoint(feed.url, "pick"),
-        { card: candidate.card, turn: candidate.turn });
-      feed.review(card);
-    } catch (e) {
-      toast.error((e as { code?: string }).code === "resource_gone" ? expired : (e as Error).message);
-    } finally {
-      setBusy("");
+    if (routed || library) {
+      const items = routed ? feed?.turns.get(routed) : undefined;
+      if (items?.length) setPick({ key: String(index), row, choices: resourceChoices(row, items) });
+      else toast.error(expired);
+      return;
     }
+    // 仅从未收到过工具回执的旧消息允许手动核对。过期、已拒绝或撤权都不能改走个人下载。
+    setPick({ key: String(index), row });
   };
   const action = (row: ResourceRow, index: number) => {
     const card = matched[index]?.card;
@@ -116,7 +133,7 @@ function Results({ rows, live, matched, library, routed, done }: TableProps & {
     const label = sent ? t("已交给 Lumibox") : pending ? t("待确认") : t("存到 Lumibox：{name}", { name: row.name });
     const Icon = busy === card ? LoaderCircle : sent ? CircleCheck : pending ? Clock3 : CloudDownload;
     return <button type="button" className={sent ? "res-download sent" : "res-download"} aria-label={label} title={label}
-      aria-haspopup={card || routed ? undefined : "dialog"} disabled={live || sent || !!pick || !!busy || feed?.ready === false} onClick={() => void choose(row, index)}>
+      aria-haspopup="dialog" disabled={live || sent || !!pick || !!busy || feed?.ready === false} onClick={() => choose(row, index)}>
       <Icon size={18} strokeWidth={1.8} className={busy === card ? "spin" : undefined} aria-hidden />
     </button>;
   };
@@ -155,7 +172,8 @@ function Results({ rows, live, matched, library, routed, done }: TableProps & {
           </tbody>
         </table>
       </div>
-      {pick && !routed && !library && createPortal(<ResourcePick row={pick.row} onClose={() => setPick(null)} onSaved={(originalMatched) => {
+      {pick?.choices && createPortal(<CandidateChoice row={pick.row} choices={pick.choices} onClose={() => setPick(null)} />, document.body)}
+      {pick && !pick.choices && !routed && !library && createPortal(<ResourcePick row={pick.row} onClose={() => setPick(null)} onSaved={(originalMatched) => {
         if (originalMatched) setSaved((previous) => new Set(previous).add(pick.key));
         setPick(null);
       }} />, document.body)}

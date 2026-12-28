@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronRight, CloudDownload, TriangleAlert, X } from "lucide-react";
+import { ChevronRight, CloudDownload, Pause, Play, Trash2, TriangleAlert, X } from "lucide-react";
 import { get, send } from "../api";
 import type { DownloadsData, Task } from "../api";
 import { Empty, Page, Pill, Section } from "../components/ui";
@@ -18,6 +18,7 @@ import { announceReview } from "./downloads/reviewFeed";
 const stateLabel: Record<Task["state"], string> = {
   waiting: k("排队中"),
   running: k("下载中"),
+  paused: k("已暂停"),
   succeeded: k("已完成"),
   failed: k("失败"),
   canceled: k("已取消"),
@@ -25,13 +26,15 @@ const stateLabel: Record<Task["state"], string> = {
 
 // 取消后本地文件可能已经清空，下载工具里的任务却还在。
 const cleanupWarning = (x: Task) => x.state === "canceled" && !!x.error;
-const dropLabel = (x: Task) => (cleanupWarning(x) ? t("删除并清理") : t("不要了"));
+const dropLabel = (x: Task) => (cleanupWarning(x) || x.kept ? t("删除并清理") : t("删除记录"));
+const activeTask = (x: Task) => x.state === "waiting" || x.state === "running" || x.state === "paused";
+type TaskAction = "pause" | "resume" | "cancel" | "retry" | "delete";
 
 // detail 是一个任务的小字：下了多少、多快；没存完的写存好了几个、还差几个，全没存成的写 Lumibox 给的原因。
 function detail(x: Task): string {
   if (cleanupWarning(x)) return x.error;
   if (x.state === "failed") return x.done_items > 0 && x.total_items > x.done_items ? t("存好了 {n} 个，还有 {m} 个没存进去。", { n: x.done_items, m: x.total_items - x.done_items }) : x.error;
-  if (x.state === "running" && x.total_bytes > 0) return `${humanSize(x.done_bytes)} / ${humanSize(x.total_bytes)}${x.speed > 0 ? ` · ${humanSize(x.speed)}/s` : ""}`;
+  if (activeTask(x) && x.total_bytes > 0) return `${humanSize(x.done_bytes)} / ${humanSize(x.total_bytes)}${x.state === "running" && x.speed > 0 ? ` · ${humanSize(x.speed)}/s` : ""}`;
   return x.done_bytes > 0 ? humanSize(x.done_bytes) : "";
 }
 
@@ -41,9 +44,9 @@ const placeOf = (x: Task) => (x.saved ? (x.saved.folder ? join(x.saved.dst, x.sa
 const stuck = (x: Task) => x.state === "failed" || (x.state === "canceled" && !!x.kept) || cleanupWarning(x);
 
 // TaskRow 是一个下载任务。下完的整行能点：媒体库里打得开的到它的详情页，别的到文件页那个目录。
-function TaskRow({ x, busy, onCancel, onRetry, onOpen }: { x: Task; busy: boolean; onCancel: () => void; onRetry: () => void; onOpen: () => void }) {
-  const live = x.state === "waiting" || x.state === "running";
-  const moving = x.state === "running" && x.total_bytes > 0;
+function TaskRow({ x, busy, onAct, onOpen }: { x: Task; busy: boolean; onAct: (action: TaskAction) => void; onOpen: () => void }) {
+  const live = activeTask(x);
+  const moving = live && x.total_bytes > 0;
   const place = placeOf(x);
   const info = detail(x);
   const text = (
@@ -54,24 +57,32 @@ function TaskRow({ x, busy, onCancel, onRetry, onOpen }: { x: Task; busy: boolea
         <span className={x.state === "failed" || cleanupWarning(x) ? "task-info upload-error" : "task-info"}>{info}</span>
       </span>
       {place && <span>{x.state === "succeeded" ? t("存在 {path}", { path: breakable(place) }) : t("存到 {path}", { path: breakable(place) })}</span>}
-      {!!x.kept && <span>{t("没存进去的还占着 Lumibox {size}", { size: humanSize(x.kept) })}</span>}
+      {!live && !!x.kept && <span>{t("没存进去的还占着 Lumibox {size}", { size: humanSize(x.kept) })}</span>}
       {moving && <progress value={x.done_bytes / x.total_bytes} max={1} aria-label={t("下载进度")} />}
     </span>
   );
   const pill = <Pill ok={x.state === "succeeded"}>{t(stateLabel[x.state])}</Pill>;
-  if (x.state === "succeeded" && x.saved) {
-    const w = x.saved.work;
+  const work = x.saved?.work;
+  const control = (action: TaskAction, label: string, Icon: typeof Pause) => {
+    const playback = action === "pause" || action === "resume";
     return (
-      <Link className="upload-row task-open" to={w ? detailPath({ kind: w.kind, id: w.name, dir: w.dir }) : filesLink(place)}>
-        {text}
-        {pill}
-        <ChevronRight className="file-tail" size={18} strokeWidth={1.8} aria-hidden />
-      </Link>
+      <button type="button" className="task-control" data-action={action} disabled={busy} title={label} aria-label={label} onClick={() => onAct(action)}>
+        {playback ? (
+          <span className="task-glyph"><Icon size={18} fill="currentColor" strokeWidth={0} aria-hidden /></span>
+        ) : (
+          <Icon size={18} strokeWidth={1.8} aria-hidden />
+        )}
+      </button>
     );
-  }
+  };
   return (
-    <div className={moving ? "upload-row task-moving" : "upload-row"}>
-      {stuck(x) ? (
+    <div className={moving && x.state === "running" ? "upload-row task-moving" : "upload-row"}>
+      {x.state === "succeeded" && x.saved ? (
+        <Link className="task-tap" to={work ? detailPath({ kind: work.kind, id: work.name, dir: work.dir }) : filesLink(place)}>
+          {text}
+          <ChevronRight className="file-tail" size={18} strokeWidth={1.8} aria-hidden />
+        </Link>
+      ) : stuck(x) ? (
         <button type="button" className="task-tap" aria-haspopup="dialog" onClick={onOpen}>
           {text}
           {cleanupWarning(x) && <ChevronRight className="file-tail" size={18} strokeWidth={1.8} aria-hidden />}
@@ -80,17 +91,16 @@ function TaskRow({ x, busy, onCancel, onRetry, onOpen }: { x: Task; busy: boolea
         text
       )}
       {x.state === "failed" ? (
-        <button type="button" className="btn btn-soft" disabled={busy} onClick={onRetry}>
+        <button type="button" className="btn btn-soft" disabled={busy} onClick={() => onAct("retry")}>
           {t("重试")}
         </button>
       ) : (
         pill
       )}
-      {live && (
-        <button type="button" className="lib-remove" aria-label={t("取消")} title={t("取消")} onClick={onCancel}>
-          <X size={16} strokeWidth={2} aria-hidden />
-        </button>
-      )}
+      <span className="task-controls">
+        {x.state === "paused" ? control("resume", t("继续下载"), Play) : live && x.can_pause && control("pause", t("暂停下载"), Pause)}
+        {live ? control("cancel", t("取消下载"), X) : control("delete", dropLabel(x), Trash2)}
+      </span>
     </div>
   );
 }
@@ -182,7 +192,7 @@ function useDownloadTasks() {
         if (ctl.signal.aborted) return;
         setData(next);
         setError("");
-        if (next.tasks.some((x) => x.state === "waiting" || x.state === "running")) ms = 3000;
+        if (next.tasks.some(activeTask)) ms = 3000;
       } catch (e) {
         if (!ctl.signal.aborted) setError((e as Error).message);
       } finally {
@@ -218,15 +228,24 @@ function Tasks({ reviewing }: { reviewing: boolean }) {
     send("POST", "/inbox/read", { what: "downloads" }).catch(() => null);
   }, []);
 
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const picked = open === null ? undefined : data?.tasks.find((x) => x.id === open && stuck(x));
+  const picked = open === null ? undefined : data?.tasks.find((x) => x.ref === open && stuck(x));
 
   // act 做一件事再刷新；做成了但有要留神的（比如下载工具里的没删掉）也说一声
-  const act = async (method: "POST" | "DELETE", path: string) => {
+  const act = async (x: Task, action: TaskAction) => {
+    if (busy) return;
+    if (action === "delete") {
+      const message = cleanupWarning(x)
+        ? t("会从列表里删除这条任务，再尝试清理下载工具里的任务和临时文件。已经存好的不动。")
+        : x.kept ? t("会删掉还没存进去的那些，已经存好的不动。") : t("从列表里去掉这一条，已经存好的不动。");
+      if (!await ask(message, dropLabel(x), { danger: true })) return;
+    }
+    if (action === "cancel" && !await ask(t("取消后会清理下载进度，已经保存的文件不受影响。"), t("取消下载"), { danger: true })) return;
     setBusy(true);
     try {
-      const r = await send<{ warning?: string }>(method, path);
+      const path = `/offline/${x.id}${action === "delete" ? "" : "/" + action}?ref=${encodeURIComponent(x.ref)}`;
+      const r = await send<{ warning?: string }>(action === "delete" ? "DELETE" : "POST", path);
       if (r?.warning) toast.error(r.warning);
       setOpen(null);
     } catch (err) {
@@ -234,12 +253,6 @@ function Tasks({ reviewing }: { reviewing: boolean }) {
     }
     setBusy(false);
     announceReview();
-  };
-  const drop = async (x: Task) => {
-    const message = cleanupWarning(x)
-      ? t("会从列表里删除这条任务，再尝试清理下载工具里的任务和临时文件。已经存好的不动。")
-      : x.kept ? t("会删掉还没存进去的那些，已经存好的不动。") : t("从列表里去掉这一条，已经存好的不动。");
-    if (await ask(message, dropLabel(x), { danger: true })) await act("DELETE", `/offline/${x.id}`);
   };
 
   const tasks = (
@@ -257,7 +270,7 @@ function Tasks({ reviewing }: { reviewing: boolean }) {
       {data && data.tasks.length > 0 && (
         <div className="card list">
           {data.tasks.map((x) => (
-            <TaskRow key={x.id} x={x} busy={busy} onCancel={() => act("POST", `/offline/${x.id}/cancel`)} onRetry={() => act("POST", `/offline/${x.id}/retry`)} onOpen={() => setOpen(x.id)} />
+            <TaskRow key={x.id} x={x} busy={busy} onAct={(action) => act(x, action)} onOpen={() => setOpen(x.ref)} />
           ))}
         </div>
       )}
@@ -272,7 +285,7 @@ function Tasks({ reviewing }: { reviewing: boolean }) {
       </div>
       <SavedList />
       {saved.length > 0 && offlineSupported() ? <Section title={t("Lumibox 离线下载")}>{tasks}</Section> : tasks}
-      {picked && <TaskSheet x={picked} busy={busy} onRetry={() => act("POST", `/offline/${picked.id}/retry`)} onDrop={() => drop(picked)} onClose={() => setOpen(null)} />}
+      {picked && <TaskSheet x={picked} busy={busy} onRetry={() => act(picked, "retry")} onDrop={() => act(picked, "delete")} onClose={() => setOpen(null)} />}
     </Page>
   );
 }

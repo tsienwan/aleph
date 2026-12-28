@@ -413,7 +413,7 @@ func pickDir(dirs []string, want string, st store.State) (dir, msg string) {
 	return "", "有几个同名的目录，写完整路径。" + choices
 }
 
-var taskStates = map[string]string{"waiting": "排队中", "running": "下载中", "succeeded": "已完成", "failed": "失败", "canceled": "已取消"}
+var taskStates = map[string]string{"waiting": "排队中", "running": "下载中", "paused": "已暂停", "succeeded": "已完成", "failed": "失败", "canceled": "已取消"}
 
 // list 列出它自己交出去的下载。
 func (s *agentRes) list(c mcpCall) (string, bool) {
@@ -447,7 +447,7 @@ func (s *agentRes) list(c mcpCall) (string, bool) {
 			break
 		}
 		fmt.Fprintf(&b, "%d. %s", n, orElse(taskStates[t.State], "状态不明"))
-		if t.State == "running" && t.TotalBytes > 0 {
+		if (t.State == "running" || t.State == "paused") && t.TotalBytes > 0 {
 			fmt.Fprintf(&b, " %d%%（%s / %s）", t.DoneBytes*100/t.TotalBytes, humanSize(t.DoneBytes), humanSize(t.TotalBytes))
 		}
 		if t.State == "failed" {

@@ -112,6 +112,12 @@ func TestDownloadCardLifecycle(t *testing.T) {
 	// 重新打开会话时通过持久化记录恢复。失败文字不应含有网盘令牌、索引密钥或远程链接。
 	s = e.again()
 	e.mu.Lock()
+	e.tasks[0]["state"] = "paused"
+	e.mu.Unlock()
+	if paused := oneCard(t, s, o, "paused"); paused.Speed != 0 || paused.DoneBytes != 50 || paused.TotalBytes != 200 {
+		t.Fatal("已暂停的卡片应保留进度并隐藏速度")
+	}
+	e.mu.Lock()
 	e.tasks[0]["state"], e.tasks[0]["error"] = "failed", "失败 "+testIndexerKey+" https://example.com/private"
 	e.mu.Unlock()
 	row = oneCard(t, s, o, "failed")
@@ -134,6 +140,16 @@ func TestDownloadCardLifecycle(t *testing.T) {
 	if row = oneCard(t, s, o, "unavailable"); row.DoneBytes != 0 || row.Error != "" {
 		t.Fatal("不能使用回收编号的进度")
 	}
+	e.mu.Lock()
+	previous := e.tasks
+	e.tasks = nil
+	e.mu.Unlock()
+	if len(s.downloadCards(t.Context(), o.Scope)) != 0 {
+		t.Fatal("已清除的下载不再显示进度卡")
+	}
+	e.mu.Lock()
+	e.tasks = previous
+	e.mu.Unlock()
 	if rec := e.do("POST", grantsPath+"/"+g+"/rotate", ""); rec.Code != 200 {
 		t.Fatalf("换钥失败：%d", rec.Code)
 	}

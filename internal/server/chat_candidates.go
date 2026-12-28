@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tsienwan/aleph/internal/store"
@@ -114,6 +115,44 @@ func (s *agentRes) chatCandidates(scope string) []chatCandidate {
 		return cmp.Or(b.found.exp.Compare(a.found.exp), cmp.Compare(a.found.chat.rank, b.found.chat.rank), cmp.Compare(a.Card, b.Card))
 	})
 	return out[:min(len(out), 200)]
+}
+
+// 同一轮用不同关键词可能搜到同一条。仅合并供页面展示的回执，不改变点选和助手可用的原编号。
+// 索引可能给同名同大小的不同版本，必须核实下载地址也完全相同，不能只看标题或做种数。
+func displayCandidates(rows []chatCandidate) []chatCandidate {
+	if len(rows) < 2 {
+		return rows
+	}
+	type identity struct {
+		origin                      store.CardOrigin
+		target                      store.ResourceTarget
+		grant, revision, connection string
+		title, source, link         string
+		size                        int64
+	}
+	first := make(map[identity]int)
+	out := make([]chatCandidate, 0, len(rows))
+	for _, row := range rows {
+		f := row.found
+		if f.chat == nil || strings.TrimSpace(f.Link) == "" || row.Title == "" || row.Source == "" || row.Size <= 0 {
+			out = append(out, row)
+			continue
+		}
+		key := identity{f.chat.origin, row.grant.Target, f.grant, f.revision, f.chat.connection, row.Title, row.Source, f.Link, row.Size}
+		if i, ok := first[key]; ok {
+			// 输入已按新到旧排序。已有审批优先于普通候选，多张审批必须分别保留。
+			if row.Review == "" {
+				continue
+			}
+			if out[i].Review == "" {
+				out[i] = row
+				continue
+			}
+		}
+		first[key] = len(out)
+		out = append(out, row)
+	}
+	return out
 }
 
 // 不接受助手消息、索引编号、目录或链接。即使原助手可以自动保存，页面点选也只产生待确认请求。

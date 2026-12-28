@@ -128,7 +128,18 @@ func (s *agentRes) downloadCards(ctx context.Context, scope string) []downloadCa
 			}
 		}
 		// 查任务时原请求可能已处理或已撤权。重新核对卡片和任务归属，不能把重用编号的进度串进来。
+		before := rows
 		rows, _ = s.cardSnapshot(scope, conf)
+		if err == nil {
+			// 网盘已从列表清除的任务不再显示进度卡，保留防重复投递的回执。
+			// 查询途中刚提交的任务要等下一轮，不能当成已被清理。
+			rows = slices.DeleteFunc(rows, func(row downloadCard) bool {
+				_, exists := known[row.task]
+				return row.task > 0 && !exists && slices.ContainsFunc(before, func(old downloadCard) bool {
+					return old.Card == row.Card && old.task == row.task
+				})
+			})
+		}
 		indexKey := s.st.Get().Indexer.Key
 		for i := range rows {
 			row := &rows[i]

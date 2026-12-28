@@ -208,6 +208,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/offline", a.offline)
 	api.HandleFunc("GET /api/v1/offline", a.downloads)
 	api.HandleFunc("POST /api/v1/offline/{id}/cancel", a.cancelDownload())
+	api.HandleFunc("POST /api/v1/offline/{id}/pause", a.pauseDownload())
+	api.HandleFunc("POST /api/v1/offline/{id}/resume", a.resumeDownload())
 	api.HandleFunc("POST /api/v1/offline/{id}/retry", a.retryDownload())
 	api.HandleFunc("DELETE /api/v1/offline/{id}", a.dropDownload())
 	// 找外部资源，见 resources.go。

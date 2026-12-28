@@ -216,6 +216,11 @@ func (a *lb) demoTasks(now time.Time) []taskRow {
 				t.Kept, t.Speed = 0, 5<<20
 			}
 		}
+		t.CanPause = t.State == "waiting" || t.State == "running"
+		if t.State != "running" {
+			t.Speed = 0
+		}
+		t.Ref = taskRef("demo", lumibox.Task{ID: t.ID, State: t.State})
 		out = append(out, t)
 	}
 	return out
@@ -227,7 +232,9 @@ func (a *lb) demoAct(w http.ResponseWriter, id int64, what string) {
 	switch {
 	case strings.HasSuffix(what, "cancel"):
 		a.acted.Store(id, "canceled")
-	case strings.HasSuffix(what, "retry"):
+	case strings.HasSuffix(what, "pause"):
+		a.acted.Store(id, "paused")
+	case strings.HasSuffix(what, "retry"), strings.HasSuffix(what, "resume"):
 		a.acted.Store(id, "running")
 	default:
 		a.acted.Store(id, "")

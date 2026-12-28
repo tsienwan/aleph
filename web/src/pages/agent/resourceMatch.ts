@@ -76,12 +76,29 @@ function matchesSize(label: string, bytes: number): boolean {
   return scale > 1 && size >= 1 && size.toFixed(parts[2].length) === parts[1] + "." + parts[2];
 }
 
+// HTML 会把连续空格显示成一个。只归一化显示差异，不删标点、分辨率或发布组。
+const visible = (s: string) => s.trim().normalize("NFC").replace(/[ \u00a0]+/gu, " ");
+
+function matching<T extends Facts>(row: ResourceRow, items: T[]): T[] {
+  const name = resourceTitle(row.name);
+  const source = visible(row.source);
+  if (!name || !source || /^(?:[-—?]+|来源不明|未知|unknown|n\/a)$/i.test(source) || /…|\.\.\./.test(name + source)) return [];
+  const title = visible(name);
+  return items.filter((it) =>
+    visible(it.title).replace(/｜/g, "|") === title && visible(it.source ?? "") === source && matchesSize(row.size, it.size));
+}
+
 // 名称、来源和大小都能核对且只对应一条时，才直接进确认页。做种数随时间变化，不能用来排除歧义。
 export function matchResource<T extends Facts>(row: ResourceRow, items: T[]): T | null {
-  const name = resourceTitle(row.name);
-  const source = row.source.trim().normalize("NFC");
-  if (!name || !source || /^(?:[-—?]+|来源不明|未知|unknown|n\/a)$/i.test(source) || /…|\.\.\./.test(name + source)) return null;
-  const found = items.filter((it) =>
-    it.title.trim().normalize("NFC").replace(/｜/g, "|") === name && it.source?.trim().normalize("NFC") === source && matchesSize(row.size, it.size));
+  const found = matching(row, items);
   return found.length === 1 ? found[0] : null;
+}
+
+// 只在同轮回执中供用户手选。推荐顺序不同于检索顺序，不能拿行号代替候选编号。
+export function resourceChoices<T extends Facts>(row: ResourceRow, items: T[]): T[] {
+  const exact = matching(row, items);
+  if (exact.length) return exact;
+  const score = (it: T) => Number(visible(it.title) === visible(row.name)) * 4
+    + Number(visible(it.source ?? "") === visible(row.source)) * 2 + Number(matchesSize(row.size, it.size));
+  return [...items].sort((a, b) => score(b) - score(a));
 }

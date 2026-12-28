@@ -775,7 +775,11 @@ func TestSearchAndOffline(t *testing.T) {
 	if !strings.Contains(got, `"id":7`) || strings.Contains(got, `"id":5`) || !strings.Contains(got, `"title":"https://example.com/a.iso"`) {
 		t.Fatalf("任务列表只该有离线下载：%s", got)
 	}
-	if rec := h.do("POST", "/api/v1/offline/7/cancel", ""); rec.Code != http.StatusOK || lastImage.Load() != "cancel 7" {
+	var list struct{ Tasks []taskRow }
+	if err := json.Unmarshal([]byte(got), &list); err != nil || len(list.Tasks) != 3 || list.Tasks[1].ID != 7 {
+		t.Fatalf("任务列表：%v %s", err, got)
+	}
+	if rec := h.do("POST", "/api/v1/offline/7/cancel?ref="+list.Tasks[1].Ref, ""); rec.Code != http.StatusOK || lastImage.Load() != "cancel 7" {
 		t.Fatalf("取消不对：%d %v", rec.Code, lastImage.Load())
 	}
 }

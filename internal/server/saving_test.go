@@ -83,7 +83,9 @@ func newLoads(d *drive) *loads {
 		switch {
 		case r.Method == "DELETE":
 			l.tasks = slices.Delete(l.tasks, i, i+1)
-		case strings.HasSuffix(r.URL.Path, "/retry"):
+		case strings.HasSuffix(r.URL.Path, "/pause"):
+			l.tasks[i].State = "paused"
+		case strings.HasSuffix(r.URL.Path, "/retry"), strings.HasSuffix(r.URL.Path, "/resume"):
 			l.tasks[i].State = "waiting"
 		default:
 			l.tasks[i].State = "canceled"
@@ -95,6 +97,8 @@ func newLoads(d *drive) *loads {
 		w.Write([]byte(`{"ok":true}`))
 	}
 	d.mux.HandleFunc("POST /api/v1/tasks/{id}/retry", reply)
+	d.mux.HandleFunc("POST /api/v1/tasks/{id}/pause", reply)
+	d.mux.HandleFunc("POST /api/v1/tasks/{id}/resume", reply)
 	d.mux.HandleFunc("POST /api/v1/tasks/{id}/cancel", reply)
 	d.mux.HandleFunc("DELETE /api/v1/tasks/{id}", reply)
 	return l
@@ -409,12 +413,62 @@ func act(h http.HandlerFunc, method string, id int64, what string) (int, string)
 	return rec.Code, rec.Body.String()
 }
 
+func (v *saving) ref(id int64) string {
+	var view struct{ Tasks []taskRow }
+	json.Unmarshal(call(v.a.downloads, "GET", "/x", nil).Body.Bytes(), &view)
+	for _, row := range view.Tasks {
+		if row.ID == id {
+			return "?ref=" + row.Ref
+		}
+	}
+	return ""
+}
+
+func TestDownloadPauseResume(t *testing.T) {
+	v, _ := fogSaving(t)
+	id := v.order(fogTitle, "/影视")
+	pause := func(ref string) int {
+		code, _ := act(v.a.pauseDownload(), "POST", id, "/pause"+ref)
+		return code
+	}
+	old := v.ref(id)
+	if pause(old) != 409 {
+		t.Fatal("旧版下载器不支持暂停")
+	}
+	v.l.with(func() {
+		x := &v.l.tasks[0]
+		x.State, x.CanPause, x.DoneBytes, x.TotalBytes = "running", true, 12, 30
+	})
+	current := v.ref(id)
+	if pause("") != 409 || pause(old) != 409 || pause("?ref="+taskRef(store.NewID(), v.l.tasks[0])) != 409 || len(v.l.calls) != 0 {
+		t.Fatal("旧状态或另一实例的同号任务不能操作")
+	}
+	if pause(current) != 200 {
+		t.Fatal("不能暂停")
+	}
+	v.a.tidyAll(t.Context())
+	if v.plan(id).Done || v.l.tasks[0].DoneBytes != 12 || !taskAlive(v.l.tasks[0]) {
+		t.Fatal("暂停时不应整理或清空进度")
+	}
+	paused := v.ref(id)
+	if code, _ := act(v.a.dropDownload(), "DELETE", id, paused); code != 409 {
+		t.Fatal("暂停时不能删除记录")
+	}
+	if code, _ := act(v.a.resumeDownload(), "POST", id, "/resume"+paused); code != 200 || v.l.tasks[0].State != "waiting" || len(v.l.got) != 1 {
+		t.Fatal("应继续原任务，不应再次提交")
+	}
+	v.l.end(id, "succeeded", 1, 1)
+	if code, _ := act(v.a.dropDownload(), "DELETE", id, v.ref(id)); code != 200 || v.ref(id) != "" {
+		t.Fatal("已完成的任务应能从列表删除")
+	}
+}
+
 // 部分没存进去：先配上资料，重试以后把后来存进去的再配一遍；不要了就清掉。
 func TestTaskActs(t *testing.T) {
 	v, _ := fogSaving(t)
-	retry := func(id int64) (int, string) { return act(v.a.retryDownload(), "POST", id, "/retry") }
-	drop := func(id int64) (int, string) { return act(v.a.dropDownload(), "DELETE", id, "") }
-	cancel := func(id int64) (int, string) { return act(v.a.cancelDownload(), "POST", id, "/cancel") }
+	retry := func(id int64) (int, string) { return act(v.a.retryDownload(), "POST", id, "/retry"+v.ref(id)) }
+	drop := func(id int64) (int, string) { return act(v.a.dropDownload(), "DELETE", id, v.ref(id)) }
+	cancel := func(id int64) (int, string) { return act(v.a.cancelDownload(), "POST", id, "/cancel"+v.ref(id)) }
 
 	id := v.order(fogTitle, "/影视")
 	if c, s := retry(id); c != 409 || !strings.Contains(s, "task_changed") {

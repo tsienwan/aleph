@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log"
 	"net/http"
@@ -284,8 +286,17 @@ func handFail(w http.ResponseWriter, err error) {
 // taskRow 是下载任务页上的一行。
 type taskRow struct {
 	lumibox.Task
+	Ref   string   `json:"ref"`
 	Agent bool     `json:"agent,omitempty"` // 是 Agent 加的
 	Saved *savedAt `json:"saved,omitempty"` // 存到哪里；没有记下的是空的
+}
+
+// 任务编号只在一个实例里有效。旧页面不能控制新连接里同号的任务，也不能删除重试后已改变的记录。
+func taskRef(connection string, t lumibox.Task) string {
+	key := strings.Join([]string{connection, strconv.FormatInt(t.ID, 10), strconv.FormatInt(t.CreatedAt, 10),
+		t.State, strconv.Itoa(t.Retries), strconv.FormatInt(t.FinishedAt, 10), strconv.FormatInt(t.Kept, 10)}, "\x00")
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:16])
 }
 
 type savedAt struct {
@@ -347,7 +358,8 @@ func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, 
 		if c == nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		// 暂停时 Lumibox 最多等下载器确认 15 秒，给前置查询和回包留出时间。
+		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 		defer cancel()
 		t, err := c.Task(ctx, id)
 		var le *lumibox.Error
@@ -358,7 +370,7 @@ func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, 
 		case err != nil:
 			fail(w, err)
 			return
-		case !can(t) || !a.currentConnection(c, connection):
+		case t.ID != id || r.URL.Query().Get("ref") != taskRef(connection, t) || !can(t) || !a.currentConnection(c, connection):
 			writeErr(w, http.StatusConflict, "task_changed", "这个下载刚刚变了样子，看一眼再点。")
 			return
 		}
@@ -386,6 +398,20 @@ func (a *lb) taskAct(can func(lumibox.Task) bool, act func(ctx context.Context, 
 	}
 }
 
+func (a *lb) pauseDownload() http.HandlerFunc {
+	return a.taskAct(func(t lumibox.Task) bool {
+		return t.CanPause && (t.State == "waiting" || t.State == "running")
+	}, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
+		return c.PauseTask(ctx, t.ID)
+	}, nil)
+}
+
+func (a *lb) resumeDownload() http.HandlerFunc {
+	return a.taskAct(func(t lumibox.Task) bool { return t.State == "paused" }, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
+		return c.ResumeTask(ctx, t.ID)
+	}, nil)
+}
+
 // cancelDownload 取消还没下完的。
 func (a *lb) cancelDownload() http.HandlerFunc {
 	return a.taskAct(taskAlive, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
@@ -409,7 +435,9 @@ func (a *lb) retryDownload() http.HandlerFunc {
 
 // dropDownload 是“不要了”：删掉已经结束的任务，它还占着的磁盘一起清掉。存进网盘的不动。
 func (a *lb) dropDownload() http.HandlerFunc {
-	return a.taskAct(func(t lumibox.Task) bool { return !taskAlive(t) }, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
+	return a.taskAct(func(t lumibox.Task) bool {
+		return t.State == "succeeded" || t.State == "failed" || t.State == "canceled"
+	}, func(ctx context.Context, c *lumibox.Client, t lumibox.Task) (string, error) {
 		return c.DeleteTask(ctx, t.ID)
 	}, func(t lumibox.Task, _ store.Plan) {
 		if t.DoneItems == 0 { // 一个都没存进去的，没有什么要整理了

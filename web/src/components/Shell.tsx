@@ -41,24 +41,29 @@ function useHideOnScroll() {
   useLayoutEffect(watchTopbar, [key]);
 }
 
-// DownloadButton：有下载任务在跑时才出现在顶栏，外面一圈是总进度，角上是任务数；点开是下载任务页。平时从电脑侧栏或文件页进去。
+// DownloadButton：有未结束任务时出现在顶栏。全暂停时仍保留入口，方便回来继续。
 // 只有有任务在跑时才每 5 秒刷新一次，页面在后台时不刷新；换页面时也会重新读一次。
 function DownloadButton() {
   const { pathname } = useLocation();
   const [rev, setRev] = useState(0);
-  const { data } = useGet<DownloadsData>("/offline", rev);
+  const { data } = useGet<DownloadsData>("/offline", `${pathname}:${rev}`);
   const live = data?.tasks.filter((x) => x.state === "waiting" || x.state === "running") ?? [];
-  const total = live.reduce((n, x) => n + x.total_bytes, 0);
-  const done = live.reduce((n, x) => n + x.done_bytes, 0);
+  const shown = live.length ? live : data?.tasks.filter((x) => x.state === "paused") ?? [];
+  const total = shown.reduce((n, x) => n + x.total_bytes, 0);
+  const done = shown.reduce((n, x) => n + x.done_bytes, 0);
   const frac = total > 0 ? done / total : 0;
-  useEffect(() => setRev((n) => n + 1), [pathname]);
   useEffect(() => {
-    if (live.length === 0) return;
-    const id = window.setInterval(() => document.visibilityState === "visible" && setRev((n) => n + 1), 5000);
+    const refresh = () => setRev((n) => n + 1);
+    window.addEventListener(reviewChanged, refresh);
+    return () => window.removeEventListener(reviewChanged, refresh);
+  }, []);
+  useEffect(() => {
+    if (shown.length === 0) return;
+    const id = window.setInterval(() => document.visibilityState === "visible" && setRev((n) => n + 1), live.length ? 5000 : 15000);
     return () => window.clearInterval(id);
-  }, [live.length]);
-  if (live.length === 0) return null;
-  const label = t("下载任务：{n} 个进行中", { n: live.length });
+  }, [live.length, shown.length]);
+  if (shown.length === 0) return null;
+  const label = live.length ? t("下载任务：{n} 个进行中", { n: live.length }) : t("下载任务") + " · " + t("已暂停") + " " + shown.length;
   return (
     <Link to="/downloads" className="ib" aria-label={label} title={label}>
       {/* 进度环用 SVG 属性画，不用内联样式（内容安全策略不允许） */}
@@ -67,7 +72,7 @@ function DownloadButton() {
         <circle cx="18" cy="18" r="16" pathLength="100" className="ring-value" strokeDasharray={`${Math.max(2, Math.round(frac * 100))} 100`} />
       </svg>
       <Download size={20} strokeWidth={1.8} aria-hidden />
-      <span className="badge">{live.length}</span>
+      <span className="badge">{shown.length}</span>
     </Link>
   );
 }
@@ -284,8 +289,9 @@ function Guide({ mini, onToggle }: { mini: boolean; onToggle: () => void }) {
 // 电脑上搜索是中间的搜索框，设置和下载任务在侧栏底部。
 export function Shell({ children }: { children: ReactNode }) {
   useHideOnScroll();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const back = backTo(pathname) !== null;
+  const inTasks = pathname === "/downloads" && new URLSearchParams(search).get("follows") !== "1";
   const { now } = usePlayer();
   const shown = useTabs();
   const [mini, setMini] = useState(() => localStorage.getItem("aleph.guide") === "mini");
@@ -308,7 +314,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <span className="top-sp" />
         {/* 几个图标合在一个胶囊里，和页面自己的按钮分得开 */}
         <div className="top-tools">
-          <DownloadButton />
+          {!inTasks && <DownloadButton />}
           {pathname === "/" && (
             <Link to="/settings" className="ib only-mobile" aria-label={t("设置")} title={t("设置")}>
               <SettingsIcon size={20} strokeWidth={1.8} aria-hidden />
