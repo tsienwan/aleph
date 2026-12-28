@@ -25,10 +25,6 @@
 /* ================= 播放页（视频）：播放器 + 环境光 + 简介 + 剧集 ================= */
 
 /* 视频页的顶栏只有“返回”：实底，不用渐隐的那一层 */
-.play-video {
-  --play-bar: 48px;
-}
-
 .play-video .play-bar {
   background: var(--bg);
 }
@@ -539,8 +535,9 @@
 }
 
 @media (min-width: 900px) {
-  .play-video .play-bar {
-    position: static;
+  .play-video {
+    /* 窗口高度也会限制单片宽度，顶栏与画面须共用同一列。 */
+    --single-width: clamp(480px, calc((100svh - var(--safe-t) - var(--play-bar) - 174px) * 16 / 9 + 48px), 1280px);
   }
 
   .watch {
@@ -549,21 +546,21 @@
     gap: 24px;
     max-width: 1720px;
     margin: 0 auto;
-    padding: 8px 24px 40px;
+    padding: 0 var(--gutter) 40px;
   }
 
   .watch-single {
     grid-template-columns: minmax(0, 1fr);
-    max-width: min(1280px, calc((100svh - 230px) * 16 / 9 + 48px));
+    max-width: var(--single-width);
   }
 
   /* 返回和播放器的左边对齐 */
   .play-video .play-bar {
-    padding-inline: max(24px, calc(50% - 860px + 24px));
+    padding-inline: max(var(--gutter), calc(50% - 860px + var(--gutter)));
   }
 
   .play-video:has(.watch-single) .play-bar {
-    padding-inline: max(24px, calc(50% - 640px + 24px));
+    padding-inline: max(var(--gutter), calc(50% - var(--single-width) / 2 + var(--gutter)));
   }
 
   .watch-stage {

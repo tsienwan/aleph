@@ -118,9 +118,13 @@
   --r-sm: 12px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --tabbar: 58px;
-  --gutter: 16px;
+  /* 横屏两侧按较宽的安全区同时留白，标题和左右按钮保持对称。 */
+  --safe-side: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --gutter: max(16px, var(--safe-side) + 8px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  /* 返回按钮离安全区的距离，横屏小窗口为内容多留一点高度。 */
+  --nav-inset: 12px;
   /* 底栏的上沿离屏幕底边多高：浮在底部的东西都从这里往上排 */
   --dock: calc(var(--tabbar) + var(--safe-b));
   /* 弹出的菜单都是这一套：外圆角、边到选项、选项的高、圆角、左右内边距。外圆角减去边距等于选项的圆角，两条弧线才平行 */
@@ -131,6 +135,14 @@
   --menu-row-pad: 12px;
   /* 看得见的一整屏有多高 */
   --vh: 100dvh;
+}
+
+@media (min-width: 900px) {
+  :root { --nav-inset: 16px; }
+}
+
+@media (max-height: 500px) {
+  :root { --nav-inset: 8px; }
 }
 
 * {

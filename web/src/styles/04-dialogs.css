@@ -495,7 +495,7 @@
 
 @media (min-width: 600px) {
   :root {
-    --gutter: 24px;
+    --gutter: max(24px, var(--safe-side) + 8px);
   }
 
   .cover-grid {

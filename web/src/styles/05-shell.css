@@ -1,7 +1,7 @@
 /* ================= 外壳：YouTube 式的顶栏、电脑上的侧栏、手机上的页签栏 ================= */
 
 :root {
-  --topbar: 52px;
+  --topbar: calc(40px + 2 * var(--nav-inset));
   --guide: 232px;
   --guide-mini: 76px;
 }

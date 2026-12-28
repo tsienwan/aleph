@@ -418,7 +418,7 @@
     top: var(--safe-t);
     align-items: flex-start;
     justify-content: space-between;
-    padding: 10px 0 0;
+    padding: var(--nav-inset) 0 0;
     pointer-events: none;
   }
 
@@ -1606,7 +1606,7 @@ button.steps-line {
   align-items: center;
   gap: 12px;
   margin: 0 calc(-1 * var(--gutter));
-  padding: 10px var(--gutter);
+  padding: var(--nav-inset) var(--gutter);
 }
 
 .nb-head h2 {

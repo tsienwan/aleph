@@ -718,7 +718,7 @@
 @media (min-width: 900px) {
   :root {
     --topbar: 56px;
-    --gutter: 24px;
+    --gutter: max(24px, var(--safe-side) + 8px);
   }
 
   .only-mobile {

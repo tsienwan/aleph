@@ -1273,7 +1273,7 @@
     gap: 2px;
     width: fit-content;
     height: 36px;
-    margin: 0 0 14px;
+    margin: max(0px, var(--nav-inset) - 12px) 0 14px;
     padding: 0 16px 0 9px;
     border-radius: 18px;
     color: var(--text);

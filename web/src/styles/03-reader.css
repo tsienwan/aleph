@@ -29,7 +29,7 @@ a.hero {
 }
 
 .play {
-  --play-bar: 56px;
+  --play-bar: calc(40px + 2 * var(--nav-inset));
   --paper: var(--bg); /* 正文的底色：顶栏后面渐隐的那一层跟着它 */
   min-height: 100dvh;
   background: var(--paper);
