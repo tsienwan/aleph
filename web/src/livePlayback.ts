@@ -1,4 +1,7 @@
-import { containsTime } from "./compatibility";
+export function containsTime(ranges: TimeRanges, time: number) {
+  for (let i = 0; i < ranges.length; i++) if (ranges.start(i) <= time && ranges.end(i) >= time) return true;
+  return false;
+}
 
 // 原生 HLS 可以按分片定位。连续 MP4 在部分浏览器的 seekable 里只有零，
 // 即使转好了也会把 currentTime 悄悄改回开头。仅在这种情况下静音解码关键帧
@@ -14,9 +17,18 @@ export function openLive(
   const rate = video.defaultPlaybackRate;
   let preroll = false;
   let timer = 0;
-  const timeout = window.setTimeout(() => finish(false), 20000);
+  let waitRange = 0;
+  let timeout = 0;
+  // 切换应用期间，系统可能挂起媒体加载。回到前台才开始计算等待时间。
+  const deadline = () => {
+    window.clearTimeout(timeout);
+    if (!document.hidden) timeout = window.setTimeout(() => finish(false), 20000);
+  };
+  document.addEventListener("visibilitychange", deadline, { signal });
+  deadline();
   signal.addEventListener("abort", () => {
     window.clearTimeout(timeout);
+    window.clearTimeout(waitRange);
     window.clearInterval(timer);
     if (preroll || hls) {
       video.muted = muted;
@@ -66,16 +78,25 @@ export function openLive(
     }
     if (left < 0.25 && video.playbackRate !== rate) video.playbackRate = rate;
   }
-  // Safari 的原生 HLS 在真正调用 play 之前可能只加载元数据。
-  video.addEventListener(hls ? "loadedmetadata" : "loadeddata", () => {
-    if (Math.abs(target - video.currentTime) > 0.06 && containsTime(video.seekable, target)) {
-      video.addEventListener("seeked", advance, { once: true, signal });
-      video.currentTime = target;
-    } else advance();
-  }, { once: true, signal });
+  // 原生 HLS 重连时，元数据常先于可定位范围到达。等清单覆盖断点再定位，
+  // 不把几分钟的差距当作需要从头解码的关键帧间隔。仍受上面的超时限制。
+  function locate() {
+    if (signal.aborted) return;
+    if (Math.abs(target - video.currentTime) <= 0.06) return advance();
+    if (!containsTime(video.seekable, target)) {
+      if (!hls) return advance();
+      if (document.hidden) document.addEventListener("visibilitychange", locate, { once: true, signal });
+      else waitRange = window.setTimeout(locate, 150);
+      return;
+    }
+    video.addEventListener("seeked", advance, { once: true, signal });
+    video.currentTime = target;
+  }
+  video.addEventListener(hls ? "loadedmetadata" : "loadeddata", locate, { once: true, signal });
   video.preload = "auto";
   if (hls) video.muted = true;
-  video.src = src;
+  if (video.getAttribute("src") === src) video.load();
+  else video.src = src;
   if (hls) void video.play().catch(() => {});
   return () => ctl.abort();
 }

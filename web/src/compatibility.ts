@@ -102,11 +102,6 @@ export function canStart(ready: number, target: number, start = 0) {
   return ready > 0 && (target <= start || ready >= target - start + 0.5);
 }
 
-export function containsTime(ranges: TimeRanges, time: number) {
-  for (let i = 0; i < ranges.length; i++) if (ranges.start(i) <= time && ranges.end(i) >= time) return true;
-  return false;
-}
-
 // 直播分片只覆盖一部分影片，时长持续增长，不能用来推断看完或上报进度。
 // 只有带索引的成片才能用片段长度加起点还原全片时长。
 export function wholeDuration(length: number, job?: { state: string; start?: number; duration?: number } | null) {

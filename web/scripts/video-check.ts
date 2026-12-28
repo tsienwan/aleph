@@ -1,7 +1,9 @@
 // 兼容性判断只模拟设备能力，不依赖本机安装的编码器或公网文件。
 import assert from "node:assert/strict";
 import { filePosition, saveFilePosition } from "../src/filePosition.ts";
-import { canStart, containsTime, conversionStart, initialPosition, isTransportStream, playableMP4, playbackMode, unsupportedContainer, wholeDuration } from "../src/compatibility.ts";
+import { canStart, conversionStart, initialPosition, isTransportStream, playableMP4, playbackMode, unsupportedContainer, wholeDuration } from "../src/compatibility.ts";
+import { containsTime, openLive } from "../src/livePlayback.ts";
+import { watchForeground } from "../src/playbackRecovery.ts";
 
 const can = (mime: string) => /avc1\.|mp4a\.|vp09\.|opus/.test(mime) ? "probably" : "";
 const clip = { video: "h264", profile: "High", pixel: "yuv420p", width: 1920, height: 1080, audio: "aac", channels: 2, duration: 120 };
@@ -73,4 +75,120 @@ saveFilePosition(file, 198, 200);
 assert.equal(filePosition(file), 0);
 saveFilePosition("not-a-key", 40, 200);
 assert.equal(filePosition("not-a-key"), 0);
-console.log("✓ 视频编码、音轨、流式续播、.ts 文件识别与独立文件断点");
+
+// 用可推进的计时器模拟手机挂起、恢复和清单延迟，不访问真实视频源。
+const timers = new Map<number, { fn: () => void; ms: number; repeat: boolean }>();
+let next = 0;
+function schedule(fn: () => void, ms: number, repeat = false) {
+  timers.set(++next, { fn, ms, repeat });
+  return next;
+}
+function tick(ms: number) {
+  const matches = [...timers].filter(([, t]) => t.ms === ms);
+  assert.equal(matches.length, 1);
+  const [id, t] = matches[0];
+  if (!t.repeat) timers.delete(id);
+  t.fn();
+}
+const view = Object.assign(new EventTarget(), {
+  setTimeout: schedule, setInterval: (fn: () => void, ms: number) => schedule(fn, ms, true),
+  clearTimeout: (id: number) => timers.delete(id), clearInterval: (id: number) => timers.delete(id),
+});
+const doc = Object.assign(new EventTarget(), { hidden: false });
+Object.assign(globalThis, { window: view, document: doc });
+const visible = (show: boolean) => {
+  doc.hidden = !show;
+  doc.dispatchEvent(new Event("visibilitychange"));
+};
+let loads = 0;
+const video = Object.assign(new EventTarget(), {
+  currentTime: 175, readyState: 2, paused: false, muted: false, playbackRate: 1.25, defaultPlaybackRate: 1.25,
+  seekable: { length: 0, start: () => 0, end: () => 930 },
+  getAttribute: () => "live.m3u8", load() { loads++; },
+  play() { video.paused = false; return Promise.resolve(); }, pause() { video.paused = true; },
+});
+const media = video as unknown as HTMLVideoElement;
+const controller = new AbortController();
+const resumed: number[] = [];
+let ready = 174;
+const watcher = watchForeground(media, controller.signal, time => {
+  if (!canStart(ready, time)) return false;
+  resumed.push(time);
+  return true;
+});
+visible(false);
+visible(true);
+view.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+tick(2500); // 两种返回通知只检查一次，尚未转到 2:55
+assert.deepEqual(resumed, []);
+ready = 930;
+tick(2500);
+assert.deepEqual(resumed, [175]);
+assert.equal(timers.size, 0);
+video.paused = true;
+visible(false);
+visible(true);
+assert.equal(timers.size, 0);
+video.paused = false;
+video.dispatchEvent(new Event("play"));
+video.currentTime++;
+tick(2500); // 正常播放不换源
+video.dispatchEvent(new Event("pause"));
+assert.equal(timers.size, 0);
+visible(false);
+visible(true);
+video.currentTime = 0;
+video.readyState = 0;
+video.dispatchEvent(new Event("emptied"));
+assert.equal(watcher.position(), 176); // 返回后系统清零，切换到成片也能取到原断点
+tick(2500);
+assert.deepEqual(resumed, [175, 176]);
+for (const event of ["seeking", "ended"]) {
+  visible(false);
+  visible(true);
+  video.dispatchEvent(new Event(event));
+  assert.equal(timers.size, 0);
+}
+view.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+view.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+assert.equal(timers.size, 1);
+controller.abort();
+assert.equal(timers.size, 0);
+
+// 原生 HLS 的第一份元数据还没有可定位区间，不能因此重做转码。
+let opened = 0, failed = 0, wantsPlay = true;
+const locate = () => openLive(media, "live.m3u8", 175, () => wantsPlay, () => opened++, () => failed++);
+locate();
+video.dispatchEvent(new Event("loadedmetadata"));
+tick(150);
+assert.equal(video.currentTime, 0);
+assert.equal(failed, 0);
+video.seekable.length = 1;
+tick(150);
+assert.equal(video.currentTime, 175);
+wantsPlay = false; // 预读期间睡眠定时到点
+video.dispatchEvent(new Event("seeked"));
+assert.equal(opened, 1);
+assert.equal(loads, 1);
+assert.equal(video.paused, true);
+assert.equal(video.muted, false);
+assert.equal(video.playbackRate, 1.25);
+assert.equal(timers.size, 0);
+video.currentTime = 0;
+video.seekable.length = 0;
+locate();
+video.dispatchEvent(new Event("loadedmetadata"));
+visible(false);
+tick(150);
+assert.equal(timers.size, 0); // 后台不轮询、不超时
+visible(true);
+tick(20000);
+assert.equal(failed, 1);
+assert.equal(timers.size, 0);
+const release = locate();
+video.dispatchEvent(new Event("loadedmetadata"));
+release();
+assert.equal(timers.size, 0);
+assert.equal(video.muted, false);
+assert.equal(failed, 1);
+console.log("✓ 视频编码、音轨、流式续播、切回前台、HLS 断点、.ts 文件识别与独立文件断点");

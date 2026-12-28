@@ -314,7 +314,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     const tick = () => {
       const left = (sleep.at - Date.now()) / 1000;
       if (left <= 0) {
-        video.pause();
+        source.setPlaying(false);
         setSleep(null);
       } else if (left < fadeSecs && !video.paused) video.volume = full * (left / fadeSecs);
     };
@@ -326,7 +326,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       video.removeEventListener("timeupdate", tick);
       video.volume = full;
     };
-  }, [video, sleep, setSleep]);
+  }, [video, source, sleep, setSleep]);
 
   // putCues 把字幕按偏移放进字幕轨。
   const putCues = useCallback(

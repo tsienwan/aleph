@@ -1,9 +1,10 @@
 import { get, send } from "./api";
 import type { RemuxJob } from "./api";
-import { canStart, containsTime, conversionStart, initialPosition, playableMP4, playbackMode, unsupportedContainer, wholeDuration } from "./compatibility";
+import { canStart, conversionStart, initialPosition, playableMP4, playbackMode, unsupportedContainer, wholeDuration } from "./compatibility";
 import type { Probe } from "./compatibility";
 import { tError } from "./i18n";
-import { openLive } from "./livePlayback";
+import { containsTime, openLive } from "./livePlayback";
+import { watchForeground } from "./playbackRecovery";
 export { conversionStatus } from "./conversionStatus";
 
 interface Source {
@@ -63,6 +64,7 @@ export class PlaySource {
   private readonly onFailed: (failed: boolean) => void;
   private readonly onFallback: (error: string) => void;
   private active?: AbortController;
+  private foreground?: ReturnType<typeof watchForeground>;
   private releaseLive?: () => void;
   private sequential = false;
   private current?: Source;
@@ -94,11 +96,29 @@ export class PlaySource {
     this.active = new AbortController();
     this.awaiting = false;
     this.onFailed(false);
+    this.foreground = watchForeground(this.video, this.active.signal, (time) => this.reconnect(time));
     return this.active.signal;
   }
 
+  // 失效的连接仍可能报告可定位范围。直接重新读取同一个任务，不取消转换、探测或换播放编号。
+  private reconnect(local: number) {
+    const job = this.job;
+    const src = this.video.getAttribute("src");
+    if (!src || this.preparing || !Number.isFinite(local)) return false;
+    if (job?.live && !canStart(job.ready ?? 0, local)) return false;
+    this.intent = true;
+    this.resume = local + (job?.start ?? 0);
+    this.exact = true;
+    this.skippedIntro = false;
+    if (job?.live) this.openAt(job);
+    else this.load(src, true);
+    return true;
+  }
+
   private load(src: string, play: boolean) {
-    this.video.src = src;
+    this.foreground?.reset();
+    if (this.video.getAttribute("src") === src) this.video.load();
+    else this.video.src = src;
     if (play) void this.video.play().catch(() => {}); // 不允许自动播放时保留播放按钮
   }
 
@@ -116,12 +136,12 @@ export class PlaySource {
 
   get position() {
     if (this.preparing) return this.resume;
-    return this.video.currentTime + (this.job?.start ?? 0);
+    return (this.foreground?.position() ?? this.video.currentTime) + (this.job?.start ?? 0);
   }
 
   private remember() {
     if (this.awaiting || this.preparing) return;
-    if (this.video.readyState >= 1 || this.video.currentTime > 0) {
+    if (this.video.readyState >= 1 || this.position > 0) {
       this.resume = this.position;
       this.exact = true;
     }
@@ -254,6 +274,7 @@ export class PlaySource {
   };
 
   private openAt(job: Conversion) {
+    this.foreground?.reset();
     const v = this.video;
     const local = Math.max(0, this.resume - (job.start ?? 0));
     const hls = !this.sequential && !!this.can("application/vnd.apple.mpegurl") &&
@@ -314,7 +335,7 @@ export class PlaySource {
     let streaming = false;
     const changed = (job: RemuxJob) => {
       if (job.state === "done") {
-        if (streaming && v.readyState && !this.awaiting) {
+        if (streaming && !this.awaiting) {
           this.intent = !v.paused || v.ended;
           this.remember();
         }
