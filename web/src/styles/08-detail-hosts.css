@@ -212,17 +212,21 @@
 /* ================= 手机：参考 YouTube iOS 新版 =================
    页签栏是浮起来的玻璃胶囊，只有图标，选中的那个垫一块圆角底；
    顶部的分类是纯文字，选中的那个用药丸框起来；
-   信息流里的横图贴满屏幕宽度；文件夹画成叠起来的一摞；分区标题旁边直接跟箭头。 */
+   信息流里的横图贴满屏幕宽度；合集画成叠起来的一摞；分区标题旁边直接跟箭头。 */
+
+/* 有合集时整排一起留出上沿，单片和合集的封面、标题仍然对齐。 */
+:is(.row-scroll, .wide-grid, .cover-grid):has(.cover-stack) {
+  padding-top: 7px;
+}
 
 .cover-stack {
   position: relative;
-  padding-top: 7px;
 }
 
 .cover-stack::before {
   content: "";
   position: absolute;
-  top: 0;
+  top: -7px;
   left: 8%;
   right: 8%;
   height: 14px;

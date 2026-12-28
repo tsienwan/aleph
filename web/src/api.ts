@@ -43,7 +43,8 @@ export interface Item {
   backdrop?: string; // 视频横卡和首页横幅使用的剧照，独立于竖版封面
   progress: number;
   added?: number; // Lumibox 给的修改时间，只用来排序
-  folder?: boolean; // 是文件夹（一部剧、一套漫画）
+  folder?: boolean; // 在网盘中是文件夹
+  multiple?: boolean; // 已确认有多集或多部视频
   favorite?: boolean;
   next?: boolean; // 上一集看完了，subtitle 是接着要看的那一集
 }

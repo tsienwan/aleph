@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tsienwan/aleph/internal/store"
@@ -104,6 +105,12 @@ func (a *lb) favorites(n int) []Item {
 
 // decorate 给一项加上收藏标记，以及联网查来的标题和封面（有的话优先用）。
 func (a *lb) decorate(it *Item) {
+	if it.Kind == "video" {
+		cfg := a.o.Store.Lumibox()
+		if cfg.Connection != "" && cfg.Libraries.Has(it.Kind, it.Dir) {
+			_, it.Multiple = a.cache.get(videoSetKey(cfg.Connection, it.Dir, it.ID))
+		}
+	}
 	if a.o.Infos == nil {
 		return
 	}
@@ -111,6 +118,9 @@ func (a *lb) decorate(it *Item) {
 	// 旧版无归属的资料保持原有显示。已绑定连接的片名和海报不能给另一台网盘的同名文件。
 	if !ok || info.Connection != "" && info.Connection != a.o.Store.Lumibox().Connection {
 		return
+	}
+	if it.Multiple && strings.HasPrefix(info.SourceID, "movie:") {
+		it.Multiple = false // 已匹配为单部电影，附带预告和花絮也不画成合集。
 	}
 	if info.Title != "" {
 		it.Title = info.Title

@@ -205,6 +205,7 @@ func (a *lb) parts(ctx context.Context, t target) ([]part, error) {
 	}
 	if t.kind == "video" {
 		markVersions(out)
+		a.rememberVideoSet(t, out)
 	}
 	if t.kind == "comic" {
 		// 文件夹里直接放着图片：它本身就是一话。旁边有别的话、图又只有一两张的，多半是招募图、说明图：

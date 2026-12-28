@@ -19,6 +19,68 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
+func TestVideoSetCards(t *testing.T) {
+	d := newDrive(t, map[string][]lumibox.Entry{
+		"/影视":              files("雾港/", "长剧/"),
+		"/影视二":             {},
+		"/影视/雾港":           files("雾港.mkv", "雾港.mp4", "雾港 - 2160p.mp4", "poster.jpg", "movie.nfo"),
+		"/影视/长剧":           files("Season 01/"),
+		"/影视/长剧/Season 01": files("长剧 S01E01.mkv", "长剧 S01E02.mkv"),
+	})
+	a := infoHarness(t, d)
+	if err := a.o.Store.Update(func(st *store.State) {
+		st.Progress = []store.Progress{
+			{Kind: "video", Dir: "/影视", Name: "雾港", Part: "雾港.mkv", Pos: 300, Total: 1200},
+			{Kind: "video", Dir: "/影视", Name: "长剧", Part: "Season 01/长剧 S01E01.mkv", Pos: 300, Total: 1200},
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(known bool) []Item {
+		t.Helper()
+		var library struct{ Items, Continue []Item }
+		rec := call(a.media, "GET", "/api/v1/media?kind=video", nil)
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &library) != nil || len(library.Items) != 2 || len(library.Continue) != 2 {
+			t.Fatalf("片库或续看错误：%s", rec.Body)
+		}
+		for _, it := range slices.Concat(library.Items, library.Continue, a.recents(t.Context(), 12)) {
+			if it.Multiple != (known && it.ID == "长剧") {
+				t.Fatalf("叠层判断错误：%+v", it)
+			}
+		}
+		return library.Items
+	}
+	items := check(false)
+	if len(d.lists) != 2 {
+		t.Fatalf("片库不应额外列出子目录：%v", d.lists)
+	}
+	for _, it := range items {
+		target, err := a.lookup(t.Context(), it.Kind, it.Dir, it.ID)
+		if err != nil || !it.Folder {
+			t.Fatalf("目录识别错误：%+v %v", it, err)
+		}
+		if _, err := a.parts(t.Context(), target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(true)
+	cfg := a.o.Store.Lumibox()
+	if err := a.o.Infos.Put(store.Info{Kind: "video", Connection: cfg.Connection, Dir: "/影视", Name: "雾港", Source: "tmdb", SourceID: "movie:1", Title: "雾港"}); err != nil {
+		t.Fatal(err)
+	}
+	film, err := a.lookup(t.Context(), "video", "/影视", "雾港")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.rememberVideoSet(film, []part{{ID: "雾港.mkv"}, {ID: "雾港 预告片.mp4"}})
+	check(true)
+	cfg.User = "other"
+	if err := a.o.Store.SetLumibox(cfg); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
 func TestSeasonDir(t *testing.T) {
 	for name, want := range map[string]int{"Season 1": 1, "Season 01": 1, "season 12": 12, "S01": 1, "s2": 2, "第一季": 1, "第1季": 1, "第 十二 季": 12, "Specials": 0, "Season 00": 0,
 		"Other": -1, "Subs": -1, "Season": -1, "第二季 花絮": -1, "S": -1, "Season 1 Extras": -1, "群星渡口 第二季": -1, "..": -1, "": -1} {

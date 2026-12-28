@@ -220,6 +220,34 @@ func markVersions(list []part) {
 	}
 }
 
+func videoSetKey(connection, dir, name string) string {
+	return "video-set\x00" + connection + "\x00" + dir + "\x00" + name
+}
+
+// 复用详情、续看等已列出的分集，避免片库为了画叠层逐个打开网盘目录。
+// 同集的多个版本和同名的不同格式只算一次。没列过或缓存过期时按单片显示。
+func (a *lb) rememberVideoSet(t target, list []part) {
+	cfg := a.o.Store.Lumibox()
+	if cfg.Connection == "" || !t.c.Matches(cfg.URL, cfg.Token) || !cfg.Libraries.Has("video", t.dir) {
+		return
+	}
+	key := videoSetKey(cfg.Connection, t.dir, t.e.Name)
+	var first string
+	for _, p := range list {
+		if p.Same {
+			continue
+		}
+		stem, _ := splitExt(p.ID)
+		base := versionRe.ReplaceAllString(stem, "")
+		if first != "" && base != first {
+			a.cache.put(key, true, coverTTL)
+			return
+		}
+		first = base
+	}
+	a.cache.drop(key)
+}
+
 // resolveVideo 找出视频的一集在 Lumibox 里的路径。放的时候每取一段都要来一次，所以只列这一集所在的那个目录，不把每一季都列一遍；
 // 仍然只认刚列出来的文件。
 func (a *lb) resolveVideo(ctx context.Context, t target, id string) (string, error) {

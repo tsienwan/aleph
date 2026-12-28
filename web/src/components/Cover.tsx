@@ -149,8 +149,9 @@ function WideArtwork({ item, scene, eager }: { item: Item; scene: string; eager:
   );
 }
 
-// Stack 给文件夹（一部剧、一套漫画）的封面后面垫一张露出上沿的卡片，看起来是叠着的一摞（参考 YouTube 的播放列表）。
-function Stack({ on, children }: { on: boolean; children: ReactNode }) {
+// 单部电影也常和海报、简介一起放在文件夹里。视频只在确认有多集或多部时叠放。
+function Stack({ item, children }: { item: Item; children: ReactNode }) {
+  const on = item.kind === "video" ? item.multiple : item.folder;
   return on ? <div className="cover-stack">{children}</div> : <>{children}</>;
 }
 
@@ -164,7 +165,7 @@ export const sub = (item: Item) => (item.next ? t(nextLabel[item.kind], { part: 
 export function CoverCard({ item, play = false }: { item: Item; play?: boolean }) {
   return (
     <Link to={play ? playPath(item) : detailPath(item)} className="cover-card" title={item.title}>
-      <Stack on={!!item.folder}>
+      <Stack item={item}>
         <Cover item={item} />
       </Stack>
       <span className="cover-title">{item.title}</span>
@@ -179,7 +180,7 @@ export function WideCard({ item, play = false, more }: { item: Item; play?: bool
   const Icon = kindIcon[item.kind];
   const card = (
     <Link to={play ? playPath(item) : detailPath(item)} className="wide-card" title={item.title}>
-      <Stack on={!!item.folder}>
+      <Stack item={item}>
         <WideCover item={item} />
       </Stack>
       <span className="wide-meta">
