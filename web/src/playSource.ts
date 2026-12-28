@@ -2,6 +2,7 @@ import { get, send } from "./api";
 import type { RemuxJob } from "./api";
 import { containsTime, liveSource, playableMP4, playbackMode, unsupportedContainer } from "./compatibility";
 import type { Probe } from "./compatibility";
+import { t, tError } from "./i18n";
 
 interface Source {
   kind: "video" | "file";
@@ -15,6 +16,14 @@ export interface Conversion extends RemuxJob {
   live?: boolean;
   forced?: boolean;
   resume?: number;
+}
+
+export function conversionStatus(job: Conversion): string | null {
+  if (job.state === "failed") return t("转换失败：{error}", { error: job.error ?? "" });
+  if (job.state === "waiting") return t("排队中");
+  if (job.state !== "running") return null;
+  if (!job.mode) return t("正在读取视频信息…");
+  return job.duration ? t("转换中 {pct}%", { pct: Math.round(job.progress * 100) }) : t("正在转换视频…");
 }
 
 export const streamQuery = (n: Source) =>
@@ -35,7 +44,10 @@ export async function remuxReady(n: Source, onProgress: (j: RemuxJob) => void, s
     j = await get<RemuxJob>(`/remux/${j.id}`, signal);
     signal.throwIfAborted();
   }
-  if (j.state !== "done") throw new Error(j.error || "转换失败");
+  if (j.state !== "done") {
+    const message = j.error || tError("video_convert", "转换未完成，请尝试播放原片。");
+    throw new Error(j.error_code ? tError(j.error_code, message) : message);
+  }
   onProgress(j);
   return `/api/v1/remux/${j.id}/file`;
 }
@@ -264,7 +276,7 @@ export class PlaySource {
         v.pause();
         v.removeAttribute("src");
         v.load();
-        this.update({ id: "", state: "failed", progress: 0, error: e.message, forced: force });
+        this.update({ id: "", state: "failed", progress: 0, error: e.message, forced: force, resume: this.resume });
       });
   }
 

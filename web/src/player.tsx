@@ -6,7 +6,7 @@ import { get, send } from "./api";
 import type { Part, Tweak } from "./api";
 import { findSaved } from "./offline";
 import { filePosition, saveFilePosition } from "./filePosition";
-import { PlaySource, streamQuery } from "./playSource";
+import { conversionStatus, PlaySource, streamQuery } from "./playSource";
 import type { Conversion } from "./playSource";
 import { t } from "./i18n";
 import { netBack, netDown, suspect } from "./net";
@@ -776,11 +776,7 @@ export function MiniPlayer() {
   const part = now.parts.length > 1 ? now.parts.find((p) => p.id === now.part) : undefined;
   const converting = !remux?.live && (remux?.state === "waiting" || remux?.state === "running");
   const blocked = remux?.state === "failed" && !video.hasAttribute("src");
-  const status = remux?.state === "waiting"
-    ? t("排队中")
-    : remux?.state === "running"
-      ? t("转换中 {pct}%", { pct: Math.round(remux.progress * 100) })
-      : blocked ? t("转换失败：{error}", { error: remux.error ?? "" }) : null;
+  const status = remux && (remux.state !== "failed" || blocked) ? conversionStatus(remux) : null;
   const open = () => navigate(watchPath(now));
   const toggle = () => {
     haptic("tap");

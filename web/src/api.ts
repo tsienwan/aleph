@@ -28,6 +28,7 @@ export interface RemuxJob {
   mode?: "copy" | "encode";
   duration?: number; // 片源总时长（秒），未知时为 0
   ready?: number; // 已经可以连续播放的秒数
+  error_code?: string;
   error?: string;
 }
 

@@ -1,5 +1,5 @@
-import { Download, Info, LoaderCircle, RefreshCw, SlidersHorizontal, Timer, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Download, Info, LoaderCircle, Play, RefreshCw, SlidersHorizontal, Timer, TriangleAlert, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ItemData } from "../../api";
 import { useCoverColor, useTint } from "../../color";
@@ -14,6 +14,7 @@ import { t } from "../../i18n";
 import { rateText } from "../../playback";
 import type { Sleep } from "../../playback";
 import { usePlayer, useSlot } from "../../player";
+import { conversionStatus, type Conversion } from "../../playSource";
 import { EpisodeList } from "./Episodes";
 import { KeysSheet, PlaySheet } from "./PlaySheet";
 import { Ambient, Desc, subNames } from "./parts";
@@ -59,7 +60,8 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
   const next = beside(parts, part, 1);
   const stage = useRef<HTMLDivElement>(null);
   const job = mine ? player.remux : null;
-  const busy = job?.state === "waiting" || job?.state === "running";
+  const blocked = mine && (player.failed || (job !== null && job.state !== "done" && !job.live));
+  const forcing = job?.forced && job.state !== "failed" && !player.failed;
   const silent = useSilent(player.video, mine && player.canConvert && !job);
   // 告诉小葵在看哪一集、放到哪；字幕只给已经放过的，而且你同意以后才给
   const about = useRef({ title: "", part: "", dir: "", name: "", file: "" });
@@ -99,83 +101,72 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
       <div className="watch-main">
         <div className="watch-stage" ref={stage}>
           <div className="watch-slot" ref={slot} />
-          <Controls
-            video={player.video}
-            stage={stage}
-            keys="page"
-            auto
-            liveDuration={job?.live ? job.duration ?? 0 : undefined}
-            rate={player.rate}
-            onRate={setRate}
-            onHold={(on) => {
-              player.hold(on);
-              setHeld(on);
-            }}
-            subs={loose ? undefined : {
-              value: hasSubs ? player.sub : "",
-              options: hasSubs ? player.subs.map((s, i) => ({ value: s.id, label: names[i] })) : [],
-              note: mine && player.subsRead ? t("没有字幕") : t("正在读取…"),
-              onPick: player.pickSub,
-            }}
-            onSubs={loose ? undefined : flipSubs}
-            onNext={next ? () => pick(next.id) : null}
-            onPrev={prev ? () => pick(prev.id) : null}
-            onHelp={() => setSheet("keys")}
-          />
-          {mine && !held && player.note && (
-            <div className="watch-note" role="status">
-              {player.note}
-            </div>
-          )}
-          {mine && player.remux && player.remux.state !== "done" && !player.remux.live && (
-            <div className={player.remux.state === "failed" ? "watch-failed" : "watch-failed watch-converting"} role={player.remux.state === "failed" ? "alert" : "status"}>
-              {player.remux.state === "failed" ? <TriangleAlert size={22} strokeWidth={1.8} aria-hidden /> : <LoaderCircle size={22} strokeWidth={1.8} className="spin" aria-hidden />}
-              <span>
-                {player.remux.state === "failed"
-                  ? t("转换失败：{error}", { error: player.remux.error ?? "" })
-                  : player.remux.state === "waiting"
-                    ? t("排队中")
-                    : player.remux.mode === "encode"
-                      ? t("正在重新编码成浏览器能放的格式（比较慢）… {pct}%", { pct: Math.round(player.remux.progress * 100) })
-                      : t("正在转换成浏览器能放的格式… {pct}%", { pct: Math.round(player.remux.progress * 100) })}
-              </span>
-              {player.remux.state !== "failed" && <progress value={player.remux.progress} max={1} aria-hidden />}
-            </div>
-          )}
-          {mine && player.sub && player.subProgress !== null && (
-            <div className="watch-note" role="status">
-              {t("正在从视频里取出字幕（第一次要把整个文件读一遍）… {pct}%", { pct: Math.round(player.subProgress * 100) })}
-            </div>
-          )}
-          {mine && player.sub && player.subFailed && (
-            <div className="watch-note" role="status">
-              {t("这个字幕读不出来，换一个试试。")}
-            </div>
-          )}
-          {mine && player.failed && (
-            <div className="watch-failed" role="alert">
-              <TriangleAlert size={22} strokeWidth={1.8} aria-hidden />
-              <span>{player.canConvert ? t("浏览器放不了这个视频。") : t("浏览器放不了这个视频。mp4 和 webm 一般都能放；mkv、avi 这类格式要服务器上装了 ffmpeg 才能转换。")}</span>
-            </div>
+          {/* 尚不能播放时卸下控件及其手势和快捷键，避免在提示下面继续响应播放。 */}
+          {blocked ? (
+            <PlaybackStatus job={job} canConvert={player.canConvert} restore={player.restore} />
+          ) : (
+            <>
+              <Controls
+                video={player.video}
+                stage={stage}
+                keys="page"
+                auto
+                liveDuration={job?.live ? job.duration ?? 0 : undefined}
+                rate={player.rate}
+                onRate={setRate}
+                onHold={(on) => {
+                  player.hold(on);
+                  setHeld(on);
+                }}
+                subs={loose ? undefined : {
+                  value: hasSubs ? player.sub : "",
+                  options: hasSubs ? player.subs.map((s, i) => ({ value: s.id, label: names[i] })) : [],
+                  note: mine && player.subsRead ? t("没有字幕") : t("正在读取…"),
+                  onPick: player.pickSub,
+                }}
+                onSubs={loose ? undefined : flipSubs}
+                onNext={next ? () => pick(next.id) : null}
+                onPrev={prev ? () => pick(prev.id) : null}
+                onHelp={() => setSheet("keys")}
+              />
+              {mine && !held && player.note && (
+                <div className="watch-note" role="status">
+                  {player.note}
+                </div>
+              )}
+              {mine && player.sub && player.subProgress !== null && (
+                <div className="watch-note" role="status">
+                  {t("正在从视频里取出字幕（第一次要把整个文件读一遍）… {pct}%", { pct: Math.round(player.subProgress * 100) })}
+                </div>
+              )}
+              {mine && player.sub && player.subFailed && (
+                <div className="watch-note" role="status">
+                  {t("这个字幕读不出来，换一个试试。")}
+                </div>
+              )}
+            </>
           )}
         </div>
         <div className="watch-info">
-          <h1>{multi ? parts[index]?.title : data.title}</h1>
-          {job?.live && <p className="watch-sub">{t("边转边播 · 已转换 {pct}%，完成后可任意跳转", { pct: Math.round(job.progress * 100) })}</p>}
-          {busy && !job.live && (job.resume ?? 0) > 0.75 && (
-            <p className="watch-sub">{t("将从 {time} 继续播放。部分设备需等转换完成。", { time: clock(job.resume!) })}</p>
+          <WatchTitle key={part} title={multi ? parts[index]?.title ?? data.title : data.title} />
+          {job && !blocked && (
+            <div className="watch-format watch-sub">
+              <span>
+                {!job.live
+                  ? t("已转换为 MP4")
+                  : job.duration
+                    ? t("边转边播 · 已转换 {pct}%，完成后可任意跳转", { pct: Math.round(job.progress * 100) })
+                    : t("边转边播 · 完成后可任意跳转")}
+              </span>
+              <button type="button" onClick={player.restore}>{t("播放原片")}</button>
+            </div>
           )}
           {multi && <p className="watch-sub">{count > 1 ? t("{title} · 第 {n} 集，共 {m} 集", { title: data.title, n: numberOf(parts, part) + 1, m: count }) : data.title}</p>}
           <div className="watch-acts">
-            {mine && player.canConvert && (!job?.forced || job.state === "failed" || player.failed) && (
-              <button type="button" className={silent ? "pill-btn pill-main" : "pill-btn pill-soft"} onClick={player.convert} title={silent ? t("没有声音？转换后播放") : t("没有声音或画面不对时，转成 mp4 再放")}>
+            {mine && player.canConvert && (
+              <button type="button" className={silent ? "pill-btn pill-main" : "pill-btn pill-soft"} onClick={player.convert} disabled={forcing} title={silent ? t("没有声音？转换后播放") : t("没有声音或画面不对时，转成 mp4 再放")}>
                 <RefreshCw size={18} strokeWidth={1.8} aria-hidden />
                 {t("强制转码")}
-              </button>
-            )}
-            {job && (
-              <button type="button" className="pill-btn pill-soft" onClick={player.restore}>
-                {busy && !job.live ? t("取消转换") : t("播放原片")}
               </button>
             )}
             <button type="button" className={player.sleep ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"} onClick={() => setSheet("set")} aria-haspopup="dialog">
@@ -205,6 +196,61 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
       )}
       {sheet === "set" && <PlaySheet multi={count > 1} onKeys={() => setSheet("keys")} onClose={() => setSheet(null)} />}
       {sheet === "keys" && <KeysSheet onClose={() => setSheet(null)} />}
+    </div>
+  );
+}
+
+// 按实际行数决定是否折叠，避免长文件名把操作挤到屏幕之外。
+function WatchTitle({ title }: { title: string }) {
+  const id = useId();
+  const line = useRef<HTMLHeadingElement>(null);
+  const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = line.current;
+    if (!el || open) return;
+    const observer = new ResizeObserver(() => setMore(el.scrollHeight > el.clientHeight + 1));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [title, open]);
+  return (
+    <div className="watch-title">
+      <h1 ref={line} id={id} className={open ? "" : "watch-clamp"}>{title}</h1>
+      {more && (
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} aria-label={open ? t("收起") : t("展开")}>
+          <ChevronDown size={18} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PlaybackStatus({ job, canConvert, restore }: { job: Conversion | null; canConvert: boolean; restore: () => void }) {
+  const busy = job?.state === "waiting" || job?.state === "running";
+  const pct = Math.round((job?.progress ?? 0) * 100);
+  const resume = job?.resume ?? 0;
+  const message = (job && conversionStatus(job)) ??
+    (canConvert ? t("浏览器放不了这个视频。") : t("浏览器放不了这个视频。mp4 和 webm 一般都能放；mkv、avi 这类格式要服务器上装了 ffmpeg 才能转换。"));
+  return (
+    <div className="watch-status">
+      <div role={busy ? "status" : "alert"} className="watch-status-body">
+        {busy ? <LoaderCircle size={24} strokeWidth={1.8} className="spin" aria-hidden /> : <TriangleAlert size={24} strokeWidth={1.8} aria-hidden />}
+        <span>{message}</span>
+        {job?.state === "running" && job.mode && !!job.duration && (
+          <progress
+            value={job.progress}
+            max={1}
+            aria-label={job.mode === "encode" ? t("正在重新编码成浏览器能放的格式（比较慢）… {pct}%", { pct }) : t("正在转换成浏览器能放的格式… {pct}%", { pct })}
+          />
+        )}
+        {busy && resume > 0.75 && <small>{t("将从 {time} 继续播放。部分设备需等转换完成。", { time: clock(resume) })}</small>}
+      </div>
+      {job && (
+        <button type="button" className="watch-status-action" onClick={restore}>
+          {busy ? <X size={16} strokeWidth={2} aria-hidden /> : <Play size={15} fill="currentColor" aria-hidden />}
+          {busy ? t("取消转换") : t("播放原片")}
+        </button>
+      )}
     </div>
   );
 }

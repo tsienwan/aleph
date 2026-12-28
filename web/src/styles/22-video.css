@@ -580,11 +580,6 @@
   transform: translateY(-52px);
 }
 
-/* 说放不了、正在转换的那一层盖住控件 */
-.watch-failed {
-  z-index: 3;
-}
-
 :is(.vp, .watch-stage):fullscreen {
   aspect-ratio: auto;
   width: 100%;

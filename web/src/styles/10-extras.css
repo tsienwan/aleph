@@ -1042,17 +1042,6 @@ div.rename-note > p {
   overflow-wrap: anywhere;
 }
 
-/* 视频转换的进度：盖在播放器上，背景用半透明的黑，能看到封面 */
-.watch-converting {
-  background: rgba(0, 0, 0, 0.72);
-}
-
-.watch-converting progress {
-  width: min(240px, 70%);
-  height: 4px;
-  accent-color: #fff;
-}
-
 /* ---------- 标志：没有底框，珠子跟着文字颜色走 ---------- */
 .brand-mark {
   flex: none;
