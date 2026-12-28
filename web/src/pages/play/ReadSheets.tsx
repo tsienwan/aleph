@@ -10,7 +10,7 @@ import { ago, t } from "../../i18n";
 import { Label, Switch } from "../settings/parts";
 import { EpisodeList } from "./Episodes";
 import { Stepper } from "./parts";
-import type { Here } from "./parts";
+import type { ComicChapter, Here } from "./parts";
 
 // 看书、看漫画时打开的几个弹窗：阅读设置、目录、选集、书签。
 
@@ -54,7 +54,7 @@ export function PrefsSheet({ kind, prefs, onChange, onClose }: { kind: "comic" |
               <Switch on={prefs.comicCover} disabled={!flip || prefs.comicPages === "one"} label={t("封面单独一页")} onChange={(comicCover) => onChange({ comicCover })} />
             </div>
           </div>
-          <p className="set-foot">{t("点屏幕两边或者左右滑动换页。这些设置只存在这台设备上。")}</p>
+          <p className="set-foot">{flip ? t("点屏幕两边或者左右滑动换页。这些设置只存在这台设备上。") : t("这些设置只存在这台设备上。")}</p>
         </div>
       ) : (
         <div className="sheet-set">
@@ -72,7 +72,7 @@ export function PrefsSheet({ kind, prefs, onChange, onClose }: { kind: "comic" |
               onPick={(bg) => onChange({ bg })}
             />
           </div>
-          <p className="set-foot">{t("这些设置只存在这台设备上。")}</p>
+          <p className="set-foot">{t("点屏幕两边或者左右滑动换页。这些设置只存在这台设备上。")}</p>
         </div>
       )}
     </Sheet>
@@ -91,8 +91,8 @@ export function PartsSheet({ title, parts, current, savedIndex, onPick, onClose 
   );
 }
 
-// TocSheet 是小说的目录：书里认出来的章节标题，正在读的那一章高亮，打开时滚到它。current 是正在读第几章，-1 表示还在第一章前面。
-export function TocSheet({ items, current, onPick, onClose }: { items: string[]; current: number; onPick: (i: number) => void; onClose: () => void }) {
+// 目录打开时滚到正在读的那一章。current 为 -1 表示还在第一章前面。
+export function TocSheet({ items, current, onPick, onClose }: { items: (string | ComicChapter)[]; current: number; onPick: (i: number) => void; onClose: () => void }) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ block: "center" });
@@ -103,10 +103,14 @@ export function TocSheet({ items, current, onPick, onClose }: { items: string[];
         <p className="form-hint">{t("这本书里没认出章节标题（像“第一章”“第 3 回”“Chapter 4”这样单独的一行）。可以用书签记下读到的地方。")}</p>
       ) : (
         <ul className="toc" ref={list}>
-          {items.map((title, i) => (
+          {items.map((item, i) => (
             <li key={i}>
-              <button type="button" className="toc-item" aria-current={i === current ? "true" : undefined} onClick={() => onPick(i)}>
-                <span className="ellipsis">{title}</span>
+              <button type="button" className="toc-item" aria-current={i === current ? "true" : undefined}
+                data-page={typeof item === "string" ? undefined : item.page} onClick={() => onPick(i)}>
+                {typeof item === "string" ? <span className="ellipsis">{item}</span> : <>
+                  <span className="toc-title" title={item.title} style={{ paddingInlineStart: Math.min(item.depth, 4) * 14 }}>{item.title}</span>
+                  <small>{t("第 {n} 页", { n: item.page })}</small>
+                </>}
               </button>
             </li>
           ))}
@@ -174,7 +178,7 @@ export function BookmarksSheet({
   part: string; // 正在读的这一话（一章）
   parts: { id: string; title: string }[];
   marks: ReturnType<typeof useBookmarks>;
-  chapterAt?: (pos: number) => string | null; // 小说：正在读的这个文件里，某个位置在哪一章
+  chapterAt?: (pos: number) => string | null; // 正在读的这个文件里，某个位置在哪一章
   onAdd: () => void;
   onJump: (b: Bookmark) => void;
   onClose: () => void;
@@ -185,7 +189,7 @@ export function BookmarksSheet({
     const gone = !parts.some((p) => p.id === b.part);
     const spot = kind === "comic" ? t("第 {n} 页", { n: Math.max(1, Math.round(b.pos)) }) : b.total > 0 ? `${Math.min(100, Math.round((b.pos / b.total) * 100))}%` : "";
     const book = parts.length > 1 || gone ? (parts.find((p) => p.id === b.part)?.title ?? stem(b.part)) : "";
-    const chapter = kind === "novel" && b.part === part ? chapterAt?.(b.pos) : null;
+    const chapter = b.part === part ? chapterAt?.(b.pos) : null;
     const name = [book, chapter].filter(Boolean).join(" · ");
     return { gone, name: name || spot, line: [name ? spot : "", gone ? t("找不到这一章了") : ago(b.added)].filter(Boolean).join(" · ") };
   };

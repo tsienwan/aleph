@@ -54,8 +54,27 @@ async function fromSaved(req, url) {
   const cache = await caches.open(SAVED);
   // 播放编号只用于停止线上原片。保留旧版离线键的转义方式，空格不能被改写成加号。
   const search = url.pathname === "/api/v1/stream" ? url.search.replace(/&play=[0-9a-f]{32}$/, "") : url.search;
-  const hit = await cache.match(url.pathname + search);
+  let hit = await cache.match(url.pathname + search);
+  // 早先保存的漫画页未带版本。仅当本机页清单的版本也匹配时才使用，避免串页。
+  if (!hit && url.pathname === "/api/v1/page" && url.searchParams.get("kind") === "comic") {
+    const m = /^(.*)&n=(\d+)&v=([a-f0-9]*)$/.exec(search);
+    if (m) {
+      const old = await cache.match(url.pathname + m[1] + "&n=" + m[2]);
+      if (!old) return null;
+      const manifest = await cache.match("/api/v1/pages" + m[1]);
+      const meta = await manifest?.json().catch(() => null);
+      if (meta && (meta.version ?? "") === m[3] && Number(m[2]) < meta.count) hit = old;
+    }
+  }
   if (!hit) return null;
+  // 下载时的漫画详情含有当时的进度。联网时读取当前页码，断网才用保存的详情。
+  if (url.pathname === "/api/v1/item" && url.searchParams.get("kind") === "comic") {
+    try {
+      return await fetch(req);
+    } catch {
+      return new Response(hit.body, { headers: { "Content-Type": "application/json", "X-Aleph-Offline": "1" } });
+    }
+  }
   const range = req.headers.get("Range");
   return range ? ranged(hit, range) : hit;
 }

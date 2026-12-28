@@ -243,7 +243,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 204) return undefined as T;
-  if (method === "GET" && path.startsWith("/item?")) return itemData(await res.json()) as T;
+  if (method === "GET" && path.startsWith("/item?")) return itemData(await res.json(), res.headers.get("X-Aleph-Offline") === "1") as T;
   return res.json() as Promise<T>;
 }
 

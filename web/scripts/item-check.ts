@@ -27,4 +27,22 @@ const fresh = { ...saved, info: {
   people: [{ ...saved.info.people[0], ref: "1", about: "演员", works: [{ title: "归航" }] }],
 } };
 assert.deepEqual(read(fresh), fresh);
+const comic = {
+  kind: "comic", dir: "/漫画", name: "星海", finished: true,
+  parts: [{ id: "1.azw3" }, { id: "1.cbz", same: true }, { id: "2.mobi" }],
+  progress: { part: "1.azw3", pos: 1552, total: 1600 },
+};
+let queued = "{}";
+Object.assign(globalThis, { localStorage: { getItem: (key: string) => key === "aleph.progress.late" ? queued : null } });
+const local = (part: string, pos: number) => {
+  queued = JSON.stringify({ ["comic\x00/漫画\x00星海"]: { part, pos, total: 1600 } });
+  return itemData(JSON.parse(JSON.stringify(comic)), true);
+};
+assert.equal(local("1.azw3", 1599).finished, false);
+assert.equal(local("1.azw3", 1599).progress?.pos, 1599);
+assert.equal(local("别的卷", 42).progress?.pos, 1552);
+assert.deepEqual(local("1.azw3", 1600).progress, { part: "2.mobi", pos: 0, total: 0 });
+assert.equal(local("2.mobi", 1599).finished, false);
+assert.equal(local("2.mobi", 1600).finished, true);
+assert.deepEqual(read(comic), comic); // 联网时不叠加本机进度
 console.log("ok   离线旧详情补齐分集、国家和人物作品，保留原有内容");

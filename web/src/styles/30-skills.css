@@ -57,7 +57,11 @@
   height: 52px;
   flex: none;
 }
-.skill-resource-icon { display: block; width: 100%; height: 100%; }
+.skill-logo { display: block; width: 100%; height: 100%; }
+:is(.head-icon, .set-tile):has(> .skill-logo) {
+  background: transparent;
+  box-shadow: none;
+}
 .skill-card:not(:only-child) .skill-copy { align-self: start; }
 .skill-copy { min-width: 0; display: grid; gap: 4px; }
 .skill-copy strong { font-size: 16px; line-height: 1.4; font-weight: 650; }
@@ -193,11 +197,6 @@
 .skill-remove { color: var(--dim); padding: 0 6px; }
 
 /* 内置、外部和自己保存的文本技能共用一套目录，服务标签只表达依赖。 */
-.skill-art:has(> svg) {
-  border-radius: 16px;
-  color: var(--acc-text);
-  background: color-mix(in srgb, var(--acc-text) 11%, transparent);
-}
 .skill-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -256,7 +255,7 @@
   border-radius: 16px;
 }
 .skill-instructions { white-space: pre-wrap; }
-.skill-buttons, .skill-services strong, .skill-services a {
+.skill-buttons, .skill-services strong, .skill-services :is(a, button), .skill-page-site {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -281,15 +280,22 @@
 .skill-requires small { display: block; font-weight: 400; color: var(--dim); }
 .skill-services { padding-block: 12px 4px; }
 .skill-services strong { font-size: 14px; margin-bottom: 6px; }
-.skill-services a {
+.skill-services :is(a, button) {
+  width: 100%;
+  text-align: start;
   color: var(--text);
   text-decoration: none;
   line-height: 1.5;
   min-height: 46px;
   padding-block: 8px;
 }
-.skill-services a + a { border-top: 1px solid var(--line); }
+.skill-services :is(a, button) + :is(a, button) { border-top: 1px solid var(--line); }
 .skill-services span { flex: 1; font-size: 15px; }
 .skill-services small { display: block; font-size: 13px; color: var(--dim); }
 .skill-services a > small { max-width: 45%; text-align: end; }
-.skill-services a > svg { color: var(--dim); flex-shrink: 0; }
+.skill-services :is(a, button) > svg { color: var(--dim); flex-shrink: 0; }
+.skill-services button > b { color: var(--acc-text); max-width: 45%; font-size: 14px; font-weight: 550; text-align: end; }
+.skill-page-site { justify-content: space-between; flex-wrap: wrap; font-size: 14px; }
+.skill-page-site bdi { font-weight: 600; }
+.skill-page-site a { min-height: 40px; display: inline-flex; margin-inline-start: auto; align-items: center; text-decoration: none; }
+.skill-page .field { min-width: 0; }

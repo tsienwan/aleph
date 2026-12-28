@@ -206,7 +206,7 @@ export default function Title() {
               {saved && !done && parts.length > 1 && <span className="detail-where">{t("上次看到：{part}", { part: fullTitle(parts[savedIndex].title, info?.episodes[parts[savedIndex].id]) })}</span>}
             </div>
           ) : (
-            <p className="detail-meta">{t("这种格式暂时打不开。视频要是视频文件，漫画要是图片文件夹或 cbz、zip，小说要是 txt、md 或 epub。")}</p>
+            <p className="detail-meta">{t("此格式暂时打不开。漫画支持图片文件夹、CBZ、ZIP 和 PDF，小说支持 TXT、MD、EPUB 和 PDF。未加密的 AZW3 和 MOBI 也可以尝试打开。")}</p>
           )}
           <div className="detail-acts detail-tools">
             <button type="button" className={isFav ? "pill-btn pill-soft pill-fav" : "pill-btn pill-soft"} aria-pressed={isFav} onClick={toggleFav}>

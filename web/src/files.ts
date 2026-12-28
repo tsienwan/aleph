@@ -22,7 +22,7 @@ const icons: [RegExp, LucideIcon][] = [
   [/\.(jpe?g|png|webp|gif|avif|bmp|svg|heic)$/i, Image],
   [/\.(mp3|flac|m4a|aac|ogg|wav|opus)$/i, Music],
   [/\.(zip|rar|7z|tar|gz|bz2|xz|cbz|cbr)$/i, FileArchive],
-  [/\.(txt|md|pdf|epub|docx?|xlsx?|pptx?|csv|json)$/i, FileText],
+  [/\.(txt|md|pdf|epub|azw3|mobi|docx?|xlsx?|pptx?|csv|json)$/i, FileText],
 ];
 
 export function iconOf(name: string, isDir: boolean): LucideIcon {

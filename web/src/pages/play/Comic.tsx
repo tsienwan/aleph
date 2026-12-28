@@ -1,11 +1,11 @@
-import { LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { LoaderCircle, RotateCw } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useGet } from "../../api";
 import { useMedia } from "../../components/ui";
 import { t } from "../../i18n";
 import { Notice, Opening } from "./parts";
-import type { ReaderCtl, ViewProps } from "./parts";
+import type { ComicChapter, ReaderCtl, ViewProps } from "./parts";
 
 // useVisible 报告竖着排的一串元素里，现在读到的是第几个（看的是屏幕上方的那一条）。
 function useVisible(
@@ -54,6 +54,7 @@ function pairUp(count: number, cover: boolean, wide: Record<number, boolean>): n
 // PageSource 是漫画阅读器的页从哪来：图片（文件夹、压缩包）每页一个地址；PDF 要先在浏览器里画出来，没画好的页先占位。
 interface PageSource {
   count: number;
+  chapters?: ComicChapter[];
   loaded: boolean; // 知道一共几页了
   error: string | null;
   src: (n: number) => string | undefined;
@@ -61,10 +62,17 @@ interface PageSource {
   ratio: number; // 占位的宽高比
 }
 
-export function ComicView(props: ViewProps) {
-  const { data, error } = useGet<{ count: number; version: string }>(`/pages?${props.query}`);
+export function ComicView({ onComicToc, ...props }: ViewProps & { onComicToc: (query: string | null) => void }) {
+  const { data, error } = useGet<{ count: number; version: string; chapters?: ComicChapter[] }>(`/pages?${props.query}`);
+  const hasToc = !error && !!data?.chapters?.length;
+  useEffect(() => {
+    if (!hasToc) return;
+    onComicToc(props.query);
+    return () => onComicToc(null);
+  }, [hasToc, props.query, onComicToc]);
   const source: PageSource = {
     count: data?.count ?? 0,
+    chapters: data?.chapters,
     loaded: !!data,
     error,
     src: (n) => `/api/v1/page?${props.query}&n=${n}&v=${data?.version ?? ""}`,
@@ -162,12 +170,15 @@ export function PdfView(props: ViewProps & { url?: string }) {
 }
 
 function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProps & { source: PageSource }) {
-  const { count, error } = source;
+  const { count, error, chapters } = source;
   const data = source.loaded ? source : null;
   const mode = prefs.comicMode;
   const paged = mode !== "scroll";
   const [current, setCurrent] = useState(Math.max(0, Math.round(resume) - 1));
   const [loaded, setLoaded] = useState<Record<number, boolean>>({});
+  const [failed, setFailed] = useState<Record<number, boolean>>({});
+  const currentImg = useRef<HTMLImageElement>(null);
+  const otherImg = useRef<HTMLImageElement>(null);
   const page = Math.min(current, count - 1); // 正在看的那一页（翻到最后之后算最后一页）
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -183,26 +194,78 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
   const shown = current >= count ? null : groups ? (groups.find((g) => g.includes(current)) ?? [current]) : [current];
 
   const scrollTo = (n: number) => document.querySelector(`.comic-page[data-n="${n}"]`)?.scrollIntoView();
+  const go = (pos: number) => {
+    const n = Math.min(count - 1, Math.max(0, Math.round(pos) - 1));
+    setCurrent(n);
+    if (!paged) scrollTo(n);
+  };
   ctl.current = {
     here: () => (count > 0 ? { pos: page + 1, total: count, note: "" } : null),
-    go: (pos) => {
-      const n = Math.min(count - 1, Math.max(0, Math.round(pos) - 1));
-      setCurrent(n);
-      if (!paged) scrollTo(n);
-    },
+    go,
   };
+  if (chapters?.length) {
+    // 卷和第一话可以从同一页开始，优先标出最后一项。目录和书签共用同一条跳页路径。
+    const chapterIndex = (pos: number) => chapters.findLastIndex((c) => c.page <= pos);
+    ctl.current.toc = () => ({ items: chapters, current: chapterIndex(page + 1) });
+    ctl.current.goChapter = (i) => chapters[i] && go(chapters[i].page);
+    ctl.current.chapterAt = (pos) => chapters[chapterIndex(pos)]?.title ?? null;
+  }
 
   // 竖着滚动时回到上次读到的那一页；从左右翻换回竖着滚动时，也停在正在看的那一页。
   useEffect(() => {
     if (count > 0 && !paged && pageRef.current > 0) scrollTo(pageRef.current);
   }, [count, paged]);
-  useVisible(".comic-page", count > 0 && !paged, setCurrent, Array.from({ length: count }, (_, n) => (src(n) ? 1 : 0)).join(""));
-  // 停在一页上一会儿才记进度，快速翻过的不记。
-  useEffect(() => {
-    if (count === 0) return;
-    const timer = window.setTimeout(() => onProgress(Math.min(current, count - 1) + 1, count), 1200);
-    return () => window.clearTimeout(timer);
-  }, [current, count]); // eslint-disable-line react-hooks/exhaustive-deps
+  useVisible(".comic-page", count > 0 && !paged, setCurrent, paged ? "" :
+    Array.from({ length: count }, (_, n) => (failed[n] ? 2 : src(n) ? 1 : 0)).join(""));
+
+  // 只记真正显示过的页。预读、加载中或失败的图片都不能推进进度。
+  // 快速翻页合并写入，退出和切到后台时立即保存最后一次成功显示的位置。
+  const pending = useRef<(() => void) | null>(null);
+  const flush = useCallback(() => {
+    const save = pending.current;
+    pending.current = null;
+    save?.();
+  }, []);
+  const currentSrc = page >= 0 && !failed[page] ? src(page) : undefined;
+  const other = shown?.find((n) => n !== page);
+  const otherSrc = other !== undefined && !failed[other] ? src(other) : undefined;
+  useLayoutEffect(() => {
+    const img = currentImg.current;
+    const pair = otherImg.current;
+    if (!img || !currentSrc || !count) return;
+    if (other !== undefined && (!pair || !otherSrc)) return;
+    let timer: number | undefined;
+    let recorded = false;
+    const ready = () => {
+      if (recorded || !img.complete || !img.naturalWidth || currentImg.current !== img) return;
+      if (pair && (!pair.complete || !pair.naturalWidth || otherImg.current !== pair)) return;
+      recorded = true;
+      // 双页读到末组时，两张都加载成功才算读完。
+      const pos = other === count - 1 ? count : page + 1;
+      pending.current = () => onProgress(pos, count);
+      timer = window.setTimeout(flush, 1200);
+    };
+    if (img.complete && (!pair || pair.complete)) ready();
+    else {
+      img.addEventListener("load", ready);
+      pair?.addEventListener("load", ready);
+    }
+    return () => {
+      img.removeEventListener("load", ready);
+      pair?.removeEventListener("load", ready);
+      window.clearTimeout(timer);
+    };
+  }, [current, page, currentSrc, other, otherSrc, count, paged, flush]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const hide = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hide);
+      flush();
+    };
+  }, [flush]);
 
   const flip = (d: number) => {
     setCurrent((c) => {
@@ -220,6 +283,7 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
     if (!paged || count === 0) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest("input, select, textarea, dialog")) return;
+      if (e.key === " " && e.target instanceof Element && e.target.closest("button")) return;
       const fwd = mode === "rtl" ? "ArrowLeft" : "ArrowRight";
       const back = mode === "rtl" ? "ArrowRight" : "ArrowLeft";
       if (e.key === fwd || e.key === " " || e.key === "PageDown") flipRef.current(1);
@@ -230,19 +294,28 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [paged, count, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const prefetched = useRef(new Map<string, HTMLImageElement>());
   // 先把后面几页取好，翻过去不用等；顺便知道它们是不是跨页图，好提前拼对。
   useEffect(() => {
     // PDF：先画正在看的，再画后面几页、前面一页
     const near = [current, current + 1, ...(two || !paged ? [current + 2, current + 3] : []), current - 1];
     source.want(near.filter((n) => n >= 0 && n < count));
-    if (!paged) return;
-    for (let n = current + 1; n <= current + (two ? 4 : 2) && n < count; n++) {
+    // 仅保留当前窗口的预读任务。重新排版和图片加载引发的渲染不能重复请求同一页。
+    const next = new Map<string, HTMLImageElement>();
+    if (paged) for (let n = current + 1; n <= current + (two ? 4 : 2) && n < count; n++) {
       const url = src(n);
-      if (!url) continue;
-      const img = new Image();
-      img.onload = () => noteWide(n, img);
-      img.src = url;
+      if (!url || shown?.includes(n)) continue;
+      const img = prefetched.current.get(url) ?? new Image();
+      if (!img.src) {
+        img.onload = () => noteWide(n, img);
+        img.src = url;
+      }
+      next.set(url, img);
     }
+    for (const [url, img] of prefetched.current) {
+      if (!next.has(url)) img.onload = null;
+    }
+    prefetched.current = next;
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 点屏幕左右两边或者左右滑动翻页，点中间往后翻。
@@ -267,6 +340,14 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
   if (data && count === 0)
     return <Notice>{t("这里面没有能显示的图片。")}</Notice>;
   if (count === 0) return <Opening />;
+  const retryPage = (n: number) => (
+    <div key={n} data-n={n} className={`${paged ? "comic-sheet" : "comic-page"} comic-retry`}>
+      <span>{t("第 {n} 页", { n: n + 1 })}</span>
+      <button type="button" className="btn" onClick={() => setFailed((m) => ({ ...m, [n]: false }))}>
+        <RotateCw size={16} aria-hidden />{t("重试")}
+      </button>
+    </div>
+  );
   const end = (
     <div className="play-end">
       {onNext ? (
@@ -294,15 +375,17 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
         {shown ? (
           <div className={`comic-spread${shown.length === 2 ? " comic-two" : ""}${mode === "rtl" ? " comic-rtl" : ""}`}>
             {shown.map((n) =>
-              src(n) ? (
+              failed[n] ? retryPage(n) : src(n) ? (
                 <img
                   key={n}
+                  ref={n === page ? currentImg : otherImg}
                   className="comic-sheet"
                   src={src(n)}
                   alt={t("第 {n} 页", { n: n + 1 })}
                   decoding="async"
                   draggable={false}
                   onLoad={(e) => noteWide(n, e.currentTarget)}
+                  onError={() => setFailed((m) => ({ ...m, [n]: true }))}
                 />
               ) : (
                 <div key={n} className="comic-sheet comic-wait" style={{ aspectRatio: source.ratio }} role="img" aria-label={t("第 {n} 页", { n: n + 1 })}>
@@ -320,9 +403,10 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
   return (
     <div className="comic">
       {Array.from({ length: count }, (_, n) =>
-        src(n) ? (
+        failed[n] ? retryPage(n) : src(n) ? (
           <img
             key={n}
+            ref={n === page ? currentImg : undefined}
             data-n={n}
             className={loaded[n] ? "comic-page loaded" : "comic-page"}
             src={src(n)}
@@ -330,6 +414,7 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
             loading="lazy"
             decoding="async"
             onLoad={() => setLoaded((m) => ({ ...m, [n]: true }))}
+            onError={() => setFailed((m) => ({ ...m, [n]: true }))}
           />
         ) : (
           <div key={n} data-n={n} className="comic-page comic-wait" style={{ aspectRatio: source.ratio }} role="img" aria-label={t("第 {n} 页", { n: n + 1 })} />

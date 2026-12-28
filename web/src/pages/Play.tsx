@@ -35,6 +35,7 @@ export default function Play() {
   const [jump, setJump] = useState<{ part: string; pos: number } | null>(null); // 跳到别的章节里的书签
   const [prefs, setPrefs] = useReadPrefs();
   const [sheet, setSheet] = useState<"prefs" | "bookmarks" | "toc" | "parts" | "find" | null>(null);
+  const [comicToc, setComicToc] = useState<string | null>(null);
   const [findText, setFindText] = useState("");
   const marks = useBookmarks(kind === "comic" || kind === "novel" ? base : null);
   const ctl = useRef<ReaderCtl | null>(null);
@@ -43,12 +44,14 @@ export default function Play() {
   const saved = data?.progress && !data.finished && parts.some((p) => p.id === data.progress!.part) ? data.progress : null;
   const wanted = urlPart !== null && parts.some((p) => p.id === urlPart) ? urlPart : null;
   const part = chosen ?? wanted ?? saved?.part ?? parts[0]?.id ?? "";
+  const query = `${base}&part=${encodeURIComponent(part)}`;
   const index = parts.findIndex((p) => p.id === part);
   const many = parts.length > 1 && index >= 0; // 不止一卷（一话），或者有别的格式：顶上写出正在看哪一卷，右边能换
   const count = mains(parts).length;
   const next = beside(parts, part, 1);
   const isPdf = /\.pdf$/i.test(part || (data?.name ?? ""));
   const View = kind === "video" ? null : isPdf ? PdfView : readers[kind as Exclude<MediaKind, "video">];
+  const hasToc = kind === "novel" || isPdf || comicToc === query;
   const readKind = isPdf ? "comic" : kind; // PDF 用漫画的阅读设置
   const back = () => (window.history.length > 1 ? navigate(-1) : navigate(loose ? filesLink(dir) : `/media?kind=${kind}`));
   const resume =
@@ -68,14 +71,14 @@ export default function Play() {
         title: a.title,
         part: ctl.current?.chapterAt?.(at) ?? a.part,
         pos: at,
-        clock: here && here.total ? `${Math.min(100, Math.round((at / here.total) * 100))}%` : "",
+        clock: here && here.total ? readKind === "comic" ? t("第 {n} 页", { n: at }) : `${Math.min(100, Math.round((at / here.total) * 100))}%` : "",
         dir,
         name,
         file: part,
         excerpt: withText ? (ctl.current?.readText?.(1500) ?? "") : "",
       };
     });
-  }, [kind, dir, name, part]);
+  }, [kind, dir, name, part, readKind]);
   const pick = (id: string) => {
     window.scrollTo(0, 0);
     setJump(null);
@@ -92,7 +95,7 @@ export default function Play() {
   };
 
   return (
-    <div className={`play play-${loose ? "video" : kind}`}>
+    <div className={`play play-${loose ? "video" : kind}${comicToc === query ? " play-with-chapters" : ""}`}>
       <header className="play-bar">
         <button type="button" className="icon-btn" onClick={back} aria-label={t("返回")} title={t("返回")}>
           <ChevronLeft size={24} strokeWidth={1.8} aria-hidden />
@@ -121,13 +124,14 @@ export default function Play() {
       </header>
       {error && <Notice>{error}</Notice>}
       {loose && <Watch loose data={{ dir, name, title: name, parts: [{ id: "", title: name }], cover: "", tweak: NO_TWEAK, playback_key: params.get("playback_key") ?? undefined }} urlPart={null} />}
-      {data && parts.length === 0 && <Notice>{t("这种格式暂时打不开。视频要是视频文件，漫画要是图片文件夹或 cbz、zip，小说要是 txt、md 或 epub。")}</Notice>}
+      {data && parts.length === 0 && <Notice>{t("此格式暂时打不开。漫画支持图片文件夹、CBZ、ZIP 和 PDF，小说支持 TXT、MD、EPUB 和 PDF。未加密的 AZW3 和 MOBI 也可以尝试打开。")}</Notice>}
       {data && kind === "video" && parts.length > 0 && <Watch data={data} urlPart={urlPart} />}
       {data && View && index >= 0 && (
         <>
           <View
-            key={part}
-            query={`${base}&part=${encodeURIComponent(part)}`}
+            key={query}
+            query={query}
+            onComicToc={setComicToc}
             resume={resume}
             onProgress={(pos, total) => saveProgress(kind, dir, name, part, pos, total, data.title, next === null)}
             onNext={next ? () => pick(next.id) : null}
@@ -135,8 +139,8 @@ export default function Play() {
             ctl={ctl}
           />
           <div className="play-tools">
-            {(kind === "novel" || isPdf) && (
-              <button type="button" className="icon-btn" onClick={() => setSheet("toc")} aria-label={t("目录")} title={t("目录")}>
+            {hasToc && (
+              <button type="button" className="icon-btn" onClick={() => setSheet("toc")} aria-haspopup="dialog" aria-label={t("目录")} title={t("目录")}>
                 <ListIcon size={20} strokeWidth={1.8} aria-hidden />
               </button>
             )}
@@ -168,7 +172,7 @@ export default function Play() {
           part={part}
           parts={parts}
           marks={marks}
-          chapterAt={kind === "novel" && !isPdf ? (pos) => ctl.current?.chapterAt?.(pos) ?? null : undefined}
+          chapterAt={!isPdf ? (pos) => ctl.current?.chapterAt?.(pos) ?? null : undefined}
           onAdd={() => {
             const here = ctl.current?.here();
             if (here) marks.add({ kind, dir, name, part, ...here });
@@ -203,7 +207,7 @@ export default function Play() {
           onClose={() => setSheet(null)}
         />
       )}
-      {sheet === "toc" && (kind === "novel" || isPdf) && (
+      {sheet === "toc" && hasToc && (
         <TocSheet
           {...(ctl.current?.toc?.() ?? { items: [], current: -1 })}
           onPick={(i) => {

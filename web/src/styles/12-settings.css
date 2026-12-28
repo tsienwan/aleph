@@ -1249,6 +1249,71 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.segments.book-mode .segment {
+  min-height: 38px;
+  min-width: 0;
+  padding: 6px 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.book-config .field [role="alert"] { color: var(--red); }
+.book-config .btn { text-decoration: none; }
+.book-config .btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.book-config .book-controls button:first-child { border: 0; }
+.book-method, .book-connected, .book-method .link, .book-saved, .book-folder, .book-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.book-method { margin-block: -10px; justify-content: space-between; flex-wrap: wrap; }
+.book-method button { min-height: 44px; font-size: 14px; }
+.book-connected, .book-saved { font-size: 15px; overflow-wrap: anywhere; }
+.book-connected svg, .book-saved svg { flex-shrink: 0; color: var(--acc-text); }
+.book-query { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.book-query .field input { height: 44px; }
+.book-query .btn { padding-inline: 16px; }
+.book-editions {
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--chip);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: min(51svh, 460px);
+}
+.book-editions button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 18px;
+  gap: 12px;
+  padding: 14px;
+  align-items: center;
+  text-align: start;
+}
+.book-editions button + button { border-top: 1px solid var(--line); }
+.book-editions button:hover:enabled, .book-folder:hover { background: var(--card-press); }
+.book-editions button:focus-visible { outline-offset: -3px; }
+.book-editions button > svg { color: var(--acc-text); }
+.book-format {
+  border-radius: 5px 10px 10px 5px;
+  background: var(--acc-soft);
+  color: var(--acc-text);
+  font-size: 11px;
+  min-height: 54px;
+  font-weight: 650;
+  display: grid;
+  place-items: center;
+  overflow-wrap: anywhere;
+}
+.book-summary, .book-editions button > span:nth-child(2) { display: grid; gap: 5px; line-height: 1.4; overflow-wrap: anywhere; }
+.book-editions small, .book-summary small { font-size: 13px; color: var(--dim); }
+.book-summary, .book-folder { background: var(--chip); padding: 14px; border-radius: 14px; }
+.book-folder span { flex: 1; text-align: start; overflow-wrap: anywhere; }
+.book-select > .link, .book-problem .link { display: inline-flex; align-items: center; gap: 6px; justify-self: start; font-size: 14px; min-height: 36px; }
+.book-pager { justify-content: space-between; color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+.book-pager .ib { background: var(--chip); width: 44px; height: 44px; }
+.book-select > .btn, .book-config > .btn { white-space: normal; min-height: 44px; }
+
 .book-fields {
   display: grid;
   gap: 16px;

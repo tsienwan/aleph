@@ -1,6 +1,6 @@
-import { WandSparkles } from "lucide-react";
 import { useState } from "react";
 import { Sheet } from "../../components/Sheet";
+import { SkillLogo } from "../../components/SkillLogo";
 import { useHosts } from "../../hosts";
 import { t } from "../../i18n";
 import { visibleServices } from "../../skillCredentials";
@@ -30,7 +30,7 @@ interface CreatorProps {
 export function SkillCreator({ request = "", onFill, onClose, manual }: CreatorProps) {
   const [value, setValue] = useState(request);
   const hosts = useHosts();
-  return <Sheet title={t("制作技能")} sub={t("内置技能")} icon={<WandSparkles aria-hidden />} quiet keep onClose={onClose}>
+  return <Sheet title={t("制作技能")} sub={t("内置技能")} icon={<SkillLogo id="aleph-skill-creator" />} quiet keep onClose={onClose}>
     <div className="set-form skill-form">
       <label className="field">
         <span>{t("你希望技能做什么？")}</span>

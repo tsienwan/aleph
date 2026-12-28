@@ -1,11 +1,11 @@
 import { ArrowUpCircle, ChevronRight, LoaderCircle, Search, SearchX } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
+import { SkillLogo } from "../../components/SkillLogo";
 import { t } from "../../i18n";
 import { filterSkills, type CatalogEntry, type SkillFilter } from "../../skillCatalog";
 
 export interface SkillCard extends CatalogEntry {
-  icon: ReactNode;
   preview?: ReactNode;
   badge?: string;
   unavailable?: boolean;
@@ -49,7 +49,7 @@ export function SkillCatalog({ items, loading }: { items: SkillCard[]; loading: 
       {shown.map((item) => (
         <button type="button" className="skill-card" key={item.id} aria-haspopup="dialog"
           onClick={() => select(item.id)}>
-          <span className="skill-art" aria-hidden>{item.icon}</span>
+          <span className="skill-art" aria-hidden><SkillLogo id={item.id} /></span>
           <span className="skill-copy">
             <strong>{item.title}</strong>
             <span>{item.summary}</span>

@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BookOpen, BookText, Clapperboard, Dices, GalleryHorizontal, LayoutGrid, TriangleAlert } from "lucide-react";
+import { BookOpen, BookText, Clapperboard, Dices, GalleryHorizontal, LayoutGrid, BookSearch as SearchIcon, TriangleAlert } from "lucide-react";
 import { noBox, useBoot, useGet } from "../api";
 import type { Item, MediaData, MediaKind } from "../api";
 import { CoverCard, WideCard } from "../components/Cover";
 import { ItemActs } from "../components/ItemActs";
 import { openRandom } from "../components/RandomPick";
 import { Chips, Empty, Section } from "../components/ui";
+import { BookSearch } from "./settings/BookSearch";
 import { k, t } from "../i18n";
 
 // 每一类媒体的文案都写成整句，翻译时才不用拼词。
@@ -33,7 +34,7 @@ const kinds = [
     failed: k("读不到漫画库。"),
     noLibrary: k("还没有选漫画的目录"),
     empty: k("漫画库是空的"),
-    hint: k("文件夹和 cbz、zip 压缩包各算一部。封面取 cover 图片，没有就用第一页。"),
+    hint: k("漫画文件夹、CBZ、ZIP、PDF 和未加密的 AZW3、MOBI 各算一部。"),
   },
   {
     key: "novel" as const,
@@ -45,7 +46,7 @@ const kinds = [
     failed: k("读不到书库。"),
     noLibrary: k("还没有选小说的目录"),
     empty: k("书库是空的"),
-    hint: k("文件夹和 txt、epub 文件各算一本。封面取 cover 图片、同名的图片，或者 epub 里的封面。"),
+    hint: k("小说文件夹、TXT、MD、EPUB、PDF 和未加密的 AZW3、MOBI 各算一本。"),
   },
 ];
 
@@ -74,14 +75,14 @@ export default function Media() {
   const kind = kinds.find((x) => x.key === params.get("kind")) ?? kinds[0];
   const f = params.get("f");
   const filter: Filter = params.get("sort") === "added" ? "added" : f === "unfinished" || f === "favorite" ? f : "all";
+  const [books, setBooks] = useState(false);
   const [rev, setRev] = useState(0);
   const { data, error } = useGet<MediaData>(`/media?kind=${kind.key}`, rev);
   const { boot } = useBoot();
   const off = data ? data.state === "disconnected" : noBox(boot);
   const [view, toggleView] = useView(kind.key);
 
-  // 类型（视频、漫画、小说）和筛选（未看完、最近添加）放在同一排标签里，中间用竖线隔开。
-  // 手机上选中的是“类型 + 全部”时，高亮类型那一枚；电脑上类型在侧栏里选，这一排只留筛选。
+  // 手机把媒体类型和工具放在一起，筛选另起一行。电脑端从侧栏切换类型。
   const onChip = (v: string) => {
     const [what, val] = v.split(":");
     if (what === "k") return setParams({ kind: val }, { replace: true });
@@ -91,9 +92,8 @@ export default function Media() {
     setParams(next, { replace: true });
   };
   const options = [
-    ...kinds.map((x) => ({ key: x.key === kind.key && filter === "all" ? "f:all" : `k:${x.key}`, label: t(x.label), className: "only-mobile" })),
-    { key: "f:all", label: t("全部"), className: "only-desk" },
-    { key: "f:unfinished", label: t("未看完"), sep: true },
+    { key: "f:all", label: t("全部") },
+    { key: "f:unfinished", label: t("未看完") },
     { key: "f:added", label: t("最近添加") },
     { key: "f:favorite", label: t("收藏") },
   ];
@@ -109,18 +109,27 @@ export default function Media() {
     <div className="page page-media">
       <h1 className="page-title only-desk">{t(kind.label)}</h1>
       <div className="chips-bar chips-sticky">
-        <Chips<string> value={`f:${filter}`} onChange={onChip} options={options} />
-        {!off && (
+        <Chips<string> className="only-mobile media-kinds" value={`k:${kind.key}`} onChange={onChip}
+          options={kinds.map(x => ({ key: `k:${x.key}`, label: t(x.label) }))} />
+        <Chips<string> className="media-filters" value={`f:${filter}`} onChange={onChip} options={options} />
+        {(kind.key !== "video" || !off) && (
           <div className="tool-set">
-            <button type="button" className="ib" onClick={() => openRandom(kind.key)} aria-label={t("随便挑一部")} title={t("随便挑一部")} aria-haspopup="dialog">
-              <Dices size={20} strokeWidth={1.8} aria-hidden />
-            </button>
-            <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
-              <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
-            </button>
+            {kind.key !== "video" && <button type="button" className="ib" onClick={() => setBooks(true)}
+              aria-label={t("搜索图书和漫画")} title={t("搜索图书和漫画")} aria-haspopup="dialog">
+              <SearchIcon size={20} strokeWidth={1.8} aria-hidden />
+            </button>}
+            {!off && <>
+              <button type="button" className="ib" onClick={() => openRandom(kind.key)} aria-label={t("随便挑一部")} title={t("随便挑一部")} aria-haspopup="dialog">
+                <Dices size={20} strokeWidth={1.8} aria-hidden />
+              </button>
+              <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
+                <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
+              </button>
+            </>}
           </div>
         )}
       </div>
+      {books && kind.key !== "video" && <BookSearch kind={kind.key} onClose={() => setBooks(false)} onSaved={() => setRev(x => x + 1)} />}
       {error && (
         <div className="card card-note card-note-icon alert" role="alert">
           <TriangleAlert size={18} strokeWidth={1.8} aria-hidden />

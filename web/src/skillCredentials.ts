@@ -3,7 +3,7 @@ export const credentialIds = ["indexer", "lumibox", "meta", "books", "hermes", "
 export interface CredentialRecord {
   id: `cred_${string}`;
   name: string;
-  kind: "bearer" | "api_key" | "password";
+  kind: "bearer" | "api_key" | "password" | "cookie";
   origin: string;
   revision: string;
 }

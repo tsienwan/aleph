@@ -137,6 +137,27 @@ assert.equal(await run("fetch", video + "&play=" + "a".repeat(32)), "本机视�
 assert.equal(await run("fetch", video + "4&play=" + "b".repeat(32)), "登录页");
 assert.equal(await run("fetch", video + "&play=" + "c".repeat(32), new Headers({ Range: "bytes=0-2" })), "本");
 pages.delete(video);
+// 存过漫画后，联网续读不能一直用下载时的页码。断网时仍按原样读取离线详情和对应版本的图片。
+const comic = "kind=comic&dir=%2F&name=book%20one.azw3";
+const comicItem = "/api/v1/item?" + comic;
+const comicPage = "/api/v1/page?" + comic + "&part=&n=1598&v=";
+pages.set(comicItem, new Response("下载时第 1 页"));
+pages.set(comicPage + "a".repeat(32), new Response("漫画页"));
+online = new Response("最新第 1599 页");
+assert.equal(await run("fetch", comicItem), "最新第 1599 页");
+assert.equal(await run("fetch", comicPage + "a".repeat(32)), "漫画页");
+assert.equal(await run("fetch", comicPage + "b".repeat(32)), "最新第 1599 页");
+const listKey = "/api/v1/pages?" + comic + "&part=";
+pages.set(listKey, Response.json({ count: 1600, version: "abc123" }));
+pages.set(comicPage.slice(0, -3), new Response("早先保存的漫画页"));
+assert.equal(await run("fetch", comicPage + "abc123"), "早先保存的漫画页");
+assert.equal(await run("fetch", comicPage + "abc124"), "最新第 1599 页");
+online = new Response("登录已过期", { status: 401 });
+assert.equal(await run("fetch", comicItem), "登录已过期");
+online = null;
+assert.equal(await run("fetch", comicItem), "下载时第 1 页");
+assert.equal(await run("fetch", comicPage + "a".repeat(32)), "漫画页");
+online = new Response("登录页", { headers: { "Content-Type": "text/html" } });
 await run("fetch", "/");
 await run("fetch", next);
 assert.ok(!pages.has(next));

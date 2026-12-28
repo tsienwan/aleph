@@ -238,12 +238,14 @@ export function Switch({
 // FormActions 是表单底部的按钮：左边可以放一个次要的链接按钮，右边是取消和提交。
 export function FormActions({
   busy,
+  disabled,
   busyLabel,
   label,
   onCancel,
   extra,
 }: {
   busy: boolean;
+  disabled?: boolean;
   busyLabel: string;
   label: string;
   onCancel?: () => void;
@@ -259,7 +261,7 @@ export function FormActions({
             {t("取消")}
           </button>
         )}
-        <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || disabled}>
           {busy ? busyLabel : label}
         </button>
       </span>

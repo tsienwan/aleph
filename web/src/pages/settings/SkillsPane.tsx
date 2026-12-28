@@ -1,7 +1,7 @@
 import { Check, KeyRound, LoaderCircle, Plus, RefreshCw, Search, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import resourceLogo from "../../assets/skills/aleph-resources.svg?url";
+import { SkillLogo } from "../../components/SkillLogo";
 import { get, send } from "../../api";
 import { CopyButton } from "../../components/Markdown";
 import { ask, Sheet, toast } from "../../components/Sheet";
@@ -23,10 +23,6 @@ import { builtinRequirements } from "../../skillCredentials";
 
 const resourceSkill = "aleph-resources";
 const skillPath = "/settings/skills/" + resourceSkill;
-
-function ResourceIcon() {
-  return <img className="skill-resource-icon" src={resourceLogo} alt="" />;
-}
 
 const nameOf = (bot: DirectBot) => bot.name || bot.target.profile || "Hermes";
 const profileOf = (bot: DirectBot) => bot.target.profile || t("默认助手");
@@ -86,7 +82,7 @@ export function SkillsPane({ indexer, sums, onSaved }: PaneProps) {
   const { installed, update, examples } = skillUsage(directory?.groups ?? [], (b) => b.skill);
   const title = t("资源搜索与保存");
   const cards: SkillCard[] = [library.creator, {
-    id: resourceSkill, title, icon: <ResourceIcon />,
+    id: resourceSkill, title,
     summary: t("查找资源、保存文件、跟踪下载。"),
     installed, update, unavailable: !!error || (!installed && directory?.groups.some((g) => !!problemOf(g))),
     preview: examples.length > 0 && <span className="skill-faces" aria-hidden>
@@ -188,7 +184,7 @@ function ResourceSkillSheet({ title: skillTitle, panel, directory, loading, erro
   const search = t("搜索主机、实例或助手");
   const example = t("找 Ubuntu 桌面版，按做种数排序。");
   return <>
-    <Sheet title={skillTitle} icon={<ResourceIcon />} sub={t("用 Aleph 搜索资源，交给 Lumibox 下载。")} quiet
+    <Sheet title={skillTitle} icon={<SkillLogo id={resourceSkill} />} sub={t("用 Aleph 搜索资源，交给 Lumibox 下载。")} quiet
       onClose={() => { if (!running.current || lookup.current) close(); }}>
       <div className="skill-library">
         <div className="skill-example">

@@ -1,7 +1,9 @@
-import { BookOpen, ChevronRight, KeyRound, Plus, Puzzle } from "lucide-react";
+import { BookOpen, ChevronRight, KeyRound, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useGet } from "../../api";
+import { bookSitePath, type BookSite } from "./BookSite";
+import { SkillLogo } from "../../components/SkillLogo";
 import { t } from "../../i18n";
 import { credentialPath, customSkillPath, type CredentialList, type SkillList } from "../../skillCredentials";
 import { serviceName, skillLinks } from "./SkillServices";
@@ -14,23 +16,26 @@ import type { SectionDef, SectionId } from "./sections";
 // 只列出设置目录本身可见的服务。沿用各服务的身份校验、配置页和授权范围，不复制密钥。
 function BookEntry({ refresh, open, setOpen }: { refresh: () => void; open: boolean; setOpen: (open: boolean) => void }) {
   const book = useGet<BookConnection>(bookPath);
+  const login = useGet<BookSite>(bookSitePath);
+  const error = book.error || login.error;
+  const origin = login.data?.origin || book.data?.url;
   return <>
     <Label>{t("图书账号")}</Label>
     <div className="set-group">
       <button type="button" className="set-row set-row-btn" aria-haspopup="dialog"
-        disabled={!book.data || !!book.error} onClick={() => setOpen(true)}>
+        disabled={!book.data || !login.data || !!error} onClick={() => setOpen(true)}>
         <Tile icon={BookOpen} />
         <span className="row-text">
           <strong>Z-Library</strong>
-          <span className="ellipsis">{book.data?.url || t("用自己的图书服务登录 Z-Library，检查书目是否可用。")}</span>
+          <span className="ellipsis">{origin || t("网站登录或连接自建图书服务")}</span>
         </span>
-        <span className="book-link-state">{book.error ? t("状态未知") : !book.data ? t("正在读取…") : book.data.url ? t("已配置") : t("登录")}</span>
+        <span className="book-link-state">{error ? t("状态未知") : !book.data || !login.data ? t("正在读取…") : origin ? t("已配置") : t("登录")}</span>
         <ChevronRight className="set-chev" size={18} aria-hidden />
       </button>
     </div>
-    <ErrorLine error={book.error} />
-    {book.error && <button className="link" type="button" onClick={refresh}>{t("再试一次")}</button>}
-    {open && book.data && <BookAccountSheet initial={book.data} onClose={() => {
+    <ErrorLine error={error} />
+    {error && <button className="link" type="button" onClick={refresh}>{t("再试一次")}</button>}
+    {open && book.data && login.data && <BookAccountSheet initial={book.data} login={login.data} onClose={() => {
       setOpen(false);
       refresh();
     }} />}
@@ -90,7 +95,7 @@ export function CredentialsPane({ sections, sums }: { sections: SectionDef[]; su
         <ChevronRight className="set-chev" size={18} aria-hidden />
       </button>)}
     </div>
-    <p className="set-foot">{t("自定义凭据仅用于关联技能。Aleph 不会向外部服务发送凭据，助手也无法读取。")}</p>
+    <p className="set-foot">{t("智能体无法读取凭据。网站 Cookie 仅在你从技能中读取网页时发送给绑定的网站。")}</p>
     <ErrorLine error={credentials.error} />
     {credentials.error && <button className="link" type="button" onClick={refresh}>{t("再试一次")}</button>}
     {open?.startsWith("cred_") && credentials.data && !credentials.error && !selected &&
@@ -105,7 +110,7 @@ export function CredentialsPane({ sections, sums }: { sections: SectionDef[]; su
     <div className="set-group credential-links">
       {links.filter(x => x.requires.length).map(x => (
         <Link key={x.id} className="set-row set-row-link" to={"/settings/skills?skill=" + x.id}>
-          <Tile icon={Puzzle} />
+          <span className="set-tile"><SkillLogo id={x.id} /></span>
           <span className="row-text">
             <strong>{x.name}</strong>
             <span>{x.requires.map(id => serviceName(id, records)).join(t("、"))}</span>

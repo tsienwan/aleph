@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { decodeText } from "../../files";
-import { t } from "../../i18n";
+import { t, tError } from "../../i18n";
 import { scriptLang } from "../../speech";
 import { SpeakBar, useSpeak } from "./Speak";
 import { mark, paraEl, rangeOf, reveal, search } from "./find";
@@ -176,6 +176,52 @@ function scrollToNovel(pos: number, total: number) {
   window.scrollBy(0, (pos % 1) * el.offsetHeight - window.innerHeight * 0.3);
 }
 
+// 正文仍可连续滚动，按屏翻时留一行重叠，避开吸顶标题和底部操作栏。
+function turnScreen(direction: number) {
+  const header = document.querySelector(".play-novel .play-bar")?.getBoundingClientRect().bottom ?? 0;
+  const bottom = document.querySelector(".play-novel .play-tools")?.getBoundingClientRect().top ?? innerHeight;
+  const text = document.querySelector(".play-novel .novel");
+  const line = (text && parseFloat(getComputedStyle(text).lineHeight)) || 32;
+  const lines = Math.max(1, Math.floor((bottom - header) / line) - 1);
+  window.scrollBy({ top: direction * line * lines, behavior: "instant" });
+}
+
+function useNovelPaging(ready: boolean) {
+  const start = useRef<{ x: number; y: number; at: number } | null>(null);
+  const skip = (target: EventTarget | null) =>
+    !!document.querySelector("dialog[open]") || window.getSelection()?.isCollapsed === false ||
+    (target instanceof Element && !!target.closest("button, a, input, textarea, select, [contenteditable], .speak-bar"));
+  useEffect(() => {
+    if (!ready) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || skip(e.target)) return;
+      if (e.key === "PageDown" || e.key === "ArrowRight") turnScreen(1);
+      else if (e.key === "PageUp" || e.key === "ArrowLeft") turnScreen(-1);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ready]);
+  return {
+    onPointerDown(e: React.PointerEvent) {
+      start.current = e.isPrimary && e.button === 0 && !skip(e.target) ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+    },
+    onPointerCancel() { start.current = null; },
+    onPointerUp(e: React.PointerEvent) {
+      const down = start.current;
+      start.current = null;
+      if (!down || !e.isPrimary || e.timeStamp - down.at > 500 || skip(e.target)) return;
+      const dx = e.clientX - down.x;
+      const dy = Math.abs(e.clientY - down.y);
+      if (e.pointerType !== "mouse" && Math.abs(dx) > Math.max(50, dy * 1.5)) return turnScreen(dx < 0 ? 1 : -1);
+      if (Math.abs(dx) > 10 || dy > 10) return;
+      if (e.clientX < innerWidth * 0.3) turnScreen(-1);
+      if (e.clientX > innerWidth * 0.7) turnScreen(1);
+    },
+  };
+}
+
 export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: ViewProps) {
   const [blocks, setBlocks] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,6 +230,7 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
   const shown = useMemo(() => blocks?.map((b) => paras(b).map((p): Para => ({ head: p.head, text: p.head ? p.text.trim() : unwrap(p.text) }))) ?? null, [blocks]);
   const pages = useMemo(() => shown?.map((list) => list.map((p) => p.text)) ?? null, [shown]);
   const lang = useMemo(() => scriptLang(blocks?.slice(0, 3).join("\n") ?? ""), [blocks]);
+  const paging = useNovelPaging(!!blocks);
   const speaker = useSpeak(pages, lang, onNext);
 
   useEffect(() => {
@@ -192,11 +239,11 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
       credentials: "same-origin",
       signal: ctl.signal,
     })
-      .then((res) => {
-        if (!res.ok)
-          throw new Error(
-            t("读不到这本书（{status}）", { status: res.status }),
-          );
+      .then(async (res) => {
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          throw new Error(tError(data?.error?.code ?? "", data?.error?.message || t("读不到这本书（{status}）", { status: res.status })));
+        }
         return res.arrayBuffer();
       })
       .then((buf) => setBlocks(toBlocks(decodeText(buf))))
@@ -288,7 +335,7 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
   if (!blocks) return <Opening />;
   const bg = prefs.bg === "eye" ? " novel-eye" : prefs.bg === "night" ? " novel-night" : "";
   return (
-    <div className={`novel-wrap${bg}`}>
+    <div className={`novel-wrap${bg}`} {...paging}>
       <div className={`novel novel-${prefs.size} novel-line-${prefs.line}`}>
         {shown?.map((list, n) => <Block key={n} n={n} list={list} />)}
         <div className="play-end">

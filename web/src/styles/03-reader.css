@@ -189,6 +189,18 @@ a.hero {
   background: var(--pop); /* 下面压着正文，透出来的字会和图标混在一起 */
 }
 
+/* 漫画多了目录按钮，小屏上把页码放到左侧，四位数的双页范围也能和工具栏并排。 */
+@media (max-width: 440px) {
+  .play-with-chapters .play-pill {
+    left: 16px;
+    bottom: calc(var(--safe-b) + 24px);
+    transform: none;
+    max-width: calc(100vw - 168px);
+    padding-inline: 8px;
+    text-align: center;
+  }
+}
+
 .novel {
   max-width: 720px;
   margin: 0 auto;
@@ -222,6 +234,7 @@ a.hero {
 
 /* 护眼模式：暖色的纸和不刺眼的字。浅色外观下是米黄的纸，深色外观下是暖一点的深底。 */
 .novel-wrap {
+  touch-action: pan-y pinch-zoom;
   min-height: calc(100dvh - var(--play-bar) - var(--safe-t));
 }
 
@@ -350,6 +363,14 @@ a.hero {
   max-width: 50%;
 }
 
+.comic-retry {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
 .comic-paged .play-end {
   padding: 16px;
 }
@@ -465,7 +486,7 @@ a.hero {
   line-height: 19px;
 }
 
-/* 小说目录：一章一行，正在读的那一章加粗、有底色 */
+/* 阅读目录：一章一行，正在读的那一章加粗、有底色 */
 .toc {
   margin: 0;
   padding: 0;
@@ -498,6 +519,35 @@ a.hero {
 
 .toc-item span {
   min-width: 0;
+}
+
+.toc-item[data-page] {
+  gap: 12px;
+  line-height: 1.45;
+}
+
+.toc-title {
+  flex: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.toc-item[data-page] small {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.toc-item[data-page][aria-current] {
+  background: var(--acc-soft);
+}
+
+.toc-item[data-page][aria-current] small {
+  color: var(--acc);
 }
 
 /* 朗读：底部一条控制，读着时代替右下角的那几个按钮；正在读的那一句标出来 */

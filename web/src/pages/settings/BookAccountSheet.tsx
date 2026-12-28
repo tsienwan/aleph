@@ -2,9 +2,11 @@ import { ArrowUpRight, BookOpen, ChevronDown, RefreshCw } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { send } from "../../api";
 import { Sheet, toast } from "../../components/Sheet";
-import { t, tError } from "../../i18n";
-import { settingsLink } from "../../bookAddress";
-import { Disconnect, ErrorLine, FormActions, ServiceHead, Status } from "./parts";
+import { k, t, tError } from "../../i18n";
+import { bookSourceOrigin, settingsLink } from "../../bookAddress";
+import { BookLogin, type BookSite } from "./BookSite";
+import { BookSearch } from "./BookSearch";
+import { Disconnect, ErrorLine, FormActions, RadioCards, ServiceHead, Status } from "./parts";
 
 export const bookPath = "/settings/books";
 export interface BookConnection { url: string; revision: string }
@@ -20,7 +22,17 @@ const stateLabel = (code?: string) => {
   }
 };
 
-export function BookAccountSheet({ initial, onClose }: { initial: BookConnection; onClose: () => void }) {
+interface Props {
+  initial: BookConnection;
+  login: BookSite;
+  onClose: () => void;
+}
+
+export function BookAccountSheet({ initial, login, onClose }: Props) {
+  const [mode, setMode] = useState<"site" | "service">(initial.url && !login.origin ? "service" : "site");
+  const [site, setSite] = useState(login);
+  const [suggested, setWebsite] = useState("");
+  const [search, setSearch] = useState(false);
   const [account, setAccount] = useState(initial);
   const [editing, setEditing] = useState(!initial.url);
   const [url, setURL] = useState(initial.url);
@@ -32,6 +44,7 @@ export function BookAccountSheet({ initial, onClose }: { initial: BookConnection
   const pending = useRef<AbortController | null>(null);
   const returning = useRef(false);
   const link = settingsLink(editing ? url : account.url);
+  const source = editing && bookSourceOrigin(url);
 
   async function run(action: "save" | "check" | "remove") {
     if (pending.current) return;
@@ -97,21 +110,38 @@ export function BookAccountSheet({ initial, onClose }: { initial: BookConnection
     setError(null);
     setEditing(value);
   }
-  const login = <a className="book-signin" target="_blank" rel="noopener noreferrer" href={link && !busy ? link : undefined}
+  const serviceLink = <a className="book-signin" target="_blank" rel="noopener noreferrer" href={link && !busy ? link : undefined}
     aria-disabled={!link || busy} onClick={() => { returning.current = !editing && !busy; }}>
-    {editing ? t("前往登录") : status === "book_catalog" ? t("打开图书服务") : t("登录或更换账号")} <ArrowUpRight size={16} aria-hidden />
+    {editing || status === "book_catalog" ? t("打开图书服务") : t("登录或更换账号")} <ArrowUpRight size={16} aria-hidden />
   </a>;
 
-  return <Sheet title={t("图书账号")} sub="Z-Library" icon={<BookOpen aria-hidden />} quiet keep={editing} onClose={onClose}>
-    {editing ? <form className="set-form book-config" autoComplete="off" onSubmit={e => { e.preventDefault(); void run("save"); }}>
+  return <Sheet title={t("图书账号")} sub="Z-Library" icon={<BookOpen aria-hidden />} quiet keep={editing} onClose={() => { if (!busy) onClose(); }}>
+    <div className="set-fields" inert={busy}>
+      <RadioCards label={t("图书账号")} className="segments book-mode" item="segment" value={mode}
+        items={[{ key: "site", label: k("网站登录") }, { key: "service", label: k("自建服务") }]}
+        onPick={next => {
+          if (busy || next === mode) return;
+          returning.current = false;
+          setError(null);
+          setUser("");
+          setPassword("");
+          if (source && next === "site") { setWebsite(source); setURL(account.url); }
+          setMode(next);
+        }}>{(_key, _on, title) => title}</RadioCards>
+    </div>
+    {mode === "site" ? <>
+      <BookLogin initial={site} suggested={suggested} onBusy={setBusy} onChange={setSite} onSearch={() => setSearch(true)} />
+      {search && <BookSearch onClose={() => setSearch(false)} />}
+    </> : editing ? <form className="set-form book-config" autoComplete="off" onSubmit={e => { e.preventDefault(); void run("save"); }}>
       <label className="field">
         <span>{t("图书服务地址")}</span>
         <input type="url" required disabled={busy} autoComplete="off" inputMode="url" placeholder="https://books.example.com" spellCheck={false}
           value={url} onChange={e => { setURL(e.target.value); setUser(""); setPassword(""); setError(null); }} />
-        <small>{t("填自建 zlib 的 HTTPS 地址。请勿填写图书来源站的网址。")}</small>
+        {source ? <small role="alert">{t("这是来源站，请切换到“网站登录”。")}</small>
+          : <small>{t("填自建 zlib 的 HTTPS 地址。请勿填写图书来源站的网址。")}</small>}
       </label>
       <div className="book-directions">
-        {login}
+        {serviceLink}
         <p className="set-note">{t("在图书服务的“设置 → 账号”登录，再到“设置 → OPDS”启用目录，单独设置阅读器账号和密码。")}</p>
       </div>
       <div className="book-fields">
@@ -128,7 +158,7 @@ export function BookAccountSheet({ initial, onClose }: { initial: BookConnection
       </div>
       <p className="set-note">{t("只填 OPDS 凭据，别填 Z-Library 密码或管理密码。验证时只读取推荐书目，不下载。")}</p>
       <ErrorLine error={error} />
-      <FormActions busy={busy} busyLabel={t("正在检查…")} label={t("验证并保存")}
+      <FormActions busy={busy} disabled={!link} busyLabel={t("正在检查…")} label={t("验证并保存")}
         onCancel={account.url && !busy ? () => edit(false) : undefined} />
     </form> : <>
       <ServiceHead icon={BookOpen} title={account.url} facts={<Status ok={status === "ok" && !busy}>
@@ -136,7 +166,7 @@ export function BookAccountSheet({ initial, onClose }: { initial: BookConnection
       </Status>} />
       <ErrorLine error={error} />
       <div className="set-group book-controls">
-        {login}
+        {serviceLink}
         <button type="button" disabled={busy} onClick={() => void run("check")}>
           {status === "book_offline" ? t("检查后再试") : t("检查连接")} <RefreshCw size={16} aria-hidden />
         </button>

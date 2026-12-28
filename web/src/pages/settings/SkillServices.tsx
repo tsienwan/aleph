@@ -19,8 +19,9 @@ export function skillLinks(skills: CustomSkill[]) {
   ];
 }
 
-export function SkillServices({ ids, status, resource, records }: {
+export function SkillServices({ ids, status, resource, records, onRead }: {
   ids: CredentialId[]; status: ServiceStatus; resource?: boolean; records?: CredentialRecord[];
+  onRead?: (record: CredentialRecord) => void;
 }) {
   if (!ids.length) return null;
   return <div className="skill-services">
@@ -28,6 +29,13 @@ export function SkillServices({ ids, status, resource, records }: {
     {ids.map(id => {
       if (isCustomCredential(id)) {
         const credential = records?.find(c => c.id === id);
+        if (credential?.kind === "cookie" && onRead) {
+          return <button key={id} type="button" aria-haspopup="dialog" onClick={() => onRead(credential)}>
+            <span>{credential.name}<small><bdi>{credential.origin}</bdi></small></span>
+            <b>{t("读取网页")}</b>
+            <ChevronRight size={16} aria-hidden />
+          </button>;
+        }
         return <Link key={id} to={"/settings/credentials?open=" + encodeURIComponent(id)}>
           <span>{serviceName(id, records)}<small>{credential?.origin || t("自定义凭据")}</small></span>
           <small>{credential ? t("已配置") : t("状态未知")}</small>
@@ -35,7 +43,7 @@ export function SkillServices({ ids, status, resource, records }: {
         </Link>;
       }
       const info = status[id];
-      const hint = id === "books" ? t("检查图书目录") : resource && id === "lumibox" ? t("仅保存时需要") : "";
+      const hint = id === "books" ? t("网站登录") : resource && id === "lumibox" ? t("仅保存时需要") : "";
       return <Link key={id} to={id === "books" ? "/settings/credentials?open=books" : "/settings/" + id}>
         <span>{serviceName(id)}{hint && <small>{hint}</small>}</span>
         <small>{info?.wait ? t("正在读取…") : info?.status ? (info.status.ok ? t("已配置") : t("未配置")) : info?.sub || t("状态未知")}</small>

@@ -26,11 +26,18 @@ export interface Here {
   note: string;
 }
 
+// 漫画内嵌目录按实际页码定位，页码从 1 起，最外层深度为 0。
+export interface ComicChapter {
+  title: string;
+  page: number;
+  depth: number;
+}
+
 export interface ReaderCtl {
   here: () => Here | null;
   go: (pos: number) => void;
-  // 小说才有：目录（认出来的章节标题）、跳到第几章、某个位置在哪一章
-  toc?: () => { items: string[]; current: number };
+  // 目录、跳到第几章、某个位置在哪一章。小说和 PDF 的目录只显示标题。
+  toc?: () => { items: (string | ComicChapter)[]; current: number };
   goChapter?: (i: number) => void;
   chapterAt?: (pos: number) => string | null;
   // 小说才有：刚读过的正文（到屏幕上这条阅读线为止，后面的不给），给小葵看

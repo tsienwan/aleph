@@ -154,11 +154,12 @@ export async function save(item: { kind: MediaKind; dir: string; name: string; t
         const pagesUrl = `/api/v1/pages?${q}`;
         await store(pagesUrl);
         const res = await cache.match(pagesUrl);
-        const { count } = ((await res?.json()) ?? { count: 0 }) as { count: number };
+        const { count, version } = ((await res?.json()) ?? { count: 0 }) as { count: number; version?: string };
         total += count;
         patch(key, { total });
         for (let n = 0; n < count; n++) {
-          await store(`/api/v1/page?${q}&n=${n}`);
+          // 与阅读器使用同一个版本的页地址，既能命中离线副本，也避免保存途中混入新版本。
+          await store(`/api/v1/page?${q}&n=${n}&v=${encodeURIComponent(version ?? "")}`);
           patch(key, { done: ++done, bytes });
         }
       }

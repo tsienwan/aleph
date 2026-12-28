@@ -1,7 +1,7 @@
 import { ChevronDown, KeyRound, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { send } from "../../api";
-import { settingsLink } from "../../bookAddress";
+import { websiteOrigin } from "../../bookAddress";
 import { PickMenu } from "../../components/PickMenu";
 import { ask, Sheet, toast } from "../../components/Sheet";
 import { t } from "../../i18n";
@@ -15,14 +15,11 @@ interface Props {
 }
 
 export function credentialKind(kind: CredentialRecord["kind"]) {
+  if (kind === "cookie") return t("网站 Cookie");
   return kind === "password" ? t("账号和密码") : kind === "api_key" ? t("API 密钥") : t("Bearer 令牌");
 }
 
-// 服务地址只作标识。沿用图书地址的主机校验，但不接受目录路径，也不根据地址发请求。
-function validOrigin(value: string) {
-  return !value || (/^https:\/\/[^/]+\/?$/i.test(value) && !!settingsLink(value));
-}
-
+// 录入凭据时不连接网站。Cookie 仅绑定来源，站内路径在使用技能时由本人填写。
 export function CredentialEditor({ initial, onSaved, onClose }: Props) {
   // 固定打开时的版本。后台刷新列表时，不能用新版本号提交旧表单。
   const [saved] = useState(initial);
@@ -36,7 +33,9 @@ export function CredentialEditor({ initial, onSaved, onClose }: Props) {
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   const password = kind === "password";
-  const valid = validOrigin(origin.trim());
+  const cookie = kind === "cookie";
+  const valid = origin.trim() ? !!websiteOrigin(origin) : !cookie;
+  const locked = !!saved;
 
   function clearFields() {
     setUser("");
@@ -88,20 +87,20 @@ export function CredentialEditor({ initial, onSaved, onClose }: Props) {
       </label>
       <div className="field">
         <span>{t("类型")}</span>
-        <PickMenu className="credential-kind" title={t("类型")} label={t("类型") + " · " + credentialKind(kind)} value={kind} disabled={busy || !!saved}
-          options={(["bearer", "api_key", "password"] as const).map(key => ({ key, label: credentialKind(key) }))}
+        <PickMenu className="credential-kind" title={t("类型")} label={t("类型") + " · " + credentialKind(kind)} value={kind} disabled={busy || locked}
+          options={(["bearer", "api_key", "password", "cookie"] as const).map(key => ({ key, label: credentialKind(key) }))}
           onPick={next => {
             if (kind !== next) { setKind(next); clearFields(); }
           }}>
           {credentialKind(kind)}
-          {!saved && <ChevronDown size={16} aria-hidden />}
+          {!locked && <ChevronDown size={16} aria-hidden />}
         </PickMenu>
       </div>
       <label className="field">
-        <span>{t("服务地址（可选）")}</span>
-        <input type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder={saved ? "—" : "https://example.com"}
-          value={origin} disabled={busy || !!saved} aria-invalid={!valid} onChange={e => { setOrigin(e.target.value); clearFields(); }} />
-        {!valid && <small role="alert">{t("只填 HTTPS 地址，不含路径、账号或参数。")}</small>}
+        <span>{cookie ? t("网站地址") : t("服务地址（可选）")}</span>
+        <input type="url" inputMode="url" required={cookie} autoComplete="off" spellCheck={false} placeholder={saved ? "—" : "https://example.com"}
+          value={origin} disabled={busy || locked} aria-invalid={!!origin && !valid} onChange={e => { setOrigin(e.target.value); clearFields(); }} />
+        {origin && !valid && <small role="alert">{t("只填 HTTPS 地址，不含路径、账号或参数。")}</small>}
       </label>
       {saved && <p className="set-note">{t("请重新填写凭据。更换类型或地址时，请添加新凭据。")}</p>}
       <div className="credential-fields">
@@ -112,13 +111,23 @@ export function CredentialEditor({ initial, onSaved, onClose }: Props) {
         </label>}
         <label className="field">
           <span>{password ? t("密码") : credentialKind(kind)}</span>
-          <input required maxLength={4096} type="password" disabled={busy || !valid} value={secret} autoComplete="new-password"
-            onChange={e => setSecret(e.target.value)} />
+          <input required maxLength={4096} type="password" disabled={busy || !valid} value={secret} autoComplete={cookie ? "off" : "new-password"}
+            placeholder={cookie ? "name=value; name2=value2" : undefined}
+            onPaste={cookie ? e => {
+              const raw = e.clipboardData.getData("text");
+              if (raw.length > 4096 || /[\r\n]/.test(raw)) {
+                e.preventDefault();
+                setSecret("");
+                setError(t("请粘贴单行 Cookie，最多 4096 个字符。"));
+              }
+            } : undefined}
+            onChange={e => { setSecret(e.target.value); setError(""); }} />
         </label>
       </div>
-      <p className="set-note">{t("自定义凭据仅用于关联技能。Aleph 不会向外部服务发送凭据，助手也无法读取。")}</p>
+      <p className="set-note">{cookie ? t("只填这个网站的登录 Cookie，不含验证令牌。只有你在关联技能中读取网页时，Aleph 才会发送给该网站。")
+        : t("这类凭据仅用于关联技能，不会发送给网站或智能体。")}</p>
       <ErrorLine error={error} />
-      <FormActions label={t("保存")} busy={busy} busyLabel={t("正在保存…")} onCancel={busy ? undefined : onClose}
+      <FormActions label={saved && cookie ? t("更新 Cookie") : t("保存")} busy={busy} disabled={!valid} busyLabel={t("正在保存…")} onCancel={busy ? undefined : onClose}
         extra={saved && <button type="button" className="icon-btn" disabled={busy} aria-label={t("移除")} title={t("移除")}
           onClick={() => void change(true)}><Trash2 size={18} aria-hidden /></button>} />
     </form>

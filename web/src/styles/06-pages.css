@@ -175,6 +175,21 @@
   flex: 1;
 }
 
+@media (max-width: 899.98px) {
+  .page-media .chips-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+
+  .page-media .media-filters {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .page-media .media-kinds .chip { padding-inline: clamp(6px, 2.5vw, 12px); }
+}
+
 .demo-note {
   margin: 0 0 12px;
 }
