@@ -52,7 +52,9 @@ async function ranged(res, header) {
 
 async function fromSaved(req, url) {
   const cache = await caches.open(SAVED);
-  const hit = await cache.match(url.pathname + url.search);
+  // 播放编号只用于停止线上原片。保留旧版离线键的转义方式，空格不能被改写成加号。
+  const search = url.pathname === "/api/v1/stream" ? url.search.replace(/&play=[0-9a-f]{32}$/, "") : url.search;
+  const hit = await cache.match(url.pathname + search);
   if (!hit) return null;
   const range = req.headers.get("Range");
   return range ? ranged(hit, range) : hit;

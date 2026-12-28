@@ -182,6 +182,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/pages", a.pages)
 	api.HandleFunc("GET /api/v1/page", a.page)
 	api.HandleFunc("GET /api/v1/stream", a.stream)
+	api.HandleFunc("POST /api/v1/stream/stop", a.stopStream)
 	api.HandleFunc("GET /api/v1/bookmarks", a.bookmarks)
 	api.HandleFunc("POST /api/v1/bookmarks", a.addBookmark)
 	api.HandleFunc("DELETE /api/v1/bookmarks/{id}", a.deleteBookmark)

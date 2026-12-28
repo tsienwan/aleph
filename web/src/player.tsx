@@ -451,12 +451,30 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     [showSub],
   );
 
-  // pause 只停止播放，浏览器仍会预载。去掉地址再 load 才会断开旧文件的请求。
+  // WebKit 有时在换源后仍会继续读旧视频。每次打开原片用独立编号，换集、转换、
+  // 关窗时通知服务端释放它的所有分段，不能影响另一标签页或同一文件的离线保存。
+  const playing = useRef("");
+  const stopOriginal = useCallback(() => {
+    const id = playing.current;
+    if (!id) return;
+    playing.current = "";
+    void fetch(`/api/v1/stream/stop?play=${id}`, {
+      method: "POST", mode: "same-origin", keepalive: true,
+    }).catch(() => {});
+  }, []);
+  const openOriginal = useCallback((n: Now) => {
+    stopOriginal();
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    playing.current = id;
+    video.src = `/api/v1/stream?${streamQuery(n)}&play=${id}`;
+  }, [stopOriginal, video]);
+
   const dropStream = useCallback(() => {
+    stopOriginal();
     video.pause();
     video.removeAttribute("src");
     video.load();
-  }, [video]);
+  }, [video, stopOriginal]);
   // 只有关闭小窗、退出登录等才销毁播放。切换页面只移动视频，不中断播放和转换。
   const release = useCallback(() => {
     nowRef.current = null;
@@ -466,7 +484,15 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     reading.current?.abort();
     dropStream();
   }, [dropStream]);
-  useEffect(() => release, [release]);
+  useEffect(() => {
+    // 进入前进后退缓存时保留原地址，恢复页面后还能继续播放。
+    const leaving = (e: PageTransitionEvent) => { if (!e.persisted) stopOriginal(); };
+    window.addEventListener("pagehide", leaving);
+    return () => {
+      window.removeEventListener("pagehide", leaving);
+      release();
+    };
+  }, [release, stopOriginal]);
 
   // convert 让服务器把当前这一集转成 mp4，转好后从刚才的位置接着放。
   const convert = useCallback(() => {
@@ -492,13 +518,14 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
         if (fallback) {
           // 原来能放、手动要求转换的，失败后仍可从原位置继续播放。
           resumeAt.current = at;
-          video.src = fallback;
+          if (fallback.startsWith("/api/v1/stream?")) openOriginal(n);
+          else video.src = fallback;
         }
       })
       .finally(() => {
         if (converting.current === ctl) converting.current = null;
       });
-  }, [video, dropStream]);
+  }, [video, dropStream, openOriginal]);
   const convertRef = useRef(convert);
   convertRef.current = convert;
   const canConvertRef = useRef(false);
@@ -514,11 +541,11 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       setRemux(null);
       converting.current?.abort();
       converting.current = null;
-      video.src = `/api/v1/stream?${streamQuery(n)}`;
+      openOriginal(n);
       video.play().catch(() => null); // 浏览器不让自动播放时，留给人去点
       loadSubs(n);
     },
-    [video, loadSubs],
+    [video, loadSubs, openOriginal],
   );
 
   // step 换到前面或后面一集。

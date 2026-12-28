@@ -108,6 +108,7 @@ type lb struct {
 	cache      ttlCache
 	slots      chan struct{}
 	previews   chan struct{}
+	streams    streamControl // 一次原片播放可能有多个并发的范围请求
 	backdrops  chan struct{} // 首页按需补查横图，不占用 Lumibox 的目录和预览名额
 	rx         *remuxer
 	art        *coverStore

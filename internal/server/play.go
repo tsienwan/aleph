@@ -478,6 +478,23 @@ func (a *lb) pageBytes(ctx context.Context, dir, name, part string, n int) (b []
 
 // stream 转发一个视频文件，支持拖动（Range）。
 func (a *lb) stream(w http.ResponseWriter, r *http.Request) {
+	if ids, ok := r.URL.Query()["play"]; ok {
+		key, valid := streamIdentity(w, r, ids)
+		if !valid {
+			return
+		}
+		ctx, done, status := a.streams.begin(r.Context(), key)
+		switch status {
+		case http.StatusGone:
+			writeErr(w, status, "not_found", "这次播放已经停止。")
+			return
+		case http.StatusTooManyRequests:
+			writeErr(w, status, "lumibox_busy", "正在读取的视频太多，请稍后再试。")
+			return
+		}
+		defer done()
+		r = r.WithContext(ctx)
+	}
 	t, ok := a.locate(w, r, r.Context())
 	if !ok {
 		return

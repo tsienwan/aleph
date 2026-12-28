@@ -93,7 +93,7 @@ const html = (path: string) => new Response('<script type="module" src="' + path
 });
 runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), {
   setTimeout: (fn: () => void) => fn(),
-  URL, self: { location: { origin }, clients: { claim() {} }, addEventListener: (k: string, fn) => handlers.set(k, fn) },
+  URL, Response, self: { location: { origin }, clients: { claim() {} }, addEventListener: (k: string, fn) => handlers.set(k, fn) },
   caches: { keys: async () => [...buckets], delete: (k: string) => buckets.delete(k), open: async () => cache },
   fetch: async (req: unknown, init?: RequestInit) => {
     if (req === "/assets.json") assert.equal(init?.cache, "no-store");
@@ -103,11 +103,11 @@ runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"
     return online.clone();
   },
 });
-async function run(type: string, path: string) {
+async function run(type: string, path: string, headers = new Headers()) {
   const jobs: Promise<unknown>[] = [];
   let result: Promise<Response> | undefined;
   handlers.get(type)!({
-    request: { method: "GET", mode: "navigate", url: origin + path },
+    request: { method: "GET", mode: "navigate", url: origin + path, headers },
     waitUntil(p: Promise<unknown>) { jobs.push(p); },
     respondWith(p: Promise<Response>) { result = p; },
   });
@@ -131,6 +131,12 @@ for (const path of ["item", "cover", "stream", "text", "pages", "page"]) {
   assert.equal(await run("fetch", "/api/v1/" + path), "ok");
 }
 online = new Response("登录页", { headers: { "Content-Type": "text/html" } });
+const video = "/api/v1/stream?kind=video&dir=%2F&name=one%20two&part=03";
+pages.set(video, new Response("本机视频"));
+assert.equal(await run("fetch", video + "&play=" + "a".repeat(32)), "本机视频");
+assert.equal(await run("fetch", video + "4&play=" + "b".repeat(32)), "登录页");
+assert.equal(await run("fetch", video + "&play=" + "c".repeat(32), new Headers({ Range: "bytes=0-2" })), "本");
+pages.delete(video);
 await run("fetch", "/");
 await run("fetch", next);
 assert.ok(!pages.has(next));
