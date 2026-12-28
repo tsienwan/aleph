@@ -114,11 +114,18 @@ func castOf(it store.Info, people []store.Person) (list []store.Shown) {
 	return list
 }
 
+// 只有自动整理的下载计划可以在片库外配资料。手动选片在等待网盘或资料站后仍须属于当前片库。
+func (t target) infoAllowed(cfg store.Lumibox, connection string, requireLibrary bool) bool {
+	return connection != "" && connection == cfg.Connection && t.c != nil && t.c.Matches(cfg.URL, cfg.Token) &&
+		inDriveScope(cfg, t.dir) && (!requireLibrary || cfg.Libraries.Has(t.kind, t.dir))
+}
+
 // takeInfo 取一条资料存下来，等到文字和封面都好了才返回；人的照片随后在后台取。
 // 自动存的时候已经有资料了（多半是所有者刚选的）就用已有的那份，什么都不改。
 func (a *lb) takeInfo(ctx context.Context, t target, p pick) (applied, error) {
 	cfg := a.o.Store.Lumibox()
-	if t.c == nil || !t.c.Matches(cfg.URL, cfg.Token) {
+	current := func() bool { return t.infoAllowed(a.o.Store.Lumibox(), cfg.Connection, p.manual) }
+	if !current() {
 		return applied{}, errDownloadStale
 	}
 	keep := a.o.Infos != nil && cfg.Libraries.Has(p.kind, p.dir)
@@ -134,6 +141,9 @@ func (a *lb) takeInfo(ctx context.Context, t target, p pick) (applied, error) {
 	if err != nil {
 		return applied{}, err
 	}
+	if !current() {
+		return applied{}, errDownloadStale
+	}
 	it, people := d.info(p)
 	it.Connection = cfg.Connection
 	cover := a.pics.want(it.Cover, maxMetaImage, true)
@@ -144,12 +154,12 @@ func (a *lb) takeInfo(ctx context.Context, t target, p pick) (applied, error) {
 		}
 	}
 	waitFor(ctx, cover, imageTry)
-	if !a.currentConnection(t.c, cfg.Connection) {
+	if !current() {
 		return applied{}, errDownloadStale
 	}
 	if keep {
 		_, err := a.o.Infos.Change(p.kind, p.dir, p.name, func(now *store.Info, had bool) ([]store.Person, bool) {
-			if !a.currentConnection(t.c, cfg.Connection) || had && !p.manual && now.Connection == cfg.Connection && now.Gone == 0 {
+			if !current() || had && !p.manual && now.Connection == cfg.Connection && now.Gone == 0 {
 				return nil, false
 			}
 			if now.Connection == cfg.Connection {
@@ -162,10 +172,9 @@ func (a *lb) takeInfo(ctx context.Context, t target, p pick) (applied, error) {
 			return applied{}, &saveError{err}
 		}
 		it, _ = a.o.Infos.Get(p.kind, p.dir, p.name)
-		if it.Connection != cfg.Connection || !a.currentConnection(t.c, cfg.Connection) {
+		if it.Connection != cfg.Connection || !current() {
 			return applied{}, errDownloadStale
 		}
-		a.pics.prefetch(it)
 		return a.withCover(ctx, it), nil
 	}
 	out := applied{info: it, cast: castOf(it, people)}
@@ -208,8 +217,9 @@ func (a *lb) metaApply(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	p := pick{kind: in.Kind, dir: libDir(a.o.Store.Lumibox().Libraries, in.Kind, in.Dir), name: in.Name, source: in.Source, id: in.ID, lang: in.Lang, manual: true}
-	if p.dir == "" || !validName(p.name) || !p.valid() {
+	cfg := a.o.Store.Lumibox()
+	p := pick{kind: in.Kind, dir: libDir(cfg.Libraries, in.Kind, in.Dir), name: in.Name, source: in.Source, id: in.ID, lang: in.Lang, manual: true}
+	if !inDriveScope(cfg, p.dir) || !validName(p.name) || !p.valid() {
 		writeErr(w, http.StatusBadRequest, "bad_request", "选的这一条不对。")
 		return
 	}
@@ -219,12 +229,20 @@ func (a *lb) metaApply(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	t, err := a.lookup(ctx, p.kind, p.dir, p.name)
+	t, err := a.lookupIn(ctx, cfg, p.kind, p.dir, p.name)
 	if err != nil {
 		a.notFoundOrFail(w, err)
 		return
 	}
+	if !t.infoAllowed(a.o.Store.Lumibox(), cfg.Connection, true) {
+		handFail(w, errDownloadStale)
+		return
+	}
 	got, files, err := a.applyInfo(ctx, t, p)
+	if errors.Is(err, errDownloadStale) {
+		handFail(w, err)
+		return
+	}
 	var se *saveError
 	if errors.As(err, &se) {
 		writeErr(w, http.StatusInternalServerError, "save_failed", se.Error())

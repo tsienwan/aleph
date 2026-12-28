@@ -232,6 +232,56 @@ func (a *lb) choose(t *testing.T, kind, dir, name, source, id string) map[string
 	return out
 }
 
+// 手动选择的目标必须始终是当前片库里的作品，不能沿用下载整理可写入库外目录的例外。
+func TestManualInfoAuthorization(t *testing.T) {
+	for _, change := range []string{"列目录时移出片库", "取资料时缩小范围", "写前移出片库", "写前令牌只读"} {
+		t.Run(change, func(t *testing.T) {
+			s := newSite(t)
+			d := newDrive(t, map[string][]lumibox.Entry{"/影视": files("旧片/"), "/影视/旧片": files("旧片.mkv")})
+			a := infoHarness(t, d)
+			revoke := func() {
+				if err := a.o.Store.Update(func(st *store.State) {
+					switch change {
+					case "取资料时缩小范围":
+						st.Lumibox.Scopes = []string{"/影视二"}
+					case "写前令牌只读":
+						st.Lumibox.ReadOnly = true
+					default:
+						st.Lumibox.Libraries.Video = nil
+					}
+				}); err != nil {
+					t.Error(err)
+				}
+			}
+			d.mux.HandleFunc("GET /api/v1/fs/list", func(w http.ResponseWriter, r *http.Request) {
+				dir := r.URL.Query().Get("path")
+				d.lists[dir]++
+				if change == "列目录时移出片库" && dir == "/影视" ||
+					strings.HasPrefix(change, "写前") && dir == "/影视/旧片" && d.lists[dir] == 2 {
+					revoke()
+				}
+				json.NewEncoder(w).Encode(lumibox.Listing{Items: d.dirs[dir], Write: true})
+			})
+			s.HandleFunc("GET /3/movie/7", func(w http.ResponseWriter, r *http.Request) {
+				if change == "取资料时缩小范围" {
+					revoke()
+				}
+				w.Write([]byte(`{"id":7,"title":"旧片","poster_path":"/p.png","backdrop_path":"/w.png"}`))
+			})
+			s.png("/t/p/w500/p.png", "/t/p/w1280/w.png")
+			rec := call(a.metaApply, "POST", "/api/v1/meta", map[string]string{"kind": "video", "dir": "/影视", "name": "旧片", "source": "tmdb", "id": "movie:7", "lang": "zh"})
+			if len(d.wrote()) != 0 {
+				t.Fatalf("授权变化后仍写入了 %v", d.wrote())
+			}
+			if !strings.HasPrefix(change, "写前") {
+				if _, ok := a.o.Infos.Get("video", "/影视", "旧片"); ok || rec.Code != http.StatusConflict || s.count("/t/p/") != 0 {
+					t.Fatalf("失效请求不应保存资料或继续取图：%d %s", rec.Code, rec.Body)
+				}
+			}
+		})
+	}
+}
+
 // fillNow 等后台补完。
 func (a *lb) fillNow(t *testing.T, kind, dir, name string, force bool) {
 	t.Helper()

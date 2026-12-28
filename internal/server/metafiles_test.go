@@ -158,7 +158,7 @@ func TestInfoFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		x := applied{info: store.Info{Kind: c.kind, Dir: c.dir, Name: c.name, Source: c.source, SourceID: c.id, Title: "标题", Author: "某某", Overview: nastyText + strings.Repeat("长", 2900), Lang: "zh-CN", Genres: []string{"科幻"}}}
+		x := applied{info: store.Info{Kind: c.kind, Dir: c.dir, Name: c.name, Connection: a.o.Store.Lumibox().Connection, Source: c.source, SourceID: c.id, Title: "标题", Author: "某某", Overview: nastyText + strings.Repeat("长", 2900), Lang: "zh-CN", Genres: []string{"科幻"}}}
 		for i := range 16 {
 			x.cast = append(x.cast, store.Shown{Credit: store.Credit{Name: strings.Repeat("名", 80), Role: strings.Repeat("角", 80), Ref: fmt.Sprint("tmdb:", i), Photo: "https://image.tmdb.org/t/p/w185/x.jpg"}})
 		}
@@ -218,7 +218,7 @@ func TestSeriesSidecars(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			x := applied{info: store.Info{Source: tc.source, SourceID: tc.id, Title: "示例", CoverOld: "cover.img", Overview: "整部的简介"}, img: []byte("cover"), ctype: "image/jpeg"}
+			x := applied{info: store.Info{Connection: a.o.Store.Lumibox().Connection, Source: tc.source, SourceID: tc.id, Title: "示例", CoverOld: "cover.img", Overview: "整部的简介"}, img: []byte("cover"), ctype: "image/jpeg"}
 			got := a.writeBeside(t.Context(), tg, x, true)
 			if tc.want == "" {
 				if len(got) != 0 || len(d.wrote()) != 0 {
@@ -256,7 +256,7 @@ func TestSeriesDescription(t *testing.T) {
 	if got := a.description(t.Context(), tg); got != "一季" {
 		t.Fatalf("应使用这一季的简介：%s", got)
 	}
-	x := applied{info: store.Info{Source: "tmdb", SourceID: "tv:1", Title: "星港", Overview: "来自资料库"}}
+	x := applied{info: store.Info{Connection: a.o.Store.Lumibox().Connection, Source: "tmdb", SourceID: "tv:1", Title: "星港", Overview: "来自资料库"}}
 	before := d.wrote()
 	if got := a.writeBeside(t.Context(), tg, x, false); states(got) != "info=exists" || len(d.over) != 0 {
 		t.Fatalf("已有季简介，不应再写一份：%s", states(got))

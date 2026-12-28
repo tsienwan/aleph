@@ -120,14 +120,36 @@ func TestTidyMovie(t *testing.T) {
 	}
 }
 
-// 同剧跨季追更：只写一份整剧海报和简介。新的季补集名，刚查过的空集名不触发重复查询。
+// 选好影片后，网盘里已经有了海报和简介。用下载计划的编号补图，不信任 NFO 的编号。
+func TestTidyMovieFanartOnly(t *testing.T) {
+	quickTidy(t)
+	v, s := newSaving(t, &shelfOfWorks{tmdb: []tmdbWork{{id: 900001, year: 2021, zh: "雾港来信", own: "Fog Harbor Letters"}}})
+	s.body("/3/movie/900001", `{"id":900001,"backdrop_path":"/wide.png","poster_path":"/other.png"}`)
+	s.png("/t/p/w1280/wide.png")
+	id := v.order(fogTitle, "/影视")
+	v.l.landed(fogDir, "雾港来信 (2021).mkv")
+	const nfo = `<movie><title>雾港来信</title><plot>自己写的。</plot><uniqueid type="tmdb">99</uniqueid></movie>`
+	v.d.put(fogDir, "movie.nfo", nfo)
+	v.d.put(fogDir, "poster.jpg", "旧海报")
+	v.l.end(id, "succeeded", 1, 1)
+	v.a.tidyAll(t.Context())
+	if !v.plan(id).Done || len(v.d.over) > 0 || v.d.files[fogDir+"/movie.nfo"] != nfo || v.d.files[fogDir+"/poster.jpg"] != "旧海报" ||
+		v.d.files[fogDir+"/fanart.png"] != pngHead+"/t/p/w1280/wide.png" || s.count("/3/movie/99") != 0 || s.count("/t/p/w500") != 0 {
+		t.Fatalf("已有资料时只应按下载计划补横图：%v %v", v.d.wrote(), s.hits)
+	}
+	if _, ok := v.a.o.Infos.Get("video", "/影视", "雾港来信 (2021)"); ok {
+		t.Fatal("不应给已有网盘资料另建本机资料")
+	}
+}
+
+// 同剧跨季追更：只写一份整剧海报、横图和简介。新的季补集名，刚查过的空集名不触发重复查询。
 func TestTidyEpisodes(t *testing.T) {
 	quickTidy(t)
 	v, s := newSaving(t, &shelfOfWorks{tmdb: []tmdbWork{{id: 900002, year: 2023, tv: true, zh: "群星渡口", own: "Ferry of Stars"}}})
-	s.body("/3/tv/900002", strings.Replace(portShow, `"poster_path":""`, `"poster_path":"/star.png"`, 1))
+	s.body("/3/tv/900002", strings.Replace(portShow, `"poster_path":""`, `"poster_path":"/star.png","backdrop_path":"/wide.png"`, 1))
 	s.body("/3/tv/900002/season/1", `{"episodes":[{"episode_number":1,"name":"启航","air_date":"2023-03-01"},{"episode_number":2,"name":"迷雾","air_date":"2023-03-08"},{"episode_number":3,"name":"Episode 3"}]}`)
 	s.body("/3/tv/900002/season/2", `{"episodes":[{"episode_number":1,"name":"重逢"}]}`)
-	s.png("/t/p/w500/star.png")
+	s.png("/t/p/w500/star.png", "/t/p/w1280/wide.png")
 	const dir = "/影视/群星渡口 (2023)"
 	for _, ep := range []struct {
 		s, n  int
@@ -150,9 +172,9 @@ func TestTidyEpisodes(t *testing.T) {
 			t.Fatalf("第 %d 季第 %d 集的标题：%+v", ep.s, ep.n, it.Episodes)
 		}
 	}
-	same(t, "写进去的", v.d.wrote(), []string{dir + "/poster.png", dir + "/tvshow.nfo"})
-	if len(v.d.over) != 0 || s.count("/3/tv/900002/season/") != 2 || s.count("/t/p/w500/star.png") != 1 {
-		t.Fatalf("已有海报不重复下载或覆盖，集名每季查一次：%v %v", v.d.over, s.hits)
+	same(t, "写进去的", v.d.wrote(), []string{dir + "/fanart.png", dir + "/poster.png", dir + "/tvshow.nfo"})
+	if len(v.d.over) != 0 || s.count("/3/tv/900002/season/") != 2 || s.count("/t/p/w500/star.png") != 1 || s.count("/t/p/w1280/wide.png") != 1 {
+		t.Fatalf("已有海报和横图不重复下载或覆盖，集名每季查一次：%v %v", v.d.over, s.hits)
 	}
 	if n := s.count("/3/tv/900002?"); n != 1 {
 		t.Fatalf("资料取了 %d 遍", n)

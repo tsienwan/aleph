@@ -46,7 +46,7 @@ type Info struct {
 	Episodes   []Episode `json:"episodes,omitempty"`
 	EpisodesAt int64     `json:"episodes_at,omitempty"`
 	Filled     int64     `json:"filled,omitempty"` // 上次把资料取全的时间，0 是还没取全
-	Wrote      []Wrote   `json:"wrote,omitempty"`  // Aleph 放进网盘的封面和资料文件
+	Wrote      []Wrote   `json:"wrote,omitempty"`  // Aleph 放进网盘的海报、横图和资料文件
 	Gone       int64     `json:"gone,omitempty"`   // 从什么时候起在网盘里找不到，0 是还在
 }
 
@@ -225,7 +225,7 @@ func (s *Infos) Get(kind, dir, name string) (Info, bool) {
 	return it, ok
 }
 
-// VideoWithBackdrop 只在显示时借用同一部剧其他季的横图或缺图记录，绝不按片名猜。
+// VideoWithBackdrop 显示或补图时借用同一部剧其他季的横图或缺图记录，绝不按片名猜。
 // 返回值仍是请求的那一季，不能用它整份覆盖原资料。
 func (s *Infos) VideoWithBackdrop(libs Libraries, dir, name string) (Info, bool) {
 	s.mu.RLock()

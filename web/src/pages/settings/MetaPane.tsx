@@ -62,7 +62,7 @@ export function MetaPane({ onSaved }: { onSaved: () => void }) {
       </div>
       <p className="set-foot">
         {t(
-          "Aleph 会保存选定的封面和简介。有写入权限时，整部剧或单独存放的一季在 Lumibox 文件夹里共用一份封面和简介，散放的剧集也不会逐集写入。单部电影的封面仍放在视频旁，名为“文件名-poster.jpg”。",
+          "Aleph 会保存选定的封面和简介。Lumibox 可写时，还会为新旧影片补存横版剧照，已有文件不会被自动覆盖。整部剧或单独存放的一季共用一套资料。散放电影的图片放在视频旁，如“文件名-poster.jpg”和“文件名-fanart.jpg”。",
         )}
       </p>
       {has && (

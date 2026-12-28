@@ -19,7 +19,7 @@ import (
 
 // 下载完成以后：照当初记下的计划（见 saving.go）给作品配上资料和海报，新到的集补上标题。
 //
-// 文件的名字和文件夹在 Lumibox 存的时候就定好了，这里不改名，只往文件夹里放一张海报和一个资料文件，已经有的不动。
+// 文件名和目录在 Lumibox 存的时候就定好了，这里只补海报、影视横图和资料文件，已经有的不动。
 // 人不在页面上也照样做；Aleph 重启期间下完的，启动时补上。做不成的隔一会儿再试，最多三次，不影响已经下好的东西。
 
 var (
@@ -242,10 +242,11 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 		if it, ok := a.o.Infos.Get(kind, p.Dst, p.Folder); ok && it.Gone == 0 && it.Connection == p.Connection { // 所有者已经选过的那条
 			source, id = it.Source, it.SourceID
 			if t.series && wroteKind(it, "cover") && wroteKind(it, "info") {
-				// 同一部剧新下了一集或一季。只补分集标题，不再读取图片、查旁注或写文件。
+				// 旧剧可能还没有横图。只补横图和分集标题，不再处理海报与简介。
 				if !a.currentConnection(c, p.Connection) {
 					return false, &offLumibox{errDownloadStale}
 				}
+				a.writeFanart(ctx, t, it, true)
 				a.fill(t, list, p.Lang, true)
 				return ready, nil
 			}
@@ -258,6 +259,17 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 			// 已有本地海报和简介，保留这两份，不再按作品名联网查询。
 			if !a.currentConnection(c, p.Connection) {
 				return false, &offLumibox{errDownloadStale}
+			}
+			if a.o.Infos != nil {
+				if it, ok := a.o.Infos.Get(kind, t.dir, t.e.Name); ok {
+					a.writeFanart(ctx, t, it, true)
+				} else if p.Source == "tmdb" && tmdbIDRe.MatchString(p.ID) {
+					// 以下载时选定的作品为准，绝不读取 NFO 中的外部编号或地址。
+					it := store.Info{Kind: kind, Dir: t.dir, Name: t.e.Name, Connection: p.Connection, Source: p.Source, SourceID: p.ID}
+					if f := a.writeFanart(ctx, t, it, false); f != nil && f.State == fileFailed {
+						return ready, errors.New("横版剧照没有写成")
+					}
+				}
 			}
 			return ready, nil
 		}
@@ -280,7 +292,10 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 		var got applied
 		got, files, err = a.applyInfo(ctx, t, pick{kind: kind, dir: p.Dst, name: p.Folder, source: source, id: id, lang: p.Lang})
 		cover = got.info.CoverFile() != ""
-		if err == nil && slices.ContainsFunc(files, func(f fileState) bool { return f.State == fileFailed }) {
+		// 片库的横图有独立的补全任务，取不到时不能阻止分集标题更新。
+		if err == nil && slices.ContainsFunc(files, func(f fileState) bool {
+			return f.State == fileFailed && (f.Kind != "fanart" || !got.kept)
+		}) {
 			err = errors.New("海报或资料文件没有写成")
 		}
 	}

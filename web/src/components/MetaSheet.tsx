@@ -18,21 +18,21 @@ export function guessQuery(name: string): string {
 }
 
 interface FileState {
-  kind: "cover" | "info";
+  kind: "cover" | "info" | "fanart";
   state: string;
 }
 
 const notes: [string, string][] = [
   ["read_only", k("Lumibox 令牌不能写这个目录，只存在 Aleph 里。")],
   ["denied", k("Lumibox 里那份旧的没换成，令牌不能删改。")],
+  ["failed", k("资料已存入 Aleph，但有文件没能写入 Lumibox。")],
+  ["unsupported", k("图片格式或文件名不受支持，未将这张图写入 Lumibox。")],
   ["edited", k("Lumibox 里那份你改过，没有动它。")],
-  ["exists", k("Lumibox 里已经有封面或资料，没有覆盖。")],
-  ["failed", k("封面或资料没能写进 Lumibox，只存在 Aleph 里。")],
-  ["unsupported", k("这张封面的格式或名字不适合写进 Lumibox，只存在 Aleph 里。")],
-  ["saved", k("封面和资料也存进了 Lumibox，换了设备也还在。")],
+  ["exists", k("已跳过 Lumibox 中已有的文件。")],
+  ["saved", k("作品资料也已存入 Lumibox，换设备后仍可使用。")],
 ];
 
-// filesNote 说明这次选的封面和资料有没有写进作品的文件夹：有一样没写进去就说没写进去的那样。
+// 海报、横版剧照和资料文件各自写入，优先提示写入失败，再说明跳过的文件。
 const filesNote = (files: FileState[]) => t(notes.find(([state]) => files.some((f) => f.state === state))?.[1] ?? "");
 
 // MetaSheet 是“联网查封面和简介”的弹窗：选来源、搜名字、点一条就用它。
@@ -72,7 +72,7 @@ export function MetaSheet({
     setBusy("reset");
     try {
       const res = await send<{ left?: boolean }>("DELETE", `/meta?${new URLSearchParams({ kind, dir, name })}`);
-      onDone(res?.left ? t("文件夹里还有以前放的封面和资料，要自己删。") : undefined);
+      onDone(res?.left ? t("之前存入 Lumibox 的文件仍在原处。如需删除，请手动操作。") : undefined);
     } catch (err) {
       toast.error((err as Error).message);
       setBusy(null);

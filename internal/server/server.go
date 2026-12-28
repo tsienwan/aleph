@@ -154,6 +154,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	o.loop(a.renameLoop)
 	o.loop(a.tidyLoop)
 	o.loop(a.infoLoop)
+	o.loop(a.fanartLoop)
 
 	// 推送通知，见 push.go。
 	pu := newPusher(o, ib)

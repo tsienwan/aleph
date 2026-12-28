@@ -111,6 +111,8 @@ type lb struct {
 	streams    streamControl // 一次原片播放可能有多个并发的范围请求
 	backdrops  chan struct{} // 按需补查横图，不占用 Lumibox 的目录和预览名额
 	wideQueue  chan struct{} // 滚动很快时也只保留有限的后台任务
+	artChecked ttlCache      // 只供旧片后台补图使用，不影响手动选片和前台读图
+	artWrites  sync.Map      // 按连接和目标文件合并手动选片、追更和后台补图
 	rx         *remuxer
 	art        *coverStore
 	news       *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
@@ -666,9 +668,9 @@ func (a *lb) archiveCover(ctx context.Context, c *lumibox.Client, file, ver stri
 
 // resolveCover 找出库里某一项的封面。
 // 文件夹：里面叫 cover、poster、folder、封面的图片；没有就看旁边有没有“文件夹名.jpg”“文件夹名-poster.jpg”；
-// 再没有就用里面的第一张图；还没有就用第一个压缩包里的第一张图。
+// 再没有就用里面的第一张图（视频跳过横版剧照）；还没有就用第一个压缩包里的第一张图。
 // 文件：旁边同名的图片，或者“文件名-poster.jpg”；压缩包（cbz、zip、epub）用包里的第一张图。
-func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, dir string, siblings []lumibox.Entry, target lumibox.Entry) (coverRef, error) {
+func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, kind, dir string, siblings []lumibox.Entry, target lumibox.Entry) (coverRef, error) {
 	full := path.Join(dir, target.Name)
 	if target.IsDir {
 		inside, err := a.list(ctx, c, full)
@@ -680,6 +682,9 @@ func (a *lb) resolveCover(ctx context.Context, c *lumibox.Client, dir string, si
 		for _, e := range inside {
 			byName[e.Name] = e
 			if _, ext := splitExt(e.Name); !e.IsDir && imageExt[ext] {
+				if kind == "video" && fanartRank(target, e) > 0 {
+					continue // 不能把剧照当作缺少的竖版海报。
+				}
 				images = append(images, e.Name)
 			} else if !e.IsDir && archiveExt[ext] {
 				archives = append(archives, e.Name)
@@ -770,7 +775,7 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		ref, err = a.resolveCover(ctx, c, dir, siblings, *target)
+		ref, err = a.resolveCover(ctx, c, kind, dir, siblings, *target)
 		if err != nil && !errors.Is(err, errNoCover) {
 			http.Error(w, "找封面时出错", http.StatusBadGateway)
 			return

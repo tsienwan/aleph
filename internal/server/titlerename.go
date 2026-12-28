@@ -130,12 +130,31 @@ func renamePlan(t target, title, year, author, was string, siblings []lumibox.En
 	if !t.e.IsDir {
 		stem, _ := splitExt(t.e.Name)
 		r.New = name + t.e.Name[len(stem):]
+		moveFanart := !book && !fanartConflict(siblings, t.e)
+		conflict := moveFanart && fanartConflict(siblings, lumibox.Entry{Name: r.New})
 		for _, e := range siblings {
+			if moveFanart && fanartRank(t.e, e) > 0 {
+				// 保留横图标签和原扩展名，例如“雾港-Fanart.PNG”。
+				to := name + e.Name[strings.LastIndexByte(e.Name, '-'):]
+				if conflict {
+					r.Kept = append(r.Kept, store.Kept{Name: e.Name, Code: "exists"})
+				} else {
+					put(&r.Beside, e.Name, to, siblings)
+				}
+				continue
+			}
 			rest, ok := strings.CutPrefix(e.Name, stem)
 			if !ok || e.IsDir || e.Name == t.e.Name || rest == "" {
 				continue
 			}
 			s, ext := splitExt(e.Name)
+			// 本片恰好叫“雾港-fanart”时，同名图片也可能属于“雾港”，不能贸然改名。
+			if !book && s == stem && imageExt[ext] && slices.ContainsFunc(siblings, func(other lumibox.Entry) bool {
+				_, x := splitExt(other.Name)
+				return !other.IsDir && videoExt[x] && fanartRank(other, e) > 0
+			}) {
+				continue
+			}
 			format := s == stem && kindExts[t.kind][ext] // 同名的别的格式
 			if format || image(rest) || rest[0] == '.' && sidecarExt[ext] {
 				put(&r.Beside, e.Name, name+rest, siblings)

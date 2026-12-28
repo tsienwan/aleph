@@ -103,6 +103,14 @@ func TestBackdropSeasonScope(t *testing.T) {
 	if rec := call(a.cover, "GET", scene, nil); scene == "" || rec.Code != 200 || s.count("/3/") != 0 {
 		t.Fatal("同剧分季已有横图时不应重新查资料")
 	}
+	cfg.Scopes = []string{it.Dir}
+	if err := a.o.Store.SetLumibox(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if rec := call(a.cover, "GET", scene, nil); get() != "" || rec.Code != 404 {
+		t.Fatal("令牌缩小范围后不应从其他目录借用已缓存的剧照")
+	}
+	cfg.Scopes = nil
 	cfg.Libraries.Video = []string{it.Dir}
 	if err := a.o.Store.SetLumibox(cfg); err != nil {
 		t.Fatal(err)
@@ -223,8 +231,12 @@ func TestHomeBackdrop(t *testing.T) {
 	s := newSite(t)
 	s.body("/3/movie/900001", `{"id":900001,"title":"雾港","poster_path":"/poster.png","backdrop_path":"/wide.png"}`)
 	s.png("/t/p/w500/poster.png", "/t/p/w1280/wide.png")
-	a := infoHarness(t, newDrive(t, map[string][]lumibox.Entry{"/影视": files("雾港.mp4")}))
+	d := newDrive(t, map[string][]lumibox.Entry{"/影视": files("雾港.mp4")})
+	a := infoHarness(t, d)
 	a.choose(t, "video", "/影视", "雾港.mp4", "tmdb", "movie:900001")
+	if d.files["/影视/雾港-fanart.png"] != pngHead+"/t/p/w1280/wide.png" || s.count("/t/p/w1280") != 1 {
+		t.Fatal("为散放电影选择资料时应保存独立的横图")
+	}
 	if err := a.o.Store.Update(func(st *store.State) {
 		st.Progress = []store.Progress{{Kind: "video", Dir: "/影视", Name: "雾港.mp4", Pos: 130, Total: 2400}}
 	}); err != nil {
@@ -235,7 +247,7 @@ func TestHomeBackdrop(t *testing.T) {
 	if len(added) != 1 || len(watching) != 1 || added[0].Backdrop != watching[0].Backdrop || !strings.HasPrefix(added[0].Backdrop, "/api/v1/cover?") {
 		t.Fatalf("首页横图不一致：%+v / %+v", added, watching)
 	}
-	if s.count("/3/") != 1 || s.count("/t/p/w1280") != 0 || strings.Contains(added[0].Backdrop, s.URL) {
+	if s.count("/3/") != 1 || s.count("/t/p/w1280") != 1 || strings.Contains(added[0].Backdrop, s.URL) {
 		t.Fatal("列首页不应重新查询或下载横图，也不能透出资料站地址")
 	}
 	for _, tc := range []struct{ url, suffix string }{

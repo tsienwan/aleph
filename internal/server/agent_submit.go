@@ -29,7 +29,11 @@ func (s *agentRes) dirs(g store.ResourceGrant) []string {
 
 // 令牌可以在不换连接的情况下变成只读或缩小范围。旧令牌没限定目录时沿用助手的授权。
 func resourceDirAllowed(conf store.Lumibox, dst string) bool {
-	return !conf.ReadOnly && dst != "" && (len(conf.Scopes) == 0 || slices.ContainsFunc(conf.Scopes, func(scope string) bool {
+	return !conf.ReadOnly && inDriveScope(conf, dst)
+}
+
+func inDriveScope(conf store.Lumibox, dst string) bool {
+	return dst != "" && (len(conf.Scopes) == 0 || slices.ContainsFunc(conf.Scopes, func(scope string) bool {
 		return scope != "" && within(dst, scope)
 	}))
 }

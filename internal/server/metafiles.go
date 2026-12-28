@@ -19,12 +19,12 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// 选定资料、下载完成以后写回 Lumibox 的两个文件：一张海报，和一个标准的资料文件（简介、演职人员这些）。
+// 选定资料、下载完成以后写回 Lumibox 的海报、影视横图和标准资料文件（简介、演职人员等）。
 // 以后换了设备、清了 Aleph 的数据，或者用别的播放器，都不用再联网查。
 //
 // 只新建，不覆盖别人的。写过什么（文件名和内容的 SHA-256）记在作品资料里：所有者换一条资料时，
 // 先把那个文件读回来核对，还是当初写的那份才换掉。自动存的写过一次就不再写，所有者删掉的不会又冒出来。
-// 演员的照片、每集的资料都不放：一部作品最多多两个文件，和有多少集、多少人无关。
+// 演员的照片、每集的资料都不放。横图独立补齐，始终只新建，见 fanart.go。
 
 // 写的结果，界面上翻译。
 const (
@@ -39,7 +39,7 @@ const (
 
 // fileState 是一个文件写得怎么样。Name 是相对库目录的路径。
 type fileState struct {
-	Kind  string `json:"kind"` // cover 或 info
+	Kind  string `json:"kind"` // cover、info 或 fanart
 	State string `json:"state"`
 	Name  string `json:"name"`
 }
@@ -50,10 +50,18 @@ func (a *lb) applyInfo(ctx context.Context, t target, p pick) (got applied, file
 	if got, err = a.takeInfo(ctx, t, p); err != nil {
 		return got, nil, err
 	}
-	if !a.currentConnection(t.c, got.info.Connection) {
+	if p.manual && !got.kept || !t.infoAllowed(a.o.Store.Lumibox(), got.info.Connection, p.manual) {
 		return applied{}, nil, errDownloadStale
 	}
-	return got, a.writeBeside(ctx, t, got, p.manual), nil
+	files = a.writeBeside(ctx, t, got, p.manual)
+	if result := a.writeFanart(ctx, t, got.info, got.kept); result != nil {
+		files = append(files, *result)
+	}
+	// 人物照片数量可能很多，不让它们在作品横图之前占满图片队列。
+	if got.kept && t.infoAllowed(a.o.Store.Lumibox(), got.info.Connection, true) {
+		a.pics.prefetch(got.info)
+	}
+	return got, files, nil
 }
 
 // posterSuffix 是写回 Lumibox 的封面在文件名后面加的后缀：电影.mkv 的封面叫 电影-poster.jpg。
@@ -111,6 +119,10 @@ func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) 
 		return nil
 	}
 	b := &beside{a: a, c: t.c, into: into, prefix: prefix, manual: manual}
+	b.allowed = func() bool {
+		cfg := a.o.Store.Lumibox()
+		return !cfg.ReadOnly && t.infoAllowed(cfg, x.info.Connection, manual || x.kept)
+	}
 	for _, w := range x.info.Wrote {
 		if name, ok := strings.CutPrefix(w.Name, prefix); ok && !strings.Contains(name, "/") {
 			b.wrote = append(b.wrote, store.Wrote{Name: name, Sum: w.Sum})
@@ -128,14 +140,7 @@ func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) 
 		state := b.put(ctx, kind, name, body, rival)
 		out = append(out, fileState{Kind: kind, State: state, Name: prefix + name})
 		if state == fileSaved && x.kept {
-			a.o.Infos.Change(x.info.Kind, x.info.Dir, x.info.Name, func(it *store.Info, had bool) ([]store.Person, bool) {
-				if !had || it.Connection != x.info.Connection || it.Source != x.info.Source || it.SourceID != x.info.SourceID {
-					return nil, false
-				}
-				it.Wrote = slices.DeleteFunc(it.Wrote, func(w store.Wrote) bool { return fileKind(w.Name) == kind })
-				it.Wrote = append(it.Wrote, store.Wrote{Name: prefix + name, Sum: sum(body)})
-				return nil, had
-			})
+			a.noteWritten(x.info, kind, prefix+name, body)
 		}
 	}
 	if hasCover {
@@ -178,6 +183,18 @@ func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) 
 	return out
 }
 
+func (a *lb) noteWritten(info store.Info, kind, name string, body []byte) {
+	record := store.Wrote{Name: name, Sum: sum(body)}
+	a.o.Infos.Change(info.Kind, info.Dir, info.Name, func(it *store.Info, had bool) ([]store.Person, bool) {
+		if !had || it.Connection != info.Connection || it.Source != info.Source || it.SourceID != info.SourceID || it.Updated != info.Updated {
+			return nil, false
+		}
+		it.Wrote = slices.DeleteFunc(it.Wrote, func(w store.Wrote) bool { return fileKind(w.Name) == kind })
+		it.Wrote = append(it.Wrote, record)
+		return nil, true
+	})
+}
+
 func sum(b []byte) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
@@ -185,7 +202,10 @@ func sum(b []byte) string {
 
 // fileKind 是写过的一个文件属于哪一种。
 func fileKind(name string) string {
-	if _, ext := splitExt(name); imageExt[ext] {
+	if stem, ext := splitExt(path.Base(name)); imageExt[ext] {
+		if stem == "fanart" || strings.HasSuffix(stem, "-fanart") {
+			return "fanart"
+		}
 		return "cover"
 	}
 	return "info"
@@ -193,14 +213,15 @@ func fileKind(name string) string {
 
 // beside 是往一个目录里写的这一次：目录只列一遍，海报和资料文件共用。
 type beside struct {
-	a      *lb
-	c      *lumibox.Client
-	into   string
-	prefix string
-	manual bool
-	list   lumibox.Listing
-	broken bool
-	wrote  []store.Wrote // Aleph 以前写在这个目录里的
+	a       *lb
+	c       *lumibox.Client
+	into    string
+	prefix  string
+	manual  bool
+	list    lumibox.Listing
+	broken  bool
+	allowed func() bool   // 写海报和资料前复核，排队或等待读回旧文件时也可能撤权
+	wrote   []store.Wrote // Aleph 以前写在这个目录里的
 }
 
 // put 写一个文件。rival 认出目录里哪些文件说明“已经有了”。
@@ -208,7 +229,7 @@ func (b *beside) put(ctx context.Context, kind, name string, body []byte, rival 
 	switch {
 	case b.broken:
 		return fileFailed
-	case !b.list.Write:
+	case !b.list.Write || b.allowed != nil && !b.allowed():
 		return fileReadOnly
 	}
 	// 所有者换一条资料：找到以前写的那份
@@ -291,6 +312,9 @@ func (b *beside) do(ctx context.Context, fn func() error) error {
 		return err
 	}
 	defer b.a.release()
+	if b.allowed != nil && !b.allowed() {
+		return errDownloadStale
+	}
 	return fn()
 }
 

@@ -86,8 +86,14 @@ func (s *coverStore) get(key string) ([]byte, string, bool) {
 
 // put 把刚取来的一张缩小、存下，返回要发给浏览器的内容。缩不了的原样发，不认识的格式不存。
 func (s *coverStore) put(ctx context.Context, key string, raw []byte, mime, ffmpeg string) ([]byte, string) {
+	return s.putSized(ctx, key, raw, mime, ffmpeg, coverWidth)
+}
+
+func (s *coverStore) putSized(ctx context.Context, key string, raw []byte, mime, ffmpeg string, width int) ([]byte, string) {
 	if len(raw) > coverSmall {
-		if b, m, err := shrink(ctx, raw, mime, ffmpeg, coverSpec); err == nil && len(b) < len(raw) {
+		spec := coverSpec
+		spec.width = width
+		if b, m, err := shrink(ctx, raw, mime, ffmpeg, spec); err == nil && len(b) < len(raw) {
 			raw, mime = b, m
 		}
 	}

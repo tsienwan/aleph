@@ -271,6 +271,23 @@ func TestTitleRename(t *testing.T) {
 	}
 }
 
+func TestTitleRenameFanart(t *testing.T) {
+	files := []lumibox.Entry{{Name: "归途-fanart.mkv"}, {Name: "归途-fanart.jpg"}, {Name: "归途.mkv"}}
+	if plan := renamePlan(target{kind: "video", e: files[0]}, "归航", "", "", "", files, nil); len(plan.Beside) != 0 {
+		t.Errorf("同名图片不能跟错影片：%+v", plan.Beside)
+	}
+	f, _, a := newRenames(t, map[string][]string{
+		"/影视": {"雾港.mkv", "雾港-Fanart.PNG", "雾港-backdrop.jpg", "雾港外传-fanart.jpg", "fanart.jpg", "归途.mkv", "归途-fanart.mkv", "归途-fanart.jpg"},
+	})
+	if code, out := retitle(t, a, "video", "/影视", "雾港.mkv", "星港", "2021"); code != 200 || out.State != "done" {
+		t.Fatalf("带横图改名：%d %+v", code, out)
+	}
+	if code, out := retitle(t, a, "video", "/影视", "归途.mkv", "归航", ""); code != 200 || out.State != "done" {
+		t.Fatalf("重名横图：%d %+v", code, out)
+	}
+	eq(t, "只改自己的横图", f.names("/影视"), "星港 (2021).mkv", "星港 (2021)-Fanart.PNG", "星港 (2021)-backdrop.jpg", "雾港外传-fanart.jpg", "fanart.jpg", "归航.mkv", "归途-fanart.mkv", "归途-fanart.jpg")
+}
+
 func TestTitleRenameFile(t *testing.T) {
 	f, h, a := newRenames(t, map[string][]string{
 		"/影视": {"雾港.mkv", "雾港.mp4", "雾港.chs.srt", "雾港-poster.jpg", "雾港.jpg", "雾港.nfo", "雾港.2.mkv", "雾港来信.mkv", "雾港来信.srt", "雾港 花絮.mkv", "旧城 (2020)/", "归途.webm"},
