@@ -35,7 +35,23 @@ export function openLive(
   function advance() {
     if (signal.aborted) return;
     const left = target - video.currentTime;
-    if (left <= 0.06) return finish(left > -0.6);
+    if (left <= 0.06) {
+      if (left <= -0.6) return finish(false);
+      // 暂停时正好落在关键帧，Chrome 可能只绘制画面，不会刷新已加载的字幕。
+      // 让媒体时钟静音走一帧再停。不支持自动播放时仍可保留已经定位的画面。
+      if (!preroll && !hls && !wantsPlay() && Array.from(video.textTracks).some(track => track.mode === "showing")) {
+        preroll = true;
+        video.muted = true;
+        const first = video.currentTime;
+        const limit = performance.now() + 350;
+        timer = window.setInterval(() => {
+          if (video.currentTime >= first + 0.02 || performance.now() >= limit) finish(true);
+        }, 25);
+        void video.play().catch(() => finish(true));
+        return;
+      }
+      return finish(true);
+    }
     // 极长关键帧间隔或不能定位的源，交给精确转码，避免客户端空转。
     if (left > 12) return finish(false);
     if (!preroll) {
@@ -48,7 +64,7 @@ export function openLive(
       video.addEventListener("timeupdate", advance, { signal });
       void video.play().catch(() => finish(false));
     }
-    if (left < 2 && video.playbackRate !== rate) video.playbackRate = rate;
+    if (left < 0.25 && video.playbackRate !== rate) video.playbackRate = rate;
   }
   // Safari 的原生 HLS 在真正调用 play 之前可能只加载元数据。
   video.addEventListener(hls ? "loadedmetadata" : "loadeddata", () => {

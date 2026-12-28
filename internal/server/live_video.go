@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,7 +16,13 @@ import (
 
 // 同一份分片 MP4 同时供原生 HLS、渐进播放和完成后的拖动使用。只发布 FFmpeg
 // 已写完的片段，不能把还在增长的文件当作一个完整的、固定长度的响应。
+type livePoint struct {
+	at     float64
+	offset int64
+}
+
 type liveIndex struct {
+	points   []livePoint // 每个完整片段的起点，首个偏移也是初始化段长度
 	mu       sync.RWMutex
 	manifest string
 	size     int64
@@ -62,7 +69,8 @@ func (r *remuxer) watchLive(ctx context.Context, j *remuxJob, manifest, tmp stri
 }
 
 // 重新生成清单。只取时长和连续的字节区间，不把磁盘路径、标签或外来网址发给播放器。
-func liveManifest(b []byte, limit int64, done bool) (string, int64, float64) {
+func liveManifest(b []byte, limit int64, done bool) (string, int64, float64, []livePoint) {
+	var points []livePoint
 	var body strings.Builder
 	var total, seconds float64
 	var pos int64
@@ -87,15 +95,16 @@ func liveManifest(b []byte, limit int64, done bool) (string, int64, float64) {
 			n, e := strconv.ParseInt(size, 10, 64)
 			start, f := strconv.ParseInt(off, 10, 64)
 			if e != nil || f != nil || start != pos || n <= 0 || n > limit-pos || isMap != (pos == 0) {
-				return "", 0, 0
+				return "", 0, 0, nil
 			}
 			if isMap {
 				fmt.Fprintf(&body, "#EXT-X-MAP:URI=\"chunks.mp4\",BYTERANGE=\"%d@0\"\n", n)
 			} else {
 				if seconds <= 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
-					return "", 0, 0
+					return "", 0, 0, nil
 				}
 				fmt.Fprintf(&body, "#EXTINF:%.6f,\n#EXT-X-BYTERANGE:%d@%d\nchunks.mp4\n", seconds, n, pos)
+				points = append(points, livePoint{total, pos})
 				total += seconds
 				seconds = 0
 			}
@@ -103,12 +112,12 @@ func liveManifest(b []byte, limit int64, done bool) (string, int64, float64) {
 		}
 	}
 	if total == 0 {
-		return "", 0, 0
+		return "", 0, 0, nil
 	}
 	if done {
 		body.WriteString("#EXT-X-ENDLIST\n")
 	}
-	return fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=0\n%s", target, body.String()), pos, total
+	return fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=0\n%s", target, body.String()), pos, total, points
 }
 
 func (r *remuxer) refreshLive(j *remuxJob, manifest, tmp string, done bool) {
@@ -133,11 +142,12 @@ func (r *remuxer) refreshLive(j *remuxJob, manifest, tmp string, done bool) {
 	if err != nil {
 		return
 	}
-	text, size, duration := liveManifest(b, file.Size(), done)
+	text, size, duration, points := liveManifest(b, file.Size(), done)
 	if size == 0 {
 		return
 	}
 	j.live.mu.Lock()
+	j.live.points = points
 	j.live.manifest, j.live.size, j.live.updated = text, size, st.Size()
 	j.live.mu.Unlock()
 	r.update(j, func(j *remuxJob) {
@@ -216,11 +226,32 @@ func (a *lb) liveChunks(w http.ResponseWriter, req *http.Request) {
 	http.ServeContent(w, req, "", time.Time{}, io.NewSectionReader(liveReader{j, a.rx.path(&j)}, 0, n))
 }
 
+// 按本次转换内的相对时间定位。客户端不能指定文件或字节范围。
+// 先发初始化段，再从已落盘的关键帧继续，片段内的时间戳不变，字幕和续播仍共用原时间轴。
+func (l *liveIndex) seek(at float64) (header, offset int64) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	i := sort.Search(len(l.points), func(i int) bool { return l.points[i].at > at })
+	if i <= 1 {
+		return 0, 0
+	}
+	return l.points[0].offset, l.points[i-1].offset
+}
+
 // 没有原生 HLS 的设备用此入口。转换中不给暂时的文件长度，避免浏览器在第一个分片结束时停止。
 func (a *lb) liveVideo(w http.ResponseWriter, req *http.Request) {
 	j, ok := a.liveJob(w, req)
 	if !ok {
 		return
+	}
+	at := 0.0
+	if q := req.URL.Query(); q.Has("at") {
+		var err error
+		at, err = strconv.ParseFloat(q.Get("at"), 64)
+		if err != nil || !(at >= 0 && at < j.Ready) {
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
 	}
 	if j.State == "done" {
 		a.remuxFile(w, req)
@@ -234,8 +265,13 @@ func (a *lb) liveVideo(w http.ResponseWriter, req *http.Request) {
 	}
 	out := http.NewResponseController(w)
 	reader := liveReader{j, a.rx.path(&j)}
-	var sent int64
+	header, sent := j.live.seek(at)
 	buf := make([]byte, 128<<10)
+	if header > 0 {
+		if n, err := io.CopyBuffer(w, io.NewSectionReader(reader, 0, header), buf); err != nil || n != header {
+			return
+		}
+	}
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {

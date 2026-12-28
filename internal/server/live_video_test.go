@@ -53,14 +53,52 @@ func TestVideoPolicy(t *testing.T) {
 func TestLiveManifest(t *testing.T) {
 	const source = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"untrusted\",BYTERANGE=\"4@0\"\n#EXTINF:2.0,\n#EXT-X-BYTERANGE:5@4\nuntrusted\n"
 	for _, done := range []bool{false, true} {
-		text, n, sec := liveManifest([]byte(source), 10, done)
+		text, n, sec, _ := liveManifest([]byte(source), 10, done)
 		if n != 9 || sec != 2 || strings.Contains(text, "untrusted") || strings.Count(text, "chunks.mp4") != 2 || strings.Contains(text, "#EXT-X-ENDLIST") != done {
 			t.Fatalf("异常播放列表 %s %d %.2f", text, n, sec)
 		}
 	}
 	for _, bad := range []string{strings.Replace(source, "5@4", "5@3", 1), strings.Replace(source, "5@4", "6@4", 1), strings.Replace(source, "2.0", "NaN", 1), strings.Replace(source, "4@0", "4@1", 1)} {
-		if text, n, _ := liveManifest([]byte(bad), 9, false); text != "" || n != 0 {
+		if text, n, _, _ := liveManifest([]byte(bad), 9, false); text != "" || n != 0 {
 			t.Errorf("误发不完整或不连续的分片 %s", text)
+		}
+	}
+}
+
+type stopAfterFlush struct {
+	*httptest.ResponseRecorder
+	stop context.CancelFunc
+}
+
+func (w stopAfterFlush) Flush() {
+	w.ResponseRecorder.Flush()
+	w.stop()
+}
+
+// 续播任务从第 72 秒开始。跳到第 77 秒，只需初始化段和相对第 4 秒的关键帧之后的数据。
+func TestLiveVideoSeek(t *testing.T) {
+	const source = "#EXT-X-MAP:URI=\"x\",BYTERANGE=\"4@0\"\n" +
+		"#EXTINF:2,\n#EXT-X-BYTERANGE:3@4\n#EXTINF:2,\n#EXT-X-BYTERANGE:3@7\n#EXTINF:2,\n#EXT-X-BYTERANGE:3@10\n"
+	_, size, duration, points := liveManifest([]byte(source), 14, false)
+	r := newRemuxer(RemuxOptions{})
+	r.o.Dir = t.TempDir()
+	a := &lb{rx: r}
+	id := jobID("seek")
+	j := &remuxJob{ID: id, State: "running", Start: 72, Ready: duration, live: &liveIndex{size: size, points: points}, valid: func() bool { return true }}
+	r.jobs[id] = j
+	if err := os.WriteFile(r.path(j)+".part", []byte("initAAABBBCCCx"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for at, want := range map[string]string{"0": "initAAABBBCCC", "1.999": "initAAABBBCCC", "2": "initBBBCCC", "5": "initCCC", "6": "", "-1": "", "NaN": "", "Inf": "", "bad": ""} {
+		ctx, cancel := context.WithCancel(t.Context())
+		q := httptest.NewRequestWithContext(ctx, "GET", "/?at="+at, nil)
+		q.SetPathValue("id", id)
+		rec := httptest.NewRecorder()
+		// 首批数据写完即断开，不影响后台任务及其他读者。
+		a.liveVideo(stopAfterFlush{rec, cancel}, q)
+		cancel()
+		if rec.Body.String() != want || (rec.Code == 416) != (want == "") || j.State != "running" || j.Ready != 6 {
+			t.Errorf("定位 %s：%d %q，任务状态 %s 进度 %.2f", at, rec.Code, rec.Body, j.State, j.Ready)
 		}
 	}
 }

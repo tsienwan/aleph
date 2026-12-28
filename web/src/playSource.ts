@@ -230,13 +230,56 @@ export class PlaySource {
     if (!duration) return;
     const target = Math.max(0, Math.min(time, duration - 0.1));
     const local = target - (job?.start ?? 0);
-    if (!job || (local >= 0 && (job.state === "done" ||
-        (job.live && canStart(job.ready ?? 0, local) && containsTime(v.seekable, local))))) {
+    if (!job || (local >= 0 && job.state === "done")) {
       v.currentTime = local;
       return;
     }
+    if (job.state === "running" && local >= 0 && local < (job.ready ?? 0)) {
+      if (job.live && containsTime(v.seekable, local) && v.seekable.end(v.seekable.length - 1) > 0) {
+        v.currentTime = local;
+        return;
+      }
+      // 连续 MP4 的 seekable 可能只有零，但服务器已有这个位置。只换读取位置，
+      // 不取消任务和状态轮询，否则会丢掉整段已经转换好的内容。
+      if (job.live || this.awaiting) {
+        if (job.live) this.intent = !v.paused || v.ended;
+        this.resume = target;
+        this.exact = true;
+        this.skippedIntro = false;
+        this.openAt(job);
+        return;
+      }
+    }
     this.convert(!!job.forced, false, target, false, true);
   };
+
+  private openAt(job: Conversion) {
+    const v = this.video;
+    const local = Math.max(0, this.resume - (job.start ?? 0));
+    const hls = !this.sequential && !!this.can("application/vnd.apple.mpegurl") &&
+      ("webkitSupportsPresentationMode" in v || "webkitEnterFullscreen" in v || !this.can("video/mp4"));
+    const path = hls ? "live.m3u8" : local > 0 ? "live.mp4?at=" + local : "live.mp4";
+    const signal = this.active!.signal;
+    this.awaiting = true;
+    this.update({ ...job, live: false, resume: this.resume });
+    this.releaseLive?.();
+    v.pause();
+    this.releaseLive = openLive(v, `/api/v1/remux/${job.id}/${path}`, local, () => this.intent, () => {
+      if (signal.aborted || this.job?.state !== "running") return;
+      this.awaiting = false;
+      this.exact = false;
+      this.resume = 0;
+      this.update({ ...this.job, live: true, resume: undefined });
+    }, () => {
+      if (signal.aborted) return;
+      if (!this.sequential) this.convert(true, false, this.resume, true);
+      else {
+        // 已经是兼容编码，停止读取失败的流，完成后自动换到带索引的文件。
+        v.removeAttribute("src");
+        v.load();
+      }
+    });
+  }
 
   private convert(force: boolean, opening = false, target?: number, sequential = false, seeking = false) {
     const n = this.current;
@@ -267,8 +310,7 @@ export class PlaySource {
     v.load();
     const start = conversionStart(this.resume);
     this.update({ id: "", state: "waiting", progress: 0, forced: force, resume: this.resume });
-    const hls = !!this.can("application/vnd.apple.mpegurl") && ("webkitSupportsPresentationMode" in v || "webkitEnterFullscreen" in v || !this.can("video/mp4"));
-    const options = { play: id, force, codecs: playableMP4(this.can), start, exact: !hls || sequential };
+    const options = { play: id, force, codecs: playableMP4(this.can), start, exact: sequential };
     let streaming = false;
     const changed = (job: RemuxJob) => {
       if (job.state === "done") {
@@ -285,24 +327,8 @@ export class PlaySource {
       }
       if (!streaming && canStart(job.ready ?? 0, this.resume, job.start)) {
         streaming = true;
-        const local = Math.max(0, this.resume - (job.start ?? 0));
-        this.awaiting = true;
-        const src = `/api/v1/remux/${job.id}/live.${hls && !sequential ? "m3u8" : "mp4"}`;
-        this.releaseLive = openLive(v, src, local, () => this.intent, () => {
-          if (signal.aborted || this.job?.state !== "running") return;
-          this.awaiting = false;
-          this.exact = false;
-          this.resume = 0;
-          this.update({ ...this.job, live: true, resume: undefined });
-        }, () => {
-          if (signal.aborted) return;
-          if (!sequential) this.convert(true, false, this.resume, true);
-          else {
-            // 已经是兼容编码，停止读取失败的流，完成后自动换到带索引的文件。
-            v.removeAttribute("src");
-            v.load();
-          }
-        });
+        this.openAt({ ...job, forced: force });
+        return;
       }
       this.update({ ...job, forced: force, live: streaming && !this.awaiting, resume: this.resume });
     };
