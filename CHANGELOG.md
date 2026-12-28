@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.27.1
+
+- **Drive playback.** When a download redirects, Aleph retries through the same Lumibox instance with the original permissions and byte range. If reading video metadata times out, is interrupted or fails to parse, Aleph tries decoding once. An interrupted transfer no longer leaves a partial video in the completed cache.
+- **Playback status.** The player shows when it is reading video details and displays a conversion percentage once the duration is known. Failure messages distinguish permission issues, missing files, timeouts and unrecognized formats.
+- **Player layout.** Cancel conversion and Play original now appear inside the video area. Loading messages no longer overlap the play button. Main actions share equal widths on mobile, and long titles can be expanded.
+- **Video cards.** Landscape covers in Continue Watching and the library keep their rounded corners on hover.
+
 ## v0.27.0
 
 - **One player for Files and the library.** Aleph checks device support, plays originals when possible and converts incompatible tracks. You can force transcoding or switch back to the original. Files keeps resume positions on this device, separately for each drive connection and file version.
