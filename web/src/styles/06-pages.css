@@ -1007,12 +1007,6 @@
 
   .wide-card:hover .wide {
     transform: none;
-    border-radius: 0;
-  }
-
-  .wide .cover-fallback,
-  .wide-card .wide {
-    transition: border-radius 0.2s var(--ease);
   }
 
   .popover {
