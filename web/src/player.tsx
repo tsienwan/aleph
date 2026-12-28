@@ -178,6 +178,14 @@ const whole = (n: Now) => !beside(n.parts, n.part, 1);
 // 不止一集；同一部电影的两个版本不算
 const series = (n: Now | null) => !!n && mains(n.parts).length > 1;
 
+function recordPosition(n: Now, video: HTMLVideoElement, outro: number) {
+  const { currentTime, duration } = video;
+  if (!duration || !Number.isFinite(duration)) return;
+  // 放到设定的片尾里就算看完。
+  const pos = outro > 0 && series(n) && currentTime >= duration - outro ? duration : currentTime;
+  saveProgress("video", n.dir, n.name, n.part, pos, duration, n.title, whole(n));
+}
+
 // 关掉过字幕就记住，下一集、下次打开都先关着；选过字幕就恢复成自动打开。
 const subsOffKey = "aleph.subs-off";
 
@@ -566,9 +574,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       const n = nowRef.current;
       if (!n || !video.duration || (!force && Math.abs(video.currentTime - last) < 10)) return;
       last = video.currentTime;
-      const outro = many() ? tweakRef.current.outro : 0;
-      const pos = outro > 0 && last >= video.duration - outro ? video.duration : last; // 放到片尾里就算看完
-      saveProgress("video", n.dir, n.name, n.part, pos, video.duration, n.title, whole(n));
+      recordPosition(n, video, tweakRef.current.outro);
     };
     const many = () => series(nowRef.current);
     const onMeta = () => {
@@ -834,15 +840,20 @@ function useSwipeAway(ref: RefObject<HTMLElement | null>, active: boolean, onAwa
 
 // MiniPlayer：离开播放页后接着放的小窗。点画面或标题回到播放页；手机上在页签栏上面，电脑上在右下角。
 export function MiniPlayer() {
-  const { video, now, remux, close } = usePlayer();
+  const { video, now, remux, tweak, close } = usePlayer();
   const navigate = useNavigate();
   const slot = useSlot(!!now);
   const box = useRef<HTMLDivElement>(null);
   useTint(box, useCoverColor(now?.cover));
   const { playing, frac } = usePlaying(video);
+  const dismiss = () => {
+    // 关闭会立即清空片源，不能等异步的暂停事件再记最后几秒。
+    if (now && !video.paused && video.currentTime > 0) recordPosition(now, video, tweak.outro);
+    close();
+  };
   useSwipeAway(box, !!now, () => {
     haptic("done");
-    close();
+    dismiss();
   });
   if (!now) return null;
   const part = now.parts.length > 1 ? now.parts.find((p) => p.id === now.part) : undefined;
@@ -861,7 +872,10 @@ export function MiniPlayer() {
   };
   return (
     <div className="mini" ref={box} role="region" aria-label={t("正在播放")}>
-      <div className="mini-video" ref={slot} onClick={open} />
+      <div className="mini-video" onClick={open}>
+        <div className="mini-slot" ref={slot} />
+        <progress className="mini-progress" value={converting ? remux.progress : frac} max={1} aria-hidden />
+      </div>
       <button type="button" className="mini-text" onClick={open}>
         <strong>{now.title}</strong>
         <span>{status ?? part?.title ?? t("正在播放")}</span>
@@ -875,10 +889,9 @@ export function MiniPlayer() {
           {playing ? <Pause size={22} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden />}
         </button>
       )}
-      <button type="button" className="ib" onClick={() => (haptic("tap"), close())} aria-label={t("关闭")} title={t("关闭")}>
+      <button type="button" className="ib" onClick={() => (haptic("tap"), dismiss())} aria-label={t("关闭")} title={t("关闭")}>
         <X size={22} strokeWidth={1.8} aria-hidden />
       </button>
-      <progress className="mini-progress" value={converting ? remux.progress : frac} max={1} aria-hidden />
     </div>
   );
 }

@@ -303,11 +303,6 @@ a.shelf-head:active {
     box-shadow: var(--glass-rim), var(--glass-lift);
   }
 
-  .mini-progress {
-    top: auto;
-    bottom: 0;
-  }
-
   .has-mini .main {
     padding-bottom: calc(var(--dock) + 70px + 24px);
   }
