@@ -118,6 +118,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
 	st.Auth, st.Recall, st.AgentRes = Auth{}, Recall{}, AgentRes{}
 	st.BookAccount = BookAccount{}
+	st.BookSite = BookSite{}
 	st.CustomSkills, st.CustomCredentials = "", ""
 	st.ChatFollowPermits = nil
 	st.ResourceFollows, st.ResourceEpoch = nil, ""
@@ -322,6 +323,7 @@ func (d Data) Restore(p *Packed) error {
 		*st = clone(p.config)
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
 		st.BookAccount = was.BookAccount
+		st.BookSite = was.BookSite
 		st.CustomSkills, st.CustomCredentials = was.CustomSkills, was.CustomCredentials
 		st.ResourceLinks, st.LinkPending = was.ResourceLinks, was.LinkPending
 		// 不导入后台搜索和自动保存授权。保留本机规则，但需要重新选择当前连接。

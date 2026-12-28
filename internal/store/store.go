@@ -219,6 +219,8 @@ var migrations = []func(raw map[string]any){
 	func(raw map[string]any) { delete(raw, "custom_skills") },
 	// 36 → 37：仅允许从本机凭据设置新建，不接受旧文件中的同名字段。
 	func(raw map[string]any) { delete(raw, "custom_credentials") },
+	// 37 → 38：来源站会话须由所有者单独登录，不从旧配置或 OPDS 账号推断。
+	func(raw map[string]any) { delete(raw, "book_site") },
 }
 
 var formatVersion = len(migrations) + 1
@@ -345,6 +347,13 @@ type BookAccount struct {
 	User     string `json:"user"`
 	Password string `json:"password"`
 	Revision string `json:"revision"` // 每次设置时重新生成的公开编号
+}
+
+// BookSite 只保留已验证的来源站和会话，不保存登录密码。断开后保留新的配置编号。
+type BookSite struct {
+	Origin   string `json:"origin"`
+	Cookie   string `json:"cookie"`
+	Revision string `json:"revision"`
 }
 
 // Weather 是小葵看哪里的天气。Place 为空表示没有选。坐标只留两位小数，查天气够用了。
@@ -528,6 +537,7 @@ type State struct {
 	Push              Push               `json:"push"`
 	Indexer           Indexer            `json:"indexer"` // 找外部资源用的索引
 	BookAccount       BookAccount        `json:"book_account,omitzero"`
+	BookSite          BookSite           `json:"book_site,omitzero"`
 	CustomSkills      string             `json:"custom_skills,omitempty"`      // 所有者编写的文本技能，整份 JSON 加密落盘
 	CustomCredentials string             `json:"custom_credentials,omitempty"` // 自定义凭据，包含名称和地址在内整份加密
 	ResourceEpoch     string             `json:"resource_epoch,omitempty"`
@@ -554,7 +564,7 @@ func fresh() State {
 func (s *State) secrets() []*string {
 	all := []*string{&s.Lumibox.Token, &s.Auth.TOTPSecret, &s.Hostower.MetricsToken, &s.Hostower.ChatToken, &s.Hermes.Key, &s.OpenClaw.Key,
 		&s.Meta.TMDBKey, &s.Push.Key, &s.Codex.Key, &s.Sunny.Key, &s.Sunny.Eye.Key, &s.Indexer.Key, &s.Backup.Password,
-		&s.BookAccount.User, &s.BookAccount.Password, &s.CustomSkills, &s.CustomCredentials}
+		&s.BookAccount.User, &s.BookAccount.Password, &s.BookSite.Origin, &s.BookSite.Cookie, &s.CustomSkills, &s.CustomCredentials}
 	for i := range s.ResourceLinks {
 		all = append(all, &s.ResourceLinks[i].Key)
 	}

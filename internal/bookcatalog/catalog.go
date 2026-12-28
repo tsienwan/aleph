@@ -1,4 +1,4 @@
-// Package bookcatalog 只检查所有者配置的 zlib Web 图书目录，不下载文件。
+// Package bookcatalog 分别校验图书网站和自建服务地址，并检查 zlib Web 图书目录。
 package bookcatalog
 
 import (
@@ -23,6 +23,7 @@ var (
 	errOrigin  = errors.New("请填写图书服务的 HTTPS 地址，不要带账号、参数或额外路径")
 	label      = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	numericEnd = regexp.MustCompile(`(^|\.)([0-9]+|0x[0-9a-f]*)$`)
+	sourceHost = regexp.MustCompile(`(^|\.)z-?lib(rary)?\.[a-z]{2,}$`)
 )
 
 // NormalizeOrigin 允许粘贴服务首页或 OPDS 目录地址，统一保存为 HTTPS 源。
@@ -71,6 +72,40 @@ func NormalizeOrigin(raw string) (string, error) {
 	return "https://" + host, nil
 }
 
+// NormalizeService 防止把来源站误填成自建目录，向其发送阅读器密码。
+// 网站 Cookie 的来源地址独立校验，不受此处的目录类型限制。
+func NormalizeService(raw string) (string, error) {
+	origin, err := NormalizeOrigin(raw)
+	if err != nil {
+		return "", err
+	}
+	u, _ := url.Parse(origin)
+	if sourceHost.MatchString(u.Hostname()) {
+		return "", errOrigin
+	}
+	return origin, nil
+}
+
+// NormalizeSource 只接受所有者填写的来源站首页，不从自建服务地址推断登录站点。
+// 域名格式无法证明网站身份。连接时还要检查解析结果并验证 HTTPS 证书。
+func NormalizeSource(raw string) (string, error) {
+	origin, err := NormalizeOrigin(raw)
+	if err != nil {
+		return "", err
+	}
+	u, _ := url.Parse(strings.TrimSpace(raw))
+	host := strings.TrimPrefix(origin, "https://")
+	// 非默认端口会保留在 host 中，无法通过整个域名的匹配。
+	if u.Path != "" && u.Path != "/" || !sourceHost.MatchString(host) {
+		return "", errOrigin
+	}
+	switch host[strings.LastIndexByte(host, '.')+1:] {
+	case "local", "localhost", "internal", "lan", "invalid", "onion", "arpa", "test":
+		return "", errOrigin
+	}
+	return origin, nil
+}
+
 const (
 	probeTimeout = 15 * time.Second
 	maxFeed      = 1 << 20
@@ -83,7 +118,7 @@ func Probe(ctx context.Context, origin, user, password string) string {
 }
 
 func probe(ctx context.Context, client *http.Client, origin, user, password string) string {
-	base, err := NormalizeOrigin(origin)
+	base, err := NormalizeService(origin)
 	if err != nil {
 		return "unreachable"
 	}

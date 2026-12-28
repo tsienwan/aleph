@@ -14,6 +14,42 @@ import (
 	"github.com/tsienwan/aleph/internal/httpx"
 )
 
+func TestSourceIsNotReaderService(t *testing.T) {
+	for _, raw := range []string{"https://z-library.example/", "https://www.z-lib.example:8443/opds", "https://ZLibrary.example"} {
+		if _, err := NormalizeOrigin(raw); err != nil {
+			t.Fatal("网站地址应能独立用于 Cookie")
+		}
+		if _, err := NormalizeService(raw); err == nil {
+			t.Fatal("不能把阅读器登录信息发给来源站")
+		}
+	}
+	if got, err := NormalizeService("https://zlib.example.com/opds"); err != nil || got != "https://zlib.example.com" {
+		t.Fatal("自建服务子域应能正常连接")
+	}
+}
+
+func TestNormalizeSource(t *testing.T) {
+	for raw, want := range map[string]string{
+		" HTTPS://Z-Library.Example:443/ ": "https://z-library.example",
+		"https://www.z-lib.example":        "https://www.z-lib.example",
+		"https://zlib.example/":            "https://zlib.example",
+	} {
+		if origin, err := NormalizeSource(raw); err != nil || origin != want {
+			t.Fatalf("不能规范化来源站 %q", raw)
+		}
+	}
+	for _, raw := range []string{
+		"https://books.example.com", "https://z-library.example.com", "https://notzlib.example",
+		"http://zlib.example", "https://zlib.example:8443", "https://zlib.example/opds",
+		"https://zlib.example/?q=1", "https://zlib.example/#", "https://me@zlib.example",
+		"https://127.0.0.1", "https://zlib.local", "https://www.zlib.localhost", "https://z-lib.internal",
+	} {
+		if got, err := NormalizeSource(raw); err == nil || got != "" {
+			t.Fatalf("不应接受来源站 %q", raw)
+		}
+	}
+}
+
 func TestNormalizeOrigin(t *testing.T) {
 	for in, want := range map[string]string{
 		" HTTPS://Books.Example.com:443/opds/ ": "https://books.example.com",

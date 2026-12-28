@@ -78,7 +78,7 @@ func (b bookSettings) connect(w http.ResponseWriter, r *http.Request) {
 		bookChanged(w)
 		return
 	}
-	origin, err := bookcatalog.NormalizeOrigin(in.URL)
+	origin, err := bookcatalog.NormalizeService(in.URL)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "book_address", "请填写图书服务的 HTTPS 地址，不含账号、参数或其他路径。")
 		return
