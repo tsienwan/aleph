@@ -2,15 +2,222 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tsienwan/aleph/internal/lumibox"
 	"github.com/tsienwan/aleph/internal/store"
 )
+
+func TestMediaVideoBackdrops(t *testing.T) {
+	s := newSite(t)
+	s.png("/t/p/w1280/wide.png")
+	d := newDrive(t, map[string][]lumibox.Entry{"/影视": files("雾港/"), "/影视二": {}})
+	a := infoHarness(t, d)
+	cfg := a.o.Store.Lumibox()
+	it := store.Info{Kind: "video", Connection: cfg.Connection, Dir: "/影视", Name: "雾港", Title: "雾中的港湾",
+		Source: "tmdb", SourceID: "tv:27", Cover: s.URL + "/poster.png", Backdrop: s.URL + "/t/p/w1280/wide.png"}
+	if err := a.o.Infos.Put(it); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.o.Store.Update(func(st *store.State) {
+		st.Meta.TMDBKey = "" // 已知剧照不需要再查资料
+		st.Progress = []store.Progress{{Kind: "video", Dir: it.Dir, Name: it.Name, Part: "Season 02/雾港 S02E03.mp4", Pos: 300, Total: 1200}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var library struct{ Continue, Items []Item }
+	var random struct{ Item Item }
+	for _, tc := range []struct {
+		h    http.HandlerFunc
+		path string
+		out  any
+	}{
+		{a.media, "/api/v1/media?kind=video", &library},
+		{a.random, "/api/v1/random?kind=video", &random},
+	} {
+		rec := call(tc.h, "GET", tc.path, nil)
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), tc.out) != nil || strings.Contains(rec.Body.String(), s.URL) {
+			t.Fatalf("列表错误：%s", rec.Body)
+		}
+	}
+	if len(library.Items) != 1 || len(library.Continue) != 1 || s.count("/") != 0 || len(d.lists) != 2 {
+		t.Fatalf("列表不应补查资料、取图或列季目录：%+v，%v", library, d.lists)
+	}
+	scene := library.Items[0].Backdrop
+	if scene == "" || scene != library.Continue[0].Backdrop || scene != random.Item.Backdrop ||
+		library.Items[0].Cover == "" || scene == library.Items[0].Cover || library.Continue[0].Progress != 0.25 {
+		t.Fatalf("横图、海报或续看进度不对：%+v，%+v", library, random)
+	}
+	if rec := call(a.cover, "GET", scene, nil); rec.Code != 200 || !strings.HasSuffix(rec.Body.String(), "/wide.png") {
+		t.Fatalf("横图不可用：%d %q", rec.Code, rec.Body)
+	}
+	cfg.User = "other"
+	if err := a.o.Store.SetLumibox(cfg); err != nil {
+		t.Fatal(err)
+	}
+	rec := call(a.media, "GET", "/api/v1/media?kind=video", nil)
+	var other struct{ Items []Item }
+	if json.Unmarshal(rec.Body.Bytes(), &other) != nil || len(other.Items) != 1 || other.Items[0].Backdrop != "" ||
+		other.Items[0].Title != it.Name || other.Items[0].Cover == library.Items[0].Cover {
+		t.Fatalf("换连接后不应沿用原来的片名、海报和横图：%s", rec.Body)
+	}
+}
+
+// 多季共享已核对的剧照；未核验、其他连接和不再授权的目录不参与。
+func TestBackdropSeasonScope(t *testing.T) {
+	s := newSite(t)
+	s.png("/t/p/w1280/known.png")
+	a := infoHarness(t, newDrive(t, nil))
+	cfg := a.o.Store.Lumibox()
+	it := store.Info{Kind: "video", Dir: "/影视", Name: "雾港 第二季", Connection: cfg.Connection, Source: "tmdb", SourceID: "tv:11"}
+	if err := a.o.Infos.Put(it); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.o.Store.Update(func(st *store.State) { st.Meta.TMDBKey = "" }); err != nil {
+		t.Fatal(err)
+	}
+	get := func() string {
+		items := []Item{{Kind: it.Kind, Dir: it.Dir, ID: it.Name}}
+		a.addBackdrops(a.o.Store.Lumibox(), items)
+		return items[0].Backdrop
+	}
+	first := it
+	first.Dir, first.Name, first.Backdrop = "/影视二", "雾港 第一季", s.URL+"/t/p/w1280/known.png"
+	for _, connection := range []string{"", store.NewID(), cfg.Connection} {
+		first.Connection = connection
+		if err := a.o.Infos.Put(first); err != nil {
+			t.Fatal(err)
+		}
+		if connection != cfg.Connection && get() != "" {
+			t.Fatal("借用了未授权连接的剧照")
+		}
+	}
+	scene := get()
+	if rec := call(a.cover, "GET", scene, nil); scene == "" || rec.Code != 200 || s.count("/3/") != 0 {
+		t.Fatal("同剧分季已有横图时不应重新查资料")
+	}
+	cfg.Libraries.Video = []string{it.Dir}
+	if err := a.o.Store.SetLumibox(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if rec := call(a.cover, "GET", scene, nil); get() != "" || rec.Code != 404 {
+		t.Fatal("移出库的条目仍可提供横图")
+	}
+}
+
+func TestBackdropColdQueue(t *testing.T) {
+	s := newSite(t)
+	a := infoHarness(t, newDrive(t, nil))
+	cfg := a.o.Store.Lumibox()
+	const count = 7
+	gate := make(chan struct{})
+	var release sync.Once
+	unblock := func() { release.Do(func() { close(gate) }) }
+	defer unblock()
+	s.HandleFunc("GET /3/tv/{id}", func(w http.ResponseWriter, r *http.Request) {
+		<-gate
+		fmt.Fprintf(w, `{"id":%s,"backdrop_path":"/%s.png"}`, r.PathValue("id"), r.PathValue("id"))
+	})
+	s.HandleFunc("GET /t/p/w1280/", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(pngHead + r.URL.Path)) })
+	var items []Item
+	for i := range count * 2 {
+		it := store.Info{Kind: "video", Dir: "/影视", Name: fmt.Sprintf("剧%d 第%d季", i%count+1, i/count+1),
+			Connection: cfg.Connection, Source: "tmdb", SourceID: fmt.Sprintf("tv:%d", i%count+1)}
+		if err := a.o.Infos.Put(it); err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, Item{Kind: it.Kind, Dir: it.Dir, ID: it.Name})
+	}
+	a.addBackdrops(cfg, items)
+	var wg sync.WaitGroup
+	for i, it := range items {
+		wg.Go(func() {
+			rec := call(a.cover, "GET", it.Backdrop, nil)
+			if rec.Code != 200 || !strings.HasSuffix(rec.Body.String(), fmt.Sprintf("/%d.png", i%count+1)) {
+				t.Errorf("同一屏并发请求不应丢图：%s %d", it.ID, rec.Code)
+			}
+		})
+	}
+	until := time.Now().Add(time.Second)
+	for (len(a.wideQueue) != count || s.count("/3/") < 2) && time.Now().Before(until) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(a.wideQueue) != count || s.count("/3/") != 2 {
+		t.Errorf("补查应合并分季、最多并发两部：%d，%d", len(a.wideQueue), s.count("/3/"))
+	}
+	unblock()
+	wg.Wait()
+	if s.count("/3/") != count || s.count("/t/p/") != count {
+		t.Fatalf("同剧只应补查一次、取图一次：%d，%d", s.count("/3/"), s.count("/t/p/"))
+	}
+}
+
+func TestBackdropSlow(t *testing.T) {
+	s := newSite(t)
+	a := infoHarness(t, newDrive(t, nil))
+	cfg := a.o.Store.Lumibox()
+	it := store.Info{Kind: "video", Dir: "/影视", Name: "海港", Connection: cfg.Connection, Source: "tmdb", SourceID: "movie:9"}
+	if err := a.o.Infos.Put(it); err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	s.HandleFunc("GET /3/movie/9", func(w http.ResponseWriter, r *http.Request) {
+		<-gate
+		w.Write([]byte(`{"id":9,"backdrop_path":"/wide.png"}`))
+	})
+	s.png("/t/p/w1280/wide.png")
+	get := func() string {
+		items := []Item{{Kind: it.Kind, Dir: it.Dir, ID: it.Name}}
+		a.addBackdrops(cfg, items)
+		return items[0].Backdrop
+	}
+	scene := get()
+	imageWait = 35 * time.Millisecond
+	rec := call(a.cover, "GET", scene, nil)
+	again := get()
+	close(gate)
+	a.waitInfo()
+	if rec.Code != 503 || rec.Header().Get("Retry-After") == "" || rec.Header().Get("Cache-Control") != "no-store" ||
+		again != scene || s.count("/t/p/") != 1 {
+		t.Fatalf("超时后列表仍应有地址，后台须继续缓存：%d %v %q", rec.Code, rec.Header(), again)
+	}
+	if rec := call(a.cover, "GET", again, nil); rec.Code != 200 || s.count("/3/") != 1 || s.count("/t/p/") != 1 {
+		t.Fatal("重试未命中已补好的缓存")
+	}
+}
+
+func TestBackdropUnavailable(t *testing.T) {
+	s := newSite(t)
+	s.HandleFunc("GET /3/tv/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	a := infoHarness(t, newDrive(t, nil))
+	cfg := a.o.Store.Lumibox()
+	for _, id := range []string{"tv:6", "tv:7", "tv:8"} {
+		it := store.Info{Kind: "video", Dir: "/影视", Name: "剧" + id, Connection: cfg.Connection, Source: "tmdb", SourceID: id}
+		if err := a.o.Infos.Put(it); err != nil {
+			t.Fatal(err)
+		}
+		items := []Item{{Kind: it.Kind, Dir: it.Dir, ID: it.Name}}
+		a.addBackdrops(cfg, items)
+		if rec := call(a.cover, "GET", items[0].Backdrop, nil); rec.Code != 503 || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("限流时不得缓存失败")
+		}
+		if now, _ := a.o.Infos.Get(it.Kind, it.Dir, it.Name); now.BackdropAt != 0 {
+			t.Fatal("限流不表示缺图")
+		}
+	}
+	if s.count("/3/") != 1 {
+		t.Fatal("限流后同一连接的其他作品不应逐个重试")
+	}
+}
 
 func TestHomeBackdrop(t *testing.T) {
 	s := newSite(t)
@@ -24,7 +231,7 @@ func TestHomeBackdrop(t *testing.T) {
 		t.Fatal(err)
 	}
 	added, watching := a.added(context.Background()), a.recents(context.Background(), maxContinue)
-	a.homeBackdrops(added, watching)
+	a.addBackdrops(a.o.Store.Lumibox(), added, watching)
 	if len(added) != 1 || len(watching) != 1 || added[0].Backdrop != watching[0].Backdrop || !strings.HasPrefix(added[0].Backdrop, "/api/v1/cover?") {
 		t.Fatalf("首页横图不一致：%+v / %+v", added, watching)
 	}
@@ -69,7 +276,7 @@ func TestBackdropLookup(t *testing.T) {
 		}
 		items = append(items, Item{Kind: it.Kind, Dir: it.Dir, ID: it.Name})
 	}
-	a.homeBackdrops(items)
+	a.addBackdrops(cfg, items)
 	if s.count("/") != 0 {
 		t.Fatal("老作品只能在用到横图时补查")
 	}
@@ -130,7 +337,7 @@ func TestBackdropLookupRematch(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := []Item{{Kind: it.Kind, Dir: it.Dir, ID: it.Name}}
-	a.homeBackdrops(items)
+	a.addBackdrops(a.o.Store.Lumibox(), items)
 	got := make(chan int, 1)
 	go func() { got <- call(a.cover, "GET", items[0].Backdrop, nil).Code }()
 	select {

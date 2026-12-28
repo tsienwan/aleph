@@ -109,7 +109,8 @@ type lb struct {
 	slots      chan struct{}
 	previews   chan struct{}
 	streams    streamControl // 一次原片播放可能有多个并发的范围请求
-	backdrops  chan struct{} // 首页按需补查横图，不占用 Lumibox 的目录和预览名额
+	backdrops  chan struct{} // 按需补查横图，不占用 Lumibox 的目录和预览名额
+	wideQueue  chan struct{} // 滚动很快时也只保留有限的后台任务
 	rx         *remuxer
 	art        *coverStore
 	news       *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
@@ -131,7 +132,8 @@ type lb struct {
 }
 
 func newLB(o Options) *lb {
-	a := &lb{o: o, slots: make(chan struct{}, upstreamN), previews: make(chan struct{}, previewN), backdrops: make(chan struct{}, 2),
+	a := &lb{o: o, slots: make(chan struct{}, upstreamN), previews: make(chan struct{}, previewN),
+		backdrops: make(chan struct{}, 2), wideQueue: make(chan struct{}, 32),
 		woken: make(chan struct{}, 1), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
 	if o.Store != nil {
 		a.art = newCoverStore(filepath.Join(o.Store.Dir(), "covers"))
@@ -447,6 +449,10 @@ func (a *lb) media(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, err)
 		return
+	}
+	// “继续看”从片库里复制同一条记录，横图地址也完全相同。
+	if kind == "video" {
+		a.addBackdrops(cfg, items)
 	}
 	// “继续看”按最近看的排在前面。
 	byID := map[[2]string]*Item{}

@@ -128,6 +128,7 @@ func (a *lb) random(w http.ResponseWriter, r *http.Request) {
 		}
 		kinds = []string{k}
 	}
+	cfg := a.o.Store.Lumibox()
 	all := a.library(r.Context(), kinds...)
 	st := a.o.Store.Get()
 	seen := map[[3]string]bool{}
@@ -151,7 +152,9 @@ func (a *lb) random(w http.ResponseWriter, r *http.Request) {
 		if len(list) == 0 {
 			return nil
 		}
-		return &list[rand.IntN(len(list))]
+		i := rand.IntN(len(list))
+		a.addBackdrops(cfg, list[i:i+1])
+		return &list[i]
 	}
 	unseen := func(it Item) bool { return it.Progress == 0 && !seen[[3]string{it.Kind, it.Dir, it.ID}] }
 	fresh := slices.ContainsFunc(all, unseen)

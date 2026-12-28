@@ -108,7 +108,8 @@ func (a *lb) decorate(it *Item) {
 		return
 	}
 	info, ok := a.o.Infos.Get(it.Kind, it.Dir, it.ID)
-	if !ok {
+	// 旧版无归属的资料保持原有显示。已绑定连接的片名和海报不能给另一台网盘的同名文件。
+	if !ok || info.Connection != "" && info.Connection != a.o.Store.Lumibox().Connection {
 		return
 	}
 	if info.Title != "" {

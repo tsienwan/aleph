@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Info, Play } from "lucide-react";
 import { useBoot, useGet } from "../api";
 import type { Footprints, HomeData, Item, MediaKind } from "../api";
-import { CoverCard, WideCard, detailPath, kindIcon, playPath, sub, tone } from "../components/Cover";
+import { CoverCard, VideoScene, WideCard, detailPath, kindIcon, playPath, sub, tone } from "../components/Cover";
 import { ItemActs } from "../components/ItemActs";
 import { WeekShelf } from "../components/WeekShelf";
 import { Chips } from "../components/ui";
@@ -42,7 +42,7 @@ function Billboard({ slides, resumeKey, onChange }: { slides: Item[]; resumeKey:
         {slides.map((it, i) => {
           const resume = key(it) === resumeKey;
           const film = it.kind === "video";
-          const scene = film && it.backdrop && !broken[it.backdrop] ? it.backdrop : "";
+          const scene = film ? it.backdrop ?? "" : "";
           const wide = scene && scenes[scene];
           const cover = it.cover && !broken[it.cover] ? it.cover : "";
           const tn = tone(it.title);
@@ -55,8 +55,8 @@ function Billboard({ slides, resumeKey, onChange }: { slides: Item[]; resumeKey:
                 <div className={`bill-glow ptone-${tn}`} />
               )}
               {scene && (i === at || wide) && (
-                <img key={scene} className={wide ? "bill-scene ready" : "bill-scene"} src={scene} alt="" decoding="async" fetchPriority="high"
-                  onLoad={() => setScenes((old) => old[scene] ? old : { ...old, [scene]: true })} onError={drop(scene)} />
+                <VideoScene key={scene} src={scene} className={wide ? "bill-scene ready" : "bill-scene"} priority="high"
+                  onReady={() => setScenes((old) => old[scene] ? old : { ...old, [scene]: true })} />
               )}
               <div className={`bill-art tone-art-${i % 4}`} />
               {/* 默认海报总在下面：没有封面、封面还没加载好或取不到时露出来；封面加载好了盖在上面 */}

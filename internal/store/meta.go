@@ -32,7 +32,7 @@ type Info struct {
 	Lang       string `json:"lang,omitempty"`        // 简介实际是哪种语言（zh-CN、en 这类）；来源没说时是空的
 	Cover      string `json:"cover,omitempty"`       // 封面的来源网址，为空表示没有封面
 	CoverOld   string `json:"cover_old,omitempty"`   // 以前存的封面没记网址，这里是它在 meta 文件夹里的文件名
-	Backdrop   string `json:"backdrop,omitempty"`    // 首页横图的来源，和竖版封面分开
+	Backdrop   string `json:"backdrop,omitempty"`    // 影视横图的来源，和竖版封面分开
 	BackdropAt int64  `json:"backdrop_at,omitempty"` // 上次核对横图的时间，未提供横图时也记下
 	Updated    int64  `json:"updated"`               // 什么时候选定的，毫秒；封面的地址带着它
 	// 下面这些不是每个来源都有：类型（最多几个）、评分（满分 10，0 表示没有）、一句话简介、片长（分钟）、国家（两位代码）、演职人员。
@@ -100,10 +100,11 @@ type Infos struct {
 	mu     sync.RWMutex
 	m      map[string]Info
 	people map[string]Person
-	// 下面两样由上面两样算出来，读入和每次保存以后重算。
-	works map[string][]string // 人物编号 → 有这个人的作品
-	used  map[string]Image    // 用着的图片的文件名
-	files sync.Mutex          // 写图片、删图片时拿着
+	// 下面的索引由上面两样算出来，读入和每次保存以后重算。
+	works     map[string][]string  // 人物编号 → 有这个人的作品
+	used      map[string]Image     // 用着的图片的文件名
+	backdrops map[[3]string]string // 连接、库目录和 TMDB 编号 → 已核对过横图的作品
+	files     sync.Mutex           // 写图片、删图片时拿着
 }
 
 func infoKey(kind, dir, name string) string {
@@ -222,6 +223,32 @@ func (s *Infos) Get(kind, dir, name string) (Info, bool) {
 	defer s.mu.RUnlock()
 	it, ok := s.m[infoKey(kind, dir, name)]
 	return it, ok
+}
+
+// VideoWithBackdrop 只在显示时借用同一部剧其他季的横图或缺图记录，绝不按片名猜。
+// 返回值仍是请求的那一季，不能用它整份覆盖原资料。
+func (s *Infos) VideoWithBackdrop(libs Libraries, dir, name string) (Info, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	it, ok := s.m[infoKey("video", dir, name)]
+	if !ok || it.Connection == "" || it.Source != "tmdb" || it.Backdrop != "" {
+		return it, ok
+	}
+	for _, d := range libs.Video {
+		if k := s.backdrops[[3]string{it.Connection, d, it.SourceID}]; k != "" {
+			if other := s.m[k]; betterBackdrop(other, it) {
+				it.Backdrop, it.BackdropAt = other.Backdrop, other.BackdropAt
+			}
+		}
+	}
+	return it, ok
+}
+
+func betterBackdrop(a, b Info) bool {
+	if (a.Backdrop == "") != (b.Backdrop == "") {
+		return a.Backdrop != ""
+	}
+	return a.BackdropAt > b.BackdropAt
 }
 
 // In 返回一个库目录里全部作品的资料，几类媒体都算。里面的列表是共用的，不要改。
@@ -356,6 +383,7 @@ func (s *Infos) save(m map[string]Info, people map[string]Person) error {
 // index 重算谁在哪些作品里、哪些图片用着。
 func (s *Infos) index() {
 	s.works, s.used = map[string][]string{}, map[string]Image{}
+	s.backdrops = map[[3]string]string{}
 	use := func(url, old string, cover bool) {
 		f := old
 		if url != "" {
@@ -366,6 +394,12 @@ func (s *Infos) index() {
 		}
 	}
 	for k, it := range s.m {
+		if it.Kind == "video" && it.Source == "tmdb" && it.Connection != "" && it.Gone == 0 && (it.Backdrop != "" || it.BackdropAt != 0) {
+			id := [3]string{it.Connection, it.Dir, it.SourceID}
+			if prev := s.backdrops[id]; prev == "" || betterBackdrop(it, s.m[prev]) {
+				s.backdrops[id] = k
+			}
+		}
 		use(it.Cover, it.CoverOld, true)
 		use(it.Backdrop, "", true)
 		for _, c := range it.People {

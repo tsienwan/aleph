@@ -96,7 +96,7 @@ type metaResult struct {
 	Platform string   `json:"platform,omitempty"`
 	Series   bool     `json:"series,omitempty"`
 	poster   string   // 原始的图片地址
-	backdrop string   // 横图地址，只在首页需要时取图
+	backdrop string   // 横图地址，只在显示时取图
 	authors  []string // 作者的各种写法：作者、作画、原作都算，核对时和哪个对上都行
 	names    []string // 来源给的全部正式名字，不管界面是什么语言；核对片名用
 	aliases  []string // 别名

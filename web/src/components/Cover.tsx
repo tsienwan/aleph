@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { BookOpen, BookText, Clapperboard } from "lucide-react";
@@ -61,24 +61,89 @@ export function Cover({ item }: { item: Item }) {
   );
 }
 
-// WideCover 是 16:9 的封面。横图直接铺满；竖的海报不硬裁成横的，而是把同一张图放大、模糊当底，海报完整地立在中间。
+// 老影片的剧照可能还在后台补查。先让封面接替，稍后只重试一次。
+// 调用方用横图地址做 key，换片或更新资料时清掉上次的加载状态。
+export function VideoScene({ src, className, onReady, onMiss, priority }: {
+  src: string;
+  className: string;
+  onReady: () => void;
+  onMiss?: () => void;
+  priority?: "high" | "auto";
+}) {
+  const [attempt, setAttempt] = useState<"first" | "waiting" | "retry" | "failed">("first");
+  useEffect(() => {
+    if (attempt !== "waiting") return;
+    const timer = window.setTimeout(() => setAttempt("retry"), 4500);
+    return () => window.clearTimeout(timer);
+  }, [attempt]);
+  if (attempt === "waiting" || attempt === "failed") return null;
+  const miss = (retry: boolean) => {
+    onMiss?.();
+    setAttempt(retry && attempt === "first" ? "waiting" : "failed");
+  };
+  return <img className={className} src={src} alt="" decoding="async" fetchPriority={priority}
+    onLoad={({ currentTarget }) => currentTarget.naturalWidth > currentTarget.naturalHeight ? onReady() : miss(false)}
+    onError={() => miss(true)} />;
+}
+
+// 整个片库共用一个观察器，只在卡片接近屏幕时补查剧照。
+const waitingScenes = new WeakMap<Element, () => void>();
+let sceneObserver: IntersectionObserver | undefined;
+
+function watchScene(frame: Element, show: () => void) {
+  if (typeof IntersectionObserver === "undefined") return show();
+  const observer = sceneObserver ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) waitingScenes.get(entry.target)?.();
+    }
+  }, { rootMargin: "120px" });
+  waitingScenes.set(frame, show);
+  observer.observe(frame);
+  return () => {
+    observer.unobserve(frame);
+    waitingScenes.delete(frame);
+  };
+}
+
 export function WideCover({ item, eager = false }: { item: Item; eager?: boolean }) {
+  const scene = item.kind === "video" ? item.backdrop ?? "" : "";
+  return <WideArtwork key={scene} item={item} scene={scene} eager={eager} />;
+}
+
+function WideArtwork({ item, scene, eager }: { item: Item; scene: string; eager: boolean }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(eager);
+  const [ready, setReady] = useState(false);
+  const [fallback, setFallback] = useState(!scene);
+  useEffect(() => {
+    if (!scene || near || !frame.current) return;
+    return watchScene(frame.current, () => setNear(true));
+  }, [scene, near]);
+  useEffect(() => {
+    if (!near || ready || fallback) return;
+    const timer = window.setTimeout(() => setFallback(true), 450);
+    return () => window.clearTimeout(timer);
+  }, [near, ready, fallback]);
+
   const Icon = kindIcon[item.kind];
-  const { shape, ratio, onLoad, onError } = useImage(item.cover);
-  const ok = shape === "wide" || shape === "tall";
+  const cover = fallback && !ready ? item.cover : "";
+  const { shape, ratio, onLoad, onError } = useImage(cover);
+  const ok = ready || shape === "wide" || shape === "tall";
   const banner = ratio > wideCardFit;
   return (
-    <div className={`wide tone-${tone(item.title)}${ok ? " wide-ok" : ""}${shape === "tall" ? " wide-tall" : ""}${banner ? " wide-fit" : ""}`}>
+    <div ref={frame} className={`wide tone-${tone(item.title)}${ok ? " wide-ok" : ""}${shape === "tall" ? " wide-tall" : ""}${banner ? " wide-fit" : ""}`}>
       <div className="cover-fallback" aria-hidden>
         <Icon size={18} strokeWidth={1.8} />
         <span>{item.title}</span>
       </div>
-      {item.cover && shape !== "failed" && (
+      {cover && shape !== "failed" && (
         <>
-          {(shape === "tall" || banner) && <img src={item.cover} alt="" className="wide-blur loaded" aria-hidden />}
-          <img src={item.cover} alt="" loading={eager ? "eager" : "lazy"} decoding="async" className={ok ? "wide-img loaded" : "wide-img"} onLoad={onLoad} onError={onError} />
+          {(shape === "tall" || banner) && <img src={cover} alt="" className="wide-blur loaded" aria-hidden />}
+          <img src={cover} alt="" loading={eager ? "eager" : "lazy"} decoding="async" className={ok ? "wide-img loaded" : "wide-img"} onLoad={onLoad} onError={onError} />
         </>
       )}
+      {near && scene && <VideoScene src={scene} className={ready ? "wide-scene loaded" : "wide-scene"}
+        onReady={() => setReady(true)} onMiss={() => setFallback(true)} />}
       <Progress value={item.progress} />
     </div>
   );
