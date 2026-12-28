@@ -46,7 +46,7 @@ func TestBookSiteMigration(t *testing.T) {
 					t.Fatal(err)
 				}
 				s := again.Get()
-				if s.Version != formatVersion || s.BookAccount != reader || s.CustomSkills != skills || s.CustomCredentials != credentials {
+				if s.Version != formatVersion || s.DefaultBookAccount() != reader || s.CustomSkills != skills || s.CustomCredentials != credentials {
 					t.Fatal("迁移没有保留 OPDS 账号、自定义技能或凭据")
 				}
 				raw, err := os.ReadFile(path)
@@ -102,7 +102,7 @@ func TestBookSiteLegacyBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := testBookAccount()
-	if err := st.Update(func(s *State) { s.BookAccount = local }); err != nil {
+	if err := st.Update(func(s *State) { s.BookSources = testSources(local) }); err != nil {
 		t.Fatal(err)
 	}
 	d := Data{Store: st, Chats: chats, Drafts: drafts}
@@ -110,7 +110,7 @@ func TestBookSiteLegacyBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
-	if err != nil || bytes.Contains(raw, []byte("book_site")) || st.Get().BookAccount != local {
+	if err != nil || bytes.Contains(raw, []byte("book_site")) || st.Get().DefaultBookAccount() != local {
 		t.Fatal("恢复旧备份后不应出现网站会话或替换本机 OPDS 账号")
 	}
 }

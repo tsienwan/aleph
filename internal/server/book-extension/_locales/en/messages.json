@@ -1,0 +1,23 @@
+{
+  "hint": {
+    "message": "Review the book details and destination."
+  },
+  "forTitle": {
+    "message": "Title"
+  },
+  "forAuthor": {
+    "message": "Author"
+  },
+  "submit": {
+    "message": "Open in Aleph"
+  },
+  "address": {
+    "message": "Enter the HTTPS address of your Aleph instance."
+  },
+  "invalidISBN": {
+    "message": "Check the ISBN (10 or 13 characters)."
+  },
+  "invalidFields": {
+    "message": "Please enter plain book details without links."
+  }
+}

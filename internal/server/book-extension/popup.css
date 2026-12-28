@@ -1,0 +1,7 @@
+html{color-scheme:light dark;font:14px/1.5 system-ui,sans-serif}
+body{margin:0;padding:18px;width:300px;color:light-dark(#161616,#fff);background:light-dark(#fff,#202020)}
+form,label{display:grid;gap:12px}label{gap:4px;font-weight:550}
+h1{font-size:21px;margin:0}small{opacity:.8}
+input,button{border:1px solid #8885;padding:10px 12px;min-width:0;border-radius:12px;font:inherit}
+button{font-weight:600;background:light-dark(#161616,#fff);color:light-dark(#fff,#161616);cursor:pointer;border-radius:24px}
+button:disabled{opacity:.5}input:focus-visible,button:focus-visible{outline:2px solid #318af7}

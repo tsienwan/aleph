@@ -1,0 +1,23 @@
+{
+  "hint": {
+    "message": "Vérifiez la notice et la destination."
+  },
+  "forTitle": {
+    "message": "Titre"
+  },
+  "forAuthor": {
+    "message": "Auteur"
+  },
+  "submit": {
+    "message": "Ouvrir dans Aleph"
+  },
+  "address": {
+    "message": "Indiquez l’adresse HTTPS de votre instance."
+  },
+  "invalidISBN": {
+    "message": "Vérifiez l’ISBN (10 ou 13 caractères)."
+  },
+  "invalidFields": {
+    "message": "Saisissez les données du livre sans liens."
+  }
+}

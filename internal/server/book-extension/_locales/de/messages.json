@@ -1,0 +1,23 @@
+{
+  "hint": {
+    "message": "Buchdaten und Ziel prüfen."
+  },
+  "forTitle": {
+    "message": "Titel"
+  },
+  "forAuthor": {
+    "message": "Autor"
+  },
+  "submit": {
+    "message": "In Aleph öffnen"
+  },
+  "address": {
+    "message": "HTTPS-Adresse von Aleph eingeben."
+  },
+  "invalidISBN": {
+    "message": "ISBN prüfen (10 oder 13 Zeichen)."
+  },
+  "invalidFields": {
+    "message": "Bitte Buchdaten ohne Links eingeben."
+  }
+}

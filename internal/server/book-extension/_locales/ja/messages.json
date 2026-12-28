@@ -1,0 +1,23 @@
+{
+  "hint": {
+    "message": "書誌情報と送信先を確認してください。"
+  },
+  "forTitle": {
+    "message": "書名"
+  },
+  "forAuthor": {
+    "message": "著者"
+  },
+  "submit": {
+    "message": "Aleph で開く"
+  },
+  "address": {
+    "message": "Aleph の HTTPS アドレスを入力してください。"
+  },
+  "invalidISBN": {
+    "message": "ISBN は 10 桁または 13 桁で入力してください。"
+  },
+  "invalidFields": {
+    "message": "リンクを含まない書誌情報を入力してください。"
+  }
+}

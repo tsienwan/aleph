@@ -1,0 +1,23 @@
+{
+  "hint": {
+    "message": "请核对书目和目标 Aleph 地址。"
+  },
+  "forTitle": {
+    "message": "书名"
+  },
+  "forAuthor": {
+    "message": "作者"
+  },
+  "submit": {
+    "message": "在 Aleph 中打开"
+  },
+  "address": {
+    "message": "请填写 Aleph 的 HTTPS 站点地址。"
+  },
+  "invalidISBN": {
+    "message": "请核对 ISBN，应为 10 或 13 位。"
+  },
+  "invalidFields": {
+    "message": "请填写纯文字书目，不要包含链接。"
+  }
+}

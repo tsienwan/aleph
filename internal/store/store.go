@@ -223,6 +223,8 @@ var migrations = []func(raw map[string]any){
 	func(raw map[string]any) { delete(raw, "book_site") },
 	// 38 → 39：移除来源站登录，解密前清除已保存的网站会话，保留独立的 OPDS 账号。
 	func(raw map[string]any) { delete(raw, "book_site") },
+	// 39 → 40：沿用已配置的目录及其加密账号，不从旧配置引入其他平台或目录权限。
+	migrateBookSources,
 }
 
 var formatVersion = len(migrations) + 1
@@ -345,7 +347,7 @@ type Indexer struct {
 
 // BookAccount 是所有者的只读图书连接，不授予助手访问权。账号和密码落盘前加密。
 type BookAccount struct {
-	URL      string `json:"url"` // 只含 HTTPS 协议、主机和可选端口
+	URL      string `json:"url"` // HTTPS 入口，可含目录路径
 	User     string `json:"user"`
 	Password string `json:"password"`
 	Revision string `json:"revision"` // 每次设置时重新生成的公开编号
@@ -531,7 +533,9 @@ type State struct {
 	Bookmarks         []Bookmark         `json:"bookmarks"` // 新加的在前
 	Push              Push               `json:"push"`
 	Indexer           Indexer            `json:"indexer"` // 找外部资源用的索引
-	BookAccount       BookAccount        `json:"book_account,omitzero"`
+	BookSources       []BookSource       `json:"book_sources,omitempty"`
+	BookEpoch         string             `json:"book_epoch,omitempty"`
+	BookImports       BookImports        `json:"book_imports,omitzero"`
 	CustomSkills      string             `json:"custom_skills,omitempty"`      // 所有者编写的文本技能，整份 JSON 加密落盘
 	CustomCredentials string             `json:"custom_credentials,omitempty"` // 自定义凭据，包含名称和地址在内整份加密
 	ResourceEpoch     string             `json:"resource_epoch,omitempty"`
@@ -558,7 +562,10 @@ func fresh() State {
 func (s *State) secrets() []*string {
 	all := []*string{&s.Lumibox.Token, &s.Auth.TOTPSecret, &s.Hostower.MetricsToken, &s.Hostower.ChatToken, &s.Hermes.Key, &s.OpenClaw.Key,
 		&s.Meta.TMDBKey, &s.Push.Key, &s.Codex.Key, &s.Sunny.Key, &s.Sunny.Eye.Key, &s.Indexer.Key, &s.Backup.Password,
-		&s.BookAccount.User, &s.BookAccount.Password, &s.CustomSkills, &s.CustomCredentials}
+		&s.CustomSkills, &s.CustomCredentials}
+	for i := range s.BookSources {
+		all = append(all, &s.BookSources[i].User, &s.BookSources[i].Password)
+	}
 	for i := range s.ResourceLinks {
 		all = append(all, &s.ResourceLinks[i].Key)
 	}
@@ -718,6 +725,8 @@ func clone(s State) State {
 	s.Push.Subs = slices.Clone(s.Push.Subs)
 	s.Providers = maps.Clone(s.Providers)
 	s.ResourceLinks = slices.Clone(s.ResourceLinks)
+	s.BookSources = slices.Clone(s.BookSources)
+	s.BookImports = s.BookImports.clone()
 	s.LinkPending = slices.Clone(s.LinkPending)
 	s.AgentRes = s.AgentRes.clone()
 	s.Lumibox.Scopes = slices.Clone(s.Lumibox.Scopes)
@@ -860,6 +869,7 @@ func (s *Store) SetLumibox(lb Lumibox) error {
 		lb.Connection = st.Lumibox.Connection
 		if st.Lumibox.URL != lb.URL || st.Lumibox.Token != lb.Token || st.Lumibox.User != lb.User {
 			st.AgentRes.keepSearchOnly()
+			st.BookImports = BookImports{}
 			lb.Connection = ""
 		}
 		if lb.URL != "" && lb.Connection == "" {
@@ -1046,6 +1056,7 @@ func (s *Store) AgentRes() AgentRes {
 // save 把设置写到盘上（见 writeAtomic），断电也不会留下半个文件。
 func (s *Store) save(st State) error {
 	st.ResourceLinks = slices.Clone(st.ResourceLinks)
+	st.BookSources = slices.Clone(st.BookSources)
 	for _, f := range st.secrets() {
 		*f = s.seal(*f)
 	}

@@ -48,7 +48,7 @@ func TestCustomSkills(t *testing.T) {
 	}
 	if err := h.st.Update(func(s *store.State) {
 		s.AgentRes = store.AgentRes{PrimaryID: store.NewID(), Hash: store.NewID(), Mode: "search"}
-		s.BookAccount = store.BookAccount{URL: "https://books.example.com", User: store.NewID(), Password: store.NewID(), Revision: store.NewID()}
+		s.BookSources = mockBookSources(store.BookAccount{URL: "https://books.example.com", User: store.NewID(), Password: store.NewID(), Revision: store.NewID()})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -64,12 +64,12 @@ func TestCustomSkills(t *testing.T) {
 		t.Fatal("列表与创建结果不一致")
 	}
 	w := h.do("GET", skillsPath, "")
-	for _, secret := range []string{before.BookAccount.User, before.BookAccount.Password, before.BookAccount.URL, before.AgentRes.Hash} {
+	for _, secret := range []string{before.DefaultBookAccount().User, before.DefaultBookAccount().Password, before.DefaultBookAccount().URL, before.AgentRes.Hash} {
 		if strings.Contains(w.Body.String(), secret) {
 			t.Fatal("技能列表泄露了连接或凭据")
 		}
 	}
-	if got := h.st.Get(); got.BookAccount != before.BookAccount || !reflect.DeepEqual(got.AgentRes, before.AgentRes) {
+	if got := h.st.Get(); got.DefaultBookAccount() != before.DefaultBookAccount() || !reflect.DeepEqual(got.AgentRes, before.AgentRes) {
 		t.Fatal("声明服务不能更改凭据或助手权限")
 	}
 	in = skillBody("新清单")

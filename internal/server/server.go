@@ -32,6 +32,8 @@ type Options struct {
 	AltURLs []*url.URL
 	// Updater 检查和安装新版本；为 nil 时（测试里）没有更新的接口。
 	Updater *update.Updater
+	// 服务退出时中止并等待已脱离网页请求的文件任务，沿用 HTTP 停机时限。
+	RegisterShutdown func(func(context.Context))
 
 	// loops 收下要在后台一直跑的事（检查更新、推送、告警、备份）。只有 New 会真的跑起来，测试里不跑。
 	loops *[]func(context.Context)
@@ -219,6 +221,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("PUT /api/v1/settings/meta", au.fresh(a.setMetaKey))
 	registerBookAccount(api, au, o.Store)
 	newBookShelf(a).register(api, au)
+	newBookImports(a).register(api, au)
+	api.HandleFunc("GET /api/v1/books/extension", bookExtension)
 	registerCustomSkills(api, au, o.Store)
 	registerCredentials(api, au, o.Store)
 	api.HandleFunc("GET /api/v1/settings/skills/ebook-library/file", ebookSkillFile)

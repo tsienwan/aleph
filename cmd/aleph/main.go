@@ -208,9 +208,15 @@ func main() {
 		},
 	})
 
+	var cleanup []func(context.Context)
+	handler := server.New(server.Options{
+		Version: version, Static: web.FS(), Demo: *demo, Store: st, Chats: chats, Drafts: drafts,
+		Infos: infos, Remux: remux, PublicURL: publicURL, AltURLs: altURLs, Updater: updater,
+		RegisterShutdown: func(f func(context.Context)) { cleanup = append(cleanup, f) },
+	})
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           server.New(server.Options{Version: version, Static: web.FS(), Demo: *demo, Store: st, Chats: chats, Drafts: drafts, Infos: infos, Remux: remux, PublicURL: publicURL, AltURLs: altURLs, Updater: updater}),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		// 不设读写的总时限：视频、上传和事件流都可能持续很久。只限制空闲的长连接留多久。
 		IdleTimeout: 2 * time.Minute,
@@ -223,8 +229,20 @@ func main() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		drained := make(chan struct{})
+		go func() {
+			defer close(drained)
+			for _, f := range cleanup {
+				f(shut)
+			}
+		}()
 		if err := srv.Shutdown(shut); err != nil {
 			log.Printf("没能在 5 秒内关掉所有连接：%v", err)
+		}
+		select {
+		case <-drained:
+		case <-shut.Done():
+			log.Print("后台文件任务未能及时结束")
 		}
 	}()
 

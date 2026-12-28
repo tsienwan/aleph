@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "default_locale": "en",
+  "version": "1.0.0",
+  "name": "Aleph · Book",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

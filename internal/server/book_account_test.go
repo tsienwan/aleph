@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -16,7 +15,11 @@ import (
 
 const booksPath = "/api/v1/settings/books"
 
-// 验证只走注入的探测函数，成功响应只能有地址和公开的配置编号。
+func mockBookSources(a store.BookAccount) []store.BookSource {
+	return []store.BookSource{{BookAccount: a, ID: store.NewID(), Kind: "opds", Name: "OPDS"}}
+}
+
+// 验证只走注入的探测函数。
 func bookRequest(t *testing.T, b bookSettings, method string, in any, status int, code string, secrets ...string) {
 	t.Helper()
 	body, err := json.Marshal(in)
@@ -40,10 +43,13 @@ func bookRequest(t *testing.T, b bookSettings, method string, in any, status int
 		t.Fatalf("%s 得到 %d，期望 %d", method, rec.Code, status)
 	}
 	if status == http.StatusOK {
-		a := b.st.Get().BookAccount
-		var got map[string]string
-		if json.Unmarshal(rec.Body.Bytes(), &got) != nil || !maps.Equal(got, map[string]string{"url": a.URL, "revision": a.Revision}) {
-			t.Fatal("图书连接响应应只返回当前地址和配置编号")
+		a := b.st.Get().DefaultBookAccount()
+		var got struct {
+			URL, Revision string
+			Sources       []map[string]any
+		}
+		if json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.URL != a.URL || got.Revision != a.Revision || len(got.Sources) != len(b.st.Get().BookSources) {
+			t.Fatal("图书连接响应应兼容默认地址和配置编号，并列出来源")
 		}
 		return
 	}
@@ -75,21 +81,21 @@ func TestBookAccountSettings(t *testing.T) {
 	bookRequest(t, b, "GET", nil, 200, "")
 	in := store.BookAccount{URL: origin + "/opds/", User: user, Password: password}
 	bookRequest(t, b, "PUT", in, 200, "", user, password)
-	saved := h.st.Get().BookAccount
+	saved := h.st.Get().DefaultBookAccount()
 	if saved.URL != origin || saved.User != user || saved.Password != password || saved.Revision == "" || calls != 1 {
 		t.Fatal("连接应在验证成功后保存，并生成配置编号")
 	}
 	bookRequest(t, b, "GET", nil, 200, "", user, password)
 	ref := map[string]string{"revision": saved.Revision}
 	bookRequest(t, b, "POST", ref, 200, "", user, password)
-	if calls != 2 || h.st.Get().BookAccount != saved {
+	if calls != 2 || h.st.Get().DefaultBookAccount() != saved {
 		t.Fatal("检查应只验证一次，不能改动已存连接")
 	}
 	bookRequest(t, b, "DELETE", ref, 200, "", user, password)
 	bookRequest(t, b, "POST", ref, 409, "book_changed")
 	after := h.st.Get()
-	revision := after.BookAccount.Revision
-	if revision == "" || revision == saved.Revision || after.BookAccount != (store.BookAccount{Revision: revision}) {
+	revision := after.DefaultBookAccount().Revision
+	if revision == "" || revision == saved.Revision || after.DefaultBookAccount() != (store.BookAccount{Revision: revision}) {
 		t.Fatal("断开后只能保留新生成的配置编号")
 	}
 	bookRequest(t, b, "GET", nil, 200, "", origin, user, password)
@@ -97,7 +103,7 @@ func TestBookAccountSettings(t *testing.T) {
 		bookRequest(t, b, method, map[string]string{"revision": revision}, 409, "book_changed")
 	}
 	bookRequest(t, b, "PUT", in, 409, "book_changed")
-	if calls != 2 || h.st.Get().BookAccount != after.BookAccount {
+	if calls != 2 || h.st.Get().DefaultBookAccount() != after.DefaultBookAccount() {
 		t.Fatal("已断开的连接不能再检查、重复断开或沿用空编号")
 	}
 	if !reflect.DeepEqual(before.AgentRes, after.AgentRes) || before.Indexer != after.Indexer || before.ResourceEpoch != after.ResourceEpoch {
@@ -105,7 +111,7 @@ func TestBookAccountSettings(t *testing.T) {
 	}
 	in.Revision = revision
 	bookRequest(t, b, "PUT", in, 200, "", user, password)
-	if a := h.st.Get().BookAccount; a.URL != origin || a.Revision == revision || calls != 3 {
+	if a := h.st.Get().DefaultBookAccount(); a.URL != origin || a.Revision == revision || calls != 3 {
 		t.Fatal("使用断开后的最新编号应能重新连接")
 	}
 }
@@ -113,7 +119,7 @@ func TestBookAccountSettings(t *testing.T) {
 func TestBookAccountRejects(t *testing.T) {
 	h := newHarness(t)
 	old := store.BookAccount{URL: "https://books.example.com", User: rand.Text(), Password: rand.Text(), Revision: store.NewID()}
-	if err := h.st.Update(func(s *store.State) { s.BookAccount = old }); err != nil {
+	if err := h.st.Update(func(s *store.State) { s.BookSources = mockBookSources(old) }); err != nil {
 		t.Fatal(err)
 	}
 	next := store.BookAccount{URL: "https://other.example.com", User: rand.Text(), Password: rand.Text(), Revision: old.Revision}
@@ -155,7 +161,7 @@ func TestBookAccountRejects(t *testing.T) {
 			return tc.result
 		}
 		bookRequest(t, b, "PUT", next, tc.status, tc.code, secrets...)
-		if h.st.Get().BookAccount != old {
+		if h.st.Get().DefaultBookAccount() != old {
 			t.Fatal("验证失败覆盖了原有的图书连接")
 		}
 	}
@@ -167,14 +173,14 @@ func TestBookAccountChangedDuringProbe(t *testing.T) {
 		{"PUT", "ok"}, {"POST", "ok"}, {"PUT", "credentials"}, {"POST", "missing"}, {"POST", "unreachable"},
 	} {
 		old := store.BookAccount{URL: "https://books.example.com", User: rand.Text(), Password: rand.Text(), Revision: store.NewID()}
-		if err := h.st.Update(func(s *store.State) { s.BookAccount = old }); err != nil {
+		if err := h.st.Update(func(s *store.State) { s.BookSources = mockBookSources(old) }); err != nil {
 			t.Fatal(err)
 		}
 		// 另一台设备在验证期间先保存了新密码。旧请求的成功和失败都不能当作当前连接的状态。
 		newer := old
 		newer.Password, newer.Revision = rand.Text(), store.NewID()
 		b := bookSettings{st: h.st, probe: func(context.Context, string, string, string) string {
-			if err := h.st.Update(func(s *store.State) { s.BookAccount = newer }); err != nil {
+			if err := h.st.Update(func(s *store.State) { s.BookSources = mockBookSources(newer) }); err != nil {
 				t.Fatal(err)
 			}
 			return tc.result
@@ -184,7 +190,7 @@ func TestBookAccountChangedDuringProbe(t *testing.T) {
 			in = old
 		}
 		bookRequest(t, b, tc.method, in, 409, "book_changed", old.Password, newer.Password)
-		if h.st.Get().BookAccount != newer {
+		if h.st.Get().DefaultBookAccount() != newer {
 			t.Fatal("旧请求覆盖了已保存的新连接")
 		}
 	}
@@ -199,13 +205,13 @@ func TestBookAccountDisconnectedDuringFirstConnect(t *testing.T) {
 	slow := bookSettings{st: h.st, probe: func(context.Context, string, string, string) string {
 		// 首次连接还在验证时，另一台设备先完成了连接又将其断开。
 		bookRequest(t, fast, "PUT", other, 200, "", other.User, other.Password)
-		ref := map[string]string{"revision": h.st.Get().BookAccount.Revision}
+		ref := map[string]string{"revision": h.st.Get().DefaultBookAccount().Revision}
 		bookRequest(t, fast, "DELETE", ref, 200, "", other.User, other.Password)
-		disconnected = h.st.Get().BookAccount
+		disconnected = h.st.Get().DefaultBookAccount()
 		return "ok"
 	}}
 	bookRequest(t, slow, "PUT", first, 409, "book_changed", first.User, first.Password)
-	if disconnected.Revision == "" || disconnected.URL != "" || h.st.Get().BookAccount != disconnected {
+	if disconnected.Revision == "" || disconnected.URL != "" || h.st.Get().DefaultBookAccount() != disconnected {
 		t.Fatal("过期的首次连接请求不能重新启用已断开的连接")
 	}
 }
@@ -220,7 +226,7 @@ func TestBookAccountPublicCatalog(t *testing.T) {
 		return "ok"
 	}}
 	bookRequest(t, b, "PUT", store.BookAccount{URL: endpoint}, 200, "")
-	if got := h.st.Get().BookAccount; got.URL != endpoint || got.User != "" || got.Password != "" || got.Revision == "" {
+	if got := h.st.Get().DefaultBookAccount(); got.URL != endpoint || got.User != "" || got.Password != "" || got.Revision == "" {
 		t.Fatal("公开目录保存失败")
 	}
 }

@@ -18,6 +18,7 @@ type Item struct {
 	Multiple bool    `json:"multiple,omitempty"` // 已确认有多集或多部视频
 	Favorite bool    `json:"favorite,omitempty"`
 	Next     bool    `json:"next,omitempty"` // 上一集看完了，Subtitle 是接着要看的那一集
+	*BookLabels
 }
 
 var demoItems = []Item{

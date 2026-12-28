@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Aleph</title>
+<link rel="stylesheet" href="popup.css"></head>
+<body>
+<form id="book">
+  <h1>Aleph</h1>
+  <small id="hint"></small>
+  <label><span id="forTitle"></span><input name="title" required maxlength="160"></label>
+  <label><span id="forAuthor"></span><input name="author" maxlength="80"></label>
+  <label>ISBN<input name="isbn" maxlength="24" pattern="[0-9Xx \-]*"></label>
+  <label>Aleph URL<input name="origin" type="url" required placeholder="https://example.com" autocomplete="off"></label>
+  <button id="submit" type="submit" disabled></button>
+</form><script src="popup.js"></script>
+</body></html>

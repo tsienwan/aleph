@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -21,9 +22,9 @@ const maxBookSize int64 = 512 << 20
 
 // 先暂存并检查实际格式。浏览器按附件流式取走，不必把整本漫画读成 JS 数组。
 type preparedBook struct {
-	f                       *os.File
-	session, revision, name string
-	expires                 time.Time
+	f                               *os.File
+	session, revision, name, source string
+	expires                         time.Time
 }
 
 func discardBook(f *os.File) {
@@ -54,7 +55,7 @@ func (s *bookShelf) file(w http.ResponseWriter, r *http.Request) {
 	delete(s.ready, id)
 	s.mu.Unlock()
 	defer func() { discardBook(b.f); <-s.slots }()
-	if s.a.o.Store.Get().BookAccount.Revision != b.revision {
+	if account, ok := s.a.o.Store.Get().BookSource(b.source); !ok || account.Disabled || account.Revision != b.revision {
 		bookChanged(w)
 		return
 	}
@@ -67,7 +68,7 @@ func (s *bookShelf) file(w http.ResponseWriter, r *http.Request) {
 func (s *bookShelf) hold(f *os.File, c bookCandidate) string {
 	ticket := rand.Text()
 	const ttl = 3 * time.Minute
-	b := &preparedBook{f, c.session, c.revision, c.name, time.Now().Add(ttl)}
+	b := &preparedBook{f, c.session, c.revision, c.name, c.source, time.Now().Add(ttl)}
 	s.mu.Lock()
 	s.ready[ticket] = b
 	s.mu.Unlock()
@@ -97,25 +98,77 @@ func bookDriveError(w http.ResponseWriter, err error) {
 
 func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	var dir, rev string
-	fields := map[string]any{"dir": &dir, "revision": &rev}
-	if readSettingFields(w, r, fields) != nil || len(fields) != 0 {
-		writeErr(w, 400, "bad_request", "请检查所选图书和目录。")
-		return
+	req, ok := readBookSave(w, r)
+	if ok {
+		s.saveBook(w, r.Context(), r.PathValue("id"), sessionHash(r), req)
 	}
-	id := r.PathValue("id")
-	c, ok := s.lookup(id, sessionHash(r), rev)
-	if !ok || rev == "" || c.cursor != "" || c.name == "" {
+}
+
+type bookSave struct{ Dir, Revision, SourceID, Filename string }
+
+func readBookSave(w http.ResponseWriter, r *http.Request) (bookSave, bool) {
+	var req bookSave
+	fields := map[string]any{"dir": &req.Dir, "revision": &req.Revision, "source_id": &req.SourceID, "filename": &req.Filename}
+	if readSettingFields(w, r, fields) != nil || fields["dir"] != nil || fields["revision"] != nil {
+		writeErr(w, 400, "bad_request", "请检查所选图书和目录。")
+		return bookSave{}, false
+	}
+	return req, true
+}
+
+func (s *bookShelf) downloadCandidate(id, session string, req bookSave) (bookCandidate, bool) {
+	s.mu.Lock()
+	c, ok := s.candidates[id]
+	s.mu.Unlock()
+	if !ok || session == "" || c.session != session || c.revision != req.Revision || req.Revision == "" || c.name == "" || c.cursor != "" ||
+		!time.Now().Before(c.expires) && (!c.book.Refreshable() || time.Since(c.expires) > 45*time.Minute) {
+		return bookCandidate{}, false
+	}
+	// 队列可能在浏览器退出后才开始。访问网盘或来源前先确认原会话依然有效。
+	if _, active := s.a.o.Store.CheckSession(session, time.Now().Unix()); !active {
+		return bookCandidate{}, false
+	}
+	source, ok := s.a.o.Store.Get().BookSource(req.SourceID)
+	if !ok || source.Disabled || source.Kind != "opds" && source.Kind != "webform" || source.ID != c.source || source.Revision != req.Revision {
+		return bookCandidate{}, false
+	}
+	if req.Filename != "" {
+		if !validName(req.Filename) || !strings.EqualFold(path.Ext(req.Filename), path.Ext(c.name)) || bookFileName(req.Filename, c.book.Format) != req.Filename {
+			return bookCandidate{}, false
+		}
+		c.name = req.Filename
+	}
+	return c, true
+}
+
+type progressBookReader struct {
+	ctx      context.Context
+	reader   io.Reader
+	n, total int64
+}
+
+func (p *progressBookReader) Read(b []byte) (int, error) {
+	n, err := p.reader.Read(b)
+	p.n += int64(n)
+	reportBookProgress(p.ctx, p.n, p.total)
+	return n, err
+}
+
+func (s *bookShelf) saveBook(w http.ResponseWriter, parent context.Context, id, session string, req bookSave) {
+	dir, rev := req.Dir, req.Revision
+	c, ok := s.downloadCandidate(id, session, req)
+	if !ok {
 		bookExpired(w)
 		return
 	}
 	st := s.a.o.Store.Get()
-	account, cfg := st.BookAccount, st.Lumibox
-	if account.Revision != rev || account.URL == "" {
+	cfg := st.Lumibox
+	account, found := st.BookSource(c.source)
+	if !found || account.Disabled || account.Revision != rev || account.URL == "" {
 		bookChanged(w)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 15*time.Minute)
 	defer cancel()
 	var client *lumibox.Client
 	// 选择网盘时，在请求可能消耗次数的下载之前检查连接、写权限和同名文件。
@@ -135,7 +188,7 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, item := range listing.Items {
-			if strings.EqualFold(item.Name, c.name) {
+			if strings.EqualFold(item.Name, c.name) && !previouslyImported(st, dir, c.name) {
 				writeErr(w, 409, "lumibox_conflict", "这里已经有同名的文件或文件夹了。")
 				return
 			}
@@ -168,7 +221,8 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 	current := func() bool {
 		now := s.a.o.Store.Get()
 		_, active := s.a.o.Store.CheckSession(c.session, time.Now().Unix())
-		return active && now.BookAccount == account && (client == nil || bookMayWrite(now.Lumibox, c.drive, dir) && client.Matches(now.Lumibox.URL, now.Lumibox.Token))
+		connected, ok := now.BookSource(c.source)
+		return active && ok && connected == account && (client == nil || bookMayWrite(now.Lumibox, c.drive, dir) && client.Matches(now.Lumibox.URL, now.Lumibox.Token))
 	}
 	if !current() {
 		bookChanged(w)
@@ -180,14 +234,32 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 		delete(s.candidates, id)
 	}
 	s.mu.Unlock()
-	if !ok || !time.Now().Before(c.expires) {
+	if !ok {
 		bookExpired(w)
 		return
 	}
-	source, err := s.open(account.URL, account.User, account.Password)
+	source, err := s.provider(account)
 	if err != nil {
 		writeCatalogError(w, err)
 		return
+	}
+	if !time.Now().Before(c.expires) {
+		fresh, ok := source.(interface {
+			Refresh(context.Context, bookcatalog.Book) (bookcatalog.Book, error)
+		})
+		if !ok || time.Since(c.expires) > 45*time.Minute {
+			bookExpired(w)
+			return
+		}
+		c.book, err = fresh.Refresh(ctx, c.book)
+		if err != nil {
+			bookExpired(w)
+			return
+		}
+		if !current() {
+			bookChanged(w)
+			return
+		}
 	}
 	body, expected, err := source.Download(ctx, c.book)
 	if err != nil {
@@ -199,9 +271,10 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 413, "book_feed_size", "单个文件最多 512 MiB。")
 		return
 	}
-	n, err := io.Copy(f, io.LimitReader(body, maxBookSize+1))
+	progress := &progressBookReader{ctx: ctx, reader: body, total: expected}
+	n, err := io.Copy(f, io.LimitReader(progress, maxBookSize+1))
 	body.Close()
-	if err != nil || expected >= 0 && n != expected {
+	if err != nil || expected >= 0 && n != expected || c.book.Bytes > 0 && c.book.Bytes != n {
 		writeCatalogError(w, bookcatalog.ErrUnavailable)
 		return
 	}
@@ -219,16 +292,15 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 		bookChanged(w)
 		return
 	}
-	ticket := ""
 	if client == nil {
-		ticket = s.hold(f, c)
+		ticket := s.hold(f, c)
 		held = true
+		writeJSON(w, 200, map[string]any{"name": c.name, "file": ticket, "size": n})
 	} else {
-		if err := client.Upload(ctx, dir, c.name, io.NewSectionReader(f, 0, n), n); err != nil {
-			bookDriveError(w, err)
+		result, ok := s.a.saveCheckedBook(ctx, w, client, checkedBook{file: f, size: n, dir: dir, name: c.name, drive: c.drive, source: c.source, revision: rev, title: c.book.Title, current: current})
+		if !ok {
 			return
 		}
-		s.a.cache.reset()
+		writeJSON(w, 200, map[string]any{"name": result.Name, "file": "", "size": result.Size, "path": result.Path, "reused": result.Reused})
 	}
-	writeJSON(w, 200, map[string]any{"name": c.name, "file": ticket, "size": n})
 }

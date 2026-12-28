@@ -534,6 +534,7 @@ func (a *lb) collect(ctx context.Context, c *lumibox.Client, kind string, dirs [
 	}
 	wg.Wait()
 	st := a.o.Store.Get()
+	books := indexImportedBooks(&st, c, kind)
 	items, failed := []Item{}, []string{}
 	for i, dir := range dirs {
 		if errs[i] != nil {
@@ -552,6 +553,7 @@ func (a *lb) collect(ctx context.Context, c *lumibox.Client, kind string, dirs [
 		}
 		// 同名不同格式、分开放的系列合成一项（见 series.go）
 		g := groupEntries(kind, lists[i])
+		labels := books[dir].labels(lists[i], g)
 		for _, e := range lists[i] {
 			if strings.HasPrefix(e.Name, ".") || g.hidden[e.Name] {
 				continue
@@ -572,6 +574,9 @@ func (a *lb) collect(ctx context.Context, c *lumibox.Client, kind string, dirs [
 				it.Cover = "/api/v1/cover?" + url.Values{"kind": {kind}, "dir": {dir}, "name": {e.Name}, "v": {strconv.FormatInt(e.Mtime, 10)}}.Encode()
 			}
 			it.Favorite = isFavorite(st, kind, dir, e.Name)
+			if labels != nil {
+				it.BookLabels = labels[e.Name]
+			}
 			a.decorate(&it)
 			items = append(items, it)
 		}

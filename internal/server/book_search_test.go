@@ -39,7 +39,7 @@ func mockShelf(t *testing.T) *shelfTest {
 	t.Helper()
 	h := newHarness(t)
 	account := store.BookAccount{URL: "https://books.example.com", Revision: store.NewID(), User: store.NewID(), Password: store.NewID()}
-	if err := h.st.Update(func(st *store.State) { st.BookAccount = account }); err != nil {
+	if err := h.st.Update(func(st *store.State) { st.BookSources = mockBookSources(account) }); err != nil {
 		t.Fatal(err)
 	}
 	s := newBookShelf(&lb{o: Options{Store: h.st}})
@@ -170,6 +170,10 @@ func TestBookDownloadToDrive(t *testing.T) {
 				io.WriteString(w, `{"write":true,"items":[{"name":"星港 第9～16卷.TXT"}]}`)
 				return
 			}
+			if uploaded.Load() {
+				fmt.Fprintf(w, `{"write":true,"items":[{"name":"星港 第9～16卷.txt","size":%d}]}`, len(bookSample))
+				return
+			}
 			io.WriteString(w, `{"write":true,"perms":["write"],"items":[]}`)
 		case "PUT /api/v1/fs/upload":
 			data, err := io.ReadAll(r.Body)
@@ -223,7 +227,7 @@ func TestBookCandidateExpiryAndContent(t *testing.T) {
 		t.Fatal("错误页被当作附件保留")
 	}
 	path := h.selectBook() + "/download"
-	if err := h.st.Update(func(st *store.State) { st.BookAccount.Revision = store.NewID() }); err != nil {
+	if err := h.st.Update(func(st *store.State) { st.BookSources[0].Revision = store.NewID() }); err != nil {
 		t.Fatal(err)
 	}
 	h.call(path, h.body(""), 409)
@@ -307,7 +311,7 @@ func TestBookNavigationIsOpaque(t *testing.T) {
 	if len(visits) != 3 || visits[0] != "" || visits[1] != h.account.URL+"/comic" || visits[2] != h.account.URL+"/next" || h.downloads.Load() != 0 {
 		t.Fatal("没有按目录限定访问目标")
 	}
-	if err := h.st.Update(func(st *store.State) { st.BookAccount.Revision = store.NewID() }); err != nil {
+	if err := h.st.Update(func(st *store.State) { st.BookSources[0].Revision = store.NewID() }); err != nil {
 		t.Fatal(err)
 	}
 	browse(root.Next, 409)

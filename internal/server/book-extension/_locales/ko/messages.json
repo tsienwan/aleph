@@ -1,0 +1,23 @@
+{
+  "hint": {
+    "message": "서지 정보와 대상을 확인하세요."
+  },
+  "forTitle": {
+    "message": "제목"
+  },
+  "forAuthor": {
+    "message": "저자"
+  },
+  "submit": {
+    "message": "Aleph에서 열기"
+  },
+  "address": {
+    "message": "Aleph의 HTTPS 주소를 입력하세요."
+  },
+  "invalidISBN": {
+    "message": "ISBN은 10자리 또는 13자리로 입력하세요."
+  },
+  "invalidFields": {
+    "message": "링크를 제외한 서지 정보만 입력하세요."
+  }
+}
