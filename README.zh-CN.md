@@ -10,7 +10,7 @@ Aleph 是你自己那些服务的入口。内容和文件来自 [Lumibox](https:
 
 名字取自希伯来字母表的第一个字母，也取自那篇同名小说：从一个点看到一切。
 
-当前版本：**v0.31.0**（见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。还没有做过外部安全评审。
+当前版本：**v0.31.1**（见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。还没有做过外部安全评审。
 
 **搭配其他服务使用**
 
@@ -115,9 +115,11 @@ Aleph 在后台检查，即使关掉网页也能运行。每次检查可能消�
 
 从 **漫画**、**小说** 或 **技能库** 打开 **搜索图书和漫画**。勾选书架和要查询的来源，比较版本，各来源可单独翻页。没有搜索入口的 OPDS 目录仍可按分类浏览。
 
+在单聊中请助手找书或漫画，Aleph 会根据你的请求核对书名或 ISBN，自动展示此浏览器已选来源的结果。下载前仍需确认版本和保存位置。搜索、导入和来源管理可在同一窗口切换，保留搜索进度。
+
 确认有权下载的版本和文件名。Aleph 只获取同源 HTTPS 文件，不跟随跳转，单个文件最多 512 MiB。通过校验后，可在 3 分钟内领取本机文件，或排队保存到 Lumibox 的可写目录。也可以从本机、网盘或为来源指定的收件箱导入有权保存的文件。Aleph 会检查重复内容，不覆盖已有文件。`ebook-library` 技能可协助比较版本，智能体不会收到凭据。
 
-[图书来源 · 桌面](docs/images/zh-CN/book-account.png) · [图书来源 · 手机](docs/images/zh-CN/book-account-phone.png) · [目录检索 · 桌面](docs/images/zh-CN/book-search.png) · [目录检索 · 手机](docs/images/zh-CN/book-search-phone.png)
+[图书来源 · 桌面](docs/images/zh-CN/book-account.png) · [图书来源 · 手机](docs/images/zh-CN/book-account-phone.png) · [目录检索 · 桌面](docs/images/zh-CN/book-search.png) · [目录检索 · 手机](docs/images/zh-CN/book-search-phone.png) · [文件导入 · 桌面](docs/images/zh-CN/book-import.png) · [文件导入 · 手机](docs/images/zh-CN/book-import-phone.png)
 
 未加密的 AZW3 和 MOBI 无需手动解压。漫画请放入漫画目录，文字书请放入小说目录。漫画按页加载，需要网盘支持分段读取。每本漫画最多 4096 页，单页最大 32 MiB。阅读器支持未压缩、PalmDOC 或 HUFF/CDIC 压缩的 UTF-8 正文。解压后的正文上限为 16 MiB，图片不计入。正文超限或压缩字典异常可能导致打开失败。暂不支持 MOBI/KF8 混合版。
 

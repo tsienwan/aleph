@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.31.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.31.1** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -115,9 +115,11 @@ Wähle **Website**, um dich im Browser anzumelden und eine Datei zu beziehen. Be
 
 Öffne **Bücher und Comics suchen** unter **Comics**, **Romane** oder **Fähigkeiten**. Wähle dein Regal und die gewünschten Quellen aus. Vergleiche Ausgaben und blättere in jeder Quelle einzeln. Auch OPDS-Kataloge ohne Suche kannst du nach Kategorien durchsuchen.
 
+Wenn du in einem Einzelchat nach einem Buch oder Comic fragst, gleicht Aleph Titel oder ISBN mit deiner Anfrage ab und zeigt automatisch die Treffer der in diesem Browser ausgewählten Quellen an. Vor dem Download bestätigst du Ausgabe und Speicherort. Beim Wechsel zwischen Suche, Import und Quellen im selben Fenster bleibt die aktuelle Ergebnisseite erhalten.
+
 Bestätige Ausgabe und Dateinamen für einen erlaubten Download. Aleph prüft HTTPS-Dateien desselben Ursprungs bis 512 MiB und folgt keinen Weiterleitungen. Rufe eine bereitgestellte Datei innerhalb von 3 Minuten ab oder stelle das Speichern in einem beschreibbaren Lumibox-Ordner in die Warteschlange. Erlaubte Dateien lassen sich vom Gerät, Laufwerk oder aus dem optionalen Eingangsordner einer Quelle importieren. Aleph prüft auf Duplikate und überschreibt keine Dateien. `ebook-library` hilft beim Versionsvergleich und erhält keine Zugangsdaten.
 
-[Buchquellen · Desktop](docs/images/en/book-account.png) · [Buchquellen · Smartphone](docs/images/en/book-account-phone.png) · [Katalog · Desktop](docs/images/en/book-search.png) · [Katalog · Smartphone](docs/images/en/book-search-phone.png)
+[Buchquellen · Desktop](docs/images/en/book-account.png) · [Buchquellen · Smartphone](docs/images/en/book-account-phone.png) · [Katalog · Desktop](docs/images/en/book-search.png) · [Katalog · Smartphone](docs/images/en/book-search-phone.png) · [Import · Desktop](docs/images/en/book-import.png) · [Import · Smartphone](docs/images/en/book-import-phone.png)
 
 Speichere unverschlüsselte AZW3- und MOBI-Dateien im Originalformat. Lege Comics im Comic-Ordner und Textausgaben im Romanordner ab. Aleph lädt Comicseiten bei Bedarf. Dafür muss dein Speicher das Lesen von Bytebereichen unterstützen. Pro Comic sind bis zu 4.096 Seiten mit jeweils höchstens 32 MiB möglich. Der Reader liest UTF-8-Text ohne Komprimierung oder mit PalmDOC- oder HUFF/CDIC-Komprimierung. Bücher lassen sich unter Umständen nicht öffnen, wenn der entpackte Text ohne Bilder größer als 16 MiB ist oder das Komprimierungswörterbuch fehlerhaft ist. MOBI/KF8-Hybridausgaben werden nicht unterstützt.
 

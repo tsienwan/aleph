@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.31.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.31.1** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -115,9 +115,11 @@ Choisissez **Site web** pour vous connecter et obtenir un fichier dans le naviga
 
 Ouvrez **Rechercher des livres et des BD** dans **BD**, **Romans** ou la **Bibliothèque de compétences**. Sélectionnez votre bibliothèque et les sources à interroger. Comparez les éditions et parcourez chaque source séparément. Les catalogues OPDS sans fonction de recherche restent consultables par catégorie.
 
+Dans une conversation individuelle, demandez un livre ou une BD. Aleph vérifie le titre ou l’ISBN dans votre demande et affiche automatiquement les résultats des sources choisies dans ce navigateur. Vous confirmez l’édition et la destination avant le téléchargement. Les onglets de recherche, d’importation et de gestion des sources conservent votre page de résultats dans la même fenêtre.
+
 Confirmez l’édition que vous pouvez télécharger et son nom de fichier. Aleph vérifie les fichiers HTTPS de même origine de 512 Mio maximum et ne suit pas les redirections. Récupérez le fichier prêt dans les 3 minutes ou ajoutez sa sauvegarde dans un dossier Lumibox accessible en écriture à la file d’attente. Importez vos fichiers autorisés depuis votre appareil, votre espace de stockage ou le dossier de réception de chaque source. Aleph vérifie les doublons et préserve les fichiers existants. `ebook-library` aide à comparer les éditions sans recevoir vos identifiants.
 
-[Sources de livres · Ordinateur](docs/images/en/book-account.png) · [Sources de livres · Téléphone](docs/images/en/book-account-phone.png) · [Catalogue · Ordinateur](docs/images/en/book-search.png) · [Catalogue · Téléphone](docs/images/en/book-search-phone.png)
+[Sources de livres · Ordinateur](docs/images/en/book-account.png) · [Sources de livres · Téléphone](docs/images/en/book-account-phone.png) · [Catalogue · Ordinateur](docs/images/en/book-search.png) · [Catalogue · Téléphone](docs/images/en/book-search-phone.png) · [Importation · Ordinateur](docs/images/en/book-import.png) · [Importation · Téléphone](docs/images/en/book-import-phone.png)
 
 Conservez les fichiers AZW3 et MOBI non chiffrés tels quels. Placez les BD dans le dossier des BD et les livres de texte dans celui des romans. Aleph charge les pages de BD à la demande. Le stockage doit donc permettre la lecture par plages d’octets. Chaque album peut contenir jusqu’à 4 096 pages de 32 Mio maximum chacune. Le lecteur accepte le texte UTF-8 brut ou compressé avec PalmDOC ou HUFF/CDIC. L’ouverture peut échouer si le texte décompressé dépasse 16 Mio hors images ou si le dictionnaire de compression est invalide. Les éditions hybrides MOBI/KF8 ne sont pas prises en charge.
 

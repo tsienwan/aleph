@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.31.1
+
+- **Book searches in chat.** Ask for a book or comic in a one-on-one chat. Once Aleph matches the assistant’s title or ISBN to your message, it searches the sources selected in this browser and displays results in the conversation. Reopening a chat does not repeat the search. Downloads still require confirmation.
+- **Book sources.** Choose which sources to include when setting up a connection or adjusting a search. Requests limited to your shelf stay on your shelf. Changing a connection can require selecting it again.
+- **File import.** Switch between search, import and source management in the same window. Aleph keeps your results page, selected file and edits as you switch tabs.
+
 ## v0.31.0
 
 - **Books and comics.** Search your shelves and selected OPDS 1.x and 2.0 catalogs together. Compare editions, languages and volume ranges on one card. Each source has its own pages and retry controls. Open Library and Google Books provide bibliographic information and links.
