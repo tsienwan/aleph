@@ -77,9 +77,13 @@ func static(root fs.FS, hosts func(*http.Request) bool) http.Handler {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if name != "" {
 			if info, err := fs.Stat(root, name); err == nil && !info.IsDir() {
-				if strings.HasPrefix(name, "assets/") {
+				switch {
+				case strings.HasPrefix(name, "assets/"):
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // 文件名带哈希
-				} else {
+				case name == "sw.js", name == "index.html", name == "assets.json":
+					// 这些入口决定了加载哪一版前端。离线副本只交给 service worker 管。
+					w.Header().Set("Cache-Control", "no-store")
+				default:
 					w.Header().Set("Cache-Control", "no-cache")
 				}
 				if name == "manifest.webmanifest" && manifest(w, r, root, name, hosts(r)) {
@@ -97,7 +101,7 @@ func static(root fs.FS, hosts func(*http.Request) bool) http.Handler {
 			return
 		}
 		// 其余的地址都是页面里的路由，交给前端。
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", "no-store")
 		if !servePre(w, r, root, "index.html") {
 			http.ServeFileFS(w, r, root, "index.html")
 		}

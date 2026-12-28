@@ -12,6 +12,8 @@ func TestStaticPrecompressed(t *testing.T) {
 	root := fstest.MapFS{
 		"index.html":       {Data: []byte("<html>plain</html>")},
 		"index.html.gz":    {Data: []byte("GZ-INDEX")},
+		"sw.js":            {Data: []byte("worker")},
+		"assets.json":      {Data: []byte("[]")},
 		"assets/app.js":    {Data: []byte("plain js")},
 		"assets/app.js.br": {Data: []byte("BR-JS")},
 		"assets/app.js.gz": {Data: []byte("GZ-JS")},
@@ -39,6 +41,12 @@ func TestStaticPrecompressed(t *testing.T) {
 		rec := get(c.target, c.ae)
 		if rec.Code != http.StatusOK || rec.Body.String() != c.body || rec.Header().Get("Content-Encoding") != c.enc {
 			t.Errorf("%s（%q）：%d %q %q", c.target, c.ae, rec.Code, rec.Body, rec.Header().Get("Content-Encoding"))
+		}
+	}
+	for _, target := range []string{"/", "/hosts", "/files?path=test", "/index.html", "/sw.js", "/assets.json"} {
+		rec := get(target, "gzip")
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("前端入口 %s 不应由 HTTP 缓存复用：%d %v", target, rec.Code, rec.Header())
 		}
 	}
 	// 旧版本的脚本已经不在了：要回 404，不能拿 index.html 顶替

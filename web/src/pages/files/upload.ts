@@ -1,4 +1,5 @@
 import { t, tError } from "../../i18n";
+import { trackUpload } from "../../shellUpdate";
 
 // uploadOne 上传一个文件。用 XMLHttpRequest 是因为它能报告进度。
 export function uploadOne(dir: string, file: File, onProgress: (f: number) => void): Promise<void> {
@@ -18,6 +19,7 @@ export function uploadOne(dir: string, file: File, onProgress: (f: number) => vo
       reject(new Error(tError(err?.code ?? "", err?.message ?? t("请求失败（{status}）", { status: xhr.status }))));
     };
     xhr.onerror = () => reject(new Error(t("上传中断了，检查一下网络。")));
+    trackUpload(xhr);
     xhr.send(file);
   });
 }

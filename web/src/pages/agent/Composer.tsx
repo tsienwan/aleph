@@ -7,6 +7,7 @@ import type { AgentKind, Attachment, ModelOptions, ModelPick } from "../../api";
 import { PLATFORMS, platformName } from "../../draft";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
+import { trackUpload } from "../../shellUpdate";
 import { takeHandoff } from "../../companion/talk";
 import { FilePick } from "../../components/FilePick";
 import { toast } from "../../components/Sheet";
@@ -46,6 +47,7 @@ function uploadOne(file: File, onProgress: (f: number) => void): Promise<Attachm
       reject(new Error(tError(body.error?.code ?? "", body.error?.message ?? t("请求失败（{status}）", { status: xhr.status }))));
     };
     xhr.onerror = () => reject(new Error(t("上传中断了，检查一下网络。")));
+    trackUpload(xhr);
     xhr.send(file);
   });
 }

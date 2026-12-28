@@ -31,7 +31,7 @@ function walk(dir) {
     count++;
   }
 }
-walk(dist);
-// 这一版有哪些带哈希的文件：service worker 升级后照着它清掉旧版的（public/sw.js）
+// 页面回到前台时也要核对清单，先生成再和其他文件一起压缩。
 writeFileSync(join(dist, "assets.json"), JSON.stringify(readdirSync(join(dist, "assets")).filter((n) => !/\.(br|gz)$/.test(n)).map((n) => "/assets/" + n)));
+walk(dist);
 console.log(`预压缩 ${count} 个文件：${(before / 1024).toFixed(0)} kB → ${(br / 1024).toFixed(0)} kB（Brotli）`);

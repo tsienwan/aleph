@@ -201,7 +201,7 @@ export async function clearAll() {
 // registerWorker 在页面加载后注册 service worker。
 export function registerWorker() {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => null);
-  });
+  const register = () => navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => null);
+  if (document.readyState === "complete") void register();
+  else window.addEventListener("load", register, { once: true });
 }

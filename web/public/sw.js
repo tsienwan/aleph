@@ -13,7 +13,9 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     (async () => {
-      for (const name of await caches.keys()) if (name !== SHELL && name !== SAVED) await caches.delete(name);
+      for (const name of await caches.keys()) {
+        if (name.startsWith("aleph-shell-") && name !== SHELL) await caches.delete(name);
+      }
       await self.clients.claim();
     })(),
   );
@@ -73,37 +75,72 @@ async function networkFirst(e, req, key) {
   }
 }
 
-// page 是打开页面：和 networkFirst 一样。拿到的 index.html 和存着的不同，说明 Aleph 升级过，顺手清掉旧版的脚本和样式。
+// 原样转发导航以保留反代登录所需的导航头。入口在服务端禁用缓存，只有网络失败才取离线副本。
 async function page(e) {
-  const req = e.request;
-  const cache = await caches.open(SHELL);
-  const old = await cache.match("/index.html").then((r) => r?.text());
-  const res = await networkFirst(e, req, "/index.html");
-  if (res.ok && old) {
-    const now = res.clone();
-    e.waitUntil(sweep(cache, old, now).catch(() => null));
+  let res;
+  try {
+    res = await fetch(e.request);
+  } catch (err) {
+    const cache = await caches.open(SHELL);
+    const hit = await cache.match("/index.html");
+    if (hit) return hit;
+    throw err;
+  }
+  if (res.status === 200 && !res.redirected && /^text\/html\b/i.test(res.headers.get("Content-Type") || "")) {
+    e.waitUntil(rememberPage(res.clone()).catch(() => null));
   }
   return res;
 }
 
-async function sweep(cache, old, res) {
-  if ((await res.text()) === old) return;
-  const list = await fetch("/assets.json").then((r) => (r.ok ? r.json() : null));
-  if (!Array.isArray(list)) return;
+let revision = 0;
+async function rememberPage(res) {
+  // 导航到健康检查、反代登录页等地址时，不能把它们当成离线首页。
+  const html = await res.clone().text();
+  const entry = html.match(/<script\b[^>]*\bsrc="(\/assets\/index-[\w-]+\.js)"/)?.[1];
+  if (!entry || !html.includes('<div id="root">')) return;
+  const current = ++revision;
+  const cache = await caches.open(SHELL);
+  const old = await cache.match("/index.html").then((r) => r?.text());
+  if (html === old) return;
+  // 浏览器在并行加载脚本和样式。只等这些请求落库，不重复下载；中途断网仍可打开上次完整的页面。
+  const required = [...html.matchAll(/\b(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g)].map((m) => m[1]);
+  let missing = required;
+  for (const delay of [100, 300, 800, 2000, 4000, 8000]) {
+    await new Promise((done) => setTimeout(done, delay));
+    if (current !== revision) return;
+    const hits = await Promise.all(missing.map((path) => cache.match(path)));
+    missing = missing.filter((path, i) => !validAsset(path, hits[i]));
+    if (!missing.length) break;
+  }
+  if (missing.length || current !== revision || !(await keep(cache, "/index.html", res)) || !old) return;
+  // 滚动升级中清单和页面可能来自不同的版本。只有清单包含新入口时才清理。
+  const list = await fetch("/assets.json", { cache: "no-store", redirect: "error" }).then((r) => (r.ok ? r.json() : null));
+  if (!Array.isArray(list) || !required.every((path) => list.includes(path))) return;
   const live = new Set(list);
   for (const k of await cache.keys()) {
+    if (current !== revision) return;
     const path = new URL(k.url).pathname;
     if (path.startsWith("/assets/") && !live.has(path)) await cache.delete(k);
   }
 }
 
+// 反代登录页也可能返回 200。不能把它当脚本长期复用，已有的错误副本也要跳过。
+function validAsset(path, res) {
+  if (!res || res.status !== 200 || res.redirected) return false;
+  const type = res.headers.get("Content-Type") || "";
+  if (path.endsWith(".js")) return /^(text|application)\/javascript\b/i.test(type);
+  if (path.endsWith(".css")) return /^text\/css\b/i.test(type);
+  return !/^text\/html\b/i.test(type);
+}
+
 // cacheFirst：文件名带哈希的，存过就不再取。
 async function cacheFirst(e, req) {
+  const path = new URL(req.url).pathname;
   const cache = await caches.open(SHELL);
   const hit = await cache.match(req);
-  if (hit) return hit;
+  if (validAsset(path, hit)) return hit;
   const res = await fetch(req);
-  if (res.ok) e.waitUntil(keep(cache, req, res.clone()));
+  if (validAsset(path, res)) e.waitUntil(keep(cache, req, res.clone()));
   return res;
 }
 
@@ -122,21 +159,21 @@ self.addEventListener("fetch", (e) => {
     );
     return;
   }
-  // 聊天、主机、设置这些从来不存到本机，不经过这里：聊天的事件流是一直开着的连接，iOS 上经过 service worker 转一道不一定关得掉
-  if (/^\/api\/v1\/(chats|hosts|settings|inbox|sunny|weather|update|auth|offline)\b/.test(url.pathname)) return;
   if (url.pathname.startsWith("/api/")) {
+    // 只查 offline.ts 真正存过的内容。转码、字幕、事件流等交给浏览器直接请求和取消。
+    if (!/^\/api\/v1\/(item|cover|stream|text|pages|page)$/.test(url.pathname)) return;
     e.respondWith(
       (async () => (await fromSaved(req, url)) || fetch(req))(),
     );
     return;
   }
-  if (url.pathname.startsWith("/agent-files/")) return;
-  if (req.mode === "navigate") {
-    e.respondWith(page(e));
-    return;
-  }
+  if (/^\/(agent-files\/|healthz$|sw\.js$|assets\.json$|pdfjs\/)/.test(url.pathname)) return;
   if (url.pathname.startsWith("/assets/")) {
     e.respondWith(cacheFirst(e, req));
+    return;
+  }
+  if (req.mode === "navigate") {
+    e.respondWith(page(e));
     return;
   }
   // 清单和图标的文件名不带哈希：有网时取新的（改了图标能生效），没网时用存下的

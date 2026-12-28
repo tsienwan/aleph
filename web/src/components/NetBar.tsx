@@ -1,13 +1,21 @@
+import { useEffect } from "react";
 import { CloudOff, LoaderCircle, Wifi } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { t } from "../i18n";
 import { useNet } from "../net";
 import { useSaved } from "../offline";
+import { canUpdateShell, watchShellUpdate } from "../shellUpdate";
 
 // NetBar 说一声连不上了：浮在顶栏下面，不顶走正在看的内容。Aleph 会自己一直重试，连上以后页面自动刷新，它过两秒收起来。
 export function NetBar() {
-  const { down, back } = useNet();
-  const saved = useSaved().some((s) => s.state === "done");
+  const { down, back, rev } = useNet();
+  const items = useSaved();
+  const saved = items.some((s) => s.state === "done");
+  const { pathname } = useLocation();
+  const ready = !down && canUpdateShell(pathname) && !items.some((s) => s.state === "saving");
+  useEffect(() => {
+    if (ready) return watchShellUpdate();
+  }, [ready, rev]);
   if (!down && !back) return null;
   if (!down)
     return (
