@@ -11,7 +11,7 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// 只管理本机所有者的阅读器连接。来源站登录在图书服务完成，助手拿不到阅读器凭据。
+// 只管理本机所有者的阅读器连接。助手拿不到阅读器凭据。
 type bookSettings struct {
 	st    *store.Store
 	probe func(context.Context, string, string, string) string
@@ -55,8 +55,6 @@ func (b bookSettings) verify(w http.ResponseWriter, r *http.Request, before, tar
 		writeErr(w, http.StatusUnprocessableEntity, "book_reader", "请检查 OPDS 阅读器账号和密码。")
 	case "missing":
 		writeErr(w, http.StatusUnprocessableEntity, "book_catalog", "请确认图书服务地址正确且已启用 OPDS 目录。")
-	case "login":
-		writeErr(w, http.StatusUnprocessableEntity, "book_login", "请在图书服务中重新登录 Z-Library，然后再检查连接。")
 	default:
 		writeErr(w, http.StatusBadGateway, "book_offline", "暂时无法访问图书服务，请稍后重试。原有设置已保留。")
 	}
@@ -80,13 +78,13 @@ func (b bookSettings) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	origin, err := bookcatalog.NormalizeService(in.URL)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "book_address", "请填写图书服务的 HTTPS 地址，不含账号、参数或其他路径。")
+		writeErr(w, http.StatusBadRequest, "book_address", "请填写 HTTPS 目录地址，不含账号、参数或片段。")
 		return
 	}
 	// 更改连接一律使用本次明确填写的凭据。旧连接在新连接验证成功前保持不变。
 	user := strings.TrimSpace(in.User)
-	if user == "" || len(user) > 256 || strings.Contains(user, ":") || strings.IndexFunc(user, unicode.IsControl) >= 0 ||
-		strings.TrimSpace(in.Password) == "" || len(in.Password) > 1024 || strings.IndexFunc(in.Password, unicode.IsControl) >= 0 {
+	if (user == "") != (in.Password == "") || len(user) > 256 || strings.Contains(user, ":") || strings.IndexFunc(user, unicode.IsControl) >= 0 ||
+		in.Password != "" && strings.TrimSpace(in.Password) == "" || len(in.Password) > 1024 || strings.IndexFunc(in.Password, unicode.IsControl) >= 0 {
 		writeErr(w, http.StatusBadRequest, "book_reader", "请检查 OPDS 阅读器账号和密码。")
 		return
 	}

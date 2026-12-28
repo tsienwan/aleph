@@ -12,7 +12,7 @@ export function creatorPrompt(request: string, hosts: boolean) {
     t("请为 Aleph 制作一个可复用的文本技能。只写草稿，不调用工具，不执行任务，不包含凭据或脚本。需求不清楚时先问我。"),
     t("只返回一个 aleph-skill 代码块，内容是 JSON。名称最多 48 字，简介 180 字，步骤和注意事项 8000 字。requires 仅列必需的服务标识，无需服务时留空。可选服务如下。"),
     visibleServices(hosts).map(id => id + " (" + serviceName(id) + ")").join(", "),
-    t("请勿在技能中写入密码或密钥。图书账号只用于检查目录。"),
+    t("请勿在技能中写入密码或密钥。图书账号不会交给智能体。"),
     "```aleph-skill",
     JSON.stringify({ name: t("技能名称"), description: t("简介"), instructions: t("使用说明"), requires: [] }),
     "```",

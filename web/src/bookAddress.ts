@@ -1,12 +1,13 @@
 // 和后端 NormalizeOrigin 一起限定服务地址，尤其不能让浏览器把数字缩写解释为另一个 IP。
 function originOf(raw: string, service: boolean) {
   const value = raw.trim();
-  const match = /^https:\/\/([a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]+)?(?:\/opds)?\/?$/i.exec(value);
-  if (!match) return "";
+  const match = /^https:\/\/([a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]+)?(\/[a-z0-9._~\/-]*)?$/i.exec(value);
+  if (!match || value.length > 2048) return "";
   try {
     const url = new URL(value);
     const host = url.hostname;
-    if (url.port === "0" || (url.pathname !== "/" && (!service || !["/opds", "/opds/"].includes(url.pathname)))) return "";
+    if (url.port === "0" || (!service && url.pathname !== "/") || url.pathname.includes("//") ||
+      url.pathname !== (match[2] || "/")) return "";
     if (host.startsWith("[")) {
       if (/^\[(?:::\]|::ffff:|ff[0-9a-f]{2}:|fe[89ab][0-9a-f]:)/.test(host)) return "";
     } else {
@@ -23,7 +24,7 @@ function originOf(raw: string, service: boolean) {
 
 export const websiteOrigin = (raw: string) => originOf(raw, false);
 
-// 来源站不提供自建 zlib Web 的设置页或 OPDS 阅读器接口。
+// 避免将来源站首页误当作阅读器目录，向其发送凭据。
 export function bookSourceOrigin(raw: string) {
   const origin = originOf(raw, true);
   return origin && /(^|\.)z-?lib(?:rary)?\.[a-z]{2,}$/.test(new URL(origin).hostname) ? origin : "";
@@ -31,5 +32,7 @@ export function bookSourceOrigin(raw: string) {
 
 export function settingsLink(raw: string) {
   const origin = originOf(raw, true);
-  return origin && !bookSourceOrigin(origin) ? origin + "/config" : "";
+  if (!origin || bookSourceOrigin(origin)) return "";
+  const path = new URL(raw.trim()).pathname;
+  return path === "/" || path === "/opds" || path === "/opds/" ? origin : origin + path;
 }

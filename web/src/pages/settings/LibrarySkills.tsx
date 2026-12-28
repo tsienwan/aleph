@@ -8,8 +8,7 @@ import { SkillLogo } from "../../components/SkillLogo";
 import { t } from "../../i18n";
 import { builtinRequirements, customSkillPath, type SkillList } from "../../skillCredentials";
 import { SkillCreator } from "../agent/SkillCreator";
-import { BookSearch } from "./BookSearch";
-import { bookSitePath, type BookSite } from "./BookSite";
+import { BookBrowser, bookPath, type BookConnection } from "./BookAccountSheet";
 import { CustomSkillSheet } from "./CustomSkillSheet";
 import type { SkillCard } from "./SkillCatalog";
 import { SkillServices, type ServiceStatus } from "./SkillServices";
@@ -33,9 +32,9 @@ function BookSkill({ close, status, refresh }: { close: () => void; status: Serv
       <button type="button" className="btn btn-primary" onClick={() => setSearch(true)}>
         <Search size={17} aria-hidden />{t("搜索图书和漫画")}
       </button>
-      {search && <BookSearch onClose={() => { setSearch(false); refresh(); }} />}
+      {search && <BookBrowser onClose={() => { setSearch(false); refresh(); }} />}
       <SkillServices ids={builtinRequirements["ebook-library"]} status={status} />
-      <p className="set-note">{t("直接登录即可搜索和下载。要让 Hermes 自主检索，需另行安装技能并授权图书 MCP。")}</p>
+      <p className="set-note">{t("只会在你使用图书目录时连接服务，不会将凭据交给智能体。")}</p>
       <a className="btn btn-soft" href="/api/v1/settings/skills/ebook-library/file" download="ebook-library.zip">
         <Download size={17} aria-hidden />{t("下载技能包")}
       </a>
@@ -46,11 +45,11 @@ function BookSkill({ close, status, refresh }: { close: () => void; status: Serv
 export function useLibrarySkills(sums: ServiceStatus) {
   const [rev, setRev] = useState(0);
   const refresh = () => setRev(r => r + 1);
-  const book = useGet<BookSite>(bookSitePath, rev);
+  const book = useGet<BookConnection>(bookPath, rev);
   const custom = useGet<SkillList>(customSkillPath, rev);
   const status = { ...sums, books: {
     wait: !book.data && !book.error,
-    status: book.data && !book.error ? { ok: !!book.data.origin, text: "" } : undefined,
+    status: book.data && !book.error ? { ok: !!book.data.url, text: "" } : undefined,
   } };
   const creator: SkillCard = {
     id: "aleph-skill-creator", title: t("制作技能"), badge: t("内置技能"),

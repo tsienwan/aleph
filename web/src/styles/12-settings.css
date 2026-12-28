@@ -1238,7 +1238,7 @@
   font-size: 16px;
 }
 
-/* 图书服务的网页登录与阅读器账号分区。窄屏时输入框逐行排列。 */
+/* OPDS 目录只使用阅读器凭据，窄屏时输入框逐行排列。 */
 .book-link-state {
   font-size: 13px;
   color: var(--acc-text);
@@ -1257,21 +1257,38 @@
   overflow-wrap: anywhere;
 }
 
-.book-config .field [role="alert"] { color: var(--red); }
-.book-config .btn { text-decoration: none; }
-.book-config .btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
-.book-config .book-controls button:first-child { border: 0; }
-.book-method, .book-connected, .book-method .link, .book-saved, .book-folder, .book-pager {
+.book-saved, .book-folder, .book-pager, .book-location {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.book-method { margin-block: -10px; justify-content: space-between; flex-wrap: wrap; }
-.book-method button { min-height: 44px; font-size: 14px; }
-.book-connected, .book-saved { font-size: 15px; overflow-wrap: anywhere; }
-.book-connected svg, .book-saved svg { flex-shrink: 0; color: var(--acc-text); }
+.book-location {
+  min-width: 0;
+  color: var(--dim);
+  font-size: 14px;
+}
+.book-location .link, .book-location svg { flex-shrink: 0; }
+.book-location .link { min-height: 40px; }
+.book-catalog {
+  display: grid;
+  place-items: center;
+  color: var(--acc-text);
+  background: var(--acc-soft);
+  height: 40px;
+  border-radius: 12px;
+}
+.book-editions bdi { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.book-editions :is(bdi, b, small) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.book-saved { font-size: 15px; overflow-wrap: anywhere; }
+.book-saved svg { flex-shrink: 0; color: var(--acc-text); }
 .book-query { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.book-query .field input { height: 44px; }
+.book-query .field { min-width: 0; }
+.book-query .field input { height: 44px; font-size: 16px; }
 .book-query .btn { padding-inline: 16px; }
 .book-editions {
   min-width: 0;
@@ -1279,9 +1296,10 @@
   background: var(--chip);
   overflow-y: auto;
   overscroll-behavior: contain;
-  max-height: min(51svh, 460px);
+  max-height: clamp(162px, 100svh - 360px, 460px);
 }
 .book-editions button {
+  line-height: 1.4;
   width: 100%;
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 18px;
@@ -1312,7 +1330,8 @@
 .book-select > .link, .book-problem .link { display: inline-flex; align-items: center; gap: 6px; justify-self: start; font-size: 14px; min-height: 36px; }
 .book-pager { justify-content: space-between; color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
 .book-pager .ib { background: var(--chip); width: 44px; height: 44px; }
-.book-select > .btn, .book-config > .btn { white-space: normal; min-height: 44px; }
+.book-pager .ib:disabled, .book-controls button:disabled { opacity: .4; cursor: default; }
+.book-select > .btn { white-space: normal; min-height: 44px; }
 
 .book-fields {
   display: grid;
@@ -1331,14 +1350,8 @@
   .book-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.book-directions {
-  padding-block: 4px 14px;
-  border-block: 1px solid var(--line);
-}
-
-.book-signin,
-.book-controls button,
-.book-help summary {
+.book-service,
+.book-controls button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1350,7 +1363,12 @@
   text-decoration: none;
 }
 
-.book-signin[aria-disabled="true"] {
+.book-config > .book-service {
+  justify-self: start;
+  margin-block: -10px;
+}
+
+.book-service[aria-disabled="true"] {
   color: var(--dim);
   cursor: default;
 }
@@ -1371,16 +1389,12 @@
 
 .book-controls > button {
   color: var(--text);
+}
+
+.book-controls > * + * {
   border-top: 1px solid var(--line);
 }
 
-.book-controls > :is(button, a):hover {
+.book-controls > :is(button:enabled, a[href]):hover {
   background: var(--card-press);
 }
-
-.book-help summary {
-  display: list-item;
-  padding-block: 10px;
-}
-
-.book-help p + p { margin-top: 6px; }

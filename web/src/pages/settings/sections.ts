@@ -102,7 +102,7 @@ const sections: SectionDef[] = [
     icon: Puzzle,
     group: agents,
     label: () => t("技能库"),
-    has: () => ["aleph-resources", "Hermes", t("资源搜索"), t("制作技能"), t("自定义技能"), "ebook-library", "Z-Library"],
+    has: () => ["aleph-resources", "Hermes", t("资源搜索"), t("制作技能"), t("自定义技能"), "ebook-library", t("电子书检索与整理")],
   },
   {
     id: "openclaw",
@@ -140,7 +140,7 @@ const sections: SectionDef[] = [
     group: () => t("账号"),
     label: () => t("凭据管理"),
     lead: () => t("集中管理服务账号与密钥。每项连接单独授权。"),
-    has: () => [t("图书账号"), "Z-Library", "OPDS", "API Key", t("阅读器密码")],
+    has: () => [t("图书账号"), t("OPDS 目录"), "API Key", t("阅读器密码")],
   },
   {
     id: "backup",

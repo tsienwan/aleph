@@ -4,39 +4,65 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	"github.com/tsienwan/aleph/internal/bookcatalog"
 	"github.com/tsienwan/aleph/internal/bookfile"
-	"github.com/tsienwan/aleph/internal/booksite"
+	"github.com/tsienwan/aleph/internal/store"
 )
 
-// 搜索结果里的站点编号和文件标识只留在服务端。候选绑定当次登录会话、图书账号及网盘连接。
+// 页面和书目只给浏览器短期编号。下一页、子目录、下载三者都不接受客户端提供的网址。
 type bookCandidate struct {
-	book                           booksite.Book
+	book                           bookcatalog.Book
 	session, revision, drive, name string
+	cursor                         string
 	expires                        time.Time
 }
 
 type bookShelf struct {
-	a          *lb
-	search     func(context.Context, string, string, string, int) ([]booksite.Book, bool, error)
-	download   func(context.Context, string, string, booksite.Book) (io.ReadCloser, int64, error)
-	mu         sync.Mutex
-	candidates map[string]bookCandidate
-	ready      map[string]*preparedBook
-	slots      chan struct{}
-	lookups    chan struct{}
+	a              *lb
+	open           func(string, string, string) (bookcatalog.Provider, error)
+	mu             sync.Mutex
+	candidates     map[string]bookCandidate
+	order          []string
+	ready          map[string]*preparedBook
+	slots, lookups chan struct{}
 }
 
 func newBookShelf(a *lb) *bookShelf {
-	return &bookShelf{a: a, search: booksite.Search, download: booksite.Download,
+	return &bookShelf{a: a, open: bookcatalog.New,
 		candidates: make(map[string]bookCandidate), ready: make(map[string]*preparedBook),
 		slots: make(chan struct{}, 3), lookups: make(chan struct{}, 3)}
+}
+
+// 按创建顺序淘汰旧编号。已使用的下载不再持有书目，即使有多台设备浏览，内存也有上限。
+// 调用方持锁，一个页面的目录和书目一起登记。
+func (s *bookShelf) remember(c bookCandidate) string {
+	const capacity = 2048
+	for len(s.order) > 0 {
+		first := s.order[0]
+		old, ok := s.candidates[first]
+		if len(s.order) < capacity && ok && old.expires.After(time.Now()) {
+			break
+		}
+		delete(s.candidates, first)
+		s.order = s.order[1:]
+	}
+	id := rand.Text()
+	s.candidates[id] = c
+	s.order = append(s.order, id)
+	return id
+}
+
+func (s *bookShelf) lookup(id, session, revision string) (bookCandidate, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.candidates[id]
+	return c, ok && c.session == session && c.revision == revision && time.Now().Before(c.expires)
 }
 
 func (s *bookShelf) register(api *http.ServeMux, au *authn) {
@@ -45,29 +71,29 @@ func (s *bookShelf) register(api *http.ServeMux, au *authn) {
 	api.HandleFunc("GET /api/v1/books/{id}/file", s.file)
 }
 
-func writeBookSiteError(w http.ResponseWriter, err error) {
+func writeCatalogError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, booksite.ErrLogin):
-		writeErr(w, 422, "book_site_login", "登录未通过或已过期，请核对账号或更新图书网站的 Cookie。")
-	case errors.Is(err, booksite.ErrChallenge):
-		writeErr(w, 422, "skill_site_challenge", "网站要求浏览器验证。请在原网站完成验证，服务器仍可能无法访问。")
-	case errors.Is(err, booksite.ErrLimit):
-		writeErr(w, 429, "book_site_limit", "图书网站的访问或下载额度已用完，请稍后再试。")
-	case errors.Is(err, booksite.ErrTarget):
-		writeErr(w, 400, "book_site_target", "请核对图书网站的 HTTPS 地址。Aleph 不会跟随登录或下载时的跳转。")
-	case errors.Is(err, booksite.ErrContent):
-		writeErr(w, 422, "book_site_content", "无法确认书目或文件格式。请核对版本，检查下载额度后再试。")
+	case errors.Is(err, bookcatalog.ErrLogin):
+		writeErr(w, 422, "book_reader", "请检查 OPDS 阅读器账号和密码。")
+	case errors.Is(err, bookcatalog.ErrNoSearch):
+		writeErr(w, 422, "book_feed_search", "这个目录没有提供可用的搜索入口，请直接浏览目录。")
+	case errors.Is(err, bookcatalog.ErrLimit):
+		writeErr(w, 429, "book_feed_limit", "图书目录的访问或下载额度已用完，请稍后再试。")
+	case errors.Is(err, bookcatalog.ErrTarget):
+		writeErr(w, 400, "book_feed_target", "只支持同一 HTTPS 服务提供的目录和下载链接，不跟随跳转。")
+	case errors.Is(err, bookcatalog.ErrContent):
+		writeErr(w, 422, "book_feed_content", "无法确认书目或文件格式，请核对版本。")
 	default:
-		writeErr(w, 502, "book_site_unavailable", "图书网站没有返回可用结果，请检查网站连接和登录状态。")
+		writeErr(w, 502, "book_feed_unavailable", "未收到可用的图书目录或文件，请检查连接。")
 	}
 }
 
 func bookBusy(w http.ResponseWriter) {
-	writeErr(w, 429, "book_site_busy", "正在处理其他图书，请稍后再试。")
+	writeErr(w, 429, "book_feed_busy", "正在处理其他图书，请稍后再试。")
 }
 
 func bookExpired(w http.ResponseWriter) {
-	writeErr(w, 409, "book_site_expired", "这条结果已失效或已使用。请检查下载记录后重新搜索。")
+	writeErr(w, 409, "book_feed_expired", "这条结果已失效或已使用。请检查下载记录后重新搜索。")
 }
 
 // 书名里的卷次优先保留。只让经过验证的格式决定扩展名。
@@ -111,20 +137,32 @@ type bookResult struct {
 	Name     string `json:"name"`
 }
 
+type bookFolder struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
 func (s *bookShelf) find(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	var query, rev string
-	var page int
-	fields := map[string]any{"query": &query, "revision": &rev, "page": &page}
-	if readSettingFields(w, r, fields) != nil || len(fields) != 0 || !validSkillText(query, 160, false) || page < 1 || page > 10000 {
-		writeErr(w, 400, "bad_request", "请填写书名、作者或 ISBN。")
+	var query, rev, cursor string
+	fields := map[string]any{"query": &query, "revision": &rev, "cursor": &cursor}
+	if readSettingFields(w, r, fields) != nil || len(fields) != 0 || query != "" && !validSkillText(query, 160, false) || len(cursor) > 128 {
+		writeErr(w, 400, "bad_request", "请检查图书检索条件。")
 		return
 	}
 	session := sessionHash(r)
-	account := s.a.o.Store.Get().BookSite
-	if rev == "" || account.Revision != rev || account.Cookie == "" || session == "" {
+	account := s.a.o.Store.Get().BookAccount
+	if rev == "" || account.Revision != rev || account.URL == "" || session == "" {
 		bookChanged(w)
 		return
+	}
+	if cursor != "" {
+		c, ok := s.lookup(cursor, session, rev)
+		if !ok || c.cursor == "" {
+			bookExpired(w)
+			return
+		}
+		query, cursor = "", c.cursor
 	}
 	select {
 	case s.lookups <- struct{}{}:
@@ -133,59 +171,64 @@ func (s *bookShelf) find(w http.ResponseWriter, r *http.Request) {
 		bookBusy(w)
 		return
 	}
+	source, err := s.open(account.URL, account.User, account.Password)
+	if err != nil {
+		writeCatalogError(w, err)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	books, more, err := s.search(ctx, account.Origin, account.Cookie, strings.TrimSpace(query), page)
+	page, err := source.Search(ctx, strings.TrimSpace(query), cursor)
 	if r.Context().Err() != nil {
 		return
 	}
 	st := s.a.o.Store.Get()
-	if st.BookSite != account {
+	if st.BookAccount != account {
 		bookChanged(w)
 		return
 	}
 	if err != nil {
-		writeBookSiteError(w, err)
+		writeCatalogError(w, err)
 		return
 	}
-	cfg := st.Lumibox
-	drive := cfg.URL != "" && cfg.Connection != "" && !cfg.ReadOnly
+	s.respond(w, page, st.Lumibox, session, rev)
+}
+
+func (s *bookShelf) respond(w http.ResponseWriter, page bookcatalog.Page, cfg store.Lumibox, session, rev string) {
 	root := ""
 	var comic, novel []string
-	if drive {
+	if cfg.URL != "" && cfg.Connection != "" && !cfg.ReadOnly {
 		root = cfg.Root()
 		comic = resourceDirs(cfg, cfg.Libraries.Comic)
 		novel = resourceDirs(cfg, cfg.Libraries.Novel)
 	}
-	rows := make([]bookResult, 0, min(len(books), 50))
-	now := time.Now()
+	rows := make([]bookResult, 0, len(page.Books))
+	folders := make([]bookFolder, 0, len(page.Folders))
+	base := bookCandidate{session: session, revision: rev, expires: time.Now().Add(15 * time.Minute)}
 	s.mu.Lock()
-	for id, c := range s.candidates {
-		if !c.expires.After(now) || c.revision != rev {
-			delete(s.candidates, id)
-		}
-	}
-	for _, b := range books {
-		if len(rows) == 50 {
-			break
-		}
+	for _, b := range page.Books {
 		name := bookFileName(b.Title, b.Format)
 		id := ""
-		if name != "" {
-			if len(s.candidates) >= 500 {
-				var oldest string
-				for key, c := range s.candidates {
-					if oldest == "" || c.expires.Before(s.candidates[oldest].expires) {
-						oldest = key
-					}
-				}
-				delete(s.candidates, oldest)
-			}
-			id = rand.Text()
-			s.candidates[id] = bookCandidate{b, session, rev, cfg.Connection, name, now.Add(15 * time.Minute)}
+		if name != "" && b.Href != "" {
+			c := base
+			c.book, c.name, c.drive = b, name, cfg.Connection
+			id = s.remember(c)
 		}
 		rows = append(rows, bookResult{id, b.Title, b.Author, b.Year, b.Language, strings.ToUpper(b.Format), b.Size, name})
 	}
+	for _, folder := range page.Folders {
+		if folder.Href == "" {
+			continue
+		}
+		c := base
+		c.cursor = folder.Href
+		folders = append(folders, bookFolder{s.remember(c), folder.Title})
+	}
+	next := ""
+	if page.Next != "" {
+		base.cursor = page.Next
+		next = s.remember(base)
+	}
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"items": rows, "page": page, "more": more && page < 10000, "root": root, "comic": comic, "novel": novel})
+	writeJSON(w, 200, map[string]any{"items": rows, "folders": folders, "next": next, "root": root, "comic": comic, "novel": novel})
 }

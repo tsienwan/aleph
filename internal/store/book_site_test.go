@@ -1,76 +1,97 @@
 package store
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
-	"time"
 )
 
 func TestBookSiteMigration(t *testing.T) {
-	dir := t.TempDir()
-	st, err := Open(dir, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reader := testBookAccount()
-	if err := st.Update(func(s *State) { s.BookAccount = reader }); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "config.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 模拟仍有已加密 OPDS 凭据的旧文件。伪造的新字段必须在解密前清除。
-	var config map[string]any
-	if err := json.Unmarshal(raw, &config); err != nil {
-		t.Fatal(err)
-	}
-	config["version"] = 37
-	config["book_site"] = BookSite{Origin: "https://z-library.example", Cookie: rand.Text(), Revision: NewID()}
-	raw, err = json.Marshal(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
-	again, err := Open(dir, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := again.Get(); s.Version != formatVersion || s.BookSite != (BookSite{}) || s.BookAccount != reader {
-		t.Fatal("升级应清除旧文件的来源站字段并保留原有 OPDS 账号")
+	for _, version := range []int{37, 38} {
+		t.Run(strconv.Itoa(version), func(t *testing.T) {
+			dir := t.TempDir()
+			st, err := Open(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader := testBookAccount()
+			skills, credentials := rand.Text(), rand.Text()
+			// 37 版可能夹带同名字段，38 版则已有加密的网站会话。
+			site := map[string]string{"origin": "https://books.example.com", "cookie": rand.Text(), "revision": NewID()}
+			if version == 38 {
+				site["origin"], site["cookie"] = st.seal(site["origin"]), st.seal(site["cookie"])
+			}
+			saved := reader
+			saved.User, saved.Password = st.seal(reader.User), st.seal(reader.Password)
+			old, err := json.Marshal(map[string]any{
+				"version": version, "book_site": site, "book_account": saved,
+				"custom_skills": st.seal(skills), "custom_credentials": st.seal(credentials),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "config.json")
+			if err := os.WriteFile(path, old, 0600); err != nil {
+				t.Fatal(err)
+			}
+			// 首次升级应立即清理磁盘上的会话，重新启动时其余凭据仍可解密。
+			for range 2 {
+				again, err := Open(dir, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				s := again.Get()
+				if s.Version != formatVersion || s.BookAccount != reader || s.CustomSkills != skills || s.CustomCredentials != credentials {
+					t.Fatal("迁移没有保留 OPDS 账号、自定义技能或凭据")
+				}
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, forbidden := range []string{"book_site", site["cookie"], site["revision"], reader.Password, skills, credentials} {
+					if bytes.Contains(raw, []byte(forbidden)) {
+						t.Fatal("升级后残留来源站会话或凭据明文")
+					}
+				}
+			}
+		})
 	}
 }
 
-func TestBookSiteStorage(t *testing.T) {
+func TestBookSiteLegacyBackup(t *testing.T) {
+	// 备份即使夹带已废弃的字段也不能恢复来源站会话。
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for name, content := range map[string]any{
+		"manifest.json": manifest{Format: bundleFormat},
+		"config.json":   map[string]any{"version": 38, "book_site": map[string]string{"cookie": rand.Text()}, "book_account": testBookAccount()},
+		"chats.json":    map[string]int{"version": len(chatMigrations) + 1},
+		"drafts.json":   map[string]int{"version": len(draftMigrations) + 1},
+	} {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.NewEncoder(w).Encode(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Unpack(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	st, err := Open(dir, "")
 	if err != nil {
 		t.Fatal(err)
-	}
-	want := BookSite{Origin: "https://z-library.example", Cookie: rand.Text(), Revision: NewID()}
-	if err := st.Update(func(s *State) { s.BookSite = want }); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(raw, []byte(want.Origin)) || bytes.Contains(raw, []byte(want.Cookie)) {
-		t.Fatal("来源站或 Cookie 明文落盘")
-	}
-	again, err := Open(dir, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again.Get().BookSite != want || st.Get().BookSite != want {
-		t.Fatal("保存或重开改变了来源站会话")
 	}
 	chats, err := OpenChats(dir)
 	if err != nil {
@@ -80,27 +101,16 @@ func TestBookSiteStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Data{Store: again, Chats: chats, Drafts: drafts}
-	b, err := d.Pack("test", false, time.Now())
-	if err != nil {
+	local := testBookAccount()
+	if err := st.Update(func(s *State) { s.BookAccount = local }); err != nil {
 		t.Fatal(err)
 	}
-	p, err := Unpack(b)
-	if err != nil {
+	d := Data{Store: st, Chats: chats, Drafts: drafts}
+	if err := d.Restore(p); err != nil {
 		t.Fatal(err)
 	}
-	if p.config.BookSite != (BookSite{}) || again.Get().BookSite != want {
-		t.Fatal("备份不应带走或修改本机来源站会话")
-	}
-	p.config.BookSite = BookSite{Origin: "https://z-lib.example", Cookie: rand.Text(), Revision: NewID()}
-	if err := d.Restore(p); err != nil || again.Get().BookSite != want {
-		t.Fatal("恢复不能替换现有来源站会话")
-	}
-	removed := BookSite{Revision: NewID()}
-	if err := again.Update(func(s *State) { s.BookSite = removed }); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.Restore(p); err != nil || again.Get().BookSite != removed {
-		t.Fatal("恢复不能重新启用已断开的来源站会话")
+	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil || bytes.Contains(raw, []byte("book_site")) || st.Get().BookAccount != local {
+		t.Fatal("恢复旧备份后不应出现网站会话或替换本机 OPDS 账号")
 	}
 }

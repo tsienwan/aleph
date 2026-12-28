@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tsienwan/aleph/internal/bookcatalog"
 	"github.com/tsienwan/aleph/internal/bookfile"
-	"github.com/tsienwan/aleph/internal/booksite"
 	"github.com/tsienwan/aleph/internal/lumibox"
 	"github.com/tsienwan/aleph/internal/store"
 )
@@ -36,6 +36,13 @@ func discardBook(f *os.File) {
 
 func (s *bookShelf) file(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	// 浏览器的链接预取和元数据检查不应消耗一次性的附件编号。
+	for _, field := range []string{"Sec-Purpose", "Purpose", "X-Moz"} {
+		if strings.Contains(strings.ToLower(r.Header.Get(field)), "prefetch") {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	id := r.PathValue("id")
 	s.mu.Lock()
 	b := s.ready[id]
@@ -47,7 +54,7 @@ func (s *bookShelf) file(w http.ResponseWriter, r *http.Request) {
 	delete(s.ready, id)
 	s.mu.Unlock()
 	defer func() { discardBook(b.f); <-s.slots }()
-	if s.a.o.Store.Get().BookSite.Revision != b.revision {
+	if s.a.o.Store.Get().BookAccount.Revision != b.revision {
 		bookChanged(w)
 		return
 	}
@@ -97,16 +104,14 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	s.mu.Lock()
-	c, ok := s.candidates[id]
-	s.mu.Unlock()
-	if !ok || rev == "" || c.session != sessionHash(r) || c.revision != rev || !time.Now().Before(c.expires) {
+	c, ok := s.lookup(id, sessionHash(r), rev)
+	if !ok || rev == "" || c.cursor != "" || c.name == "" {
 		bookExpired(w)
 		return
 	}
 	st := s.a.o.Store.Get()
-	account, cfg := st.BookSite, st.Lumibox
-	if account.Revision != rev || account.Cookie == "" {
+	account, cfg := st.BookAccount, st.Lumibox
+	if account.Revision != rev || account.URL == "" {
 		bookChanged(w)
 		return
 	}
@@ -155,7 +160,7 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 	var err error
 	f, err = os.CreateTemp("", "aleph-book-*")
 	if err != nil {
-		writeBookSiteError(w, booksite.ErrUnavailable)
+		writeCatalogError(w, bookcatalog.ErrUnavailable)
 		return
 	}
 	// 在系统允许时立即解除目录项，异常退出也不用留下文件。其余系统关闭后再删除。
@@ -163,7 +168,7 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 	current := func() bool {
 		now := s.a.o.Store.Get()
 		_, active := s.a.o.Store.CheckSession(c.session, time.Now().Unix())
-		return active && now.BookSite == account && (client == nil || bookMayWrite(now.Lumibox, c.drive, dir) && client.Matches(now.Lumibox.URL, now.Lumibox.Token))
+		return active && now.BookAccount == account && (client == nil || bookMayWrite(now.Lumibox, c.drive, dir) && client.Matches(now.Lumibox.URL, now.Lumibox.Token))
 	}
 	if !current() {
 		bookChanged(w)
@@ -179,29 +184,34 @@ func (s *bookShelf) save(w http.ResponseWriter, r *http.Request) {
 		bookExpired(w)
 		return
 	}
-	body, expected, err := s.download(ctx, account.Origin, account.Cookie, c.book)
+	source, err := s.open(account.URL, account.User, account.Password)
 	if err != nil {
-		writeBookSiteError(w, err)
+		writeCatalogError(w, err)
+		return
+	}
+	body, expected, err := source.Download(ctx, c.book)
+	if err != nil {
+		writeCatalogError(w, err)
 		return
 	}
 	if expected > maxBookSize {
 		body.Close()
-		writeErr(w, 413, "book_site_size", "单个文件最多 512 MiB。")
+		writeErr(w, 413, "book_feed_size", "单个文件最多 512 MiB。")
 		return
 	}
 	n, err := io.Copy(f, io.LimitReader(body, maxBookSize+1))
 	body.Close()
 	if err != nil || expected >= 0 && n != expected {
-		writeBookSiteError(w, booksite.ErrUnavailable)
+		writeCatalogError(w, bookcatalog.ErrUnavailable)
 		return
 	}
 	if n > maxBookSize {
-		writeErr(w, 413, "book_site_size", "单个文件最多 512 MiB。")
+		writeErr(w, 413, "book_feed_size", "单个文件最多 512 MiB。")
 		return
 	}
 	if err := bookfile.Check(f, n, strings.ToLower(c.book.Format)); err != nil {
 		if !writeKindleError(w, err) {
-			writeBookSiteError(w, booksite.ErrContent)
+			writeCatalogError(w, bookcatalog.ErrContent)
 		}
 		return
 	}

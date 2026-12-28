@@ -218,7 +218,6 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/settings/meta", a.metaSettings)
 	api.HandleFunc("PUT /api/v1/settings/meta", au.fresh(a.setMetaKey))
 	registerBookAccount(api, au, o.Store)
-	registerBookSiteAccount(api, au, o.Store)
 	newBookShelf(a).register(api, au)
 	registerCustomSkills(api, au, o.Store)
 	registerCredentials(api, au, o.Store)

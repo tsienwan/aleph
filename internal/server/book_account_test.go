@@ -146,7 +146,6 @@ func TestBookAccountRejects(t *testing.T) {
 	}{
 		{"credentials", 422, "book_reader"},
 		{"missing", 422, "book_catalog"},
-		{"login", 422, "book_login"},
 		{secrets[4] + " " + next.User + " " + next.Password, 502, "book_offline"},
 	} {
 		b.probe = func(_ context.Context, url, user, password string) string {
@@ -165,7 +164,7 @@ func TestBookAccountRejects(t *testing.T) {
 func TestBookAccountChangedDuringProbe(t *testing.T) {
 	h := newHarness(t)
 	for _, tc := range []struct{ method, result string }{
-		{"PUT", "ok"}, {"POST", "ok"}, {"PUT", "credentials"}, {"POST", "login"}, {"POST", "unreachable"},
+		{"PUT", "ok"}, {"POST", "ok"}, {"PUT", "credentials"}, {"POST", "missing"}, {"POST", "unreachable"},
 	} {
 		old := store.BookAccount{URL: "https://books.example.com", User: rand.Text(), Password: rand.Text(), Revision: store.NewID()}
 		if err := h.st.Update(func(s *store.State) { s.BookAccount = old }); err != nil {
@@ -208,5 +207,20 @@ func TestBookAccountDisconnectedDuringFirstConnect(t *testing.T) {
 	bookRequest(t, slow, "PUT", first, 409, "book_changed", first.User, first.Password)
 	if disconnected.Revision == "" || disconnected.URL != "" || h.st.Get().BookAccount != disconnected {
 		t.Fatal("过期的首次连接请求不能重新启用已断开的连接")
+	}
+}
+
+func TestBookAccountPublicCatalog(t *testing.T) {
+	h := newHarness(t)
+	const endpoint = "https://books.example.com/library/feed.xml"
+	b := bookSettings{st: h.st, probe: func(_ context.Context, url, user, password string) string {
+		if url != endpoint || user != "" || password != "" {
+			t.Fatal("公开目录只能按指定路径匿名访问")
+		}
+		return "ok"
+	}}
+	bookRequest(t, b, "PUT", store.BookAccount{URL: endpoint}, 200, "")
+	if got := h.st.Get().BookAccount; got.URL != endpoint || got.User != "" || got.Password != "" || got.Revision == "" {
+		t.Fatal("公开目录保存失败")
 	}
 }

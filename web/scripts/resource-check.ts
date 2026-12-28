@@ -2,17 +2,19 @@
 import assert from "node:assert/strict";
 import { bookSourceOrigin, settingsLink, websiteOrigin } from "../src/bookAddress.ts";
 
-assert.equal(settingsLink(" HTTPS://Books.Example.com:443/opds/ "), "https://books.example.com/config");
-assert.equal(settingsLink("https://[2001:db8::1]:9443/opds"), "https://[2001:db8::1]:9443/config");
+assert.equal(settingsLink(" HTTPS://Books.Example.com:443/opds/ "), "https://books.example.com");
+assert.equal(settingsLink("https://[2001:db8::1]:9443/opds"), "https://[2001:db8::1]:9443");
 assert.equal(websiteOrigin(" HTTPS://Z-Library.Example:443/ "), "https://z-library.example");
 assert.equal(websiteOrigin("https://books.example.com/opds"), "");
 assert.equal(settingsLink("https://z-library.example/"), "");
 assert.equal(settingsLink("https://www.z-lib.example:8443/opds"), "");
-assert.equal(settingsLink("https://zlib.example.com"), "https://zlib.example.com/config");
+assert.equal(settingsLink("https://zlib.example.com"), "https://zlib.example.com");
 assert.equal(bookSourceOrigin("https://www.z-lib.example:8443/opds"), "https://www.z-lib.example:8443");
 assert.equal(bookSourceOrigin("https://books.example.com"), "");
 assert.equal(bookSourceOrigin("invalid"), "");
-for (const bad of ["0xc0000201", "192.0.2.01", "192.0.513", "example.com:", "example.com:0", "example.com/OPDS",
+assert.equal(settingsLink("https://books.example.com/shelf/atom.xml"), "https://books.example.com/shelf/atom.xml");
+assert.equal(websiteOrigin("https://books.example.com/shelf/atom.xml"), "");
+for (const bad of ["0xc0000201", "192.0.2.01", "192.0.513", "example.com:", "example.com:0", "example.com/a/../feed", "example.com//abc", "example.com/%2e",
   "example.com?", "example.com/#", "example.com/opds?test", "a..example.com", "user@example.com",
   "[::]", "[::ffff:192.0.2.1]", "[ff02::1]", "[fe80::1]"]) {
   assert.equal(settingsLink("https://" + bad), "");

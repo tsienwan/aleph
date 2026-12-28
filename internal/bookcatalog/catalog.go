@@ -1,13 +1,10 @@
-// Package bookcatalog 分别校验图书网站和自建服务地址，并检查 zlib Web 图书目录。
+// Package bookcatalog 通过标准 OPDS 1.x 目录发现搜索、分类和可直接获取的图书。
 package bookcatalog
 
 import (
-	"bytes"
 	"context"
-	"encoding/xml"
 	"errors"
 	"io"
-	"mime"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -15,15 +12,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/tsienwan/aleph/internal/httpx"
 )
 
 var (
-	errOrigin  = errors.New("请填写图书服务的 HTTPS 地址，不要带账号、参数或额外路径")
-	label      = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	numericEnd = regexp.MustCompile(`(^|\.)([0-9]+|0x[0-9a-f]*)$`)
-	sourceHost = regexp.MustCompile(`(^|\.)z-?lib(rary)?\.[a-z]{2,}$`)
+	errOrigin   = errors.New("请填写图书服务的 HTTPS 地址，不要带账号、参数或额外路径")
+	label       = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	numericEnd  = regexp.MustCompile(`(^|\.)([0-9]+|0x[0-9a-f]*)$`)
+	sourceHost  = regexp.MustCompile(`(^|\.)z-?lib(rary)?\.[a-z]{2,}$`)
+	servicePath = regexp.MustCompile(`^[a-zA-Z0-9._~/-]*$`)
 )
 
 // NormalizeOrigin 允许粘贴服务首页或 OPDS 目录地址，统一保存为 HTTPS 源。
@@ -72,129 +71,185 @@ func NormalizeOrigin(raw string) (string, error) {
 	return "https://" + host, nil
 }
 
-// NormalizeService 防止把来源站误填成自建目录，向其发送阅读器密码。
-// 网站 Cookie 的来源地址独立校验，不受此处的目录类型限制。
+// NormalizeService 允许另填完整 OPDS 入口。旧设置只保存源站，仍从 /opds/ 开始。
+// 与通用凭据的 NormalizeOrigin 分开，避免把阅读器密码发往误填的图书网站。
 func NormalizeService(raw string) (string, error) {
-	origin, err := NormalizeOrigin(raw)
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || strings.ContainsAny(raw, "?#%\\") ||
+		len(raw) > 2048 || !servicePath.MatchString(u.Path) || strings.Contains(u.Path, "//") || sourceHost.MatchString(strings.ToLower(u.Hostname())) {
+		return "", errOrigin
+	}
+	origin, err := NormalizeOrigin("https://" + u.Host)
 	if err != nil {
 		return "", err
 	}
-	u, _ := url.Parse(origin)
-	if sourceHost.MatchString(u.Hostname()) {
-		return "", errOrigin
+	switch u.Path {
+	case "", "/", "/opds", "/opds/":
+		return origin, nil
 	}
-	return origin, nil
+	for part := range strings.SplitSeq(u.Path, "/") {
+		if part == "." || part == ".." {
+			return "", errOrigin
+		}
+	}
+	return origin + u.Path, nil
 }
 
-// NormalizeSource 只接受所有者填写的来源站首页，不从自建服务地址推断登录站点。
-// 域名格式无法证明网站身份。连接时还要检查解析结果并验证 HTTPS 证书。
-func NormalizeSource(raw string) (string, error) {
-	origin, err := NormalizeOrigin(raw)
-	if err != nil {
-		return "", err
-	}
-	u, _ := url.Parse(strings.TrimSpace(raw))
-	host := strings.TrimPrefix(origin, "https://")
-	// 非默认端口会保留在 host 中，无法通过整个域名的匹配。
-	if u.Path != "" && u.Path != "/" || !sourceHost.MatchString(host) {
-		return "", errOrigin
-	}
-	switch host[strings.LastIndexByte(host, '.')+1:] {
-	case "local", "localhost", "internal", "lan", "invalid", "onion", "arpa", "test":
-		return "", errOrigin
-	}
-	return origin, nil
+// Provider 的链接只在后端传递。浏览器接收由调用方绑定到当前目录和账号的临时编号。
+type Provider interface {
+	Search(ctx context.Context, query, cursor string) (Page, error)
+	Download(ctx context.Context, book Book) (io.ReadCloser, int64, error)
 }
+
+type Page struct {
+	Books   []Book
+	Folders []Folder
+	Next    string `json:"-"`
+}
+
+type Folder struct {
+	Title string
+	Href  string `json:"-"`
+}
+
+type Book struct {
+	Title, Author, Year, Language, Format, Size string
+	Href                                        string `json:"-"`
+	acquisition                                 string // 避免调用方把手填或改写的地址当成目录签发的获取链接。
+}
+
+var (
+	ErrLogin       = errors.New("图书目录拒绝了登录凭据")
+	ErrLimit       = errors.New("图书目录访问次数超限")
+	ErrTarget      = errors.New("不允许访问这个图书地址")
+	ErrContent     = errors.New("图书目录或文件格式不符")
+	ErrUnavailable = errors.New("图书目录暂时不可用")
+	ErrNoSearch    = errors.New("目录没有提供可用的搜索方式")
+	errMissing     = errors.New("目录不存在")
+)
 
 const (
 	probeTimeout = 15 * time.Second
 	maxFeed      = 1 << 20
+	maxDownload  = 512 << 20
 )
 
-// Probe 检查 OPDS 凭据和上游会话。目录首页由本地生成，账号推荐页才会查询上游。
-// 不执行搜索，不读取收藏和下载历史，不使用响应提供的链接。
+type catalog struct {
+	client         *http.Client
+	root           *url.URL
+	user, password string
+}
+
+func New(origin, user, password string) (Provider, error) {
+	c, err := newCatalog(httpx.Client(10*time.Minute), origin, user, password)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func newCatalog(client *http.Client, origin, user, password string) (*catalog, error) {
+	base, err := NormalizeService(origin)
+	if err != nil {
+		return nil, ErrTarget
+	}
+	if user != "" || password != "" {
+		if strings.TrimSpace(user) == "" || strings.Contains(user, ":") || strings.TrimSpace(password) == "" ||
+			len(user) > 256 || len(password) > 1024 || strings.IndexFunc(user+password, unicode.IsControl) >= 0 {
+			return nil, ErrLogin
+		}
+	}
+	root, _ := url.Parse(base)
+	if root.Path == "" {
+		root.Path = "/opds/"
+	}
+	c := *client
+	c.CheckRedirect, c.Jar = httpx.NoRedirect, nil
+	return &catalog{client: &c, root: root, user: user, password: password}, nil
+}
+
+// Probe 仅验证入口，不主动搜索、翻页或获取书籍。
 func Probe(ctx context.Context, origin, user, password string) string {
 	return probe(ctx, httpx.Client(probeTimeout), origin, user, password)
 }
 
 func probe(ctx context.Context, client *http.Client, origin, user, password string) string {
-	base, err := NormalizeService(origin)
-	if err != nil {
-		return "unreachable"
+	c, err := newCatalog(client, origin, user, password)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+		defer cancel()
+		_, err = c.feed(ctx, c.root)
 	}
-	if strings.TrimSpace(user) == "" || strings.ContainsAny(user, ":\r\n") || password == "" {
+	switch err {
+	case nil:
+		return "ok"
+	case ErrLogin:
 		return "credentials"
-	}
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-	for _, path := range []string{"/opds/", "/opds/recommended"} {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
-		if err != nil {
-			return "unreachable"
-		}
-		req.SetBasicAuth(user, password)
-		resp, err := client.Do(req)
-		if err != nil {
-			return "unreachable"
-		}
-		status := checkResponse(resp, path == "/opds/")
-		resp.Body.Close()
-		if status != "ok" {
-			return status
-		}
-	}
-	return "ok"
-}
-
-func checkResponse(resp *http.Response, root bool) string {
-	switch resp.StatusCode {
-	case http.StatusUnauthorized:
-		return "credentials"
-	case http.StatusNotFound:
+	case errMissing:
 		return "missing"
-	case http.StatusOK, http.StatusServiceUnavailable:
 	default:
 		return "unreachable"
 	}
-	media, params, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if err != nil {
-		return "unreachable"
-	}
-	if resp.StatusCode == http.StatusServiceUnavailable {
-		// zlib Web v0.0.19 的两条明确提示。反向代理也会返回 503，不能据此清除绑定。
-		if root || media != "text/plain" {
-			return "unreachable"
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 513))
-		if err != nil || len(body) > 512 {
-			return "unreachable"
-		}
-		const hint = " Run `zlib login` on the machine serving this catalog."
-		switch strings.TrimSpace(string(body)) {
-		case "not logged in." + hint, "the saved session expired or was revoked." + hint:
-			return "login"
-		}
-		return "unreachable"
-	}
+}
 
-	kind, id := "acquisition", "urn:zlib:opds:recommended"
-	if root {
-		kind, id = "navigation", "urn:zlib:opds:root"
+// 每一级相对引用均按声明它的文档解析。先核对协议、主机和端口，再附加凭据。
+func (c *catalog) resolve(base *url.URL, ref string) (*url.URL, error) {
+	if base == nil || ref == "" || len(ref) > 8192 || strings.ContainsAny(ref, "#\\") || strings.IndexFunc(ref, unicode.IsControl) >= 0 {
+		return nil, ErrTarget
 	}
-	if media != "application/atom+xml" || params["profile"] != "opds-catalog" || params["kind"] != kind {
-		return "unreachable"
+	u, err := base.Parse(ref)
+	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil ||
+		!strings.EqualFold(u.Hostname(), c.root.Hostname()) || port(u) != port(c.root) {
+		return nil, ErrTarget
 	}
-	var feed struct {
-		XMLName xml.Name `xml:"http://www.w3.org/2005/Atom feed"`
-		ID      string   `xml:"http://www.w3.org/2005/Atom id"`
+	u.Host = c.root.Host
+	if len(u.String()) > 8192 {
+		return nil, ErrTarget
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeed+1))
-	if err != nil || len(body) > maxFeed || !bytes.HasPrefix(bytes.TrimSpace(body), []byte("<")) {
-		return "unreachable"
+	return u, nil
+}
+
+func port(u *url.URL) string {
+	if u.Port() == "" {
+		return "443"
 	}
-	d := xml.NewDecoder(bytes.NewReader(body))
-	if d.Decode(&feed) != nil || feed.ID != id || len(bytes.TrimSpace(body[d.InputOffset():])) != 0 {
-		return "unreachable"
+	return u.Port()
+}
+
+func (c *catalog) get(ctx context.Context, u *url.URL, accept string) (*http.Response, error) {
+	if u == nil || u.Scheme != c.root.Scheme || u.Host != c.root.Host || u.User != nil {
+		return nil, ErrTarget
 	}
-	return "ok"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, ErrTarget
+	}
+	if c.user != "" {
+		req.SetBasicAuth(c.user, c.password)
+	}
+	req.Header.Set("Accept", accept)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, ErrUnavailable
+	}
+	if resp.StatusCode == http.StatusOK {
+		return resp, nil
+	}
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, ErrLogin
+	case http.StatusNotFound:
+		return nil, errMissing
+	case http.StatusTooManyRequests:
+		return nil, ErrLimit
+	}
+	if resp.StatusCode/100 == 3 {
+		return nil, ErrTarget
+	}
+	return nil, ErrUnavailable
 }

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tsienwan/aleph/internal/booksite"
+	"github.com/tsienwan/aleph/internal/bookcatalog"
 	"github.com/tsienwan/aleph/internal/store"
 )
 
@@ -23,15 +23,23 @@ const bookSample = "第九卷\n海港的日出。"
 type shelfTest struct {
 	*harness
 	s         *bookShelf
-	account   store.BookSite
+	account   store.BookAccount
 	downloads atomic.Int32
+	search    func(context.Context, string, string) (bookcatalog.Page, error)
+	download  func(context.Context, bookcatalog.Book) (io.ReadCloser, int64, error)
 }
 
+func (h *shelfTest) Search(ctx context.Context, query, cursor string) (bookcatalog.Page, error) {
+	return h.search(ctx, query, cursor)
+}
+func (h *shelfTest) Download(ctx context.Context, b bookcatalog.Book) (io.ReadCloser, int64, error) {
+	return h.download(ctx, b)
+}
 func mockShelf(t *testing.T) *shelfTest {
 	t.Helper()
 	h := newHarness(t)
-	account := store.BookSite{Origin: "https://books.example.com", Revision: store.NewID(), Cookie: siteAccountSession()}
-	if err := h.st.Update(func(st *store.State) { st.BookSite = account }); err != nil {
+	account := store.BookAccount{URL: "https://books.example.com", Revision: store.NewID(), User: store.NewID(), Password: store.NewID()}
+	if err := h.st.Update(func(st *store.State) { st.BookAccount = account }); err != nil {
 		t.Fatal(err)
 	}
 	s := newBookShelf(&lb{o: Options{Store: h.st}})
@@ -39,19 +47,25 @@ func mockShelf(t *testing.T) *shelfTest {
 	s.register(m, h.au)
 	h.h = m
 	test := &shelfTest{harness: h, s: s, account: account}
-	s.search = func(ctx context.Context, origin, cookie, query string, page int) ([]booksite.Book, bool, error) {
-		if origin != account.Origin || cookie != account.Cookie || query != "星港" || page != 2 {
-			t.Error("搜索条件、会话或页码不符")
+	s.open = func(url, user, password string) (bookcatalog.Provider, error) {
+		if url != account.URL || user != account.User || password != account.Password {
+			t.Fatal("连接选择错误")
 		}
-		return []booksite.Book{
-			{Title: "星港 第1卷", Format: "AZW3"},
-			{Title: "星港/第9～16卷", Format: "TXT"},
-			{Title: "其他", Format: "exe"},
-		}, true, nil
+		return test, nil
 	}
-	s.download = func(ctx context.Context, origin, cookie string, b booksite.Book) (io.ReadCloser, int64, error) {
+	test.search = func(ctx context.Context, query, cursor string) (bookcatalog.Page, error) {
+		if query != "星港" || cursor != "" {
+			t.Error("搜索条件或翻页目标不符")
+		}
+		return bookcatalog.Page{Books: []bookcatalog.Book{
+			{Title: "星港 第1卷", Format: "azw3", Href: "https://books.example.com/a"},
+			{Title: "星港/第9～16卷", Format: "txt", Href: "https://books.example.com/b"},
+			{Title: "其他", Format: "exe", Href: "https://books.example.com/c"},
+		}, Next: "https://books.example.com/next"}, nil
+	}
+	test.download = func(ctx context.Context, b bookcatalog.Book) (io.ReadCloser, int64, error) {
 		test.downloads.Add(1)
-		if origin != account.Origin || cookie != account.Cookie || b.Title != "星港/第9～16卷" {
+		if b.Href != "https://books.example.com/b" || b.Title != "星港/第9～16卷" {
 			t.Error("提交了错误的版本或会话")
 		}
 		return io.NopCloser(strings.NewReader(bookSample)), int64(len(bookSample)), nil
@@ -66,7 +80,7 @@ func (h *shelfTest) call(path, body string, want int) *httptest.ResponseRecorder
 		method = "GET"
 	}
 	w := h.do(method, "/api/v1/books/"+path, body)
-	if w.Code != want || strings.Contains(w.Body.String(), h.account.Cookie) {
+	if w.Code != want || strings.Contains(w.Body.String(), h.account.Password) || strings.Contains(w.Body.String(), h.account.User) || strings.Contains(w.Body.String(), h.account.URL) {
 		h.t.Fatalf("图书请求状态码 %d，预期 %d，或响应包含会话", w.Code, want)
 	}
 	return w
@@ -74,13 +88,12 @@ func (h *shelfTest) call(path, body string, want int) *httptest.ResponseRecorder
 
 func (h *shelfTest) selectBook() string {
 	h.t.Helper()
-	w := h.call("search", fmt.Sprintf(`{"query":"星港","page":2,"revision":%q}`, h.account.Revision), 200)
+	w := h.call("search", fmt.Sprintf(`{"query":"星港","cursor":"","revision":%q}`, h.account.Revision), 200)
 	var res struct {
 		Items []bookResult
-		More  bool
-		Page  int
+		Next  string
 	}
-	if json.Unmarshal(w.Body.Bytes(), &res) != nil || !res.More || res.Page != 2 || len(res.Items) != 3 ||
+	if json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Next == "" || len(res.Items) != 3 ||
 		res.Items[0].ID == "" || res.Items[0].Name != "星港 第1卷.azw3" || res.Items[1].Name != "星港 第9～16卷.txt" ||
 		res.Items[1].ID == "" || res.Items[0].ID == res.Items[1].ID || res.Items[2].ID != "" {
 		h.t.Fatal("分页、命名或选择标识不符")
@@ -118,6 +131,20 @@ func TestBookSearchAndLocalDownload(t *testing.T) {
 	h.call(out.File+"/file", "", 409)
 	h.cookie = cookie
 	h.call(out.File+"/file?other=1", "", 409)
+	target := "/api/v1/books/" + out.File + "/file"
+	if h.do("HEAD", target, "").Code == 200 {
+		t.Fatal("检查附件元数据不应领取文件")
+	}
+	for _, field := range []string{"Sec-Purpose", "Purpose", "X-Moz"} {
+		req := httptest.NewRequest("GET", target, nil)
+		req.AddCookie(h.cookie)
+		req.Header.Set(field, "prefetch")
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+			t.Fatal("预取请求不应领取文件")
+		}
+	}
 	w = h.call(out.File+"/file", "", 200)
 	if w.Body.String() != bookSample || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment") || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 		t.Fatal("文件内容、缓存或附件头错误")
@@ -188,7 +215,7 @@ func TestBookCandidateExpiryAndContent(t *testing.T) {
 	c.expires = time.Now().Add(-time.Second)
 	h.s.candidates[id] = c
 	h.call(id+"/download", h.body(""), 409)
-	h.s.download = func(context.Context, string, string, booksite.Book) (io.ReadCloser, int64, error) {
+	h.download = func(context.Context, bookcatalog.Book) (io.ReadCloser, int64, error) {
 		return io.NopCloser(strings.NewReader("<html>请登录</html>")), -1, nil
 	}
 	h.call(h.selectBook()+"/download", h.body(""), 422)
@@ -196,7 +223,7 @@ func TestBookCandidateExpiryAndContent(t *testing.T) {
 		t.Fatal("错误页被当作附件保留")
 	}
 	path := h.selectBook() + "/download"
-	if err := h.st.Update(func(st *store.State) { st.BookSite.Revision = store.NewID() }); err != nil {
+	if err := h.st.Update(func(st *store.State) { st.BookAccount.Revision = store.NewID() }); err != nil {
 		t.Fatal(err)
 	}
 	h.call(path, h.body(""), 409)
@@ -207,17 +234,17 @@ func TestBookAZW3Download(t *testing.T) {
 	h := mockShelf(t)
 	verifyNow(h.harness)
 	data, _, _ := kindleFixture(t, 8)
-	h.s.search = func(context.Context, string, string, string, int) ([]booksite.Book, bool, error) {
-		return []booksite.Book{{Title: "星港 第9～16卷", Format: "AZW3"}}, false, nil
+	h.search = func(context.Context, string, string) (bookcatalog.Page, error) {
+		return bookcatalog.Page{Books: []bookcatalog.Book{{Title: "星港 第9～16卷", Format: "azw3", Href: "https://books.example.com/comic"}}}, nil
 	}
-	h.s.download = func(_ context.Context, _, _ string, book booksite.Book) (io.ReadCloser, int64, error) {
-		if book.Format != "AZW3" {
+	h.download = func(_ context.Context, book bookcatalog.Book) (io.ReadCloser, int64, error) {
+		if book.Format != "azw3" {
 			t.Fatal("选错了格式")
 		}
 		return io.NopCloser(bytes.NewReader(data)), int64(len(data)), nil
 	}
 	choose := func() string {
-		w := h.call("search", fmt.Sprintf(`{"query":"星港","page":1,"revision":%q}`, h.account.Revision), 200)
+		w := h.call("search", fmt.Sprintf(`{"query":"星港","cursor":"","revision":%q}`, h.account.Revision), 200)
 		var res struct{ Items []bookResult }
 		if json.Unmarshal(w.Body.Bytes(), &res) != nil || len(res.Items) != 1 || res.Items[0].ID == "" {
 			t.Fatal("没有可用的图书版本")
@@ -238,4 +265,50 @@ func TestBookAZW3Download(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "kindle_encrypted") || len(h.s.ready) != 0 || len(h.s.slots) != 0 {
 		t.Fatal("加密文件没有被正确拦下")
 	}
+}
+
+func TestBookNavigationIsOpaque(t *testing.T) {
+	h := mockShelf(t)
+	verifyNow(h.harness)
+	var visits []string
+	h.search = func(ctx context.Context, q, cursor string) (bookcatalog.Page, error) {
+		if q != "" {
+			t.Fatal("浏览时不需要查询条件")
+		}
+		visits = append(visits, cursor)
+		return bookcatalog.Page{Folders: []bookcatalog.Folder{{Title: "漫画", Href: h.account.URL + "/comic"}}, Next: h.account.URL + "/next", Books: []bookcatalog.Book{{Title: "海港", Format: "txt", Href: h.account.URL + "/book"}}}, nil
+	}
+	browse := func(id string, want int) string {
+		return h.call("search", fmt.Sprintf(`{"revision":%q,"cursor":%q,"query":""}`, h.account.Revision, id), want).Body.String()
+	}
+	var root struct {
+		Folders []bookFolder
+		Next    string
+		Items   []bookResult
+	}
+	if json.Unmarshal([]byte(browse("", 200)), &root) != nil || len(root.Folders) != 1 || root.Folders[0].Title != "漫画" || root.Next == "" || len(root.Items) != 1 {
+		t.Fatal("目录字段不完整")
+	}
+	folder := root.Folders[0].ID
+	browse(h.account.URL+"/next", 409)
+	browse(root.Items[0].ID, 409)
+	h.call(folder+"/download", h.body(""), 409)
+	c := h.s.candidates[folder]
+	other := c
+	other.session = store.NewID()
+	h.s.candidates[folder] = other
+	browse(folder, 409)
+	h.s.candidates[folder] = c
+	browse(folder, 200)
+	browse(root.Next, 200)
+	c.expires = time.Now().Add(-time.Minute)
+	h.s.candidates[folder] = c
+	browse(folder, 409)
+	if len(visits) != 3 || visits[0] != "" || visits[1] != h.account.URL+"/comic" || visits[2] != h.account.URL+"/next" || h.downloads.Load() != 0 {
+		t.Fatal("没有按目录限定访问目标")
+	}
+	if err := h.st.Update(func(st *store.State) { st.BookAccount.Revision = store.NewID() }); err != nil {
+		t.Fatal(err)
+	}
+	browse(root.Next, 409)
 }

@@ -43,7 +43,7 @@ export function SkillServices({ ids, status, resource, records, onRead }: {
         </Link>;
       }
       const info = status[id];
-      const hint = id === "books" ? t("网站登录") : resource && id === "lumibox" ? t("仅保存时需要") : "";
+      const hint = id === "books" ? t("OPDS 目录") : resource && id === "lumibox" ? t("仅保存时需要") : "";
       return <Link key={id} to={id === "books" ? "/settings/credentials?open=books" : "/settings/" + id}>
         <span>{serviceName(id)}{hint && <small>{hint}</small>}</span>
         <small>{info?.wait ? t("正在读取…") : info?.status ? (info.status.ok ? t("已配置") : t("未配置")) : info?.sub || t("状态未知")}</small>

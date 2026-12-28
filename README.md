@@ -109,17 +109,23 @@ Choose **Add credentials** here or in a skill draft. Bearer tokens, API keys and
 
 For **Website Cookie**, bind your login cookie to a public HTTPS site. In a saved skill, select the linked cookie, enter a path such as `/articles` and choose **Read page**. After verification, Aleph makes one request to that site without following redirects. Check the preview for private data and untrusted instructions before adding it to a new chat draft. Agents never receive the cookie. If the site asks you to sign in or complete a Cloudflare check, visit it in your browser. Aleph cannot bypass verification.
 
-In **Book account → Z-Library → Website sign-in**, enter the HTTPS homepage of a site you trust. Sign in with your email and password or a session cookie. No self-hosted service is required. Aleph uses the site’s unofficial EAPI, which may change. It stops at verification challenges and rejects verification tokens. The website session, OPDS reader account and custom skill cookies are independent.
+In **Credentials → Book account**, connect an OPDS 1.x catalog that the provider officially offers and has authorized you to use. Enter its full HTTPS URL without query parameters and, if required, your reader credentials. For a public catalog, leave both the username and password blank. If you enter only the service homepage, Aleph uses `/opds/`. Never enter the source website’s address or password. Aleph contacts the catalog only when you verify or use it.
 
-Open **Search books and comics** from the **Comics** or **Novels** toolbar or the **Skill library**. Search by title, author or ISBN, with up to 20 results per page. Choose an edition you have permission to download (up to 512 MiB per file). For a local download, collect the file within 3 minutes of it becoming ready. To save to Lumibox, select a folder. Existing files are never overwritten.
+Open **Search books and comics** in **Comics**, **Novels** or the **Skill library**. Browse categories and turn pages. You can search by title, author or ISBN if the catalog publishes a search template or OpenSearch description. Otherwise, browse the catalog directly.
+
+Choose an edition you have permission to download and confirm **Download to device** or **Save to Lumibox**. Aleph accepts direct HTTPS links from the same origin as the catalog, without following redirects. Files are checked and limited to 512 MiB each. Choose a writable folder. Aleph leaves existing files untouched. For local downloads, collect the file within 3 minutes of it becoming ready.
+
+[Book account · Desktop](docs/images/en/book-account.png) · [Book account · Phone](docs/images/en/book-account-phone.png) · [Catalog · Desktop](docs/images/en/book-search.png) · [Catalog · Phone](docs/images/en/book-search-phone.png)
 
 Save unencrypted AZW3 and MOBI files as they are. Put comics in your comics folder and text editions in your novels folder. Aleph loads comic pages on demand, so your drive must support range requests. Each comic can have up to 4,096 pages of 32 MiB each. The reader supports UTF-8 text stored uncompressed or compressed with PalmDOC or HUFF/CDIC. Books may fail to open if the decompressed text exceeds 16 MiB, excluding images, or if the compression dictionary is invalid. Hybrid MOBI/KF8 editions are unsupported.
 
-If you run your own book service, choose **Self-hosted**. Enter its HTTPS address and click **Open book service** to visit its `/config` page. Give Aleph a separate OPDS reader account to check the catalog. To let Hermes search, download `ebook-library` from **Find and organize ebooks**, install it in the chosen profile and authorize its MCP tools separately.
+If no catalog or suitable download is available, use your browser to obtain an authorized copy and upload it in **Files**. The `ebook-library` skill can guide you through the steps and compare editions. It cannot use your account, search the catalog or download books on your behalf. Custom skill cookies do not grant catalog access.
+
+[Ebook skill · Desktop](docs/images/en/book-skill.png) · [Ebook skill · Phone](docs/images/en/book-skill-phone.png)
 
 In **Create a skill**, write the instructions manually or describe your goal. In a one-on-one chat, you can also type `/skill` and tap the sparkles button to open the form. Choose **Add to chat**, check the draft and send it yourself. Choose **Preview skill** to review or edit the proposal before saving. **Use skill** starts a new chat draft.
 
-Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials, OPDS reader credentials and book website sessions locally. Settings backups exclude these items. Restoring a backup preserves local copies. The website password is used only to sign in. The `config.json` format adds custom credentials in version 37 and book website sessions in version 38. Disabling hosts hides skills that require Hostower.
+Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and OPDS reader credentials locally. Settings backups exclude these items. Restoring a backup preserves local copies. Upgrading `config.json` from format 37 to 39 keeps OPDS accounts and removes any book website session saved by a prerelease. Disabling hosts hides skills that require Hostower.
 
 **Hermes skills**
 

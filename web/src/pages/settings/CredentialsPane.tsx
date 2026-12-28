@@ -2,7 +2,6 @@ import { BookOpen, ChevronRight, KeyRound, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useGet } from "../../api";
-import { bookSitePath, type BookSite } from "./BookSite";
 import { SkillLogo } from "../../components/SkillLogo";
 import { t } from "../../i18n";
 import { credentialPath, customSkillPath, type CredentialList, type SkillList } from "../../skillCredentials";
@@ -15,27 +14,24 @@ import type { SectionDef, SectionId } from "./sections";
 
 // 只列出设置目录本身可见的服务。沿用各服务的身份校验、配置页和授权范围，不复制密钥。
 function BookEntry({ refresh, open, setOpen }: { refresh: () => void; open: boolean; setOpen: (open: boolean) => void }) {
-  const book = useGet<BookConnection>(bookPath);
-  const login = useGet<BookSite>(bookSitePath);
-  const error = book.error || login.error;
-  const origin = login.data?.origin || book.data?.url;
+  const { data, error } = useGet<BookConnection>(bookPath);
   return <>
     <Label>{t("图书账号")}</Label>
     <div className="set-group">
       <button type="button" className="set-row set-row-btn" aria-haspopup="dialog"
-        disabled={!book.data || !login.data || !!error} onClick={() => setOpen(true)}>
+        disabled={!data || !!error} onClick={() => setOpen(true)}>
         <Tile icon={BookOpen} />
         <span className="row-text">
-          <strong>Z-Library</strong>
-          <span className="ellipsis">{origin || t("网站登录或连接自建图书服务")}</span>
+          <strong>{t("OPDS 目录")}</strong>
+          <span className="ellipsis">{data?.url || t("浏览、搜索和下载 OPDS 目录中的图书和漫画。")}</span>
         </span>
-        <span className="book-link-state">{error ? t("状态未知") : !book.data || !login.data ? t("正在读取…") : origin ? t("已配置") : t("登录")}</span>
+        <span className="book-link-state">{error ? t("状态未知") : !data ? t("正在读取…") : data.url ? t("已配置") : t("未配置")}</span>
         <ChevronRight className="set-chev" size={18} aria-hidden />
       </button>
     </div>
     <ErrorLine error={error} />
     {error && <button className="link" type="button" onClick={refresh}>{t("再试一次")}</button>}
-    {open && book.data && login.data && <BookAccountSheet initial={book.data} login={login.data} onClose={() => {
+    {open && data && !error && <BookAccountSheet key={data.revision} initial={data} onClose={() => {
       setOpen(false);
       refresh();
     }} />}

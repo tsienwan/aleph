@@ -7,7 +7,7 @@ import { CoverCard, WideCard } from "../components/Cover";
 import { ItemActs } from "../components/ItemActs";
 import { openRandom } from "../components/RandomPick";
 import { Chips, Empty, Section } from "../components/ui";
-import { BookSearch } from "./settings/BookSearch";
+import { BookBrowser } from "./settings/BookAccountSheet";
 import { k, t } from "../i18n";
 
 // 每一类媒体的文案都写成整句，翻译时才不用拼词。
@@ -129,7 +129,7 @@ export default function Media() {
           </div>
         )}
       </div>
-      {books && kind.key !== "video" && <BookSearch kind={kind.key} onClose={() => setBooks(false)} onSaved={() => setRev(x => x + 1)} />}
+      {books && kind.key !== "video" && <BookBrowser kind={kind.key} onClose={() => setBooks(false)} onSaved={() => setRev(x => x + 1)} />}
       {error && (
         <div className="card card-note card-note-icon alert" role="alert">
           <TriangleAlert size={18} strokeWidth={1.8} aria-hidden />
