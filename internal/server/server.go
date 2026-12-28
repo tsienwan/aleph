@@ -115,6 +115,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 		if o.Demo && o.Store.Lumibox().URL == "" {
 			favs = []Item{}
 		}
+		a.homeBackdrops(cont, added, favs)
 		writeJSON(w, http.StatusOK, map[string]any{"continue": cont, "added": added, "favorites": favs})
 	})
 	// 等你处理的事（顶栏的铃铛），见 inbox.go。

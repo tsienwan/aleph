@@ -11,9 +11,10 @@ type Item struct {
 	Title    string  `json:"title"`
 	Subtitle string  `json:"subtitle"`
 	Cover    string  `json:"cover"`
-	Progress float64 `json:"progress"`         // 0 到 1；0 表示还没开始
-	Added    int64   `json:"added,omitempty"`  // Lumibox 给的修改时间，只用来排“最近添加”
-	Folder   bool    `json:"folder,omitempty"` // 是文件夹（一部剧、一套漫画），界面画成叠起来的卡片
+	Backdrop string  `json:"backdrop,omitempty"` // 首页影视横图，没有时仍用 Cover
+	Progress float64 `json:"progress"`           // 0 到 1；0 表示还没开始
+	Added    int64   `json:"added,omitempty"`    // Lumibox 给的修改时间，只用来排“最近添加”
+	Folder   bool    `json:"folder,omitempty"`   // 是文件夹（一部剧、一套漫画），界面画成叠起来的卡片
 	Favorite bool    `json:"favorite,omitempty"`
 	Next     bool    `json:"next,omitempty"` // 上一集看完了，Subtitle 是接着要看的那一集
 }

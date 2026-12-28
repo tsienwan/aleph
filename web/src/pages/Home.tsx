@@ -18,12 +18,12 @@ type Filter = "all" | MediaKind;
 const key = (it: Item) => `${it.kind}\x00${it.dir}\x00${it.id}`;
 
 // Billboard 是首页最上面的大展示（参考 Apple TV）：一幅一部，左右滑动或点箭头切换。
-// 第一幅是最近在看的，后面几幅是新加的。背景是同一张封面放大、模糊、压暗，封面本身完整地立在右边。
+// 第一幅是最近在看的，后面几幅是新加的。只为滑到过的影片取横图，等图片解码好再替换封面。
 function Billboard({ slides, resumeKey, onChange }: { slides: Item[]; resumeKey: string; onChange: () => void }) {
   const track = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(0);
-  // 继续看、收藏里的项不知道有没有封面，地址总是给的；取不到时两张图都不显示，只留底色，不露出坏掉的图片。
   const [broken, setBroken] = useState<Record<string, true>>({});
+  const [scenes, setScenes] = useState<Record<string, true>>({});
   const drop = (k: string) => () => setBroken((m) => (m[k] ? m : { ...m, [k]: true }));
   useEffect(() => {
     const el = track.current;
@@ -41,24 +41,31 @@ function Billboard({ slides, resumeKey, onChange }: { slides: Item[]; resumeKey:
       <div className="bill-track" ref={track}>
         {slides.map((it, i) => {
           const resume = key(it) === resumeKey;
-          const cover = it.cover && !broken[key(it)] ? it.cover : "";
+          const film = it.kind === "video";
+          const scene = film && it.backdrop && !broken[it.backdrop] ? it.backdrop : "";
+          const wide = scene && scenes[scene];
+          const cover = it.cover && !broken[it.cover] ? it.cover : "";
           const tn = tone(it.title);
           const Icon = kindIcon[it.kind];
           return (
-            <div className="bill-slide" key={key(it)} aria-hidden={i !== at}>
-              {cover ? (
-                <img className="bill-bg" src={cover} alt="" loading={i === 0 ? "eager" : "lazy"} decoding="async" onError={drop(key(it))} />
+            <div className={film ? "bill-slide bill-film" : "bill-slide"} key={key(it)} aria-hidden={i !== at}>
+              {!wide && cover ? (
+                <img className="bill-bg" src={cover} alt="" loading={i === 0 ? "eager" : "lazy"} decoding="async" onError={drop(cover)} />
               ) : (
                 <div className={`bill-glow ptone-${tn}`} />
               )}
+              {scene && (i === at || wide) && (
+                <img key={scene} className={wide ? "bill-scene ready" : "bill-scene"} src={scene} alt="" decoding="async" fetchPriority="high"
+                  onLoad={() => setScenes((old) => old[scene] ? old : { ...old, [scene]: true })} onError={drop(scene)} />
+              )}
               <div className={`bill-art tone-art-${i % 4}`} />
               {/* 默认海报总在下面：没有封面、封面还没加载好或取不到时露出来；封面加载好了盖在上面 */}
-              <div className={`bill-poster poster-default ptone-${tn}`} aria-hidden>
+              {!wide && <div className={`bill-poster poster-default ptone-${tn}`} aria-hidden>
                 <span className="poster-default-kind">{t(kindName[it.kind])}</span>
                 <Icon className="poster-default-icon" strokeWidth={1.2} />
                 <span className="poster-default-title">{it.title}</span>
-              </div>
-              {cover && <img className="bill-poster" src={cover} alt="" loading={i === 0 ? "eager" : "lazy"} decoding="async" onError={drop(key(it))} />}
+              </div>}
+              {!wide && cover && <img className="bill-poster" src={cover} alt="" loading={i === 0 ? "eager" : "lazy"} decoding="async" onError={drop(cover)} />}
               <div className="bill-text">
                 <em>{resume ? t(resumeLabel[it.kind]) : t("新加入 · {kind}", { kind: t(kindName[it.kind]) })}</em>
                 <strong>{it.title}</strong>

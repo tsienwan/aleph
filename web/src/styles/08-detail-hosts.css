@@ -8,12 +8,29 @@
   margin: -8px calc(-1 * var(--gutter)) 0;
   padding: 24px var(--gutter) 20px;
   text-align: center;
-  background: var(--bg);
-  transition: background 0.4s var(--ease);
+  position: relative;
+  isolation: isolate;
 }
 
-.detail-hero.tinted {
-  background: color-mix(in srgb, var(--tint) 45%, var(--bg));
+/* 光晕的中心跟随封面，标题和操作区逐渐回到页面底色。 */
+.detail-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 85% 270px at 50% 153px, var(--tint), transparent 100%);
+  opacity: 0;
+  transition: opacity 0.4s var(--ease);
+  mask-image: linear-gradient(transparent, #000 20%, #000 56%, transparent);
+}
+
+.detail-hero.tinted::before {
+  opacity: 0.72;
+}
+
+:root[data-theme="light"] .detail-hero.tinted::before {
+  opacity: 0.36;
 }
 
 .detail-poster {
@@ -71,7 +88,13 @@
     padding: 28px;
     border-radius: 20px;
     text-align: left;
-    background: var(--card);
+  }
+
+  .detail-hero::before {
+    background:
+      linear-gradient(90deg, var(--bg), transparent 70px),
+      radial-gradient(ellipse 52% 75% at 130px 50%, var(--tint), transparent);
+    mask-image: linear-gradient(transparent, #000 22%, #000 68%, transparent);
   }
 
   .detail-poster {

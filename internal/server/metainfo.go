@@ -72,6 +72,9 @@ func (d metaResult) info(p pick) (store.Info, []store.Person) {
 		Title: lineText(d.Title, 200), Original: lineText(d.Original, 200), Author: d.Author, Year: d.Year,
 		Overview: bodyText(d.Overview, maxDescRunes), Lang: d.lang, Cover: d.poster, Updated: now,
 		Genres: d.genres, Tagline: lineText(d.tagline, 200), Countries: d.countries}
+	if p.source == "tmdb" {
+		it.Backdrop, it.BackdropAt = d.backdrop, now
+	}
 	if it.Original == it.Title {
 		it.Original = ""
 	}
@@ -450,6 +453,9 @@ func (a *lb) fillInfo(ctx context.Context, t target, it store.Info, list []part,
 		}
 		if d.Filled != 0 {
 			now.Filled = d.Filled
+		}
+		if d.BackdropAt > now.BackdropAt && (d.Backdrop != "" || now.Backdrop == "") {
+			now.Backdrop, now.BackdropAt = d.Backdrop, d.BackdropAt
 		}
 		if now.Overview == "" {
 			now.Overview, now.Lang = d.Overview, d.Lang

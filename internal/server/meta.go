@@ -48,6 +48,7 @@ var (
 	errMetaNoKey = errors.New("还没有填 TMDB 的 API 密钥")
 	errMetaBig   = errors.New("资料网站的回应太大")
 	tmdbIDRe     = regexp.MustCompile(`^(movie|tv):[0-9]{1,12}$`)
+	backdropRe   = regexp.MustCompile(`^/[A-Za-z0-9_-]{1,160}\.(jpg|jpeg|png|webp)$`)
 	countryRe    = regexp.MustCompile(`^[A-Z]{2}$`)
 	bgmIDRe      = regexp.MustCompile(`^[0-9]{1,12}$`)
 	olIDRe       = regexp.MustCompile(`^/works/OL[0-9]{1,12}W$`)
@@ -95,6 +96,7 @@ type metaResult struct {
 	Platform string   `json:"platform,omitempty"`
 	Series   bool     `json:"series,omitempty"`
 	poster   string   // 原始的图片地址
+	backdrop string   // 横图地址，只在首页需要时取图
 	authors  []string // 作者的各种写法：作者、作画、原作都算，核对时和哪个对上都行
 	names    []string // 来源给的全部正式名字，不管界面是什么语言；核对片名用
 	aliases  []string // 别名
@@ -296,6 +298,7 @@ type tmdbItem struct {
 	FirstAirDate  string  `json:"first_air_date"`
 	Overview      string  `json:"overview"`
 	PosterPath    string  `json:"poster_path"`
+	BackdropPath  string  `json:"backdrop_path"`
 	Tagline       string  `json:"tagline"`
 	VoteAverage   float64 `json:"vote_average"`
 	Genres        []struct {
@@ -432,6 +435,9 @@ func (t tmdbItem) result(mediaType string) metaResult {
 	r.names = filled(r.Title, r.Original)
 	if t.PosterPath != "" && strings.HasPrefix(t.PosterPath, "/") && !strings.Contains(t.PosterPath, "..") {
 		r.poster = tmdbImage + "w500" + t.PosterPath
+	}
+	if backdropRe.MatchString(t.BackdropPath) {
+		r.backdrop = tmdbImage + "w1280" + t.BackdropPath
 	}
 	return r
 }

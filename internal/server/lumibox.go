@@ -108,6 +108,7 @@ type lb struct {
 	cache      ttlCache
 	slots      chan struct{}
 	previews   chan struct{}
+	backdrops  chan struct{} // 首页按需补查横图，不占用 Lumibox 的目录和预览名额
 	rx         *remuxer
 	art        *coverStore
 	news       *store.News // 追更和下载完成的记录；打不开时是 nil，不影响别的
@@ -129,7 +130,7 @@ type lb struct {
 }
 
 func newLB(o Options) *lb {
-	a := &lb{o: o, slots: make(chan struct{}, upstreamN), previews: make(chan struct{}, previewN),
+	a := &lb{o: o, slots: make(chan struct{}, upstreamN), previews: make(chan struct{}, previewN), backdrops: make(chan struct{}, 2),
 		woken: make(chan struct{}, 1), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
 	if o.Store != nil {
 		a.art = newCoverStore(filepath.Join(o.Store.Dir(), "covers"))
@@ -714,6 +715,13 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 	}
 	if scope := q.Get("scope"); scope != "" && scope != namingScope(cfg) {
 		http.NotFound(w, r)
+		return
+	}
+	if q.Get("backdrop") == "1" {
+		if !a.serveBackdrop(w, r, cfg, kind, dir, name) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
+		}
 		return
 	}
 	if q.Get("beside") != "1" {

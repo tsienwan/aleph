@@ -29,10 +29,12 @@ type Info struct {
 	Author     string `json:"author,omitempty"`   // 漫画、小说的作者，起文件夹名用；几位时只有第一位
 	Year       string `json:"year"`
 	Overview   string `json:"overview"`
-	Lang       string `json:"lang,omitempty"`      // 简介实际是哪种语言（zh-CN、en 这类）；来源没说时是空的
-	Cover      string `json:"cover,omitempty"`     // 封面的来源网址，为空表示没有封面
-	CoverOld   string `json:"cover_old,omitempty"` // 以前存的封面没记网址，这里是它在 meta 文件夹里的文件名
-	Updated    int64  `json:"updated"`             // 什么时候选定的，毫秒；封面的地址带着它
+	Lang       string `json:"lang,omitempty"`        // 简介实际是哪种语言（zh-CN、en 这类）；来源没说时是空的
+	Cover      string `json:"cover,omitempty"`       // 封面的来源网址，为空表示没有封面
+	CoverOld   string `json:"cover_old,omitempty"`   // 以前存的封面没记网址，这里是它在 meta 文件夹里的文件名
+	Backdrop   string `json:"backdrop,omitempty"`    // 首页横图的来源，和竖版封面分开
+	BackdropAt int64  `json:"backdrop_at,omitempty"` // 上次核对横图的时间，未提供横图时也记下
+	Updated    int64  `json:"updated"`               // 什么时候选定的，毫秒；封面的地址带着它
 	// 下面这些不是每个来源都有：类型（最多几个）、评分（满分 10，0 表示没有）、一句话简介、片长（分钟）、国家（两位代码）、演职人员。
 	Genres    []string `json:"genres,omitempty"`
 	Rating    float64  `json:"rating,omitempty"`
@@ -365,6 +367,7 @@ func (s *Infos) index() {
 	}
 	for k, it := range s.m {
 		use(it.Cover, it.CoverOld, true)
+		use(it.Backdrop, "", true)
 		for _, c := range it.People {
 			if c.Ref == "" {
 				use(c.Photo, c.PhotoOld, false)

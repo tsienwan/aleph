@@ -40,6 +40,7 @@ export interface Item {
   title: string;
   subtitle: string;
   cover: string;
+  backdrop?: string; // 首页横版剧照，和竖版封面分别加载
   progress: number;
   added?: number; // Lumibox 给的修改时间，只用来排序
   folder?: boolean; // 是文件夹（一部剧、一套漫画）

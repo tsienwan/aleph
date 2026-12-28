@@ -447,6 +447,34 @@
   filter: blur(36px) saturate(1.25) brightness(0.72);
 }
 
+.bill-scene {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: 55% 35%;
+  opacity: 0;
+}
+
+.bill-scene.ready {
+  opacity: 1;
+}
+
+.bill-film .bill-art {
+  background:
+    linear-gradient(0deg, rgb(6 9 14 / 88%), rgb(6 9 14 / 45%) 47%, transparent 83%),
+    linear-gradient(90deg, rgb(5 9 16 / 22%), transparent 90%);
+}
+
+.bill-film .bill-text {
+  text-shadow: 0 1px 6px rgb(0 0 0 / 40%);
+}
+
+.bill-film .bill-acts {
+  text-shadow: none;
+}
+
 .bill-art {
   position: absolute;
   inset: 0;
@@ -623,10 +651,20 @@
   line-height: 20px;
 }
 
-/* 手机上一幅太窄，右边的小海报会压住标题，不显示；只留背景 */
+/* 手机以画面铺满横幅。只有竖版封面时，优先展示上半部的主体，避免切到海报底部的文字。 */
 @media (max-width: 599px) {
   .bill-poster {
     display: none;
+  }
+
+  .bill-film .bill-bg {
+    transform: none;
+    filter: none;
+    object-position: 50% 20%;
+  }
+
+  .bill-film {
+    min-height: 258px;
   }
 }
 
@@ -639,6 +677,12 @@
 
   .bill-slide {
     aspect-ratio: 16 / 8;
+  }
+
+  .bill-film .bill-art {
+    background:
+      linear-gradient(90deg, rgb(5 8 15 / 83%) 0%, rgb(5 8 15 / 58%) 32%, transparent 82%),
+      linear-gradient(0deg, rgb(5 8 15 / 62%), transparent 70%);
   }
 
   .bill-poster {
@@ -912,6 +956,10 @@
     left: 48px;
     bottom: 48px;
     max-width: 520px;
+  }
+
+  .bill-slide:has(.bill-poster) .bill-text {
+    max-width: min(52%, 520px);
   }
 
   .bill-text em {
