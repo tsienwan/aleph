@@ -198,7 +198,23 @@ func (c *Client) Download(ctx context.Context, file, rng, ifRange string) (*http
 			h.Set("If-Range", ifRange)
 		}
 	}
-	return c.do(ctx, streamClient, http.MethodGet, "/d"+escapePath(file), nil, h, nil, 0)
+	p := escapePath(file)
+	res, err := c.do(ctx, streamClient, http.MethodGet, "/d"+p, nil, h, nil, 0)
+	var e *Error
+	if errors.As(err, &e) && isRedirect(e.Status) {
+		// 可直链的驱动会让 /d 返回跳转。仅向原 Lumibox 的代理入口重试一次，
+		// 仍用原文件路径和范围，不访问 Location，也不把令牌发给网盘。
+		return c.do(ctx, streamClient, http.MethodGet, "/p"+p, nil, h, nil, 0)
+	}
+	return res, err
+}
+
+func isRedirect(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	}
+	return false
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values) (*http.Response, error) {
@@ -234,6 +250,9 @@ func (c *Client) do(ctx context.Context, hc *http.Client, method, path string, q
 	}
 	defer res.Body.Close()
 	e := &Error{Status: res.StatusCode}
+	if isRedirect(res.StatusCode) {
+		return nil, e // 跳转正文可能含签名链接，不能作为错误信息返回。
+	}
 	var reply struct {
 		Error struct {
 			Code    string `json:"code"`
