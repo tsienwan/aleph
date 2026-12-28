@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.26.1
+
+- **Landscape artwork.** Wide cards in Continue Watching and the video library prefer landscape stills and fall back to posters. Aleph looks up missing artwork for older TMDB matches as they approach the viewport. Seasons can share a still. Switching drives keeps titles and posters tied to their original connection.
+- **Mini player.** The video fills the frame without a strip along the right edge. The progress bar sits directly below the picture, and closing or swiping away the player saves the latest playback position.
+- **Tablet playback.** On iPad, the video stays the same size as the browser toolbar hides or reappears while scrolling.
+
 ## v0.26.0
 
 - **Wide artwork on Home.** Matched videos show a landscape image when available, with the poster as a fallback. On the details page the poster color fades into the page background.
