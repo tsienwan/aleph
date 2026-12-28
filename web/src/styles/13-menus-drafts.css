@@ -162,12 +162,8 @@
   }
 }
 
-/* 播放器：电脑上圆角、带一圈柔和的影子，大小按窗口高度收住，不会撑满整屏 */
+/* 播放器：电脑上圆角、带一圈柔和的影子 */
 @media (min-width: 900px) {
-  .watch-single {
-    max-width: min(1280px, calc((100dvh - 230px) * 16 / 9 + 48px));
-  }
-
   .watch-stage,
   .watch-slot {
     border-radius: 16px;

@@ -54,7 +54,8 @@
   z-index: 4;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: calc(100dvh - var(--play-bar) - var(--safe-t)); /* 比屏幕还高的话，进度条就在屏幕外面了 */
+  /* 按浏览器工具栏展开时的可用高度排版，滚动收起工具栏不会把画面撑大。 */
+  max-height: calc(100svh - var(--play-bar) - var(--safe-t));
   background: #000;
 }
 
@@ -358,7 +359,7 @@
 
   .watch-single {
     grid-template-columns: minmax(0, 1fr);
-    max-width: 1280px;
+    max-width: min(1280px, calc((100svh - 230px) * 16 / 9 + 48px));
   }
 
   /* 返回和播放器的左边对齐 */
@@ -455,7 +456,7 @@
 
   .watch-side {
     padding: 0;
-    max-height: calc(100dvh - 72px);
+    max-height: calc(100svh - 72px);
     overflow-y: auto;
   }
 }
