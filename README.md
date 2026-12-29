@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.32.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.33.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -52,6 +52,10 @@ All titles, hosts and conversations in the screenshots are made up.
 **Video library**
 
 ![Video library](docs/images/en/media.png)
+
+Click or drag the progress bar in the mini player to seek. The buttons beside Play skip back or forward 10 seconds.
+
+[Mini player · Desktop](docs/images/en/mini-player.png) · [Mini player · Phone](docs/images/en/mini-player-phone.png)
 
 **File actions**
 
@@ -122,6 +126,10 @@ Ordinary messages still go to the assistant. Select **Find books** on an assista
 Before downloading, confirm the edition you’re authorized to download, the filename and the destination. Aleph checks same-origin HTTPS files up to 512 MiB without following redirects. Collect a local file within 3 minutes or queue a save to a writable Lumibox folder. Import authorized files from your device, drive or a source’s optional inbox. Aleph checks for duplicates and leaves existing files untouched. The `ebook-library` skill helps compare editions without receiving credentials.
 
 [Book sources · Desktop](docs/images/en/book-account.png) · [Book sources · Phone](docs/images/en/book-account-phone.png) · [Catalog · Desktop](docs/images/en/book-search.png) · [Catalog · Phone](docs/images/en/book-search-phone.png) · [Import · Desktop](docs/images/en/book-import.png) · [Import · Phone](docs/images/en/book-import-phone.png)
+
+Aleph groups matching comic or novel files in the same folder when it recognizes their volume or chapter numbers. Choose a file on the details page or switch volumes while reading. Each file keeps its own progress, and the originals stay in place.
+
+[Reading volumes · Desktop](docs/images/en/book-volumes.png) · [Reading volumes · Phone](docs/images/en/book-volumes-phone.png)
 
 When you jump to a page in vertical scrolling mode, the comic reader shows that page first, then preloads nearby pages one at a time. Aleph tries to shorten titles while keeping part, volume and chapter numbers. Tap the pencil at the top of the reader or **Edit title** on the details page to change the display title or restore automatic naming. Your file, bookmarks and reading progress stay unchanged.
 

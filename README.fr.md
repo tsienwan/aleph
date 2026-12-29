@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.32.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.33.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -52,6 +52,10 @@ Les œuvres, hôtes et conversations des captures sont fictifs.
 **Bibliothèque vidéo**
 
 ![Bibliothèque vidéo](docs/images/en/media.png)
+
+Dans le mini-lecteur, cliquez sur la barre de progression ou faites glisser le curseur. Les boutons de chaque côté de Lecture permettent de reculer ou d’avancer de 10 secondes.
+
+[Mini-lecteur · Ordinateur](docs/images/en/mini-player.png) · [Mini-lecteur · Téléphone](docs/images/en/mini-player-phone.png)
 
 **Actions sur les fichiers**
 
@@ -122,6 +126,10 @@ Les messages ordinaires parviennent toujours à l’assistant. Sur une fiche bib
 Avant le téléchargement, confirmez l’édition que vous êtes autorisé à télécharger, le nom du fichier et sa destination. Aleph vérifie les fichiers HTTPS de même origine de 512 Mio maximum et ne suit pas les redirections. Récupérez le fichier prêt dans les 3 minutes ou ajoutez sa sauvegarde dans un dossier Lumibox accessible en écriture à la file d’attente. Importez vos fichiers autorisés depuis votre appareil, votre espace de stockage ou le dossier de réception de chaque source. Aleph vérifie les doublons et préserve les fichiers existants. `ebook-library` aide à comparer les éditions sans recevoir vos identifiants.
 
 [Sources de livres · Ordinateur](docs/images/en/book-account.png) · [Sources de livres · Téléphone](docs/images/en/book-account-phone.png) · [Catalogue · Ordinateur](docs/images/en/book-search.png) · [Catalogue · Téléphone](docs/images/en/book-search-phone.png) · [Importation · Ordinateur](docs/images/en/book-import.png) · [Importation · Téléphone](docs/images/en/book-import-phone.png)
+
+Aleph regroupe les BD ou les romans de même titre dans un même dossier quand il reconnaît les numéros de tome ou de chapitre. Choisissez un tome sur la fiche ou changez de tome en cours de lecture. La progression reste propre à chaque fichier et les originaux restent intacts.
+
+[Lecture par tome · Ordinateur](docs/images/en/book-volumes.png) · [Lecture par tome · Téléphone](docs/images/en/book-volumes-phone.png)
 
 En défilement vertical, le lecteur de BD affiche d’abord la page demandée, puis précharge les pages voisines une à une. Aleph essaie de raccourcir les titres en gardant les numéros de partie, de tome et de chapitre. Touchez le crayon en haut du lecteur ou **Modifier le titre** sur la page de détails pour changer le titre affiché ou rétablir la détection automatique. Le fichier, les marque-pages et votre progression restent intacts.
 

@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.33.0
+
+- **Bookshelf.** Comics and novels with matching titles and recognized volume or chapter numbers now share one card per work in the same folder. The details page shows what each file contains, its progress, and possible gaps or overlaps. Original files stay in place.
+- **Reading across files.** Switch volumes in the reader and keep separate bookmarks and reading positions. The reader offers the next file only when the sequence is clear and continuous. Fixed lost positions when switching novels quickly.
+- **Mini player.** Click to seek or drag to preview a time and release to jump. Skip back or forward in 10-second steps, including repeated taps.
+- **Book sources.** Improved detection of search forms, sign-in indicators and results on compatible websites. You can paste a single Cookie request header when adding or renewing a session. Errors distinguish missing sign-in, unverified sessions, redirects and denied access. Sites requiring browser verification still need a visit to the original site.
+
 ## v0.32.0
 
 - **Book searches in chat.** Aleph handles explicit text-only requests directly in the current one-on-one conversation. It searches selected sources and keeps shelf-only requests local. Downloads still require confirmation. Refreshing the page does not repeat a search.

@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.32.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.33.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -52,6 +52,10 @@ Alle Werke, Hosts und Gespräche in den Screenshots sind erfunden.
 **Videobibliothek**
 
 ![Videobibliothek](docs/images/en/media.png)
+
+Klicke oder ziehe auf der Zeitleiste im Miniplayer, um zu einer Stelle zu springen. Mit den Tasten neben der Wiedergabetaste springst du 10 Sekunden zurück oder vor.
+
+[Miniplayer · Desktop](docs/images/en/mini-player.png) · [Miniplayer · Smartphone](docs/images/en/mini-player-phone.png)
 
 **Dateiaktionen**
 
@@ -122,6 +126,10 @@ Normale Nachrichten gehen weiterhin an den Assistenten. Auf einer Buchkarte des 
 Bestätige vor dem Download die Ausgabe, die du herunterladen darfst, den Dateinamen und den Speicherort. Aleph prüft HTTPS-Dateien desselben Ursprungs bis 512 MiB und folgt keinen Weiterleitungen. Rufe eine bereitgestellte Datei innerhalb von 3 Minuten ab oder stelle das Speichern in einem beschreibbaren Lumibox-Ordner in die Warteschlange. Erlaubte Dateien lassen sich vom Gerät, Laufwerk oder aus dem optionalen Eingangsordner einer Quelle importieren. Aleph prüft auf Duplikate und überschreibt keine Dateien. `ebook-library` hilft beim Versionsvergleich und erhält keine Zugangsdaten.
 
 [Buchquellen · Desktop](docs/images/en/book-account.png) · [Buchquellen · Smartphone](docs/images/en/book-account-phone.png) · [Katalog · Desktop](docs/images/en/book-search.png) · [Katalog · Smartphone](docs/images/en/book-search-phone.png) · [Import · Desktop](docs/images/en/book-import.png) · [Import · Smartphone](docs/images/en/book-import-phone.png)
+
+Aleph fasst gleichnamige Comics oder Romane im selben Ordner zusammen, wenn es die Band- oder Kapitelnummern erkennt. Wähle auf der Detailseite einen Band oder wechsle beim Lesen. Jede Datei behält ihren eigenen Lesestand. Die Originaldateien bleiben unverändert.
+
+[Bände auswählen · Desktop](docs/images/en/book-volumes.png) · [Bände auswählen · Smartphone](docs/images/en/book-volumes-phone.png)
 
 Beim vertikalen Scrollen zeigt der Comic-Reader nach einem Sprung zuerst die gewählte Seite an. Dann lädt er benachbarte Seiten einzeln vor. Aleph kürzt Titel nach Möglichkeit und behält Teil-, Band- und Kapitelnummern bei. Über den Stift oben im Reader oder **Buchtitel ändern** auf der Detailseite kannst du den angezeigten Titel ändern oder die automatische Erkennung wiederherstellen. Datei, Lesezeichen und Lesefortschritt bleiben unverändert.
 

@@ -10,7 +10,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 
 名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
 
-目前版本：**v0.32.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
+目前版本：**v0.33.0**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
 
 **搭配其他服務使用**
 
@@ -52,6 +52,10 @@ Aleph 可直接搜尋 Prowlarr 並儲存至 Lumibox，無須執行 Hermes。使�
 **影片庫**
 
 ![影片庫](docs/images/zh-CN/media.png)
+
+在小視窗點選或拖曳進度列即可定位，播放鍵兩側可快退、快轉 10 秒。
+
+[小視窗播放 · 電腦](docs/images/zh-CN/mini-player.png) · [小視窗播放 · 手機](docs/images/zh-CN/mini-player-phone.png)
 
 **檔案操作**
 
@@ -122,6 +126,10 @@ Aleph 會在背景檢查，關閉網頁後也能運作。每次檢查都可能�
 下載前請確認有權下載的版本、檔名和儲存位置。Aleph 只取得同源 HTTPS 檔案，不跟隨重新導向，單一檔案最多 512 MiB。通過檢查後，可在 3 分鐘內領取本機檔案，或排隊儲存到 Lumibox 的可寫入目錄。也可以從本機、雲端硬碟或為來源指定的收件匣匯入有權儲存的檔案。Aleph 會檢查重複內容，不覆寫現有檔案。`ebook-library` 技能可協助比較版本，智慧體不會收到憑證。
 
 [圖書來源 · 桌面](docs/images/zh-CN/book-account.png) · [圖書來源 · 手機](docs/images/zh-CN/book-account-phone.png) · [目錄搜尋 · 桌面](docs/images/zh-CN/book-search.png) · [目錄搜尋 · 手機](docs/images/zh-CN/book-search-phone.png) · [檔案匯入 · 桌面](docs/images/zh-CN/book-import.png) · [檔案匯入 · 手機](docs/images/zh-CN/book-import-phone.png)
+
+同一目錄中可辨識卷號或章節編號的同名漫畫和小說會依作品合併顯示。點選書卡可選擇分卷，閱讀時也能切換。各檔案分別儲存進度，雲端硬碟原檔不變。
+
+[分卷閱讀 · 電腦](docs/images/zh-CN/book-volumes.png) · [分卷閱讀 · 手機](docs/images/zh-CN/book-volumes-phone.png)
 
 直向捲動閱讀漫畫時，跳頁後會先顯示目標頁，再逐頁預載相鄰頁面。Aleph 會嘗試精簡書名，保留部號、卷次和話數。點選閱讀器頂端的鉛筆或詳細資料頁的 **修改書名**，即可變更顯示名稱或恢復自動識別。雲端硬碟上的檔案、書籤和閱讀進度都會保留。
 
