@@ -268,7 +268,8 @@ a.hero {
 
 /* 漫画多了目录按钮，小屏上把页码放到左侧，四位数的双页范围也能和工具栏并排。 */
 @media (max-width: 440px) {
-  .play-with-chapters .play-pill {
+  .play-with-chapters .play-pill,
+  .play-comic .comic-paged .play-pill {
     left: 16px;
     bottom: calc(var(--safe-b) + 24px);
     transform: none;
@@ -410,6 +411,49 @@ a.hero {
   user-select: none;
   -webkit-user-select: none;
   cursor: pointer;
+}
+
+/* 手机翻页时让标题、书页、工具栏各占一行。书页在两栏之间居中，页脚不被按钮遮住。 */
+@media (max-width: 899.98px), (max-height: 500px) and (pointer: coarse) {
+  .play-comic:has(> .comic-paged) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: var(--vh);
+  }
+
+  .play-comic .play-bar:has(+ .comic-paged)::before {
+    content: none;
+  }
+
+  .play-comic .comic-paged {
+    height: auto;
+  }
+
+  .play-comic .comic-paged + .play-tools {
+    position: static;
+    justify-self: end;
+    margin: var(--nav-inset) var(--gutter) calc(var(--safe-b) + 16px);
+  }
+
+  /* 横屏两侧有空位，留出四位数双页页码和三个按钮的宽度，书页就能用足高度。 */
+  @media (min-width: 500px) and (min-aspect-ratio: 3/2) {
+    .play-comic .comic-paged {
+      padding: 0 calc(var(--gutter) + 144px) calc(var(--safe-b) + var(--nav-inset));
+    }
+
+    .play-comic .comic-paged .play-pill {
+      left: var(--gutter);
+      bottom: calc(var(--safe-b) + 24px);
+      transform: none;
+      padding-inline: 8px;
+    }
+
+    .play-comic .comic-paged + .play-tools {
+      position: fixed;
+      right: var(--gutter);
+      margin: 0;
+    }
+  }
 }
 
 .comic-spread {
