@@ -177,6 +177,8 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/push/test", pu.test)
 	api.HandleFunc("GET /api/v1/diagnostics", diag{a, hw, ch}.handle)
 	api.HandleFunc("POST /api/v1/storage/clear", a.clearStore)
+	api.HandleFunc("GET /api/v1/settings/video-cache", a.videoCache)
+	api.HandleFunc("PUT /api/v1/settings/video-cache", a.videoCache)
 	// 快速打开、随便挑一部，见 jump.go；足迹见 history.go。
 	api.HandleFunc("GET /api/v1/jump", jumper{a, hw, ch}.handle)
 	api.HandleFunc("GET /api/v1/random", a.random)

@@ -1,6 +1,13 @@
 // 法语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "视频转换缓存": "Cache de conversion vidéo",
+  "服务器缓存": "Cache du serveur",
+  "闲置缓存上限": "Limite du cache inutilisé",
+  "调小后会清理闲置的转换文件。播放和转换中的视频可临时超出上限，原文件不受影响。": "Réduire la limite efface les conversions inutilisées. La lecture et les conversions en cours peuvent temporairement la dépasser. Les originaux sont conservés.",
+  "恢复默认值 · {n} GiB": "Rétablir la valeur par défaut · {n} GiB",
+  "error.bad_cache_limit": "Saisissez un entier de 1 à 1024.",
+  "error.cache_disabled": "La conversion vidéo est désactivée au démarrage.",
   "创作中心只保留已提交的步骤。": "L’espace de création conserve uniquement les étapes envoyées.",
   "打开最新版本": "Ouvrir la dernière version",
   "作品已在别处更新。打开最新版本会替换未保存的修改。": "Cette création a été modifiée ailleurs. Ouvrir la dernière version remplacera les modifications non enregistrées.",

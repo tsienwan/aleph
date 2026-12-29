@@ -211,7 +211,7 @@ func (a *lb) checkFFmpeg(ctx context.Context) diagCheck {
 		return diagCheck{ID: "ffmpeg", State: "fail", Code: "no_ffmpeg", Message: "服务器上没有 ffmpeg，没法转换视频。"}
 	}
 	d := diagCheck{ID: "ffmpeg", State: "ok", Facts: map[string]any{
-		"limit": a.o.Remux.MaxBytes, "conversions": cap(a.rx.slot), "encoders": cap(a.rx.encodeSlot),
+		"limit": a.rx.cacheLimit(), "conversions": cap(a.rx.slot), "encoders": cap(a.rx.encodeSlot),
 	}}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

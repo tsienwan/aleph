@@ -159,9 +159,13 @@ type lb struct {
 }
 
 func newLB(o Options) *lb {
+	var cacheGiB int
+	if o.Store != nil {
+		cacheGiB = o.Store.Get().RemuxCacheGiB
+	}
 	a := &lb{o: o, slots: make(chan struct{}, upstreamN), previews: make(chan struct{}, previewN),
 		bookReads: make(chan struct{}, 2), backdrops: make(chan struct{}, 2), wideQueue: make(chan struct{}, 32),
-		woken: make(chan struct{}, 1), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
+		woken: make(chan struct{}, 1), rx: newRemuxerWithCache(o.Remux, cacheGiB), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
 	if o.loops != nil {
 		a.removals.lists = make(chan mediaListing, 8)
 	}

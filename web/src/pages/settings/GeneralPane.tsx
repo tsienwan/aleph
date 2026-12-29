@@ -9,6 +9,7 @@ import { showHosts, useHosts, useHostsAllowed } from "../../hosts";
 import { k, t } from "../../i18n";
 import { accents, getAccent, getTheme, setAccent, setTheme } from "../../theme";
 import type { Accent, ThemeChoice } from "../../theme";
+import { VideoCache } from "./VideoCache";
 import { LangRow } from "./LangRow";
 import { Label, RadioCards, Switch, themes } from "./parts";
 
@@ -69,6 +70,7 @@ function HostsGroup() {
 
 export function GeneralPane() {
   const allowed = useHostsAllowed();
+  const { boot } = useBoot();
   const [accent, pickAccent] = useState<Accent>(getAccent);
   const [theme, setChoice] = useState<ThemeChoice>(getTheme);
   const [vibrate, setVibrate] = useState(hapticsOn);
@@ -130,6 +132,7 @@ export function GeneralPane() {
         <LangRow />
       </div>
       {allowed && <HostsGroup />}
+      {boot && !boot.demo && <VideoCache />}
       <Label>{t("这台设备")}</Label>
       <div className="set-group">
         <div className="set-row">

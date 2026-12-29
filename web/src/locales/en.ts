@@ -1,6 +1,13 @@
 // 英文词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
+  "视频转换缓存": "Video conversion cache",
+  "服务器缓存": "Server cache",
+  "闲置缓存上限": "Idle cache limit",
+  "调小后会清理闲置的转换文件。播放和转换中的视频可临时超出上限，原文件不受影响。": "Lowering the limit clears unused conversions. Active playback and conversions can temporarily exceed it. Original files are unaffected.",
+  "恢复默认值 · {n} GiB": "Restore default · {n} GiB",
+  "error.bad_cache_limit": "Enter a whole number from 1 to 1024.",
+  "error.cache_disabled": "Video conversion was disabled at startup.",
   "创作中心只保留已提交的步骤。": "Creator studio saves submitted steps only.",
   "打开最新版本": "Open latest version",
   "作品已在别处更新。打开最新版本会替换未保存的修改。": "This work changed elsewhere. Opening the latest version replaces unsaved edits.",

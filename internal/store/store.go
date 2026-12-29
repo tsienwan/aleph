@@ -237,6 +237,8 @@ var migrations = []func(raw map[string]any){
 			delete(l, "hidden")
 		}
 	},
+	// 42 → 43：转换缓存默认沿用本实例的启动参数。
+	func(raw map[string]any) { delete(raw, "remux_cache_gib") },
 }
 
 var formatVersion = len(migrations) + 1
@@ -526,6 +528,7 @@ type PushSub struct {
 // State 是全部设置。Progress 按最近看的排在前面，Favorites 按收藏的先后、新的在前。
 type State struct {
 	Version           int                `json:"version"`
+	RemuxCacheGiB     int                `json:"remux_cache_gib,omitempty"` // 零表示继承本实例的启动参数
 	Lumibox           Lumibox            `json:"lumibox"`
 	Hostower          Hostower           `json:"hostower"`
 	Hosts             bool               `json:"hosts"` // 显不显示主机：关着时页签、Hostower 的设置、告警和审批提醒都收起来，也不去问 Hostower

@@ -18,7 +18,7 @@ const (
 
 // 先回收本实例闲置的缓存，再决定是否停止转换。空间信息不可用时维持原来的行为。
 func (r *remuxer) reserveBytes() int64 {
-	return min(2<<30, max(128<<20, r.o.MaxBytes/2))
+	return min(2<<30, max(128<<20, r.cacheLimit()/2))
 }
 
 func (r *remuxer) hasWorkingSpace() bool {
@@ -36,7 +36,7 @@ func (r *remuxer) hasWorkingSpace() bool {
 // 直接使用已完成的分片 MP4，不占着转换位置等第二次复制。
 func (r *remuxer) canIndex(tmp string) bool {
 	st, err := os.Stat(tmp)
-	if err != nil || st.Size() > r.o.MaxBytes && r.o.MaxBytes > 0 {
+	if limit := r.cacheLimit(); err != nil || st.Size() > limit && limit > 0 {
 		return false
 	}
 	if free, ok := r.availableBytes(r.o.Dir); ok && free-r.reserveBytes() < st.Size()+(64<<20) {
@@ -149,11 +149,12 @@ func (r *remuxer) checkIdleLocked(j *remuxJob) {
 // 只认本实例生成的成片。单个文件超过保留额度时作为临时文件，用完即删，
 // 不让一部大片挤掉其他缓存。磁盘告急时额外回收 need 字节的闲置文件。
 func (r *remuxer) evict(need int64) {
-	if r.o.Dir == "" || r.o.MaxBytes <= 0 {
+	if r.o.Dir == "" || r.cacheLimit() <= 0 {
 		return
 	}
 	r.cacheMu.Lock()
 	defer r.cacheMu.Unlock()
+	limit := r.cacheLimit()
 	type file struct {
 		path, id string
 		size     int64
@@ -169,20 +170,20 @@ func (r *remuxer) evict(need int64) {
 		}
 		if st, err := e.Info(); err == nil && st.Mode().IsRegular() {
 			files = append(files, file{filepath.Join(r.o.Dir, e.Name()), id, st.Size(), st.ModTime()})
-			if st.Size() <= r.o.MaxBytes {
+			if st.Size() <= limit {
 				total += st.Size()
 			}
 		}
 	}
 	sort.Slice(files, func(i, k int) bool {
 		a, b := files[i], files[k]
-		if (a.size > r.o.MaxBytes) != (b.size > r.o.MaxBytes) {
-			return a.size > r.o.MaxBytes
+		if (a.size > limit) != (b.size > limit) {
+			return a.size > limit
 		}
 		return a.at.Before(b.at)
 	})
 	for _, x := range files {
-		if x.size <= r.o.MaxBytes && total <= r.o.MaxBytes && need <= 0 {
+		if x.size <= limit && total <= limit && need <= 0 {
 			break
 		}
 		r.mu.Lock()
@@ -192,7 +193,7 @@ func (r *remuxer) evict(need int64) {
 		} else if st, err := os.Lstat(x.path); err == nil && st.Mode().IsRegular() && st.ModTime().Equal(x.at) && st.Size() == x.size && os.Remove(x.path) == nil {
 			os.Remove(r.ownerPath(x.id))
 			need -= x.size
-			if x.size <= r.o.MaxBytes {
+			if x.size <= limit {
 				total -= x.size
 			}
 			if j != nil && j.State == "done" {

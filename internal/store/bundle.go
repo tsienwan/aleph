@@ -320,6 +320,8 @@ func (d Data) Restore(p *Packed) error {
 	if err := d.Store.Update(func(st *State) {
 		was := *st
 		*st = clone(p.config)
+		// 各实例的磁盘容量不同，不把备份来源的保留额度带到当前实例。
+		st.RemuxCacheGiB = was.RemuxCacheGiB
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
 		st.BookSources, st.BookEpoch = was.BookSources, was.BookEpoch
 		st.BookImports = BookImports{}

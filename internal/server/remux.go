@@ -82,6 +82,7 @@ type remuxer struct {
 	probing        map[string]*pendingProbe
 	probeSlot      chan struct{}
 	viewers        streamControl
+	cacheGiB       atomic.Int64 // 当前实例手动设置的缓存额度，零表示使用启动参数
 	cacheMu        sync.RWMutex // 清理期间不重新认领即将删除的文件，不影响正在运行的任务
 	mu             sync.Mutex
 	jobs           map[string]*remuxJob
@@ -110,11 +111,19 @@ type remuxSource struct {
 }
 
 func newRemuxer(o RemuxOptions) *remuxer {
+	return newRemuxerWithCache(o, 0)
+}
+
+func newRemuxerWithCache(o RemuxOptions, gib int) *remuxer {
 	r := &remuxer{o: o, probing: make(map[string]*pendingProbe), probeSlot: make(chan struct{}, 2), jobs: map[string]*remuxJob{}, tickets: map[string]remuxSource{},
 		slot: make(chan struct{}, maxConversions), encodeSlot: make(chan struct{}, encoderCount(runtime.GOMAXPROCS(0))),
 		indexSlot: make(chan struct{}, 1), availableBytes: freeSpace,
 		subJobs: map[string]*subExtract{}, subSlot: make(chan struct{}, 1), subWindows: make(chan struct{}, 2),
 		frameJobs: map[string]chan struct{}{}, frameSlot: make(chan struct{}, 2)}
+	// 第一次回收也按用户保留额度，避免重启时先按较小的默认值误删缓存。
+	if gib > 0 && gib <= maxCacheGiB && o.MaxBytes > 0 {
+		r.cacheGiB.Store(int64(gib))
+	}
 	if o.Dir == "" {
 		return r
 	}

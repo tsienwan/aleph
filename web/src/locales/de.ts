@@ -1,6 +1,13 @@
 // 德语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "视频转换缓存": "Cache für Videokonvertierung",
+  "服务器缓存": "Servercache",
+  "闲置缓存上限": "Limit für ungenutzten Cache",
+  "调小后会清理闲置的转换文件。播放和转换中的视频可临时超出上限，原文件不受影响。": "Ein niedrigeres Limit entfernt ungenutzte Konvertierungen. Laufende Wiedergaben und Konvertierungen dürfen es kurzzeitig überschreiten. Originale bleiben erhalten.",
+  "恢复默认值 · {n} GiB": "Standard wiederherstellen · {n} GiB",
+  "error.bad_cache_limit": "Gib eine ganze Zahl zwischen 1 und 1024 ein.",
+  "error.cache_disabled": "Die Videokonvertierung wurde beim Start deaktiviert.",
   "创作中心只保留已提交的步骤。": "Das Kreativstudio speichert nur gesendete Schritte.",
   "打开最新版本": "Neueste Version öffnen",
   "作品已在别处更新。打开最新版本会替换未保存的修改。": "Der Beitrag wurde an anderer Stelle geändert. Beim Öffnen der neuesten Version gehen ungespeicherte Änderungen verloren.",
