@@ -312,16 +312,21 @@
 }
 
 /* 继续看里右下角的“…”：叠在卡片的文字那一行上，标题给它让出位置 */
-.wide-more {
+.resume-item {
   position: relative;
+  align-self: flex-start;
   min-width: 0;
 }
 
-.wide-more .wide-meta {
+.resume-item .wide-meta {
   padding-right: 40px;
 }
 
-.wide-dots {
+.resume-book :is(.cover-title, .cover-sub) {
+  padding-right: 34px;
+}
+
+.resume-dots {
   position: absolute;
   right: -6px;
   bottom: 0;
@@ -388,6 +393,11 @@
 
 .row-wide > * {
   width: min(78vw, 300px);
+}
+
+/* 只有首页会混排。书封宽度取横图宽度的 9/16 × 2/3，使两种封面底部对齐。 */
+.row-wide > .resume-book {
+  width: calc(min(78vw, 300px) * 3 / 8);
 }
 
 .row-poster > * {
@@ -668,8 +678,33 @@
 
 /* 手机以画面铺满横幅。只有竖版封面时，优先展示上半部的主体，避免切到海报底部的文字。 */
 @media (max-width: 599px) {
-  .bill-poster {
+  .bill-film .bill-poster {
     display: none;
+  }
+
+  .bill-book {
+    min-height: 258px;
+  }
+
+  .bill-book .bill-poster {
+    top: auto;
+    bottom: 78px;
+    height: min(54%, 42vw);
+  }
+
+  .bill-book .bill-text > :not(.bill-acts) {
+    max-width: calc(100% - min(32%, 28vw) - 16px);
+  }
+
+  .bill-book .bill-text strong {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .bill-book .bill-text > span:not(.bill-acts) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .bill-film .bill-bg {

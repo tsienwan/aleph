@@ -5,7 +5,7 @@ import { get } from "../api";
 import type { Item, MediaKind } from "../api";
 import { haptic } from "../haptics";
 import { k, t } from "../i18n";
-import { WideCover, detailPath, playPath } from "./Cover";
+import { Cover, WideCover, detailPath, playPath } from "./Cover";
 import { Sheet } from "./Sheet";
 
 // 随便挑一部：不知道看什么的时候，从媒体库里抽一部没看过的。首页、媒体页和快速打开都能叫它出来，弹窗只挂一个。
@@ -76,7 +76,7 @@ function PickSheet({ kind, onClose }: { kind?: MediaKind; onClose: () => void })
       <div className={busy ? "luck luck-busy" : "luck"} aria-live="polite">
         {it ? (
           <div className="luck-card" key={`${it.kind}/${it.dir}/${it.id}`}>
-            <WideCover item={{ ...it, progress: 0 }} eager />
+            {it.kind === "video" ? <WideCover item={{ ...it, progress: 0 }} eager /> : <Cover item={{ ...it, progress: 0 }} />}
             <strong className="luck-title">{it.title}</strong>
             <span className="luck-sub">{[t(kindName[it.kind]), got.fresh ? t("还没看过") : t("看过了，可以再看一遍")].join(" · ")}</span>
           </div>

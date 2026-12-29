@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Info, Play } from "lucide-react";
 import { useBoot, useGet } from "../api";
 import type { Footprints, HomeData, Item, MediaKind } from "../api";
 import { CoverCard, VideoScene, WideCard, detailPath, kindIcon, playPath, sub, tone } from "../components/Cover";
-import { ItemActs } from "../components/ItemActs";
+import { ItemActs, ResumeRow } from "../components/ItemActs";
 import { WeekShelf } from "../components/WeekShelf";
 import { Chips } from "../components/ui";
 import { k, t } from "../i18n";
@@ -48,8 +48,8 @@ function Billboard({ slides, resumeKey, onChange }: { slides: Item[]; resumeKey:
           const tn = tone(it.title);
           const Icon = kindIcon[it.kind];
           return (
-            <div className={film ? "bill-slide bill-film" : "bill-slide"} key={key(it)} aria-hidden={i !== at}>
-              {!wide && cover ? (
+            <div className={film ? "bill-slide bill-film" : "bill-slide bill-book"} key={key(it)} aria-hidden={i !== at}>
+              {film && !wide && cover ? (
                 <img className="bill-bg" src={cover} alt="" loading={i === 0 ? "eager" : "lazy"} decoding="async" onError={drop(cover)} />
               ) : (
                 <div className={`bill-glow ptone-${tn}`} />
@@ -175,12 +175,8 @@ export default function Home() {
       )}
       {slides.length > 0 && <Billboard key={slides.map(key).join("|")} slides={slides} resumeKey={resume ? key(resume) : ""} onChange={reload} />}
       {rest.length > 0 && (
-        <Shelf title={t("继续看")}>
-          <div className="row-scroll row-wide">
-            {rest.map((it) => (
-              <WideCard key={key(it)} item={it} play more={<ItemActs item={it} className="ib wide-dots" onDone={reload} />} />
-            ))}
-          </div>
+        <Shelf title={rest.some((it) => it.kind === "video") ? t("继续看") : t("继续读")}>
+          <ResumeRow items={rest} onDone={reload} />
         </Shelf>
       )}
       {slides.length > 0 && <WeekShelf data={week.data} error={week.error} />}

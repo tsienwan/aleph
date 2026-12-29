@@ -2,9 +2,9 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BookOpen, BookText, Clapperboard, Dices, GalleryHorizontal, LayoutGrid, BookSearch as SearchIcon, TriangleAlert } from "lucide-react";
 import { noBox, useBoot, useGet } from "../api";
-import type { Item, MediaData, MediaKind } from "../api";
+import type { Item, MediaData } from "../api";
 import { CoverCard, WideCard } from "../components/Cover";
-import { ItemActs } from "../components/ItemActs";
+import { ResumeRow } from "../components/ItemActs";
 import { openRandom } from "../components/RandomPick";
 import { Chips, Empty, Section } from "../components/ui";
 import { BookBrowser } from "./settings/BookAccountSheet";
@@ -53,19 +53,14 @@ const kinds = [
 type Filter = "all" | "unfinished" | "added" | "favorite";
 type View = "wide" | "poster";
 
-// 视频默认用横图，漫画和小说默认用竖封面；每一类各记各的。
-function useView(kind: MediaKind): [View, () => void] {
-  const store = `aleph.media.view.${kind}`;
-  const initial = (): View => {
-    const v = localStorage.getItem(store);
-    return v === "wide" || v === "poster" ? v : kind === "video" ? "wide" : "poster";
-  };
-  const [state, setState] = useState<{ kind: MediaKind; view: View }>(() => ({ kind, view: initial() }));
-  const view = state.kind === kind ? state.view : initial();
+// 书库统一用竖封面，保留片库原先的横图和海报偏好。
+function useVideoView(): [View, () => void] {
+  const store = "aleph.media.view.video";
+  const [view, setView] = useState<View>(() => localStorage.getItem(store) === "poster" ? "poster" : "wide");
   const toggle = () => {
     const next: View = view === "wide" ? "poster" : "wide";
     localStorage.setItem(store, next);
-    setState({ kind, view: next });
+    setView(next);
   };
   return [view, toggle];
 }
@@ -80,7 +75,8 @@ export default function Media() {
   const { data, error } = useGet<MediaData>(`/media?kind=${kind.key}`, rev);
   const { boot } = useBoot();
   const off = data ? data.state === "disconnected" : noBox(boot);
-  const [view, toggleView] = useView(kind.key);
+  const [videoView, toggleView] = useVideoView();
+  const view = kind.key === "video" ? videoView : "poster";
 
   // 手机把媒体类型和工具放在一起，筛选另起一行。电脑端从侧栏切换类型。
   const onChip = (v: string) => {
@@ -122,9 +118,9 @@ export default function Media() {
               <button type="button" className="ib" onClick={() => openRandom(kind.key)} aria-label={t("随便挑一部")} title={t("随便挑一部")} aria-haspopup="dialog">
                 <Dices size={20} strokeWidth={1.8} aria-hidden />
               </button>
-              <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
+              {kind.key === "video" && <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
                 <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
-              </button>
+              </button>}
             </>}
           </div>
         )}
@@ -149,11 +145,7 @@ export default function Media() {
       {data?.state === "ok" && data.items.length === 0 && <Empty icon={kind.icon} title={t(kind.empty)} hint={`${t("这个目录里没有认得出的内容。")} ${t(kind.hint)}`} action={t("换个目录")} />}
       {filter === "all" && data && data.continue.length > 0 && (
         <Section title={t(kind.cont)}>
-          <div className="row-scroll row-wide">
-            {data.continue.map((it) => (
-              <WideCard key={`${it.dir}/${it.id}`} item={it} play more={<ItemActs item={it} className="ib wide-dots" onDone={() => setRev((n) => n + 1)} />} />
-            ))}
-          </div>
+          <ResumeRow items={data.continue} onDone={() => setRev((n) => n + 1)} />
         </Section>
       )}
       {data && data.items.length > 0 && (

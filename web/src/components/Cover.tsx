@@ -175,10 +175,9 @@ export function CoverCard({ item, play = false }: { item: Item; play?: boolean }
 }
 
 // WideCard 是横图的一格：16:9 封面在上，下面左边是类型的小图标，右边是最多两行的标题和一行副标题。
-// more 是右下角的“…”（继续看那一排才有）：它不能放在链接里面，所以叠在卡片上。
-export function WideCard({ item, play = false, more }: { item: Item; play?: boolean; more?: ReactNode }) {
+export function WideCard({ item, play = false }: { item: Item; play?: boolean }) {
   const Icon = kindIcon[item.kind];
-  const card = (
+  return (
     <Link to={play ? playPath(item) : detailPath(item)} className="wide-card" title={item.title}>
       <Stack item={item}>
         <WideCover item={item} />
@@ -193,14 +192,6 @@ export function WideCard({ item, play = false, more }: { item: Item; play?: bool
         </span>
       </span>
     </Link>
-  );
-  return more ? (
-    <div className="wide-more">
-      {card}
-      {more}
-    </div>
-  ) : (
-    card
   );
 }
 

@@ -233,6 +233,11 @@
   border-radius: 14px;
 }
 
+.luck-card .cover {
+  width: min(46%, 24svh, 180px);
+  margin-bottom: 12px;
+}
+
 .luck-none {
   display: grid;
   place-items: center;
