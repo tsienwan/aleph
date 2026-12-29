@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.33.1** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.34.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -22,12 +22,12 @@ Aleph can search Prowlarr and save to Lumibox without Hermes. With Lumibox v0.7.
 | --- | --- |
 | Videos | Plays your library with seeking, episodes in a row, progress, external and embedded subtitles. Playback speed, picture-in-picture, intro and credits skipping, sleep timer. Formats a browser can't play are converted with ffmpeg. |
 | Comics, novels, PDFs | Scroll, single page or two-page spread, left-to-right or right-to-left. Novels in txt, md and epub with chapters, bookmarks, in-book search, reading aloud, font size and background. |
-| Files | Browse, preview, upload, rename and delete files in Lumibox. |
+| Files | Browse, preview, upload, rename and delete files in Lumibox. Hidden folders require a one-time code or passkey to view or unhide in Aleph. Vaults that report an idle timeout unlock separately per device and vault. Confirmed video, comic and novel deletions clear the associated progress, favorites and bookmarks. |
 | Search and downloads | Press Ctrl+K to open a title, chat, host or setting. Search your own files, or your own Prowlarr, Jackett or Torznab indexer. Lumibox does the downloading. An Agent such as Hermes can also search for you and save what you pick, only in folders you allow. On Android you can share links to Aleph. Aleph ships with no download sites. |
 | Title details | Look up covers, summaries, cast and ratings from TMDB, Bangumi or Open Library, and save the cover and a standard info file (such as `movie.nfo`) in the title's folder. |
 | Library management | Preview names and destinations before downloading, retry incomplete transfers and rename a title along with its episodes and subtitles. Select a cast member to see their other work in your library. |
-| Offline | Save a title to the device and open it without a connection. |
-| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Open the images, PDFs, slides, documents, spreadsheets and web pages Hermes makes right in the chat. Review drafts before an agent publishes them. Search past chats and save them as Markdown. With a Hostower chat token, your Hostower chats with agents show up here too and you can continue them; they stay in Hostower. |
+| Offline | Download original uses the browser’s download manager. Choose Watch offline or Read offline under More to store a copy in this browser until you sign out. |
+| Agents | Chat with Hermes, OpenClaw or Codex, with images and files. See the tools they use, answer their questions, and approve risky steps yourself. Open the images, PDFs, slides, documents, spreadsheets and web pages Hermes makes right in the chat. One-on-one chats suggest skills automatically. Confirm publication for each platform. Search past chats and save them as Markdown. With a Hostower chat token, your Hostower chats with agents show up here too and you can continue them; they stay in Hostower. |
 | Apple Shortcuts | On iPhone, iPad and supported Macs, choose from 12 tasks, including dictating a message, planning your day and filing invoices in Lumibox. |
 | Personal ledger | Record income and expenses in CNY on any device. Choose how you paid or received money separately from the account. Review the balance, income sources and expense categories by date, week or month. |
 | Hosts | CPU, memory, disk and traffic of your servers, with alerts when one goes offline or fills up. To get something done on a host, ask an agent; approval always happens in Hostower. Off until you turn it on in **Settings → General**. |
@@ -99,11 +99,13 @@ For direct connections, update `aleph-link` to 1.2.0 or later. Hostower v0.51.0 
 
 **Draft posts and video scripts with agents**
 
-In **Drafts → Create with agents**, choose Xiaohongshu for a photo post or Bilibili, Douyin or TikTok for a video script. Douyin and TikTok are separate options. For **Custom platform**, enter a short name and choose **Photo post** or **Video script**. Aleph saves that choice with the draft without creating a global template.
+In a one-on-one chat, ask for a Xiaohongshu post and a Douyin script using the same photos. The composer shows the skill and lets you switch to regular chat. Open **Creator studio → Create with agents** to assign connected agents manually. Choose Xiaohongshu, Douyin, Bilibili, TikTok or a custom platform for posts or video scripts.
 
-Assign a directly connected agent to each step. They plan the topic, write copy or narration, describe the images or shots, review the content and assemble a text draft. This workflow does not generate images or videos. Each step starts a new chat with your brief and the earlier results.
+A single platform has five steps from planning to review and final copy. For 2–8 platforms, plan the topic and visual direction once, then adapt, review and finish each version separately. **Use previous messages** lets you pick text and pictures. Only the first agent gets the images. Set aspect ratio, length and style in **Version notes**. Each step opens a new chat and produces text. Assign different agents to the last three steps on each platform.
 
-Click anywhere on a completed row to review it. **Automatic handoff** pauses when you leave the page. The final draft appears at the top. Choose **Save as draft**, then **Open draft** to edit it. Check the destination and materials before confirming publication separately. The final agent needs the right tools and permissions to publish.
+Leaving pauses automatic handoff. Resume submitted steps of a multi-platform project in Creator studio. Unsubmitted edits are lost. Use **Save work** and **View work** to edit each version. Confirm each publication separately. The agent needs the right tools and permissions to publish.
+
+Multi-platform project · [Mobile](docs/images/en/production-phone.png) · [Desktop](docs/images/en/production.png)
 
 **Credentials and custom skills**
 
@@ -115,7 +117,7 @@ For **Website Cookie**, bind your login cookie to a public HTTPS site. In a save
 
 In **Credentials → Book sources**, add up to 32 independent connections. For OPDS 1.x or 2.0, enter a public HTTPS catalog URL without query parameters. A homepage defaults to `/opds/`. Leave both reader fields empty for public catalogs. Open Library and Google Books (API key required) provide edition details and links to the original service.
 
-Choose **Website** to sign in and get a file in your browser. For a trusted site with a compatible HTML search form, **Website search** supports public access, a login and password, or a session cookie. If the session expires, sign in on the original site and update the cookie. Complete browser verification there.
+Choose **Website** to sign in and get a file in your browser. For a trusted site with a compatible HTML search form, **Website search** supports public access, a login and password, or a session cookie. If the session expires, sign in on the original site and update the cookie. Complete browser verification there. If the form is incompatible or the site redirects in a loop, use a website source, get the file on the site and select Import file.
 
 Open **Search books and comics** from **Comics**, **Novels** or the **Skill library**. Select your shelf and the sources to query, compare editions and page through each source separately. Browse OPDS categories even when search is unavailable. Switch between search, import and sources in the same window without losing your place.
 
@@ -137,9 +139,9 @@ Save unencrypted AZW3 and MOBI files as they are. Put comics in your comics fold
 
 [Ebook skill · Desktop](docs/images/en/book-skill.png) · [Ebook skill · Phone](docs/images/en/book-skill-phone.png)
 
-In **Create a skill**, write the instructions manually or describe your goal. In a one-on-one chat, you can also type `/skill` and tap the sparkles button to open the form. Choose **Add to chat**, check the draft and send it yourself. Choose **Preview skill** to review or edit the proposal before saving. **Use skill** starts a new chat draft.
+In a direct chat, describe the skill you want to create or type `/skill` followed by your request. Preview and edit the suggestion before saving, or use **Create a skill** to write one yourself. To run a saved skill, try `Use the skill "Reading notes" to summarize this`. Custom skills provide text instructions. Linked credentials stay with Aleph.
 
-Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and book source secrets locally. Settings backups exclude them and restores preserve local copies. Format 41 of `config.json` keeps existing OPDS connections and stores custom comic titles by file path on your drive. Disabling hosts hides skills that require Hostower.
+Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and book source secrets locally. Settings backups exclude them and restores preserve local copies. Format 42 of `config.json` keeps existing OPDS connections and stores custom comic titles by file path on your drive. Disabling hosts hides skills that require Hostower.
 
 **Hermes skills**
 
@@ -240,7 +242,7 @@ Passkeys, installation on the home screen, offline copies, push notifications an
 | --- | --- |
 | `-public-url` | Public address, for example `https://aleph.example.com` |
 | `-alt-urls` | Other addresses that also open Aleph, separated by spaces or commas, up to 10. For example `https://cn.aleph.example.com`, relayed through a faster machine. Each must use https and be a subdomain of the public address. Passkeys work on all of them; you sign in on each one separately. |
-| `-remux-cache-gb` | Disk space for converted videos (default 20 GB, 0 turns conversion off) |
+| `-remux-cache-gb` | Cache for finished conversions with no active viewers (default 5 GiB). Active files can exceed this limit. Set to 0 to disable conversion |
 | `-no-hosts` | Rules out hosts entirely: no switch, tab or settings for them, and Aleph refuses to connect to Hostower. For an Aleph you set up for someone who doesn't manage servers. |
 | `-reset-login` | Clears the password, authenticator, passkeys and the devices that get notifications, then starts setup again |
 | `ALEPH_KEY` | Environment variable: the passphrase that encrypts tokens on disk. Set it for real use; otherwise the key sits in the data directory. |

@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.33.1** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.34.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -22,12 +22,12 @@ Vous pouvez interroger Prowlarr et enregistrer les fichiers dans Lumibox sans pa
 | --- | --- |
 | Vidéos | Lecture de votre bibliothèque : navigation, épisodes à la suite, progression, sous-titres externes et intégrés. Vitesse de lecture, image dans l'image, saut des génériques, minuterie. Les formats que le navigateur ne lit pas sont convertis avec ffmpeg. |
 | BD, romans, PDF | Défilement continu, page simple ou double, de gauche à droite ou de droite à gauche. Romans en txt, md et epub avec chapitres, signets, recherche dans le livre, lecture à voix haute, taille du texte et fond réglables. |
-| Fichiers | Parcourir, prévisualiser, envoyer, renommer et supprimer les fichiers de Lumibox. |
+| Fichiers | Parcourir, prévisualiser, envoyer, renommer et supprimer les fichiers de Lumibox. Un code temporaire ou une clé d’accès permet de voir ou de réafficher les dossiers masqués dans Aleph. Chaque coffre qui indique un délai d’inactivité se déverrouille séparément sur chaque appareil. Quand la suppression d’une vidéo, BD ou d’un roman est confirmée, Aleph efface sa progression, ses favoris et ses signets. |
 | Recherche et téléchargements | Ctrl+K ouvre directement une œuvre, une discussion, un hôte ou un réglage. Cherchez dans vos fichiers ou dans votre propre indexeur Prowlarr, Jackett ou Torznab ; Lumibox se charge du téléchargement. Un Agent comme Hermes peut aussi chercher pour vous et enregistrer ce que vous choisissez, uniquement dans les dossiers autorisés. Sur Android, vous pouvez partager un lien vers Aleph. Aucun site de téléchargement n'est fourni. |
 | Fiches des œuvres | Affiches, résumés, distribution et notes depuis TMDB, Bangumi ou Open Library ; l'affiche et un fichier d'informations standard (comme `movie.nfo`) peuvent être enregistrés dans le dossier de l'œuvre. |
 | Organisation de la bibliothèque | Vérifiez les noms et les dossiers de destination avant de télécharger. Relancez un transfert interrompu ou renommez une série avec ses épisodes et ses sous-titres. Sélectionnez un membre de la distribution pour retrouver ses autres œuvres dans votre bibliothèque. |
-| Hors ligne | Enregistrez une œuvre sur l'appareil et ouvrez-la sans connexion. |
-| Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés, répondez à leurs questions et approuvez vous-même les étapes risquées. Les images, PDF, présentations, documents, tableurs et pages web créés par Hermes s'ouvrent dans la discussion. Vous relisez les brouillons avant qu'un agent ne les publie. Les discussions se recherchent et s'enregistrent en Markdown. Avec un jeton de discussion Hostower, vos discussions Hostower avec des agents apparaissent aussi ici et vous pouvez les poursuivre ; elles restent dans Hostower. |
+| Hors ligne | Le navigateur télécharge le fichier original. Dans Plus, choisissez la lecture ou le visionnage hors ligne pour conserver une copie dans ce navigateur jusqu’à la déconnexion. |
+| Agents | Discutez avec Hermes, OpenClaw ou Codex, avec images et fichiers. Vous voyez les outils utilisés, répondez à leurs questions et approuvez vous-même les étapes risquées. Les images, PDF, présentations, documents, tableurs et pages web créés par Hermes s'ouvrent dans la discussion. Les échanges individuels suggèrent des compétences. Confirmez la publication sur chaque plateforme. Les discussions se recherchent et s'enregistrent en Markdown. Avec un jeton de discussion Hostower, vos discussions Hostower avec des agents apparaissent aussi ici et vous pouvez les poursuivre ; elles restent dans Hostower. |
 | Raccourcis Apple | Sur iPhone, iPad et Mac compatibles, choisissez parmi 12 tâches, dont la dictée d’un message, la préparation de la journée et l’archivage de factures dans Lumibox. |
 | Livre de comptes | Enregistrez les recettes et les dépenses en CNY sur tous vos appareils. Choisissez séparément le mode de paiement ou d’encaissement et le compte utilisé. Consultez le solde, les sources de revenus et les catégories de dépenses par période, semaine ou mois. |
 | Hôtes | Processeur, mémoire, disque et trafic de vos serveurs, avec une alerte si l'un est hors ligne ou presque plein. Pour agir sur un hôte, demandez à un agent ; l'approbation se fait toujours dans Hostower. Masqué tant que vous ne l'activez pas dans **Réglages → Général**. |
@@ -99,11 +99,13 @@ Pour une connexion directe, utilisez `aleph-link` 1.2.0 ou une version ultérieu
 
 **Préparer des publications et des scripts vidéo en équipe**
 
-Dans **Brouillons → Création en équipe**, choisissez Xiaohongshu pour un post illustré ou Bilibili, Douyin ou TikTok pour un script vidéo. Douyin et TikTok ont chacun leur propre option. Pour une **Plateforme personnalisée**, saisissez un nom court et choisissez **Post illustré** ou **Script vidéo**. Aleph enregistre ce choix avec le brouillon sans créer de modèle global.
+Dans une conversation individuelle, demandez une publication RedNote et un script Douyin à partir des mêmes photos. Le champ de saisie indique la compétence choisie et permet de revenir à une conversation normale. Sous **Espace de création → Création en équipe**, répartissez les tâches entre les agents connectés directement. Choisissez RedNote, Douyin, Bilibili, TikTok ou une plateforme personnalisée pour une publication ou un script vidéo.
 
-Attribuez chacune des cinq étapes à un agent connecté directement. Les agents choisissent le sujet, rédigent le texte ou la narration, décrivent les images ou les plans vidéo, vérifient le contenu et assemblent le brouillon. Ce processus produit du texte sans générer d’images ni de vidéos. Chaque étape ouvre une nouvelle discussion avec votre demande et les résultats précédents.
+Une plateforme suit cinq étapes, de la conception au texte final. Pour 2 à 8 plateformes, le sujet et la direction visuelle sont communs, puis chaque version est adaptée, relue et finalisée séparément. **Citer les messages précédents** permet de choisir textes et images. Seul le premier agent reçoit les images. Indiquez le format, la durée et le style dans **Consignes**. Chaque étape produit du texte dans une nouvelle conversation. Vous pouvez attribuer les trois dernières étapes à des agents différents selon la plateforme.
 
-Cliquez n’importe où sur la ligne d’une étape terminée pour en lire le contenu. Le **Relais automatique** se suspend lorsque vous quittez la page. Le brouillon final apparaît en haut. Sélectionnez **Enregistrer comme brouillon**, puis **Ouvrir le brouillon** pour le modifier. Vérifiez la destination et les éléments à publier avant de confirmer la publication séparément. L’agent chargé de la rédaction finale doit disposer des outils et autorisations nécessaires.
+La transmission automatique s’arrête en quittant la page. Reprenez les étapes envoyées d’un projet multiplateforme dans l’espace de création. Les modifications non envoyées sont perdues. Utilisez **Enregistrer** et **Voir la création** pour modifier chaque version. Confirmez chaque publication séparément. L’agent doit avoir les outils et les autorisations nécessaires.
+
+Projet multiplateforme · [Mobile](docs/images/en/production-phone.png) · [Ordinateur](docs/images/en/production.png)
 
 **Identifiants et compétences personnalisées**
 
@@ -115,7 +117,7 @@ Associez votre cookie de connexion à un site HTTPS public. Dans une compétence
 
 Dans **Identifiants → Sources de livres**, ajoutez jusqu’à 32 connexions indépendantes. Pour OPDS 1.x ou 2.0, saisissez l’adresse HTTPS publique du catalogue sans paramètres de requête. Si vous indiquez la page d’accueil, Aleph utilise `/opds/`. Laissez les deux champs de connexion vides pour un catalogue public. Open Library et Google Books (clé API requise) fournissent les informations sur les éditions et les liens vers leur site.
 
-Choisissez **Site web** pour vous connecter et obtenir un fichier dans le navigateur. Pour un site de confiance doté d’un formulaire HTML compatible, **Recherche sur le site** accepte l’accès public, un identifiant et un mot de passe ou un cookie de session. À l’expiration de la session, reconnectez-vous sur le site et actualisez le cookie. Effectuez aussi les vérifications du navigateur sur ce site.
+Choisissez **Site web** pour vous connecter et obtenir un fichier dans le navigateur. Pour un site de confiance doté d’un formulaire HTML compatible, **Recherche sur le site** accepte l’accès public, un identifiant et un mot de passe ou un cookie de session. À l’expiration de la session, reconnectez-vous sur le site et actualisez le cookie. Effectuez aussi les vérifications du navigateur sur ce site. Si le formulaire est incompatible ou si le site redirige en boucle, passez à une source web, récupérez le fichier sur le site et importez-le.
 
 Ouvrez **Rechercher des livres et des BD** dans **BD**, **Romans** ou la **Bibliothèque de compétences**. Sélectionnez votre bibliothèque et les sources à interroger. Comparez les éditions et parcourez chaque source séparément. Les catalogues OPDS sans fonction de recherche restent consultables par catégorie. Les onglets de recherche, d’importation et de gestion des sources conservent votre page de résultats dans la même fenêtre.
 
@@ -137,9 +139,9 @@ Conservez les fichiers AZW3 et MOBI non chiffrés tels quels. Placez les BD dans
 
 [Compétence de lecture · Ordinateur](docs/images/en/book-skill.png) · [Compétence de lecture · Téléphone](docs/images/en/book-skill-phone.png)
 
-Dans **Créer une compétence**, rédigez les instructions ou décrivez vos besoins. Dans une discussion individuelle, vous pouvez aussi saisir `/skill` et toucher l’icône en forme d’étoiles. Sélectionnez **Insérer dans la discussion**, vérifiez le brouillon et envoyez-le vous-même. Sélectionnez **Aperçu de la compétence** pour vérifier ou modifier la proposition avant de l’enregistrer. **Utiliser la compétence** prépare un brouillon dans une nouvelle discussion.
+En discussion individuelle, décrivez la compétence à créer ou tapez `/skill` suivi de la demande. Relisez et modifiez la proposition avant de l’enregistrer, ou utilisez **Créer une compétence**. En connexion directe, essayez `Utilise la compétence "Notes de lecture" pour résumer ce texte`. Seules les instructions écrites sont transmises. Les identifiants associés restent dans Aleph.
 
-Enregistrez, modifiez ou supprimez jusqu’à 32 compétences textuelles personnalisées. Aleph chiffre localement ces compétences, jusqu’à 50 identifiants personnalisés et les identifiants des sources de livres. Les sauvegardes des paramètres les excluent et la restauration conserve les données locales. Le format 41 de `config.json` conserve les connexions OPDS et associe chaque titre de BD personnalisé à son chemin dans l’espace de stockage. La désactivation des hôtes masque les compétences qui nécessitent Hostower.
+Enregistrez, modifiez ou supprimez jusqu’à 32 compétences textuelles personnalisées. Aleph chiffre localement ces compétences, jusqu’à 50 identifiants personnalisés et les identifiants des sources de livres. Les sauvegardes des paramètres les excluent et la restauration conserve les données locales. Le format 42 de `config.json` conserve les connexions OPDS et associe chaque titre de BD personnalisé à son chemin dans l’espace de stockage. La désactivation des hôtes masque les compétences qui nécessitent Hostower.
 
 **Compétences pour Hermes**
 
@@ -240,7 +242,7 @@ Les passkeys, l’installation sur l’écran d’accueil, les copies hors ligne
 | --- | --- |
 | `-public-url` | Adresse publique, par exemple `https://aleph.example.com` |
 | `-alt-urls` | Autres adresses qui ouvrent aussi Aleph, séparées par des espaces ou des virgules, 10 au maximum. Par exemple `https://cn.aleph.example.com`, relayée par une machine plus rapide. Chacune doit être en https et être un sous-domaine de l'adresse publique. Les passkeys fonctionnent sur toutes ; la connexion se fait séparément sur chacune. |
-| `-remux-cache-gb` | Espace disque pour les vidéos converties (20 Go par défaut, 0 désactive la conversion) |
+| `-remux-cache-gb` | Cache des conversions terminées sans spectateur actif (5 Gio par défaut). Les fichiers actifs peuvent dépasser ce seuil. 0 désactive la conversion |
 | `-no-hosts` | Exclut totalement les hôtes : ni interrupteur, ni onglet, ni réglages, et Aleph refuse de se connecter à Hostower. Pour un Aleph installé pour quelqu'un qui ne gère pas de serveurs. |
 | `-reset-login` | Efface le mot de passe, l'authentification, les passkeys et les appareils qui reçoivent les notifications, puis relance la configuration |
 | `ALEPH_KEY` | Variable d'environnement : la phrase secrète qui chiffre les jetons. À définir pour un usage réel ; sinon la clé reste dans le dossier de données. |

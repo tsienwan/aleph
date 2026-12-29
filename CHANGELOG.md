@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.34.0
+
+- **One brief, several platforms.** Plan the topic and visual direction once, then adapt, review and finalize each of 2–8 versions separately. Choose earlier messages or pictures, assign agents and set requirements for each version, and resume submitted steps in Creator studio. A conflict warning helps prevent overwriting newer changes made in another tab. Review and confirm each publication separately. Publishing still requires an agent with the right tools and permissions.
+- **Skills in chat.** A one-on-one request can select book search, writing for a platform, a team workflow or skill creation. Dismiss the suggestion to send a regular message. Direct chats also accept saved skills by name. Book searches need no confirmation. Downloads still do. Unsupported search forms offer a website and file import option.
+- **Folder privacy.** Use a one-time code or passkey to hide, view or restore folders in Aleph. Lumibox vaults that report an idle timeout unlock per session and vault. Hiding a folder does not encrypt the original or recall previously saved copies.
+- **Playback.** Mobile playback has a softer header gradient, clearer buffering status and recovery when a stream stalls. Up to three conversions can run at once, with a separate CPU-based limit on re-encoding. The default budget for idle, finished videos is 5 GiB per instance. Active conversions and playback can use more disk space.
+- **Library and offline copies.** Download the original from the title toolbar or choose offline access under More. Separate browser copies can open without a connection and are removed at sign-out. Confirmed deletions of videos, comics and novels clear associated media records. Missing files are rechecked before cleanup.
+- **Upgrade.** Back up the complete data directory and keep its key before upgrading. Settings move to format 42, chats to 4 and saved posts to 2. To roll back, restore the pre-upgrade backup with its original key.
+
 ## v0.33.1
 
 - **Comics on phones.** In page-turning mode, portrait pages now sit midway between the title and the bottom controls so the toolbar stays clear of the page. In wide landscape views, the page counter and controls move to opposite sides to leave more height for reading.

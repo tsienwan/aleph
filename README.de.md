@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.33.1** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.34.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -22,12 +22,12 @@ Du kannst direkt in Aleph über Prowlarr suchen und Dateien in Lumibox speichern
 | --- | --- |
 | Videos | Spielt deine Bibliothek mit Spulen, Folgen am Stück, Fortschritt sowie externen und eingebetteten Untertiteln. Mit Wiedergabetempo, Bild im Bild, Überspringen von Vor- und Abspann und Sleeptimer. Formate, die der Browser nicht abspielt, werden mit ffmpeg umgewandelt. |
 | Comics, Romane, PDFs | Fortlaufend, Einzel- oder Doppelseite, von links nach rechts oder umgekehrt. Romane als txt, md und epub mit Kapiteln, Lesezeichen, Suche im Buch, Vorlesen, Schriftgröße und Hintergrund. |
-| Dateien | Dateien in Lumibox durchsuchen, ansehen, hochladen, umbenennen und löschen. |
+| Dateien | Dateien in Lumibox durchsuchen, ansehen, hochladen, umbenennen und löschen. Zum Anzeigen oder Einblenden versteckter Ordner brauchst du in Aleph einen Einmalcode oder Passkey. Tresore mit gemeldeter Leerlaufzeit entsperrst du einzeln pro Gerät. Nach bestätigter Löschung eines Videos, Comics oder Romans entfernt Aleph den zugehörigen Fortschritt, Favoriten und Lesezeichen. |
 | Suche und Downloads | Strg+K öffnet direkt ein Werk, einen Chat, einen Host oder eine Einstellung. Durchsuche deine Dateien oder deinen eigenen Prowlarr-, Jackett- oder Torznab-Indexer; das Herunterladen übernimmt Lumibox. Auch ein Agent wie Hermes kann für dich suchen und deine Auswahl speichern, aber nur in erlaubten Ordnern. Unter Android kannst du Links an Aleph teilen. Download-Seiten sind nicht enthalten. |
 | Werkdetails | Cover, Inhalt, Besetzung und Bewertungen von TMDB, Bangumi oder Open Library; das Cover und eine übliche Infodatei (etwa `movie.nfo`) lassen sich im Ordner des Werks speichern. |
 | Mediathek organisieren | Prüfe vor dem Download die Dateinamen und Zielordner und starte unterbrochene Übertragungen erneut. Beim Umbenennen einer Serie kannst du Folgen und Untertitel einbeziehen. Wähle ein Mitglied der Besetzung aus, um weitere Werke mit dieser Person in deiner Mediathek zu sehen. |
-| Offline | Werke auf dem Gerät speichern und ohne Verbindung öffnen. |
-| Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Bilder, PDFs, Präsentationen, Dokumente, Tabellen und Webseiten von Hermes öffnest du direkt im Chat. Entwürfe prüfst du, bevor ein Agent sie veröffentlicht. Chats lassen sich durchsuchen und als Markdown speichern. Mit einem Hostower-Chat-Token erscheinen hier auch deine Hostower-Chats mit Agenten und du kannst sie fortsetzen; gespeichert bleiben sie in Hostower. |
+| Offline | Das Original lädt der Browser herunter. Unter „Mehr“ kannst du eine Kopie zum Offline-Lesen oder -Ansehen im Browser speichern. Beim Abmelden wird sie entfernt. |
+| Agents | Chatte mit Hermes, OpenClaw oder Codex, auch mit Bildern und Dateien. Du siehst die benutzten Werkzeuge, beantwortest ihre Fragen und gibst riskante Schritte selbst frei. Bilder, PDFs, Präsentationen, Dokumente, Tabellen und Webseiten von Hermes öffnest du direkt im Chat. Einzelchats schlagen passende Fähigkeiten vor. Du bestätigst jede Veröffentlichung pro Plattform. Chats lassen sich durchsuchen und als Markdown speichern. Mit einem Hostower-Chat-Token erscheinen hier auch deine Hostower-Chats mit Agenten und du kannst sie fortsetzen; gespeichert bleiben sie in Hostower. |
 | Apple-Kurzbefehle | Auf iPhone, iPad und unterstützten Macs stehen 12 Aufgaben zur Wahl. Du kannst etwa eine Nachricht diktieren, deinen Tag planen oder Rechnungen in Lumibox ablegen. |
 | Haushaltsbuch | Auf jedem Gerät kannst du Einnahmen und Ausgaben in CNY erfassen. Wähle für jeden Ein- oder Ausgang die Zahlungsart und das Konto getrennt. Prüfe Saldo, Einnahmequellen und Ausgaben nach Kategorie für einen Zeitraum, eine Woche oder einen Monat. |
 | Hosts | CPU, Speicher, Festplatte und Datenverkehr deiner Server, mit Warnung bei Ausfall oder wenig Platz. Soll auf einem Host etwas passieren, sag es einem Agenten; Freigaben erfolgen immer in Hostower. Ausgeblendet, bis du es unter **Einstellungen → Allgemein** einschaltest. |
@@ -99,11 +99,13 @@ Für eine direkte Verbindung brauchst du `aleph-link` ab Version 1.2.0. Über Ho
 
 **Beiträge und Videoskripte gemeinsam erstellen**
 
-Wähle unter **Entwürfe → Gemeinsam erstellen** Xiaohongshu für einen Bildbeitrag oder Bilibili, Douyin oder TikTok für ein Videoskript. Douyin und TikTok stehen getrennt zur Auswahl. Unter **Eigene Plattform** gibst du einen kurzen Namen ein und wählst **Bildbeitrag** oder **Videoskript**. Aleph speichert die Auswahl beim Entwurf und legt keine globale Vorlage an.
+Bitte im Einzelchat um einen RedNote-Beitrag und ein Douyin-Skript mit denselben Fotos. Im Eingabefeld siehst du die gewählte Fähigkeit und kannst zum normalen Chat wechseln. Unter **Kreativstudio → Gemeinsam erstellen** kannst du direkt verbundene Agenten zuweisen. Wähle RedNote, Douyin, Bilibili, TikTok oder eine eigene Plattform für Beiträge oder Videoskripte.
 
-Weise jedem der fünf Schritte einen direkt verbundenen Agenten zu. Die Agenten planen das Thema, schreiben den Beitrag oder Sprechtext, beschreiben die Bilder oder Videoszenen, prüfen den Inhalt und erstellen einen Textentwurf. Dabei entstehen keine Bilder oder Videos. Jeder Schritt beginnt in einem neuen Chat mit deinem Auftrag und den bisherigen Ergebnissen.
+Eine Plattform durchläuft fünf Schritte von der Planung bis zum fertigen Text. Für 2 bis 8 Plattformen werden Thema und Gestaltung einmal erarbeitet. Jede Fassung wird separat angepasst, geprüft und fertiggestellt. Mit **Vorherige Nachrichten zitieren** wählst du Text und Bilder aus. Nur der erste Agent erhält die Bilder. Lege Format, Länge und Stil unter **Vorgaben** fest. Jeder Schritt erstellt Text in einem neuen Chat. Für die letzten drei Schritte kannst du pro Plattform eigene Assistenten auswählen.
 
-Klicke in die Zeile eines abgeschlossenen Schritts, um das Ergebnis zu lesen. Die **Automatische Übergabe** pausiert, sobald du die Seite verlässt. Der fertige Entwurf steht oben. Wähle **Als Entwurf speichern** und dann **Entwurf öffnen**, um den Text zu bearbeiten. Prüfe das Ziel und das Material und bestätige die Veröffentlichung separat. Der letzte Agent braucht dafür die passenden Werkzeuge und Berechtigungen.
+Wenn du die Seite verlässt, pausiert die automatische Übergabe. Im Kreativstudio kannst du plattformübergreifende Projekte ab den übermittelten Schritten fortsetzen. Ungesendete Änderungen gehen verloren. Bearbeite jede Version über **Beitrag speichern** und **Beitrag ansehen**. Bestätige die Veröffentlichung für jede Plattform einzeln. Der Agent benötigt dafür die passenden Werkzeuge und Berechtigungen.
+
+Plattformübergreifendes Projekt · [Mobil](docs/images/en/production-phone.png) · [Desktop](docs/images/en/production.png)
 
 **Zugangsdaten und eigene Fähigkeiten**
 
@@ -115,7 +117,7 @@ Binde ein Anmelde-Cookie an eine öffentliche HTTPS-Website. Wähle das verknüp
 
 Unter **Zugangsdaten → Buchquellen** kannst du bis zu 32 Verbindungen getrennt verwalten. Gib für OPDS 1.x oder 2.0 eine öffentliche HTTPS-Katalogadresse ohne Abfrageparameter ein. Bei Angabe der Startseite verwendet Aleph `/opds/`. Lass beide Anmeldefelder bei öffentlichen Katalogen leer. Open Library und Google Books (API-Schlüssel erforderlich) liefern Angaben zur Ausgabe und Links zum Anbieter.
 
-Wähle **Website**, um dich im Browser anzumelden und eine Datei zu beziehen. Bei einer vertrauenswürdigen Website mit passendem HTML-Suchformular unterstützt die **Webformularsuche** den öffentlichen Zugriff, die Anmeldung mit Benutzername und Passwort oder ein Anmelde-Cookie. Melde dich nach Ablauf der Sitzung auf der Website an und aktualisiere das Cookie. Schließe Browserprüfungen dort ab.
+Wähle **Website**, um dich im Browser anzumelden und eine Datei zu beziehen. Bei einer vertrauenswürdigen Website mit passendem HTML-Suchformular unterstützt die **Webformularsuche** den öffentlichen Zugriff, die Anmeldung mit Benutzername und Passwort oder ein Anmelde-Cookie. Melde dich nach Ablauf der Sitzung auf der Website an und aktualisiere das Cookie. Schließe Browserprüfungen dort ab. Bei inkompatiblen Formularen oder Umleitungsschleifen öffne die Website als Webquelle, lade dort die Datei herunter und importiere sie.
 
 Öffne **Bücher und Comics suchen** unter **Comics**, **Romane** oder **Fähigkeiten**. Wähle dein Regal und die gewünschten Quellen aus. Vergleiche Ausgaben und blättere in jeder Quelle einzeln. Auch OPDS-Kataloge ohne Suche kannst du nach Kategorien durchsuchen. Beim Wechsel zwischen Suche, Import und Quellen im selben Fenster bleibt die aktuelle Ergebnisseite erhalten.
 
@@ -137,9 +139,9 @@ Speichere unverschlüsselte AZW3- und MOBI-Dateien im Originalformat. Lege Comic
 
 [E-Book-Fähigkeit · Desktop](docs/images/en/book-skill.png) · [E-Book-Fähigkeit · Smartphone](docs/images/en/book-skill-phone.png)
 
-Unter **Fähigkeit erstellen** kannst du die Anleitung selbst schreiben oder beschreiben, was du brauchst. Im Einzelchat öffnest du das Formular auch mit `/skill` und einem Tipp auf das Sternchensymbol. Wähle **In Chat einfügen**, prüfe den Entwurf und sende ihn selbst ab. Unter **Vorschau der Fähigkeit** kannst du den Vorschlag vor dem Speichern prüfen und bearbeiten. **Fähigkeit nutzen** fügt die Anleitung als Entwurf in einen neuen Chat ein.
+Beschreibe die gewünschte Fähigkeit im Einzelchat oder schreibe `/skill` mit deiner Anfrage. Prüfe und bearbeite den Vorschlag vor dem Speichern oder erstelle die Fähigkeit selbst. In einem direkt verbundenen Chat kannst du `Verwende die Fähigkeit "Lesenotizen" für diesen Text` schreiben. Der Agent erhält Textanweisungen. Verknüpfte Zugangsdaten bleiben in Aleph.
 
-Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten und die Zugangsdaten der Buchquellen lokal. Sicherungen der Einstellungen schließen diese Daten aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Format 41 von `config.json` behält bestehende OPDS-Verbindungen bei und speichert eigene Comictitel nach dem Pfad auf deinem Laufwerk. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
+Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten und die Zugangsdaten der Buchquellen lokal. Sicherungen der Einstellungen schließen diese Daten aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Format 42 von `config.json` behält bestehende OPDS-Verbindungen bei und speichert eigene Comictitel nach dem Pfad auf deinem Laufwerk. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
 
 **Fähigkeiten für Hermes**
 
@@ -240,7 +242,7 @@ Passkeys, die Installation auf dem Startbildschirm, Offline-Kopien, Push-Mitteil
 | --- | --- |
 | `-public-url` | Öffentliche Adresse, zum Beispiel `https://aleph.example.com` |
 | `-alt-urls` | Weitere Adressen, unter denen sich Aleph öffnen lässt, durch Leerzeichen oder Kommas getrennt, höchstens 10. Zum Beispiel `https://cn.aleph.example.com`, weitergeleitet über einen schnelleren Rechner. Jede muss https verwenden und eine Subdomain der öffentlichen Adresse sein. Passkeys funktionieren auf allen; angemeldet wird auf jeder einzeln. |
-| `-remux-cache-gb` | Speicherplatz für umgewandelte Videos (Standard 20 GB, 0 schaltet die Umwandlung ab) |
+| `-remux-cache-gb` | Cache für fertige, ungenutzte Videos (Standard 5 GiB). Aktive Dateien können das Limit überschreiten. 0 deaktiviert die Umwandlung |
 | `-no-hosts` | Schließt Hosts ganz aus: kein Schalter, kein Tab, keine Einstellungen, und Aleph verbindet sich nicht mit Hostower. Für ein Aleph, das du für jemanden einrichtest, der keine Server verwaltet. |
 | `-reset-login` | Löscht Passwort, Authenticator, Passkeys und die Geräte, die Benachrichtigungen erhalten, und beginnt die Einrichtung neu |
 | `ALEPH_KEY` | Umgebungsvariable: die Passphrase, mit der Tokens verschlüsselt werden. Im echten Betrieb setzen, sonst liegt der Schlüssel im Datenverzeichnis. |
