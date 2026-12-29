@@ -158,18 +158,27 @@ func TestWebFormCheckIdentity(t *testing.T) {
 		want         error
 	}{
 		{"退出链接", webExit, nil},
+		{"图标链接标明退出", `<a href="/session/end" aria-label="Log out"><svg width="20" /></a>`, nil},
+		{"图标按钮标明退出", `<form action="/account"><button aria-label="登出"><svg><use href="#out"/></svg></button></form>`, nil},
+		{"图标按钮标题", `<form action="/account"><button title="Sign out"><svg/></button></form>`, nil},
+		{"退出按钮含多层文字", `<form action="/account"><button><span>退出</span><b>登录</b></button></form>`, nil},
+		{"退出说明按钮不算", `<form action="/account"><button><span>退出登录</span>帮助</button></form>`, ErrWebIdentity},
+		{"登录历史不算登录入口", `<a href="/account/login-history">访问历史</a>`, ErrWebIdentity},
+		{"站外登录不算本站登录入口", `<a href="https://other.example.com/login">登录</a>`, ErrWebIdentity},
+		{"站外图标不算", `<a href="https://other.example.com/logout" aria-label="Log out"><svg/></a>`, ErrWebIdentity},
+		{"禁用的图标按钮不算", `<form action="/account"><button disabled aria-label="登出"><svg/></button></form>`, ErrWebIdentity},
 		{"明确的登出类", `<a class="profile logout" href="/account/exit">返回</a>`, nil},
 		{"同源退出表单", `<form method="post" action="/account/logout"><button>离开</button></form>`, nil},
 		{"退出按钮", `<form method="post" action="/account"><button>退出登录</button></form>`, nil},
-		{"站外退出表单无效", `<form method="post" action="https://other.example.com/logout"><button>登出</button></form>`, ErrWebLogin},
-		{"书籍名字不是退出标记", `<z-bookcard><a slot="title" href="/book/61/sign-out">登出</a></z-bookcard>`, ErrWebLogin},
-		{"书籍地址不是退出标记", `<a href="/book/71/logout">退出登录</a>`, ErrWebLogin},
-		{"下载链接不是退出标记", `<a download href="/file/logout">登出</a>`, ErrWebLogin},
-		{"文章地址不是退出标记", `<a href="/articles/sign-out-of-app">操作指南</a>`, ErrWebLogin},
+		{"站外退出表单无效", `<form method="post" action="https://other.example.com/logout"><button>登出</button></form>`, ErrWebIdentity},
+		{"书籍名字不是退出标记", `<z-bookcard><a slot="title" href="/book/61/sign-out">登出</a></z-bookcard>`, ErrWebIdentity},
+		{"书籍地址不是退出标记", `<a href="/book/71/logout">退出登录</a>`, ErrWebIdentity},
+		{"下载链接不是退出标记", `<a download href="/file/logout">登出</a>`, ErrWebIdentity},
+		{"文章地址不是退出标记", `<a href="/articles/sign-out-of-app">操作指南</a>`, ErrWebIdentity},
 		{"未登录", `<a href="/login">登录</a>`, ErrWebLogin},
-		{"只有公共搜索", `<div>欢迎访客</div>`, ErrWebLogin},
+		{"只有公共搜索", `<div>欢迎访客</div>`, ErrWebIdentity},
 		{"过期后显示登录表单", fmt.Sprintf(webLoginBox, rand.Text()), ErrWebLogin},
-		{"脚本里的标记不算", `<script>const x='<a href="/logout">退出</a>';</script>`, ErrWebLogin},
+		{"脚本里的标记不算", `<script>const x='<a href="/logout">退出</a>';</script>`, ErrWebIdentity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -213,15 +222,18 @@ func TestWebFormTargetAndChallenge(t *testing.T) {
 	}{
 		{"拒绝跨源登录", strings.Replace(fmt.Sprintf(webLoginBox, rand.Text()), "/login", other.URL+"/login", 1), true, 200, ErrTarget},
 		{"拒绝跨源搜索", strings.Replace(webSearchBox, "/find", other.URL+"/find", 1), false, 200, ErrTarget},
-		{"拒绝重复密码字段", strings.Replace(fmt.Sprintf(webLoginBox, rand.Text()), "</form>", `<input type="password" name="other"></form>`, 1), true, 200, ErrWebLogin},
-		{"拒绝不明确的账号", strings.Replace(fmt.Sprintf(webLoginBox, rand.Text()), "</form>", `<input name="user"></form>`, 1), true, 200, ErrWebLogin},
-		{"拒绝多个登录表单", strings.Repeat(fmt.Sprintf(webLoginBox, rand.Text()), 2), true, 200, ErrWebLogin},
-		{"拒绝多个登录入口", `<a href="/a/login">登录</a><a href="/b/login">登录</a>`, true, 200, ErrWebLogin},
+		{"拒绝重复密码字段", strings.Replace(fmt.Sprintf(webLoginBox, rand.Text()), "</form>", `<input type="password" name="other"></form>`, 1), true, 200, ErrWebLoginForm},
+		{"拒绝不明确的账号", strings.Replace(fmt.Sprintf(webLoginBox, rand.Text()), "</form>", `<input name="user"></form>`, 1), true, 200, ErrWebLoginForm},
+		{"拒绝多个登录表单", strings.Repeat(fmt.Sprintf(webLoginBox, rand.Text()), 2), true, 200, ErrWebLoginForm},
+		{"拒绝多个登录入口", `<a href="/a/login">登录</a><a href="/b/login">登录</a>`, true, 200, ErrWebLoginForm},
 		{"拒绝多个搜索入口", webSearchBox + strings.Replace(webSearchBox, "/find", "/other", 1), false, 200, ErrWebForm},
-		{"拒绝未提交账号就声称登录", webSearchBox + webExit, true, 200, ErrWebLogin},
-		{"拒绝转向站外", "", false, 302, ErrWebLogin},
+		{"拒绝未提交账号就声称登录", webSearchBox + webExit, true, 200, ErrWebLoginForm},
+		{"拒绝转向站外", "", false, 302, ErrWebRedirect},
 		{"访问次数上限", "", false, 429, ErrLimit},
-		{"登录过期", "", false, 401, ErrWebLogin},
+		{"免登录访问需要凭据", "", false, 401, ErrWebRequired},
+		{"只有登录入口", `<a href="/login">登录</a>`, false, 200, ErrWebRequired},
+		{"已提供凭据", "", true, 401, ErrWebLogin},
+		{"拒绝访问", "", false, 403, ErrWebForbidden},
 		{"验证页面", `<title>Just a moment...</title>` + webSearchBox, false, 200, ErrWebChallenge},
 		{"验证响应头", "", false, 403, ErrWebChallenge},
 	} {
@@ -231,7 +243,7 @@ func TestWebFormTargetAndChallenge(t *testing.T) {
 				if tc.code == 302 {
 					w.Header().Set("Location", other.URL+"/next")
 				}
-				if tc.code == 403 {
+				if tc.code == 403 && tc.want == ErrWebChallenge {
 					w.Header().Set("Cf-Mitigated", "challenge")
 				}
 				w.WriteHeader(tc.code)
@@ -251,7 +263,7 @@ func TestWebFormTargetAndChallenge(t *testing.T) {
 	if visited.Load() != 0 {
 		t.Fatal("访问了外站")
 	}
-	if _, err := WebForm(other.Client(), other.URL, "", "cf_clearance="+rand.Text()); !errors.Is(err, ErrWebLogin) {
+	if _, err := WebForm(other.Client(), other.URL, "", "cf_clearance="+rand.Text()); !errors.Is(err, ErrWebCookie) {
 		t.Fatal("不允许提交浏览器验证令牌")
 	}
 }
@@ -314,6 +326,49 @@ func TestWebFormAmbiguousFilesAndReflections(t *testing.T) {
 	p := formProvider(t, srv, "", "reader="+cookie)
 	if page, err := p.Search(t.Context(), "星港", ""); !errors.Is(err, ErrContent) || len(page.Books) != 0 {
 		t.Fatal("结果中反射了登录凭据")
+	}
+}
+
+func TestWebFormFileReturnsPage(t *testing.T) {
+	for _, tc := range []struct {
+		name, markup string
+		signedIn     bool
+		want         error
+	}{
+		{"需登录后取书", `<a href="/login">登录</a>`, false, ErrWebRequired},
+		{"下载时登录失效", `<a href="/login">登录</a>`, true, ErrWebLogin},
+		{"下载时需要验证", `<title>安全验证</title>`, true, ErrWebChallenge},
+		{"登录后仍只返回说明", webExit + `<p>请在站内获取</p>`, true, ErrWebDownload},
+		{"非文件页面", `<p>维护中</p>`, false, ErrWebDownload},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cookie, marker string
+			if tc.signedIn {
+				cookie, marker = "reader="+rand.Text(), webExit
+			}
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+				switch r.URL.Path {
+				case "/":
+					fmt.Fprint(w, webSearchBox+marker)
+				case "/find":
+					fmt.Fprint(w, marker+`<a download href="/sea.azw3">星港</a>`)
+				case "/sea.azw3":
+					fmt.Fprint(w, tc.markup)
+				default:
+					t.Error("文件响应中的链接不应被访问")
+				}
+			}))
+			defer srv.Close()
+			p := formProvider(t, srv, "", cookie)
+			page, err := p.Search(t.Context(), "星港", "")
+			if err != nil || len(page.Books) != 1 {
+				t.Fatalf("无法获取候选书目 %v", err)
+			}
+			if body, _, err := p.Download(t.Context(), page.Books[0]); body != nil || !errors.Is(err, tc.want) {
+				t.Fatalf("网页未按预期分类，实际 %v，期望 %v", err, tc.want)
+			}
+		})
 	}
 }
 

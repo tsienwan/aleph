@@ -35,8 +35,9 @@ var (
 	webAttr      = regexp.MustCompile(`^([^\s/="'<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?`)
 	webFormat    = regexp.MustCompile(`(?i)\b(azw3|epub|mobi|pdf|txt|cbz|cbr|zip|fb2|djvu)\b`)
 	loginLabel   = regexp.MustCompile(`(?i)(?:^|[\s/_-])(?:log[-_ ]?in|sign[-_ ]?in|登录|登入)(?:$|[\s/_.?-])`)
-	logoutLabel  = regexp.MustCompile(`(?i)^(?:log[-_ ]?out|sign[-_ ]?out|退出登录|登出)(?:\.php|\.html?)?$`)
-	logoutClass  = regexp.MustCompile(`(?i)(?:^|[\s_-])(?:logout|sign[-_]?out)(?:$|[\s_-])`)
+	loginLink    = regexp.MustCompile(`(?i)^(?:log[-_ ]?in|sign[-_ ]?in|登录|登入)(?:\.php|\.html?)?$`)
+	logoutLabel  = regexp.MustCompile(`(?i)^(?:log[-_ ]?out|sign[-_ ]?out|退出登录|退出登錄|登出)(?:\.php|\.html?)?$`)
+	logoutClass  = regexp.MustCompile(`(?i)(?:^|[\s_-])(?:log[-_]?out|sign[-_]?out)(?:$|[\s_-])`)
 	webRawEnd    = regexp.MustCompile(`(?i)</(script|style|noscript|textarea|iframe|title)\s*>`)
 	webFieldName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
 	webDownload  = regexp.MustCompile(`(?i)^(?:download|下载|下載)(?:$|[\s（(])`)
@@ -168,6 +169,38 @@ func (f *webFields) input(a map[string]string, method string) {
 	}
 }
 
+// 同一搜索框可能分别在桌面和手机导航里出现。只合并同源且解析后完全相同的入口。
+func (f *webFields) sameSearch(other *webFields, base *url.URL) bool {
+	if f.query != other.query || f.fields.Encode() != other.fields.Encode() {
+		return false
+	}
+	c := catalog{root: base}
+	a, err := c.resolve(base, f.action)
+	b, otherErr := c.resolve(base, other.action)
+	return err == nil && otherErr == nil && a.String() == b.String()
+}
+
+// 搜索结果可能把命中的字放在 mark 或多层 span 里。在完整的字段结束时再合并空白。
+type webSlot struct {
+	tag, name string
+	depth     int
+	text      strings.Builder
+}
+
+func (s *webSlot) close(card *webRecord) {
+	s.depth--
+	if s.depth != 0 {
+		return
+	}
+	v := clean(strings.Join(strings.Fields(s.text.String()), " "))
+	if s.name == "title" && card.title == "" {
+		card.title = v
+	} else if s.name == "author" && card.author == "" {
+		card.author = v
+	}
+	s.text.Reset()
+}
+
 func parseWebPage(body string, u *url.URL) (*webPage, error) {
 	if webChallenge.MatchString(body) {
 		return nil, ErrWebChallenge
@@ -180,7 +213,8 @@ func parseWebPage(body string, u *url.URL) (*webPage, error) {
 	var text, skip string
 	var skipDepth int
 	var card *webRecord
-	var slot, slotTag string
+	var slot webSlot
+	var buttonText strings.Builder
 	var tooManyLogins, tooManySearches, tooManySignIns bool
 	for count := 0; body != ""; count++ {
 		if count > 30000 {
@@ -190,21 +224,16 @@ func parseWebPage(body string, u *url.URL) (*webPage, error) {
 		if i < 0 {
 			break
 		}
-		if i > 0 && skip == "" {
-			part := clean(html.UnescapeString(body[:i]))
-			if button && logoutLabel.MatchString(part) {
-				logoutButton = true
+		if i > 0 && skip == "" && (button || anchor != nil || slot.depth > 0) {
+			part := html.UnescapeString(body[:i])
+			if button && buttonText.Len() <= 256 {
+				buttonText.WriteString(part)
 			}
 			if anchor != nil && len(text)+len(part) < 4096 {
-				text += part + " "
+				text += part
 			}
-			if card != nil && len(part) < 4096 {
-				if slot == "title" && card.title == "" {
-					card.title = part
-				}
-				if slot == "author" && card.author == "" {
-					card.author = part
-				}
+			if slot.depth > 0 && slot.text.Len() <= 4096 {
+				slot.text.WriteString(part)
 			}
 		}
 		body = body[i:]
@@ -213,6 +242,11 @@ func parseWebPage(body string, u *url.URL) (*webPage, error) {
 			continue
 		}
 		tag, a, rest := nextWebTag(body)
+		// 自闭合图标没有后续结束标签，不能把后面的表单也当成图标内容跳过。
+		if tag == "svg" && a != nil && strings.HasSuffix(body[:len(body)-len(rest)], "/>") {
+			body = rest
+			continue
+		}
 		body = rest
 		switch tag {
 		case "script", "style", "noscript", "textarea", "iframe", "title":
@@ -240,8 +274,17 @@ func parseWebPage(body string, u *url.URL) (*webPage, error) {
 				continue
 			}
 		}
-		if slotTag != "" && tag == "/"+slotTag {
-			slot, slotTag = "", ""
+		if card != nil && slot.depth > 0 {
+			if tag == slot.tag {
+				slot.depth++
+			} else if tag == "/"+slot.tag {
+				slot.close(card)
+			}
+		} else if card != nil && (a["slot"] == "title" || a["slot"] == "author") {
+			switch tag {
+			case "a", "div", "span", "h2", "h3":
+				slot = webSlot{tag: tag, name: a["slot"], depth: 1}
+			}
 		}
 		switch tag {
 		case "template", "svg":
@@ -266,12 +309,16 @@ func parseWebPage(body string, u *url.URL) (*webPage, error) {
 				}
 			}
 		case "button":
+			buttonText.Reset()
 			_, disabled := a["disabled"]
 			button = form != nil && !disabled && (a["type"] == "" || strings.EqualFold(a["type"], "submit"))
-			if button && logoutLabel.MatchString(a["name"]) {
+			if button && (logoutLabel.MatchString(a["name"]) || logoutLabel.MatchString(strings.TrimSpace(a["aria-label"])) || logoutLabel.MatchString(strings.TrimSpace(a["title"]))) {
 				logoutButton = true
 			}
 		case "/button":
+			if button && logoutLabel.MatchString(strings.Join(strings.Fields(buttonText.String()), " ")) {
+				logoutButton = true
+			}
 			button = false
 		case "/form":
 			if form != nil && form.valid {
@@ -286,7 +333,7 @@ func parseWebPage(body string, u *url.URL) (*webPage, error) {
 					p.hasLogin = true
 					p.login = form
 				} else if (method == "" || method == "get") && form.query != "" && form.pass == "" {
-					if old := p.search; old != nil && (old.action != form.action || old.query != form.query || old.fields.Encode() != form.fields.Encode()) {
+					if old := p.search; old != nil && !old.sameSearch(form, u) {
 						tooManySearches = true
 					}
 					p.search = form
@@ -295,27 +342,22 @@ func parseWebPage(body string, u *url.URL) (*webPage, error) {
 			form = nil
 			button = false
 		case "z-bookcard", "book-card":
-			card = &webRecord{href: a["href"], title: a["title"], author: a["author"], language: a["language"], year: a["year"], size: a["filesize"], format: strings.ToLower(a["extension"])}
+			slot = webSlot{}
+			format := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(a["extension"])), ".")
+			card = &webRecord{href: a["href"], title: a["title"], author: a["author"], language: a["language"], year: a["year"], size: a["filesize"], format: format}
 		case "/z-bookcard", "/book-card":
 			if card != nil {
 				p.books = append(p.books, *card)
 			}
 			card = nil
-			slot, slotTag = "", ""
-		case "div", "span", "h2", "h3":
-			if card != nil && a["slot"] != "" {
-				slot, slotTag = a["slot"], tag
-			}
+			slot = webSlot{}
 		case "a":
 			anchor = a
 			text = ""
-			if card != nil && a["slot"] != "" {
-				slot, slotTag = a["slot"], tag
-			}
 		case "/a":
 			if anchor != nil {
 				prev := p.signIn
-				p.anchor(anchor, clean(text), card)
+				p.anchor(anchor, clean(strings.Join(strings.Fields(text), " ")), card)
 				if prev != "" && prev != p.signIn {
 					tooManySignIns = true
 				}
@@ -362,15 +404,19 @@ func (p *webPage) anchor(a map[string]string, text string, card *webRecord) {
 	if text == "" {
 		text = a["title"]
 	}
+	if text == "" {
+		text = strings.TrimSpace(a["aria-label"])
+	}
 	_, download := a["download"]
 	classes := " " + strings.ToLower(strings.Join(strings.Fields(a["class"]), " ")) + " "
 	direct := download || strings.Contains(classes, " dlbutton ") || strings.Contains(classes, " download ") || webDownload.MatchString(text) || a["rel"] == "enclosure"
 	if !direct && !bookLink {
+		if _, err := (&catalog{root: p.base}).resolve(p.base, href); err != nil {
+			return
+		}
 		if logoutLabel.MatchString(path.Base(u.Path)) || logoutLabel.MatchString(text) || logoutClass.MatchString(a["id"]+" "+a["class"]) {
-			if _, err := (&catalog{root: p.base}).resolve(p.base, href); err == nil {
-				p.signedIn = true
-			}
-		} else if loginLabel.MatchString(u.Path) || loginLabel.MatchString(text) {
+			p.signedIn = true
+		} else if loginLink.MatchString(path.Base(u.Path)) || loginLink.MatchString(text) {
 			p.hasLogin = true
 			p.signIn = href
 		}

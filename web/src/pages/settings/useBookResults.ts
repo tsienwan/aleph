@@ -11,7 +11,7 @@ interface Branch {
   source: BookSource;
   pages: Page[];
   busy: boolean;
-  error?: string;
+  error?: Error & { code?: string };
   retry?: Attempt;
 }
 
@@ -86,7 +86,7 @@ export function useBookResults(sources: BookSource[], shelfRev: number) {
           await send<Results>("POST", "/books/search", { source_id: id, revision, query, cursor }, ctl.signal);
         if (!ctl.signal.aborted) patch({ source, pages: [...pages, { title, number, rows }], busy: false });
       } catch (e) {
-        if (!ctl.signal.aborted) patch({ source, pages, busy: false, error: (e as Error).message, retry: attempt });
+        if (!ctl.signal.aborted) patch({ source, pages, busy: false, error: e as Error, retry: attempt });
       } finally {
         if (pending.current.get(id) === ctl) pending.current.delete(id);
       }
@@ -103,7 +103,7 @@ export function useBookResults(sources: BookSource[], shelfRev: number) {
     setBranches(prev => {
       const state = prev.get(id);
       if (!state || state.busy || state.pages.length < 2) return prev;
-      return new Map(prev).set(id, { ...state, pages: state.pages.slice(0, -1), error: "", retry: undefined });
+      return new Map(prev).set(id, { ...state, pages: state.pages.slice(0, -1), error: undefined, retry: undefined });
     });
   }
   const reloadShelf = useEffectEvent(() => {

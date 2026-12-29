@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check, Clock3, LoaderCircle, TriangleAlert } from "lucide-react";
 import { get } from "../../api";
+import { canRenewBookCookie } from "../../bookAddress";
 import { humanSize } from "../../files";
 import { t, tError } from "../../i18n";
 import { ErrorLine } from "./parts";
@@ -59,7 +60,7 @@ export function BookJobs({ refresh, onSaved, onRenew }: { onRenew?: (id:string, 
           j.state === "done" ? j.reused ? t("已复用相同文件") : t("已保存") :
             j.state === "waiting" ? t("排队中") : j.total > 0 && j.bytes >= j.total ? t("正在校验并保存…") :
               [humanSize(j.bytes), j.total > 0 && humanSize(j.total)].filter(Boolean).join(" / ")}</small>
-          {onRenew && (j.code === "book_form_login" || j.code === "book_form_challenge") &&
+          {onRenew && canRenewBookCookie(j.code) &&
             <button className="link" type="button" onClick={() => onRenew(j.source_id, j.revision)}>{t("更新 Cookie")}</button>}
         </div>
       </div>)}

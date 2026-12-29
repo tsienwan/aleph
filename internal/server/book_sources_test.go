@@ -137,25 +137,103 @@ func TestWebFormCookieChangesAreAtomic(t *testing.T) {
 	in["source_id"], in["revision"] = v.ID, v.Revision
 	in["url"], in["password"] = "https://other.example.com/", ""
 	bookRequest(t, b, "PUT", in, 422, "book_form_login", old)
-	in["url"], in["password"] = address, "cf_clearance="+rand.Text()
-	bookRequest(t, b, "PUT", in, 422, "book_form_login", old)
+	in["url"] = address
+	for _, invalid := range []string{
+		"cf_clearance=" + rand.Text(), "Cookie: ", "Cookie: " + newCookie + "\r\nX-Other: " + rand.Text(),
+		"Set-Cookie: " + newCookie, newCookie + "; Path=/", old + "; " + newCookie, rand.Text(),
+	} {
+		in["password"] = invalid
+		bookRequest(t, b, "PUT", in, 422, "book_form_cookie", old, newCookie, invalid)
+	}
 	if calls != 1 {
 		t.Fatal("地址变更后复用了旧 Cookie，或请求了浏览器验证凭据")
 	}
 	in["password"] = newCookie
-	for err, code := range map[error]string{bookcatalog.ErrWebChallenge: "book_form_challenge", bookcatalog.ErrWebLogin: "book_form_login", bookcatalog.ErrWebForm: "book_form", bookcatalog.ErrWebDownload: "book_form_download"} {
+	for err, code := range map[error]string{
+		bookcatalog.ErrWebChallenge: "book_form_challenge", bookcatalog.ErrWebLogin: "book_form_login",
+		bookcatalog.ErrWebForm: "book_form", bookcatalog.ErrWebDownload: "book_form_download",
+		bookcatalog.ErrWebRedirect: "book_form_redirect", bookcatalog.ErrWebForbidden: "book_form_forbidden",
+		bookcatalog.ErrWebIdentity: "book_form_identity", bookcatalog.ErrWebLoginForm: "book_form_signin",
+		bookcatalog.ErrWebRequired: "book_form_required",
+	} {
 		failure = err
 		bookRequest(t, b, "PUT", in, 422, code, old, newCookie)
 		if h.st.Get().BookSources[0] != v {
 			t.Fatal("验证失败覆盖了已有登录")
 		}
 	}
+	failure = bookcatalog.ErrWebConnect
+	bookRequest(t, b, "PUT", in, 502, "book_form_connect", old, newCookie)
 	failure = nil
+	in["password"] = "cookie: " + newCookie
 	bookRequest(t, b, "PUT", in, 200, "", old, newCookie)
 	if got := h.st.Get().BookSources[0]; got.ID != v.ID || got.Revision == v.Revision || got.Password != newCookie {
 		t.Fatal("更新登录未撤销旧授权")
 	}
 	bookRequest(t, b, "POST", map[string]string{"source_id": v.ID, "revision": v.Revision}, 409, "book_changed")
+}
+
+// 同一个网站在不同访问方式下可能返回完全不同的页面。探测失败不留下连接或泄露响应内容。
+func TestBookFormDiagnostics(t *testing.T) {
+	h := newHarness(t)
+	secret, private := rand.Text(), rand.Text()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Error("向不明确的登录入口提交了表单")
+		}
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/public":
+			if r.Header.Get("Cookie") != "" {
+				t.Error("免登录发送了 Cookie")
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		case "/blocked":
+			w.WriteHeader(http.StatusForbidden)
+		case "/missing":
+			w.WriteHeader(http.StatusNotFound)
+		case "/offline":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "/unsupported":
+			w.Header().Set("Content-Type", "application/json")
+		case "/verify":
+			w.Header().Set("Cf-Mitigated", "challenge")
+			w.WriteHeader(http.StatusForbidden)
+		case "/moved":
+			w.Header().Set("Location", "/redirected?ticket="+private)
+			w.WriteHeader(http.StatusFound)
+		case "/search":
+			fmt.Fprint(w, `<form action="/find"><input type="search" name="q"></form>`)
+		case "/external":
+			fmt.Fprint(w, `<a href="/logout">登出</a><form action="https://other.example.com/find"><input name="q"></form>`)
+		default:
+			t.Error("访问了未声明的地址")
+		}
+		fmt.Fprint(w, private)
+	}))
+	defer srv.Close()
+	b := newBookSettings(h.st, srv.Client())
+	for _, tc := range []struct {
+		path, user, password, code string
+		status                     int
+	}{
+		{"/public", "", "", "book_form_required", 422},
+		{"/blocked", "", "reader=" + secret, "book_form_forbidden", 422},
+		{"/missing", "", "reader=" + secret, "book_form_missing", 422},
+		{"/offline", "", "", "book_form_response", 502},
+		{"/unsupported", rand.Text(), secret, "book_form_response", 502},
+		{"/verify", "", "reader=" + secret, "book_form_challenge", 422},
+		{"/moved", "", "reader=" + secret, "book_form_redirect", 422},
+		{"/search", "", "reader=" + secret, "book_form_identity", 422},
+		{"/search", rand.Text(), secret, "book_form_signin", 422},
+		{"/external", "", "reader=" + secret, "book_feed_target", 400},
+	} {
+		in := map[string]string{"kind": "webform", "name": "测试书站", "url": srv.URL + tc.path, "revision": "", "user": tc.user, "password": tc.password}
+		bookRequest(t, b, "PUT", in, tc.status, tc.code, secret, private)
+		if len(h.st.Get().BookSources) != 0 {
+			t.Fatal("错误保存了未验证的来源")
+		}
+	}
 }
 
 func TestCrossSourceReferenceRejected(t *testing.T) {

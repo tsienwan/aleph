@@ -1,6 +1,6 @@
 // 只读授权不能夹带目录。确认操作要针对用户刚看到的内容，过期、被处理或提交不明时都不能再确认。
 import assert from "node:assert/strict";
-import { bookSourceOrigin, bookWebsiteLink, settingsLink, websiteOrigin } from "../src/bookAddress.ts";
+import { bookSourceOrigin, bookWebsiteLink, canRenewBookCookie, settingsLink, websiteOrigin } from "../src/bookAddress.ts";
 import { externalPage, groupEditions, missing, volumes, type Found } from "../src/pages/settings/bookEditions.ts";
 
 assert.equal(settingsLink(" HTTPS://Books.Example.com:443/opds/ "), "https://books.example.com");
@@ -17,6 +17,13 @@ assert.equal(settingsLink("https://books.example.com/shelf/atom.xml"), "https://
 assert.equal(websiteOrigin("https://books.example.com/shelf/atom.xml"), "");
 assert.equal(bookWebsiteLink("https://books.example.com/login"), "https://books.example.com/login");
 assert.equal(bookWebsiteLink("https://books.example.com"), "https://books.example.com/");
+for (const code of ["login", "required", "signin", "cookie"]) {
+  assert.equal(canRenewBookCookie("book_form_" + code), true);
+}
+for (const code of ["challenge", "identity", "redirect", "forbidden", "connect", "missing", "response", "download"]) {
+  assert.equal(canRenewBookCookie("book_form_" + code), false);
+}
+assert.equal(canRenewBookCookie(), false);
 assert.equal(externalPage("javascript:alert(0)"), "");
 assert.equal(externalPage("https://name@books.example.com/"), "");
 for (const bad of ["0xc0000201", "192.0.2.01", "192.0.513", "example.com:", "example.com:0", "example.com/a/../feed", "example.com//abc", "example.com/%2e",

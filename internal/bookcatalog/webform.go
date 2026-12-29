@@ -17,7 +17,16 @@ import (
 
 var (
 	ErrWebForm      = errors.New("没有找到可用的网页搜索表单")
+	ErrWebCookie    = errors.New("网站 Cookie 格式不正确")
+	ErrWebLoginForm = errors.New("无法确定可用的登录表单")
+	ErrWebRequired  = errors.New("网站要求登录")
 	ErrWebLogin     = errors.New("请到原站登录并更新凭据")
+	ErrWebIdentity  = errors.New("网页中没有可识别的登录标志")
+	ErrWebRedirect  = errors.New("网站要求跳转")
+	ErrWebForbidden = errors.New("网站拒绝访问")
+	ErrWebConnect   = errors.New("无法连接网站")
+	ErrWebMissing   = errors.New("网站未找到请求的页面或文件")
+	ErrWebResponse  = errors.New("网站未返回可用的内容")
 	ErrWebChallenge = errors.New("需要在原站完成验证")
 	ErrWebDownload  = errors.New("该版本需要在原站获取")
 )
@@ -108,7 +117,7 @@ func WebForm(c *http.Client, address, user, secret string) (Provider, error) {
 	} else if secret != "" {
 		cookies, err := httpx.ParseCookie(secret)
 		if err != nil {
-			return nil, ErrWebLogin
+			return nil, ErrWebCookie
 		}
 		for _, cookie := range cookies {
 			if err := site.rememberCookie(cookie); err != nil {
@@ -133,6 +142,14 @@ func CheckWebForm(ctx context.Context, c *http.Client, address, user, secret str
 	return err
 }
 
+// 免登录时没有发送凭据，不能提示用户更新已经失效的凭据。
+func (s *formSite) loginError() error {
+	if s.password == "" {
+		return ErrWebRequired
+	}
+	return ErrWebLogin
+}
+
 func (s *formSite) request(ctx context.Context, u *url.URL, post url.Values) (*http.Response, error) {
 	if u == nil || u.Scheme != "https" || u.Host != s.root.Host || u.User != nil {
 		return nil, ErrTarget
@@ -153,7 +170,7 @@ func (s *formSite) request(ctx context.Context, u *url.URL, post url.Values) (*h
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, ErrWebConnect
 	}
 	// 302、401 等响应也会写入会话。即使本次失败也要拦截后续页面回显的值。
 	for _, cookie := range resp.Cookies() {
@@ -177,12 +194,16 @@ func (s *formSite) request(ctx context.Context, u *url.URL, post url.Values) (*h
 		return s.request(ctx, s.root, nil)
 	case resp.StatusCode == 429:
 		err = ErrLimit
-	case resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 419:
-		err = ErrWebLogin
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == 419:
+		err = s.loginError()
+	case resp.StatusCode == http.StatusForbidden:
+		err = ErrWebForbidden
+	case resp.StatusCode == http.StatusNotFound:
+		err = ErrWebMissing
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
-		err = ErrWebLogin
+		err = ErrWebRedirect
 	case resp.StatusCode != 200:
-		err = ErrUnavailable
+		err = ErrWebResponse
 	}
 	if err != nil {
 		resp.Body.Close()
@@ -196,14 +217,18 @@ func (s *formSite) page(ctx context.Context, u *url.URL, post url.Values) (*webP
 	if err != nil {
 		return nil, err
 	}
+	return readWebPage(res, u)
+}
+
+func readWebPage(res *http.Response, u *url.URL) (*webPage, error) {
 	defer res.Body.Close()
 	typ, params, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if typ != "text/html" || params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8") {
-		return nil, ErrWebForm
+		return nil, ErrWebResponse
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxFeed+1))
-	if err != nil || len(data) > maxFeed || !utf8.Valid(data) {
-		return nil, ErrContent
+	if err != nil || len(data) == 0 || len(data) > maxFeed || !utf8.Valid(data) {
+		return nil, ErrWebResponse
 	}
 	if res.Request != nil && res.Request.URL != nil {
 		u = res.Request.URL
@@ -230,7 +255,7 @@ func (s *formSite) home(ctx context.Context) (*webPage, error) {
 		}
 		login := page.login
 		if login == nil {
-			return nil, ErrWebLogin
+			return nil, ErrWebLoginForm
 		}
 		fields := login.fields
 		for _, values := range fields {
@@ -250,8 +275,11 @@ func (s *formSite) home(ctx context.Context) (*webPage, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(s.client.Jar.Cookies(s.root)) == 0 || page.login != nil && !page.signedIn {
+		if page.login != nil && !page.signedIn {
 			return nil, ErrWebLogin
+		}
+		if len(s.client.Jar.Cookies(s.root)) == 0 {
+			return nil, ErrWebIdentity
 		}
 		if page.search == nil {
 			page, err = s.page(ctx, s.root, nil)
@@ -260,11 +288,20 @@ func (s *formSite) home(ctx context.Context) (*webPage, error) {
 			}
 		}
 	}
-	if !page.signedIn && (s.password != "" || page.login != nil && page.search == nil) {
-		return nil, ErrWebLogin
+	if !page.signedIn {
+		if page.hasLogin && (s.password != "" || page.search == nil) {
+			return nil, s.loginError()
+		}
+		// 公共搜索框和匿名会话都不能证明凭据有效，也不能说明凭据已经失效。
+		if s.password != "" {
+			return nil, ErrWebIdentity
+		}
 	}
 	if page.search == nil {
 		return nil, ErrWebForm
+	}
+	if _, err := s.webLink(page.base, page.search.action); err != nil {
+		return nil, err
 	}
 	s.authenticated = page.signedIn
 	return page, nil
@@ -309,8 +346,8 @@ func (s *formSite) Search(ctx context.Context, query, cursor string) (Page, erro
 	if err != nil {
 		return empty, err
 	}
-	if p.hasLogin && !p.signedIn && s.password != "" {
-		return empty, ErrWebLogin
+	if p.hasLogin && !p.signedIn && (s.password != "" || p.search == nil && len(p.books) == 0) {
+		return empty, s.loginError()
 	}
 	return s.results(p)
 }
@@ -333,8 +370,8 @@ func (s *formSite) Download(ctx context.Context, b Book) (io.ReadCloser, int64, 
 		if err != nil {
 			return nil, 0, err
 		}
-		if !p.signedIn && p.hasLogin && s.password != "" {
-			return nil, 0, ErrWebLogin
+		if !p.signedIn && p.hasLogin && (s.password != "" || len(p.books) == 0) {
+			return nil, 0, s.loginError()
 		}
 		var link *url.URL
 		for _, a := range p.books {
@@ -364,8 +401,15 @@ func (s *formSite) Download(ctx context.Context, b Book) (io.ReadCloser, int64, 
 	}
 	typ := resp.Header.Get("Content-Type")
 	if mediaType(typ) == "text/html" {
-		resp.Body.Close()
-		return nil, 0, ErrWebLogin
+		// 额度说明、验证页和登录页都可能返回 200。只在明确显示登录入口时提示更新凭据。
+		page, err := readWebPage(resp, u)
+		if err != nil {
+			return nil, 0, err
+		}
+		if page.hasLogin && !page.signedIn {
+			return nil, 0, s.loginError()
+		}
+		return nil, 0, ErrWebDownload
 	}
 	if resp.ContentLength == 0 || typ != "" && bookFormat(typ, "book."+b.Format) != b.Format {
 		resp.Body.Close()

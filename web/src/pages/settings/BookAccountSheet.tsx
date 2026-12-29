@@ -147,6 +147,7 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const config = useRef<HTMLFormElement>(null);
   const pending = useRef<AbortController | null>(null);
   const link = web || form ? bookWebsiteLink(url) : opds ? settingsLink(url) : "";
   const invalid = (web || opds || form) && !link;
@@ -195,9 +196,13 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
     }
   }
   useEffect(() => () => pending.current?.abort(), []);
+  // 验证失败会增加表单高度，短屏下让出底部固定的操作栏。
+  useEffect(() => {
+    if (error) config.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   return <Sheet title={source?.name ?? t("添加来源")} sub={t(info.name)} icon={<info.icon aria-hidden />} quiet keep={editing}
     cover onClose={() => { if (!busy) onClose(); }}>
-    {editing || !source ? <form className="set-form book-config" autoComplete="off" onSubmit={e => { e.preventDefault(); void run("save"); }}>
+    {editing || !source ? <form ref={config} className="set-form book-config" autoComplete="off" onSubmit={e => { e.preventDefault(); void run("save"); }}>
       {!renew && <>
         <label className="field"><span>{t("名称")}</span>
           <input required maxLength={60} value={name} disabled={busy} placeholder={web ? "Z-Library" : t(info.name)} onChange={e => setName(e.target.value)} />
@@ -225,7 +230,7 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
         {mode !== "public" && <div className="credential-fields">
           {mode === "password" && <label className="field"><span>{t("账号")}</span>
             <input required maxLength={256} disabled={busy || !link} value={user} autoComplete="off" autoCapitalize="none" spellCheck={false}
-              onChange={e => setUser(e.target.value)} />
+              onChange={e => { setUser(e.target.value); setError(null); }} />
           </label>}
           <label className="field"><span>{mode === "cookie" ? t("网站 Cookie") : t("密码")}</span>
             <input type="password" required maxLength={4096} disabled={busy || !link} autoComplete="new-password"
@@ -233,12 +238,13 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
               placeholder={mode === "cookie" ? "name=value; name2=value2" : undefined}
               onPaste={mode === "cookie" ? e => {
                 const raw = e.clipboardData.getData("text");
-                if (raw.length > 4096 || /[\r\n]/.test(raw)) {
+                if (raw.length > 4096 || /[\r\n\t]/.test(raw)) {
                   e.preventDefault();
                   setPassword("");
                   setError(t("请粘贴单行 Cookie，最多 4096 个字符。"));
                 }
               } : undefined} />
+            {mode === "cookie" && <small>{t("只填登录所需的 Cookie，多项用英文分号分隔。验证后输入框会清空。")}</small>}
           </label>
         </div>}
         {mode !== "public" && <p className="set-note">{t("验证和检索时，Aleph 会把这些凭据发送到上方网站。请确认网址可信，勿填写验证码。")}</p>}

@@ -1,7 +1,7 @@
 import { Check, ChevronRight, Download, FolderOpen, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { send } from "../../api";
-import { bookWebsiteLink } from "../../bookAddress";
+import { bookWebsiteLink, canRenewBookCookie } from "../../bookAddress";
 import { comicTitle } from "../../comicTitle";
 import { DirPicker } from "../../components/DirPicker";
 import { Sheet } from "../../components/Sheet";
@@ -26,7 +26,7 @@ export function BookDownload({ selected, kind, owned, done, onReady, onClose, on
   const [toDrive, setToDrive] = useState(!!results.root && !!folder);
   const [pick, setPick] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error & { code?: string }>();
   const pending = useRef<AbortController | null>(null);
   const suffix = book.name.match(/\.[a-z\d]+$/i)?.[0] ?? "";
   const original = suffix ? book.name.slice(0, -suffix.length) : book.name;
@@ -48,7 +48,7 @@ export function BookDownload({ selected, kind, owned, done, onReady, onClose, on
     const ctl = new AbortController();
     pending.current = ctl;
     setBusy(true);
-    setError("");
+    setError(undefined);
     try {
       const receipt = await send<BookReceipt>("POST", "/books/" + encodeURIComponent(book.id) + (toDrive ? "/enqueue" : "/download"),
         { revision: source.revision, source_id: source.id, dir: toDrive ? dir : "", filename }, ctl.signal);
@@ -56,7 +56,7 @@ export function BookDownload({ selected, kind, owned, done, onReady, onClose, on
       if (toDrive) onQueued(receipt.id);
       else onReady(receipt);
     } catch (e) {
-      if (!ctl.signal.aborted) setError((e as Error).message);
+      if (!ctl.signal.aborted) setError(e as Error);
     } finally {
       pending.current = null;
       setBusy(false);
@@ -76,7 +76,7 @@ export function BookDownload({ selected, kind, owned, done, onReady, onClose, on
         <div className="set-fields" inert={busy}>
           <RadioCards label={t("保存到")} className="segments book-mode" item="segment" value={toDrive ? "drive" : "local"}
             items={[{ key: "local", label: k("下载到本机") }, { key: "drive", label: k("保存到 Lumibox") }]}
-            onPick={v => { if (!busy) { setToDrive(v === "drive"); setError(""); } }}>{(_k, _on, title) => title}</RadioCards>
+            onPick={v => { if (!busy) { setToDrive(v === "drive"); setError(undefined); } }}>{(_k, _on, title) => title}</RadioCards>
         </div>
         {toDrive && <button type="button" className="book-folder" disabled={busy} onClick={() => setPick(true)}>
           <FolderOpen size={19} aria-hidden /><span>{dir || t("选择目录")}</span><ChevronRight size={16} aria-hidden />
@@ -91,8 +91,8 @@ export function BookDownload({ selected, kind, owned, done, onReady, onClose, on
       {/^(AZW3|MOBI)$/.test(book.format) && <p className="set-note">{t("可阅读未加密的 AZW3 和 MOBI（含 HUFF/CDIC 压缩）。漫画存入漫画目录，文字书存入小说目录。解压后的正文最多 16 MiB，不含图片。")}</p>}
       {/^(FB2|DJVU|CBR)$/.test(book.format) && <p className="set-note">{t("可以保存原文件，Aleph 暂不支持直接阅读这种格式。")}</p>}
       <p className="set-note">{t("请确认有权下载此版本。下载可能消耗网站额度，同名文件不会覆盖。")}</p>
-      <ErrorLine error={error} />
-      {error && source.kind === "webform" && bookWebsiteLink(source.url) && <div className="bs-toolbar">
+      <ErrorLine error={error?.message ?? null} />
+      {canRenewBookCookie(error?.code) && source.kind === "webform" && bookWebsiteLink(source.url) && <div className="bs-toolbar">
         <a className="link" href={bookWebsiteLink(source.url)} target="_blank" rel="noopener noreferrer">{t("前往原站登录")}</a>
         <button className="link" onClick={onRenew}>{t("更新 Cookie")}</button>
       </div>}
@@ -104,7 +104,7 @@ export function BookDownload({ selected, kind, owned, done, onReady, onClose, on
         </button>
       </div>
       {pick && <DirPicker title={t("选择目录")} initial={dir || results.root} onClose={() => setPick(false)}
-        onPick={value => { setDir(value); setPick(false); setError(""); }} />}
+        onPick={value => { setDir(value); setPick(false); setError(undefined); }} />}
     </>}
   </Sheet>;
 }

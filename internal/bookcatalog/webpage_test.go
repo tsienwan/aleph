@@ -23,7 +23,7 @@ func TestWebFormLoginRedirect(t *testing.T) {
 		{"登录后返回", 302, "/dashboard", nil},
 		{"登录后另见", 303, "/dashboard", nil},
 		{"外站", 302, "https://other.example.com/home", ErrTarget},
-		{"拒绝重发密码", 307, "/dashboard", ErrWebLogin},
+		{"拒绝重发密码", 307, "/dashboard", ErrWebRedirect},
 		{"无目标", 303, "", ErrTarget},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,6 +111,53 @@ func TestWebFormPublicSearch(t *testing.T) {
 	body.Close()
 }
 
+func TestWebPageResponsiveSearch(t *testing.T) {
+	root, _ := url.Parse("https://books.example.com/home")
+	for _, tc := range []struct {
+		name, other string
+		ok          bool
+	}{
+		{"同一入口", strings.Replace(webSearchBox, "/find", "https://books.example.com/find", 1), true},
+		{"相对路径", strings.Replace(webSearchBox, "/find", "./find", 1), true},
+		{"查询参数不同", strings.Replace(webSearchBox, "lang=zh", "lang=en", 1), false},
+		{"隐藏选项不同", strings.Replace(webSearchBox, "</form>", `<input type="hidden" name="scope" value="books"></form>`, 1), false},
+		{"字段不同", strings.Replace(webSearchBox, `name="q"`, `name="query"`, 1), false},
+		{"站外地址", strings.Replace(webSearchBox, "/find", "https://other.example.com/find", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := parseWebPage(webSearchBox+tc.other, root)
+			if err != nil || (p.search != nil) != tc.ok {
+				t.Fatalf("重复搜索框判断错误 %v", err)
+			}
+		})
+	}
+}
+
+func TestWebPageHighlightedCard(t *testing.T) {
+	p, err := WebForm(&http.Client{}, "https://books.example.com", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := p.(*formSite)
+	html := `<z-bookcard href="/book/41" extension=" .AZW3 ">
+		<span slot="title">星<span><mark>港</mark></span>与海风 <span>卷 41</span></span>不计入标题
+		<a slot="author" href="/author/7"><mark>小</mark>舟</a>
+	</z-bookcard><book-card href="/book/42" title="第二册" extension="epub"><span slot="title">其他文字</span></book-card>`
+	page, err := parseWebPage(html, s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.results(page)
+	if err != nil || len(result.Books) != 2 {
+		t.Fatalf("书卡解析失败 %v", err)
+	}
+	first := result.Books[0]
+	if first.Title != "星港与海风 卷 41" || first.Author != "小舟" || first.Format != "azw3" || first.Href == "" ||
+		result.Books[1].Title != "第二册" || result.Books[1].Author != "" {
+		t.Fatal("书卡标题、作者、格式或下一册受到高亮标记影响")
+	}
+}
+
 func TestWebFormRejectedCookieLinks(t *testing.T) {
 	secret := rand.Text() + "+"
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -120,8 +167,8 @@ func TestWebFormRejectedCookieLinks(t *testing.T) {
 	defer srv.Close()
 	site := formProvider(t, srv, "", "").(*formSite)
 	_, err := site.home(t.Context())
-	if !errors.Is(err, ErrWebLogin) {
-		t.Fatal("失效凭据未拒绝")
+	if !errors.Is(err, ErrWebForbidden) {
+		t.Fatal("未正确识别网站拒绝访问")
 	}
 	for _, html := range []string{
 		webStaticCard + `<a rel="next" href="/next?session=` + url.QueryEscape(secret) + `">更多</a>`,

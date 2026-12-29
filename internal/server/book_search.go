@@ -79,8 +79,26 @@ func writeCatalogError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, bookcatalog.ErrWebForm):
 		writeErr(w, 422, "book_form", "没有找到可用的网页搜索表单。")
+	case errors.Is(err, bookcatalog.ErrWebCookie):
+		writeErr(w, 422, "book_form_cookie", "Cookie 格式不正确。仅填写登录所需的名称和值，用英文分号分隔，不含验证令牌。")
+	case errors.Is(err, bookcatalog.ErrWebLoginForm):
+		writeErr(w, 422, "book_form_signin", "找不到明确的登录表单。可在原站登录后改用 Cookie。")
+	case errors.Is(err, bookcatalog.ErrWebRequired):
+		writeErr(w, 422, "book_form_required", "网站要求登录。请选择账号和密码或 Cookie 后重试。")
 	case errors.Is(err, bookcatalog.ErrWebLogin):
 		writeErr(w, 422, "book_form_login", "请到原站登录并更新凭据。")
+	case errors.Is(err, bookcatalog.ErrWebIdentity):
+		writeErr(w, 422, "book_form_identity", "网页中没有可识别的登录标志，无法确认登录。可改用网页来源。")
+	case errors.Is(err, bookcatalog.ErrWebRedirect):
+		writeErr(w, 422, "book_form_redirect", "网站要求跳转，Aleph 已停止访问。请核对浏览器最终打开的首页地址。")
+	case errors.Is(err, bookcatalog.ErrWebForbidden):
+		writeErr(w, 422, "book_form_forbidden", "网站拒绝了 Aleph 的访问（403）。可改用网页来源，在原站获取文件后导入。")
+	case errors.Is(err, bookcatalog.ErrWebConnect):
+		writeErr(w, 502, "book_form_connect", "Aleph 无法连接网站。请检查服务器到该网站的网络连接。")
+	case errors.Is(err, bookcatalog.ErrWebMissing):
+		writeErr(w, 422, "book_form_missing", "网站找不到请求的页面或文件（404）。请核对来源地址或重新搜索。")
+	case errors.Is(err, bookcatalog.ErrWebResponse):
+		writeErr(w, 502, "book_form_response", "网站未返回可读取的内容。请核对地址，或稍后重试。")
 	case errors.Is(err, bookcatalog.ErrWebChallenge):
 		writeErr(w, 422, "book_form_challenge", "请到原站完成验证。")
 	case errors.Is(err, bookcatalog.ErrWebDownload):

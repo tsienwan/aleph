@@ -227,9 +227,17 @@ func (b bookSettings) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		user = strings.TrimSpace(user)
 		if user == "" && password != "" {
-			_, err = skillsite.ParseCookie(password)
+			// 允许粘贴一整行 Cookie 请求头。仍由同一解析器拒绝多行、响应属性和验证令牌。
+			if header, value, ok := strings.Cut(password, ":"); ok && strings.EqualFold(strings.Trim(header, " "), "Cookie") {
+				password = value
+			}
+			password = strings.Trim(password, " ")
+			if _, err := skillsite.ParseCookie(password); err != nil {
+				writeCatalogError(w, bookcatalog.ErrWebCookie)
+				return
+			}
 		}
-		if err != nil || old.Password != "" && old.URL != next.URL && password == "" || user != "" &&
+		if old.Password != "" && old.URL != next.URL && password == "" || user != "" &&
 			(!validSkillText(user, 256, false) || strings.TrimSpace(password) == "" || len(password) > 4096 || strings.IndexFunc(password, unicode.IsControl) >= 0) {
 			writeCatalogError(w, bookcatalog.ErrWebLogin)
 			return

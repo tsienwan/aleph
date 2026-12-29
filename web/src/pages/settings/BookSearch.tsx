@@ -1,7 +1,7 @@
 import { ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Download, FolderOpen, Globe, Library, LoaderCircle, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { bookWebsiteLink } from "../../bookAddress";
+import { bookWebsiteLink, canRenewBookCookie } from "../../bookAddress";
 import { bookSources } from "../../bookIntent";
 import { Cover, detailPath, playPath, tone } from "../../components/Cover";
 import { Sheet, toast } from "../../components/Sheet";
@@ -231,9 +231,9 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
           {current.map(({ source, busy, error, retry }) => (busy || error) && <div key={source.id}>
             <strong>{source.name}</strong>
             {busy ? <span><LoaderCircle className="spin" size={15} aria-hidden />{t("正在读取…")}</span> : <>
-              <ErrorLine error={error || null} />
+              <ErrorLine error={error?.message || null} />
               {retry && <button className="link" onClick={() => request(source, retry)}>{t("重试")}</button>}
-              {source.kind === "webform" && bookWebsiteLink(source.url) ? <>
+              {source.kind === "webform" && canRenewBookCookie(error?.code) && bookWebsiteLink(source.url) ? <>
                 <a className="link" href={bookWebsiteLink(source.url)} target="_blank" rel="noopener noreferrer">{t("前往原站登录")}</a>
                 <button className="link" onClick={() => renew(source)}>{t("更新 Cookie")}</button>
               </> : source.id !== shelfId && <button className="link" onClick={onSettings}>{t("管理来源")}</button>}
