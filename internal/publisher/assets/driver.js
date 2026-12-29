@@ -27,6 +27,17 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job) {
   if (verify.length || dialogs.some((el) => /扫码验证|短信验证|安全验证|拖动滑块|完成验证|请进行验证/.test(label(el)))) {
     return { state: "verify" };
   }
+  // 只有已确认的登录页才提供取景位置。只传登录框在当前画面中的比例，二维码仍只在画面里。
+  const loginView = () => {
+    const result = { state: "login" };
+    if (!red || action !== "view") return result;
+    const panel = unique(shown(".login-container .sso-login-wrapper")) || unique(shown(".login-container .login-box-container"));
+    if (!panel) return result;
+    const r = panel.getBoundingClientRect();
+    if (r.width < 200 || r.height < 200 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return result;
+    result.panel = { x: r.left / innerWidth, y: r.top / innerHeight, w: r.width / innerWidth, h: r.height / innerHeight };
+    return result;
+  };
   // 小红书可能在原地把手机表单换成扫码面板，提示用普通文本，扫码后还会移除码图。
   // 限定在登录组件内判断过期和确认提示。分享码、文稿和预览不能开放截图或点击。
   const loginArea = '[class*="login" i], [id*="login" i]';
@@ -53,7 +64,7 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job) {
       /^(请先登录|登录|立即登录|扫码登录|手机登录|登录创作服务平台)$/.test(label(el)),
     )
   ) {
-    return { state: "login" };
+    return loginView();
   }
   // 仅采信平台自己的结果提示。正文出现“发布成功”或跳到管理页都不算回执。
   if (action === "receipt") {

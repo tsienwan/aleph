@@ -2,14 +2,41 @@ import type { BrowserReply } from "../../publication";
 
 export type Touch = { x: number; y: number; to_x: number; to_y: number };
 
+// 取景只影响显示，图片本身仍是完整视口。异常、过扁或不完整的区域退回全图。
+export function loginPanel(panel: BrowserReply["panel"]) {
+  if (!panel) return;
+  const { x, y, w, h } = panel;
+  if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w < 0.15 || h < 0.2 || x + w > 1 || y + h > 1) return;
+  const ratio = (w * 1120) / (h * 800);
+  if (ratio < 0.65 || ratio > 1.4) return;
+  return {
+    box: { aspectRatio: String(ratio), maxWidth: `min(410px, ${ratio * 44}svh)` },
+    image: { width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-100 * x) / w}%`, top: `${(-100 * y) / h}%` },
+  };
+}
+
+// 按手机上的实际位移判断微小抖动。把几像素的指尖偏移放大到远端桌面，可能会把点击变成拖动图片。
+export function creatorTouch(
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  rect: { width: number; height: number },
+  pointer: string,
+): Touch {
+  const tap = pointer === "touch" && Math.hypot((end.x - start.x) * rect.width, (end.y - start.y) * rect.height) <= 6;
+  return { x: start.x, y: start.y, to_x: tap ? start.x : end.x, to_y: tap ? start.y : end.y };
+}
+
 // 每次打开账号只管理一个页面。切换登录方式后只读取当前页，不能重新导航或重放点击。
 export function creatorMonitor(
   request: (action: "probe" | "open" | Touch, signal: AbortSignal) => Promise<BrowserReply>,
   receive: (reply: BrowserReply, error?: string) => void,
+  remote = false,
 ) {
   let timer = 0, checks = 0, failures = 0;
   let active: AbortController | undefined;
   let stopped = false, hasFrame = false, interactive = false;
+  let panel: BrowserReply["panel"];
+  const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
   const later = (ms: number) => {
     timer = window.setTimeout(() => void run("probe"), ms);
   };
@@ -23,35 +50,40 @@ export function creatorMonitor(
     const tapped = typeof action === "object";
     if (tapped) {
       interactive = false;
-      receive({ state: "refreshing" });
+      placeholder("refreshing");
     }
     try {
       const r = await request(action, signal);
       if (signal.aborted) return;
       failures = 0;
       const login = r.state === "login" || r.state === "verify";
-      if (r.state === "loading" || r.state === "identity" || (login && hasFrame && !r.screen)) {
+      // 平台给出明确错误时立即停止。普通跨站跳转可能只是中间页，只读检查短暂等待。
+      const outside = r.state === "outside";
+      const missingFrame = login && (remote || hasFrame) && !r.screen;
+      if (r.state === "loading" || r.state === "identity" || outside || missingFrame) {
         interactive = false;
-        if (++checks >= 16) {
-          receive({ state: hasFrame ? "unrecognized" : "identity" });
+        if (++checks >= (outside ? 4 : 16)) {
+          const noImage = hasFrame || (remote && r.state !== "identity");
+          receive({ state: outside ? "outside" : noImage ? "unrecognized" : "identity" });
           return;
         }
         // 只保留画面所占空间，不能继续点击旧页面或扫描已过期的码。
-        receive({ state: hasFrame ? "refreshing" : "loading" });
+        placeholder(hasFrame ? "refreshing" : "loading");
         later(tapped ? 180 : hasFrame && checks < 4 ? 350 : 1100);
         return;
       }
       checks = 0;
       hasFrame = login && !!r.screen;
+      panel = hasFrame && r.state === "login" ? r.panel : undefined;
       interactive = hasFrame;
-      receive(r);
+      receive(hasFrame ? { state: r.state, screen: r.screen, panel } : { state: r.state, account: r.account });
       if (login) later(r.screen ? 2200 : 1100);
     } catch (e) {
       if (signal.aborted) return;
       interactive = false;
       const error = e as Error & { code?: string };
       if (hasFrame && ++failures <= 2 && (error.code === "network" || error.code === "browser_offline")) {
-        receive({ state: "refreshing" });
+        placeholder("refreshing");
         later(1100);
         return;
       }
@@ -61,7 +93,7 @@ export function creatorMonitor(
   return {
     start(action: "open" | "probe") {
       if (stopped) return;
-      if (hasFrame && !interactive) receive({ state: "refreshing" });
+      if (hasFrame && !interactive) placeholder("refreshing");
       checks = failures = 0;
       void run(action);
     },

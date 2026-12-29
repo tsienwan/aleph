@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,11 +15,40 @@ import (
 type frameTree struct {
 	Tree struct {
 		Frame struct {
-			ID     string `json:"id"`
-			URL    string `json:"url"`
-			Loader string `json:"loaderId"`
+			ID          string `json:"id"`
+			URL         string `json:"url"`
+			Loader      string `json:"loaderId"`
+			Unreachable string `json:"unreachableUrl"`
 		} `json:"frame"`
 	} `json:"frameTree"`
+}
+
+var (
+	errLoginPage = fmt.Errorf("%w：平台返回登录错误页", errPage)
+	errOutside   = fmt.Errorf("%w：离开创作站点", errPage)
+	errLoadPage  = fmt.Errorf("%w：浏览器无法加载页面", errPage)
+)
+
+// 仅区分错误类型，不能因为认出了地址就向其他站点开放截图、点击或脚本。
+// 平台错误页可能带有回跳地址和会话参数，不能把网址或站点的报错传给客户端。
+func checkFrame(origin, current, unreachable string) error {
+	if unreachable != "" || strings.HasPrefix(current, "chrome-error://") {
+		return errLoadPage
+	}
+	if origin != "" && strings.HasPrefix(current, origin+"/") {
+		return nil
+	}
+	if current == "" || current == "about:blank" {
+		return errPage
+	}
+	if origin == publisher.Origin("xiaohongshu") {
+		u, err := url.Parse(current)
+		if err == nil && u.Scheme == "https" && u.User == nil && u.Host == "www.xiaohongshu.com" &&
+			strings.TrimSuffix(u.EscapedPath(), "/") == "/website-login/error" {
+			return errLoginPage
+		}
+	}
+	return errOutside
 }
 
 func (c *chrome) frame(origin string) (string, string, error) {
@@ -26,8 +57,8 @@ func (c *chrome) frame(origin string) (string, string, error) {
 		return "", "", err
 	}
 	f := tree.Tree.Frame
-	if !strings.HasPrefix(f.URL, origin+"/") {
-		return "", "", errPage
+	if err := checkFrame(origin, f.URL, f.Unreachable); err != nil {
+		return "", "", err
 	}
 	return f.ID, f.Loader, nil
 }
@@ -185,11 +216,19 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		return publisher.Reply{}, err
 	}
 	check, id, err := c.inspect(cmd, dir)
-	if err != nil || id != loader || check.State != rep.State {
+	if err != nil {
+		return publisher.Reply{}, err
+	}
+	if id != loader || check.State != rep.State {
 		return publisher.Reply{}, errPage
 	}
-	if len(screen.Data) < 2<<20 {
-		rep.Screen = screen.Data
+	if len(screen.Data) == 0 || len(screen.Data) >= 2<<20 {
+		return publisher.Reply{}, errPage
 	}
+	// 页面排版尚未稳定时展示整张已核验的画面，以免手势落到错误的位置。
+	if rep.Panel != nil && (check.Panel == nil || *check.Panel != *rep.Panel) {
+		rep.Panel = nil
+	}
+	rep.Screen = screen.Data
 	return rep, nil
 }

@@ -1018,12 +1018,16 @@
 .creator-control .creator-forget { justify-self: start; min-height: 36px; }
 .creator-control .creator-ok { color: var(--ok); }
 .creator-help .link { margin-top: 8px; }
-.creator-screen img, .creator-screen-wait {
-  aspect-ratio: 1120 / 800; /* 与创作浏览器的视口一致，登录方式切换时保持弹窗高度 */
+.creator-viewport {
+  position: relative;
+  overflow: clip;
+  aspect-ratio: 1120 / 800;
+  margin-inline: auto;
   width: 100%;
   border-radius: 10px;
 }
-.creator-screen img { display: block; cursor: pointer; touch-action: none; user-select: none; }
+.creator-viewport img, .creator-screen-wait { position: absolute; inset: 0; width: 100%; height: 100%; }
+.creator-viewport img { display: block; max-width: none; cursor: pointer; touch-action: none; user-select: none; }
 .creator-screen-wait {
   display: grid;
   place-content: center;
@@ -1035,8 +1039,25 @@
   font-size: 14px;
   color: var(--dim);
 }
-.creator-screen .set-note { margin-top: 8px; }
+.creator-screen-tools, .creator-problem > div { display: flex; align-items: center; gap: 12px; }
+.creator-screen-tools { margin-top: 8px; justify-content: space-between; }
+.creator-screen-tools .icon-btn { flex: none; display: grid; place-items: center; width: 38px; height: 38px; }
+.creator-problem {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px 10px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--chip);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.creator-problem > div { grid-column: 2; flex-wrap: wrap; }
+.creator-problem .link { min-height: 38px; }
 /* 账号和提交操作各只出现一次。长文案和多张素材在中间区域滚动。 */
+.pop-sheet:has(> .sheet-body > .publish-sheet .creator-screen),
+.pop-sheet > .sheet-body:has(> .publish-sheet .creator-screen),
 .pop-sheet:has(.creator-auto),
 .pop-sheet > .sheet-body:has(> .creator-auto) {
   max-height: min(90dvh, var(--room, 100dvh));

@@ -100,9 +100,18 @@ type Command struct {
 }
 
 type Reply struct {
-	State   string `json:"state"`
-	Account string `json:"account,omitempty"`
-	Screen  string `json:"screen,omitempty"`
+	State   string      `json:"state"`
+	Account string      `json:"account,omitempty"`
+	Screen  string      `json:"screen,omitempty"`
+	Panel   *LoginPanel `json:"panel,omitempty"`
+}
+
+// LoginPanel 只是画面内的显示范围。触摸坐标始终相对完整视口，调用方不能指定截图区域。
+type LoginPanel struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
 }
 
 var jobName = regexp.MustCompile(`^send_[a-zA-Z0-9_-]{12,64}$`)

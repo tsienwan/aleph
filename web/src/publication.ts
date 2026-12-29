@@ -9,6 +9,7 @@ export interface BrowserReply {
   state: string;
   account?: string;
   screen?: string;
+  panel?: { x: number; y: number; w: number; h: number };
 }
 export interface CreatorDrive {
   id: string;

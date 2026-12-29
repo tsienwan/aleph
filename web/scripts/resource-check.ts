@@ -640,7 +640,7 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
 
 // 登录画面和定时查看共用一个页面。故意让上一次查看比点击回得还慢。
 {
-  const { creatorMonitor } = await import("../src/pages/drafts/creatorMonitor.ts");
+  const { creatorMonitor, creatorTouch, loginPanel } = await import("../src/pages/drafts/creatorMonitor.ts");
   let scheduled: (() => void) | undefined;
   globalThis.window = {
     setTimeout(fn) { scheduled = fn; return 1; },
@@ -658,6 +658,18 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
     return requests.at(-1);
   };
   const point = { x: 0.5, y: 0.4, to_x: 0.5, to_y: 0.4 };
+  const panel = { x: 754 / 1120, y: 223 / 800, w: 320 / 1120, h: 374 / 800 };
+  const focus = loginPanel(panel);
+  assert.ok(Math.abs(Number(focus.box.aspectRatio) - 320 / 374) < 1e-6);
+  assert.equal(focus.image.width, "350%");
+  for (const invalid of [{ x: -0.01 }, { w: 0 }, { y: NaN }, { h: 1 }, { h: 0.23 }, { x: 0.9 }]) {
+    assert.equal(loginPanel({ ...panel, ...invalid }), undefined);
+  }
+  const size = { width: 350, height: 250 };
+  const drift = { x: 0.51, y: 0.41 };
+  assert.deepEqual(creatorTouch(point, drift, size, "touch"), point);
+  assert.equal(creatorTouch(point, drift, size, "mouse").to_y, drift.y);
+  assert.equal(creatorTouch(point, { x: 0.7, y: 0.4 }, size, "touch").to_x, 0.7);
   monitor.start("open");
   await requests[0].resolve({ state: "login", screen: "phone" });
   const old = tick();
@@ -695,5 +707,41 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   await requests.at(-1).resolve({ state: "login", screen: "other" });
   assert.deepEqual(states.at(-1), { state: "account", account: "青山" });
   assert.equal(scheduled, undefined);
+  // 真实错误页要立刻停轮询，旧图和取景信息都不能留，只有本人明确选择才可重新导航。
+  const remote = creatorMonitor((step) => {
+    actions.push(typeof step === "object" ? "touch" : step);
+    return new Promise((resolve) => requests.push({ resolve }));
+  }, (r) => states.push(r), true);
+  remote.start("open");
+  await requests.at(-1).resolve({ state: "login", panel, screen: "phone" });
+  remote.touch(point);
+  assert.deepEqual(states.at(-1), { state: "refreshing", panel });
+  await requests.at(-1).resolve({ state: "loading" });
+  await tick().resolve({ state: "login_error" });
+  assert.equal(states.at(-1).state, "login_error");
+  assert.equal(states.at(-1).screen, undefined);
+  assert.equal(states.at(-1).panel, undefined);
+  remote.touch(point);
+  assert.equal(scheduled, undefined);
+  assert.deepEqual(actions.slice(-3), ["open", "touch", "probe"]);
+  remote.start("open");
+  await requests.at(-1).resolve({ state: "outside" });
+  await tick().resolve({ state: "login", panel, screen: "qr" });
+  assert.equal(states.at(-1).screen, "qr");
+  await tick().resolve({ state: "verify", panel, screen: "verification" });
+  assert.equal(states.at(-1).panel, undefined);
+  for (let i = 0; i < 4; i++) await tick().resolve({ state: "outside" });
+  assert.deepEqual(states.at(-1), { state: "outside" });
+  assert.equal(scheduled, undefined);
+  remote.start("open");
+  await requests.at(-1).resolve({ state: "page_unavailable" });
+  assert.equal(states.at(-1).state, "page_unavailable");
+  assert.equal(scheduled, undefined);
+  remote.start("open");
+  await requests.at(-1).resolve({ state: "loading" });
+  for (let i = 0; i < 15; i++) await tick().resolve({ state: "login" });
+  assert.deepEqual(states.at(-1), { state: "unrecognized" });
+  assert.equal(scheduled, undefined);
+  remote.stop();
   console.log("✓ 扫码切换、迟到画面、点击不重放和登录结束检查通过");
 }

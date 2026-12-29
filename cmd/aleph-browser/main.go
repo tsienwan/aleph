@@ -90,16 +90,31 @@ func (w *window) do(cmd publisher.Command) publisher.Reply {
 	w.browser.last = time.Now()
 	reply, err := w.browser.perform(cmd, w.dir)
 	if err != nil || reply.State == "" {
-		if errors.Is(err, errPage) && cmd.Action != "submit" {
-			return publisher.Reply{State: "loading"}
-		}
 		if errors.Is(err, errBrowser) {
 			w.browser.stop()
 			w.browser = nil
 		}
-		return failed
+		return browserFailure(cmd.Action, err)
 	}
 	return reply
+}
+
+// 登录窗口只报告固定的失败类别。投稿阶段沿用原有的等待和单次提交规则。
+func browserFailure(action string, err error) publisher.Reply {
+	if action == "view" || action == "touch" {
+		switch err {
+		case errLoginPage:
+			return publisher.Reply{State: "login_error"}
+		case errLoadPage:
+			return publisher.Reply{State: "page_unavailable"}
+		case errOutside:
+			return publisher.Reply{State: "outside"}
+		}
+	}
+	if errors.Is(err, errPage) && action != "submit" {
+		return publisher.Reply{State: "loading"}
+	}
+	return publisher.Reply{State: "offline"}
 }
 
 func serve(ctx context.Context, l net.Listener, windows map[string]*window, shared string) {

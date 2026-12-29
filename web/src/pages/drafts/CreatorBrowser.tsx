@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, ExternalLink, LoaderCircle, RefreshCw, ScanLine } from "lucide-react";
+import { CheckCircle2, Download, ExternalLink, LoaderCircle, Maximize2, Minimize2, RefreshCw, ScanLine, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { send, useGet } from "../../api";
 import { ask } from "../../components/Sheet";
@@ -8,10 +8,13 @@ import { platformName, type Platform } from "../../draft";
 import { hasCreatorPage, type CreatorAccount } from "../../creatorSites";
 import { CreatorLogo } from "../../components/CreatorLogo";
 import { updateCreatorAccount, localCreator, resultText, type BrowserReply, type Capabilities, type Transport } from "../../publication";
-import { creatorMonitor, type Touch } from "./creatorMonitor";
+import { creatorMonitor, creatorTouch, loginPanel, type Touch } from "./creatorMonitor";
 
 function VerificationScreen({ reply, touch }: { reply: BrowserReply; touch: (pos: Touch) => void }) {
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
+  const [full, setFull] = useState(false);
+  const crop = loginPanel(reply.panel);
+  const panel = full ? undefined : crop;
   const point = (e: PointerEvent<HTMLImageElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const unit = (v: number) => Math.max(0, Math.min(0.9999, v));
@@ -19,41 +22,59 @@ function VerificationScreen({ reply, touch }: { reply: BrowserReply; touch: (pos
   };
   return (
     <div className="creator-screen">
-      {reply.screen ? (
-        <img
-          src={"data:image/jpeg;base64," + reply.screen}
-          draggable={false}
-          alt={t("创作页登录与验证画面")}
-          onPointerDown={(e) => {
-            if (e.isPrimary && e.button === 0) {
-              start.current = { ...point(e), id: e.pointerId };
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }
-          }}
-          onLostPointerCapture={() => {
-            start.current = null;
-          }}
-          onPointerUp={(e) => {
-            if (start.current?.id !== e.pointerId) return;
-            const { x, y } = start.current;
-            start.current = null;
-            const end = point(e);
-            touch({ x, y, to_x: end.x, to_y: end.y });
-          }}
-        />
-      ) : (
-        <div className="creator-screen-wait" role="status">
-          {reply.state === "unrecognized" ? t("暂时无法识别登录画面，请刷新重试。") : (
-            <>
-              <LoaderCircle className="spin" size={24} aria-hidden />
-              {t("正在更新登录画面…")}
-            </>
-          )}
-        </div>
-      )}
-      <p className="set-note">{t("可直接在画面中点击或拖动。登录二维码只供本人使用。")}</p>
+      <div className="creator-viewport" style={panel?.box}>
+        {reply.screen ? (
+          <img
+            style={panel?.image}
+            src={"data:image/jpeg;base64," + reply.screen}
+            draggable={false}
+            alt={t("创作页登录与验证画面")}
+            onPointerDown={(e) => {
+              if (e.isPrimary && e.button === 0) {
+                start.current = { ...point(e), id: e.pointerId };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }
+            }}
+            onLostPointerCapture={() => {
+              start.current = null;
+            }}
+            onPointerUp={(e) => {
+              if (start.current?.id !== e.pointerId) return;
+              const from = start.current;
+              start.current = null;
+              touch(creatorTouch(from, point(e), e.currentTarget.getBoundingClientRect(), e.pointerType));
+            }}
+          />
+        ) : (
+          <div className="creator-screen-wait" role="status">
+            <LoaderCircle className="spin" size={24} aria-hidden />
+            {t("正在更新登录画面…")}
+          </div>
+        )}
+      </div>
+      <div className="creator-screen-tools">
+        <p className="set-note">{t("可直接在画面中点击或拖动。登录二维码只供本人使用。")}</p>
+        {crop && (
+          <button type="button" className="icon-btn" onClick={() => setFull(!full)} aria-label={full ? t("放大登录框") : t("查看完整画面")}>
+            {full ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
+          </button>
+        )}
+      </div>
     </div>
   );
+}
+
+function loginProblem(state: string) {
+  switch (state) {
+    case "login_error":
+      return t("小红书返回了登录错误页。请稍后重试，或使用本机 Chrome 登录。");
+    case "outside":
+      return t("页面已离开创作站点，已停止显示和操作。");
+    case "page_unavailable":
+      return t("VPS 浏览器无法加载创作页，请检查网络后重试。");
+    case "unrecognized":
+      return t("暂时无法识别登录画面，请刷新重试。");
+  }
 }
 
 export function CreatorBrowser({
@@ -114,7 +135,7 @@ export function CreatorBrowser({
       const action = step === "open" ? "open" : step === "probe" ? "view" : "touch";
       const touch = typeof step === "object" ? step : undefined;
       return send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action, touch }, signal);
-    }, receive);
+    }, receive, vps);
     monitor.current = session;
     const connect = () => {
       if (managing && !cycle) return receive({ state: "idle" });
@@ -172,7 +193,12 @@ export function CreatorBrowser({
   };
   const login = reply.state === "login" || reply.state === "verify";
   const updating = reply.state === "refreshing";
-  const frame = vps && (updating || reply.state === "unrecognized" || (login && !!reply.screen));
+  const frame = vps && (updating || (login && !!reply.screen));
+  const problem = vps && loginProblem(reply.state);
+  const reconnect = () => {
+    onRead.current?.("");
+    setCycle((x) => x + 1);
+  };
   return (
     <div className="creator-control">
       {change && (
@@ -209,64 +235,80 @@ export function CreatorBrowser({
         </div>
       ) : (
         <>
-          <div className={"creator-identity" + (account ? " creator-connected" : "")} aria-live="polite">
-            {!target && !managing && hasCreatorPage(platform) && <CreatorLogo platform={platform} size={28} />}
-            {account && !managing && <span className="creator-where">{target ? t("当前登录") : platformName(platform)}</span>}
-            {account && !mismatch && (!target || target.identity) ? (
-              <CheckCircle2 size={20} className="creator-ok" />
-            ) : reply.state === "loading" ? (
-              <LoaderCircle size={18} className="spin" />
-            ) : (
-              <ScanLine size={20} />
-            )}
-            <div className="row-text">
-              <strong dir="auto">
-                {account ||
-                  (reply.state === "loading"
-                    ? t("正在核对登录账号…")
-                    : login || frame
-                      ? t("请完成平台验证")
-                      : reply.state === "forgotten"
-                        ? t("登录已清除")
-                        : reply.state === "idle"
-                          ? t("连接创作页")
-                          : resultText(reply.state === "closed" ? "offline" : reply.state))}
-              </strong>
-              {account && managing && <span>{t("创作页当前登录账号")}</span>}
+          {problem ? (
+            <div className="creator-problem" role="alert">
+              <TriangleAlert size={20} aria-hidden />
+              <p>{problem}</p>
+              <div>
+                {!verification && (
+                  <button className="btn btn-soft btn-sm" type="button" disabled={disabled || pending} onClick={reconnect}>
+                    {t("重新打开登录页")}
+                  </button>
+                )}
+                {(verification || reply.state === "unrecognized") && (
+                  <button className="link" type="button" disabled={disabled || pending} onClick={() => monitor.current?.start("probe")}>
+                    {t("刷新")}
+                  </button>
+                )}
+              </div>
             </div>
-            {login && !vps ? (
-              <button className="link" type="button" onClick={() => void localCreator("focus", platform)}>
-                {t("打开")}
-                <ExternalLink size={14} />
-              </button>
-            ) : frame ? (
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={updating || pending || disabled}
-                aria-label={t("刷新")}
-                onClick={() => monitor.current?.start("probe")}
-              >
-                <RefreshCw size={16} />
-              </button>
-            ) : (
-              reply.state !== "loading" &&
-              (!verification || (!account && !login)) && (
+          ) : (
+            <div className={"creator-identity" + (account ? " creator-connected" : "")} aria-live="polite">
+              {!target && !managing && hasCreatorPage(platform) && <CreatorLogo platform={platform} size={28} />}
+              {account && !managing && <span className="creator-where">{target ? t("当前登录") : platformName(platform)}</span>}
+              {account && !mismatch && (!target || target.identity) ? (
+                <CheckCircle2 size={20} className="creator-ok" />
+              ) : reply.state === "loading" ? (
+                <LoaderCircle size={18} className="spin" />
+              ) : (
+                <ScanLine size={20} />
+              )}
+              <div className="row-text">
+                <strong dir="auto">
+                  {account ||
+                    (reply.state === "loading"
+                      ? t("正在核对登录账号…")
+                      : login || frame
+                        ? t("请完成平台验证")
+                        : reply.state === "forgotten"
+                          ? t("登录已清除")
+                          : reply.state === "idle"
+                            ? t("连接创作页")
+                            : resultText(reply.state === "closed" ? "offline" : reply.state))}
+                </strong>
+                {account && managing && <span>{t("创作页当前登录账号")}</span>}
+              </div>
+              {login && !vps ? (
+                <button className="link" type="button" onClick={() => void localCreator("focus", platform)}>
+                  {t("打开")}
+                  <ExternalLink size={14} />
+                </button>
+              ) : frame ? (
                 <button
                   type="button"
-                  disabled={disabled || pending}
-                  className={account ? "icon-btn" : "btn btn-soft btn-sm"}
-                  aria-label={account ? t("刷新") : undefined}
-                  onClick={() => {
-                    onRead.current?.("");
-                    setCycle((x) => x + 1);
-                  }}
+                  className="icon-btn"
+                  disabled={updating || pending || disabled}
+                  aria-label={t("刷新")}
+                  onClick={() => monitor.current?.start("probe")}
                 >
-                  {account ? <RefreshCw size={16} /> : t("连接")}
+                  <RefreshCw size={16} />
                 </button>
-              )
-            )}
-          </div>
+              ) : (
+                reply.state !== "loading" &&
+                (!verification || (!account && !login)) && (
+                  <button
+                    type="button"
+                    disabled={disabled || pending}
+                    className={account ? "icon-btn" : "btn btn-soft btn-sm"}
+                    aria-label={account ? t("刷新") : undefined}
+                    onClick={reconnect}
+                  >
+                    {account ? <RefreshCw size={16} /> : t("连接")}
+                  </button>
+                )
+              )}
+            </div>
+          )}
           {mismatch && (
             <p role="alert" className="form-error">
               {t("请切换到「{name}」再刷新，当前登录账号不匹配。", { name: target!.identity! })}

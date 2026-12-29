@@ -50,18 +50,31 @@ func launch(binary, profile string) (*chrome, error) {
 		return nil, err
 	}
 	defer send.Close()
-	args := []string{"--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile,
+	// 扫码登录需要正常的图形浏览器。每个浏览器使用独立的容器内显示器。
+	env, closeDisplay, err := startDisplay()
+	if err != nil {
+		read.Close()
+		write.Close()
+		return nil, err
+	}
+	args := []string{"--remote-debugging-pipe", "--user-data-dir=" + profile,
 		"--window-size=1120,800", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking",
 		"--disable-gpu", "--disable-extensions", "--disable-component-update", "--disable-breakpad", "--no-pings", "--lang=zh-CN", "about:blank"}
 	cmd := exec.Command(binary, args...)
+	cmd.Env = append(os.Environ(), env...)
 	cmd.ExtraFiles = []*os.File{receive, send}
 	c := &chrome{proc: cmd, input: write, output: read, replies: make(chan response, 8), done: make(chan struct{})}
 	if err = cmd.Start(); err != nil {
 		read.Close()
 		write.Close()
+		closeDisplay()
 		return nil, err
 	}
-	go func() { _ = cmd.Wait(); close(c.done) }()
+	go func() {
+		_ = cmd.Wait()
+		closeDisplay()
+		close(c.done)
+	}()
 	go c.readLoop()
 	if err = c.attach(); err != nil {
 		c.stop()
