@@ -1,0 +1,158 @@
+// Package publisher 在专用套接字上传递创作页的有限操作。浏览器的用户目录、
+// 调试通道和登录态只归浏览器进程。网页和 Agent 都不能指定网址、脚本或文件路径。
+package publisher
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+//go:embed assets/driver.js
+var Driver string
+
+// 只有已经适配上传、身份核对和发布回执的站点才能自动投稿。
+var Sites = map[string]string{
+	"xiaohongshu": "https://creator.xiaohongshu.com/publish/publish",
+	"douyin":      "https://creator.douyin.com/creator-micro/content/upload",
+}
+
+func Origin(platform string) string {
+	u, _ := url.Parse(Sites[platform])
+	if u == nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+type Media struct {
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+}
+
+type Post struct {
+	Platform string  `json:"platform"`
+	Account  string  `json:"account"`
+	Title    string  `json:"title"`
+	Caption  string  `json:"caption"`
+	Media    []Media `json:"media"`
+}
+
+var TypeExt = map[string]string{
+	"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+	"video/mp4": ".mp4", "video/quicktime": ".mov",
+}
+
+const MaxMediaBytes = 512 << 20
+const MaxPhotoBytes = 20 << 20
+
+func (p Post) Valid() bool {
+	if Sites[p.Platform] == "" || !ValidAccount(p.Account) || len(p.Media) == 0 || len(p.Media) > 9 ||
+		len(p.Caption) > 16000 || len(p.Title) > 512 || strings.TrimSpace(p.Title+p.Caption) == "" {
+		return false
+	}
+	for _, m := range p.Media {
+		if _, ok := TypeExt[m.Type]; !ok || m.Size <= 0 || m.Size > MaxMediaBytes {
+			return false
+		}
+		if strings.HasPrefix(m.Type, "video/") {
+			if len(p.Media) != 1 {
+				return false
+			}
+		} else if m.Size > MaxPhotoBytes {
+			return false
+		}
+	}
+	return true
+}
+
+func ValidAccount(s string) bool {
+	return s != "" && len(s) <= 256 && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "\n\r\x00")
+}
+
+// 指针坐标以预览图的宽高为 1，只接受用户在登录或核验页面上的操作。
+type Touch struct {
+	X   float64 `json:"x"`
+	Y   float64 `json:"y"`
+	ToX float64 `json:"to_x"`
+	ToY float64 `json:"to_y"`
+}
+
+func (p Touch) Valid() bool {
+	return p.X >= 0 && p.Y >= 0 && p.X < 1 && p.Y < 1 && p.ToX >= 0 && p.ToY >= 0 && p.ToX < 1 && p.ToY < 1
+}
+
+type Command struct {
+	Profile  string `json:"profile,omitempty"`
+	Action   string `json:"action"`
+	Platform string `json:"platform"`
+	Job      string `json:"job,omitempty"`
+	Post     *Post  `json:"post,omitempty"`
+	Touch    *Touch `json:"touch,omitempty"`
+}
+
+type Reply struct {
+	State   string `json:"state"`
+	Account string `json:"account,omitempty"`
+	Screen  string `json:"screen,omitempty"`
+}
+
+var jobName = regexp.MustCompile(`^send_[a-zA-Z0-9_-]{12,64}$`)
+
+var profileName = regexp.MustCompile(`^acct_[0-9a-f]{24}$`)
+
+func (c Command) Valid() bool {
+	if Sites[c.Platform] == "" || c.Profile != "" && !profileName.MatchString(c.Profile) {
+		return false
+	}
+	switch c.Action {
+	case "open", "view", "probe", "forget":
+		return c.Touch == nil && c.Post == nil && c.Job == ""
+	case "touch":
+		return c.Touch != nil && c.Touch.Valid() && c.Post == nil && c.Job == ""
+	case "upload", "write", "submit", "receipt":
+		return c.Post != nil && c.Post.Platform == c.Platform && c.Post.Valid() && jobName.MatchString(c.Job) && c.Touch == nil
+	}
+	return false
+}
+
+// 两个进程在相同路径挂载专用中转目录。永远用内部序号命名，不采用用户文件名。
+func MediaName(index int, typ string) string {
+	return fmt.Sprintf("%02d%s", index+1, TypeExt[typ])
+}
+
+type Socket string
+
+func (s Socket) Dir() string { return filepath.Dir(string(s)) }
+
+func (s Socket) Call(ctx context.Context, cmd Command) (Reply, error) {
+	var out Reply
+	if s == "" || !cmd.Valid() {
+		return out, fmt.Errorf("浏览器请求无效")
+	}
+	d := net.Dialer{Timeout: 2 * time.Second}
+	conn, err := d.DialContext(ctx, "unix", string(s))
+	if err != nil {
+		return out, err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	_ = conn.SetDeadline(time.Now().Add(25 * time.Second))
+	if err = json.NewEncoder(conn).Encode(cmd); err != nil {
+		return out, err
+	}
+	err = json.NewDecoder(io.LimitReader(conn, 3<<20)).Decode(&out)
+	if err != nil || out.State == "" {
+		return Reply{}, fmt.Errorf("浏览器没有应答")
+	}
+	return out, nil
+}

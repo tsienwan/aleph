@@ -1,0 +1,19 @@
+# 可选的创作页浏览器，与主服务隔离。调试只走进程管道。
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
+WORKDIR /src
+COPY go.mod ./
+COPY cmd/aleph-browser ./cmd/aleph-browser
+COPY internal/publisher ./internal/publisher
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /browser ./cmd/aleph-browser
+
+FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+RUN apt-get update && apt-get install -y --no-install-recommends chromium chromium-sandbox ca-certificates fonts-noto-cjk && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -m 700 /profile /run/aleph-browser && chown 65534:65534 /profile /run/aleph-browser
+COPY --from=build /browser /browser
+ENV HOME=/profile
+USER 65534:65534
+HEALTHCHECK --interval=10s --start-period=3s --timeout=2s CMD test -S /run/aleph-browser/control.sock
+ENTRYPOINT ["/browser"]

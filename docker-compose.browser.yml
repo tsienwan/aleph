@@ -1,0 +1,35 @@
+# 可选。与 docker-compose.yml 同时使用，不向宿主机暴露任何浏览器端口。
+services:
+  aleph:
+    environment:
+      ALEPH_BROWSER_SOCKET: /run/aleph-browser/control.sock
+    volumes:
+      - creator-bridge:/run/aleph-browser
+    depends_on:
+      creator-browser:
+        condition: service_healthy
+  creator-browser:
+    build:
+      context: .
+      dockerfile: Dockerfile.browser
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/browser/seccomp.json
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=192m,mode=1777
+    volumes:
+      - creator-bridge:/run/aleph-browser
+      - creator-profiles:/profile
+    # Chromium 的进程和线程都计数。两个平台可同时保留独立会话。
+    pids_limit: 512
+    mem_limit: 1536m
+    cpus: 1.5
+
+volumes:
+  creator-bridge:
+  creator-profiles:
