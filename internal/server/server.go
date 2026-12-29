@@ -64,7 +64,9 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	ch.team, ch.leadNote = hw.guide, hw.leadNote
 	su := newSunny(o)
 	au := newAuthn(o)
+	a.folders.auth = au
 	au.onForget = func(hash string) {
+		a.folders.lockSession(hash)
 		a.streams.stopSession(hash)
 		a.rx.viewers.stopSession(hash)
 	}
@@ -118,7 +120,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 		if o.Demo && o.Store.Lumibox().URL == "" {
 			cont, added = inProgress(demoItems), demoItems
 		}
-		favs := a.favorites(maxContinue)
+		favs := a.favoritesFor(r.Context(), maxContinue)
 		if o.Demo && o.Store.Lumibox().URL == "" {
 			favs = []Item{}
 		}
@@ -280,6 +282,12 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("DELETE /api/v1/settings/indexer/agent", au.fresh(ar.close))
 	mux.Handle("/agent-resources", ar.serve()) // 给 Agent 找资源、存进网盘：只认单独的密钥（见 mcp.go、agentres.go）
 	api.HandleFunc("GET /api/v1/files", a.files)
+	api.HandleFunc("POST /api/v1/files/privacy/begin", a.beginFolderProof)
+	api.HandleFunc("POST /api/v1/files/privacy/unlock", a.unlockFolder)
+	api.HandleFunc("GET /api/v1/files/privacy", a.hiddenFolders)
+	api.HandleFunc("POST /api/v1/files/privacy/restore", a.restoreFolder)
+	api.HandleFunc("POST /api/v1/files/privacy/lock", a.lockFolders)
+	api.HandleFunc("POST /api/v1/files/privacy/touch", a.touchFolder)
 	api.HandleFunc("GET /api/v1/files/thumb", a.fileThumb)
 	api.HandleFunc("GET /api/v1/files/download", a.download)
 	api.HandleFunc("GET /api/v1/files/raw", a.raw)
@@ -426,7 +434,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 			writeErr(w, http.StatusUnauthorized, "unauthorized", "请先登录。")
 			return
 		}
-		inUse.ServeHTTP(w, r)
+		inUse.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), folderSessionKey{}, sessionHash(r))))
 	})
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })

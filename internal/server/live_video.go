@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,7 +58,19 @@ func (a *lb) activeRemux(req *http.Request) (remuxJob, bool) {
 		return remuxJob{}, false
 	}
 	j, ok := a.rx.get(id)
-	return j, ok && j.valid != nil && j.valid()
+	if !ok || j.valid == nil || !j.valid() {
+		return j, false
+	}
+	if j.c != nil && j.file != "" {
+		ctx := req.Context()
+		if j.library == "" {
+			ctx = context.WithValue(ctx, privateFilesKey{}, true)
+		}
+		if _, err := a.readListing(ctx, j.c, path.Dir(j.file)); err != nil {
+			return j, false
+		}
+	}
+	return j, true
 }
 
 // 返回 false 表示可用磁盘空间已不足，调用方应停止写入。

@@ -239,6 +239,9 @@ func (s *followService) list(w http.ResponseWriter, r *http.Request) {
 	pending := s.pendingResults()
 	items := []map[string]any{}
 	for _, f := range st.ResourceFollows {
+		if hiddenPath(st.Lumibox, f.Folder) {
+			continue
+		}
 		stale := !s.live(st, f)
 		status := f.Status
 		if status == "review" {

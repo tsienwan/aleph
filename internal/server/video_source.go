@@ -53,6 +53,7 @@ func (a *lb) videoSource(ctx context.Context, in videoRequest) (videoSource, err
 	src.connection = cfg.Connection
 	switch in.Kind {
 	case "file":
+		ctx = context.WithValue(ctx, privateFilesKey{}, true)
 		if in.Part != "" || in.Dir == "" || cleanDir(in.Dir) != in.Dir || !inDriveScope(cfg, path.Join(in.Dir, in.Name)) {
 			return src, errNotFound
 		}

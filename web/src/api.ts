@@ -92,6 +92,7 @@ export interface HomeData {
 
 // 一项的详情：标题、各集（各话、各章）、上次看到哪里、封面和简介。
 export interface ItemData {
+  protected?: boolean;
   custom_title?: boolean;
   book_title?: string;
   book_volumes?: string[];
@@ -737,12 +738,13 @@ export function useGet<T>(path: string | null, rev: number | string = 0, held = 
         setState({ path, key, data, error: null, read: true });
       },
       (e: Error & { code?: string }) => {
-        if (!ctl.signal.aborted && e.name !== "AbortError") setState((old) => ({ path, key, data: old.path === path ? old.data : held ? last<T>(path) : null, error: e.message, errorCode: e.code, read: old.path === path && old.read }));
+        if (!ctl.signal.aborted && e.name !== "AbortError") setState((old) => ({ path, key, data: old.path === path && !path.startsWith("/files") ? old.data : held ? last<T>(path) : null, error: e.message, errorCode: e.code, read: old.path === path && old.read }));
       },
     );
     return () => ctl.abort();
   }, [path, key, held]);
-  const same = state.path === path;
+  // 文件页的重读可能来自其他窗口刚执行的锁定，不能先画出上一份私密目录。
+  const same = state.path === path && (!path?.startsWith("/files") || state.key === key);
   return { data: same ? state.data : before, error: state.key === key ? state.error : null, errorCode: state.key === key ? state.errorCode : undefined, read: same && state.read };
 }
 

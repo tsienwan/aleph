@@ -13,7 +13,7 @@ import { ErrorLine, FormActions, Label, Tile } from "./parts";
 
 export interface BackupState {
   snapshots: { id: string; kind: "auto" | "undo"; at: number; size: number }[];
-  cloud: { dir: string; password: boolean; last?: number; error?: string };
+  cloud: { dir: string; hidden?: boolean; password: boolean; last?: number; error?: string };
   lumibox: boolean; // 连着 Lumibox，而且能写
 }
 
@@ -109,11 +109,11 @@ export function BackupPane({ onSaved }: { onSaved: () => void }) {
 
       <Label>{t("自动传到 Lumibox")}</Label>
       <div className="set-group">
-        <button type="button" className="set-row set-row-btn" onClick={() => setOpen("cloud")} disabled={!st.lumibox && !cloud.dir}>
+        <button type="button" className="set-row set-row-btn" onClick={() => setOpen("cloud")} disabled={!st.lumibox && !cloud.dir && !cloud.hidden}>
           <Tile icon={CloudUpload} />
           <span className="row-text">
-            <strong>{cloud.dir ? t("每天传一份") : t("没开")}</strong>
-            <span className={cloud.dir ? "ellipsis" : undefined}>{cloud.dir ? cloud.dir : st.lumibox ? t("每天存一份到 Lumibox 的一个目录里，留最近 7 份") : t("要先连上 Lumibox，令牌还要能写")}</span>
+            <strong>{cloud.hidden ? t("已暂停") : cloud.dir ? t("每天传一份") : t("没开")}</strong>
+            <span className={cloud.dir ? "ellipsis" : undefined}>{cloud.hidden ? t("备份目录已隐藏。恢复显示或另选目录后继续。") : cloud.dir ? cloud.dir : st.lumibox ? t("每天存一份到 Lumibox 的一个目录里，留最近 7 份") : t("要先连上 Lumibox，令牌还要能写")}</span>
           </span>
           {chev}
         </button>
@@ -150,7 +150,7 @@ export function BackupPane({ onSaved }: { onSaved: () => void }) {
           </button>
         ))}
       </div>
-      <p className="set-foot">{t("备份里有设置（包括各个服务的令牌）、看到哪里、收藏、书签、会话、草稿、足迹和记忆。聊天里发的附件、转换好的视频和封面不在里面。恢复不会改动密码、验证器和 Passkey。")}</p>
+      <p className="set-foot">{t("备份里有设置（包括各个服务的令牌）、看到哪里、收藏、书签、会话、保存的作品、足迹和记忆。聊天里发的附件、转换好的视频和封面不在里面。恢复不会改动密码、验证器和 Passkey。")}</p>
 
       {open === "export" && <ExportSheet onClose={() => setOpen(null)} />}
       {open === "cloud" && <CloudSheet cloud={cloud} onSaved={put} onClose={() => setOpen(null)} />}
@@ -286,7 +286,7 @@ function CloudSheet({ cloud, onSaved, onClose }: { cloud: BackupState["cloud"]; 
           label={t("保存")}
           onCancel={onClose}
           extra={
-            cloud.dir && (
+            (cloud.dir || cloud.hidden) && (
               <button type="button" className="set-text-btn" disabled={busy} onClick={() => put({ dir: "", password: "" })}>
                 {t("不传了")}
               </button>
@@ -357,7 +357,7 @@ function RestoreSheet({ from, onClose }: { from: File | Snapshot; onClose: () =>
     [t("书签"), c?.bookmarks],
     [t("足迹"), c?.works],
     [t("会话"), c?.chats],
-    [t("草稿"), c?.drafts],
+    [t("创作中心"), c?.drafts],
     [t("记忆"), c && (c.memories ? t("有") : t("没有"))],
     [t("连着的服务"), c?.services],
   ];

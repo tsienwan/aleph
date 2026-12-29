@@ -1,5 +1,6 @@
 // 断网处理：请求发不出去时先确认是不是真的连不上 Aleph；是的话每隔几秒再试，连上以后开着的页面自己重新读一遍（useGet 看 rev）。
 import { useSyncExternalStore } from "react";
+import { forget } from "./keep";
 
 interface Net {
   down: boolean; // 现在连不上
@@ -19,6 +20,24 @@ const listeners = new Set<() => void>();
 function set(next: Partial<Net>) {
   state = { ...state, ...next };
   listeners.forEach((fn) => fn());
+}
+
+// 同一浏览器的窗口共用登录会话。只发出重读信号，目录、身份和验证结果都不跨窗口传递。
+const folderChanges = (() => {
+  try {
+    return new window.BroadcastChannel("aleph:folders");
+  } catch {
+    return null;
+  }
+})();
+folderChanges?.addEventListener("message", () => {
+  forget();
+  set({ rev: state.rev + 1 });
+});
+
+export function announceFolderChange() {
+  forget();
+  folderChanges?.postMessage(null);
 }
 
 // alive 问一下 Aleph 还在不在；同时有几处要问时只问一次。

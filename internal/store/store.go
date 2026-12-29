@@ -231,6 +231,12 @@ var migrations = []func(raw map[string]any){
 			delete(books, "comic_titles")
 		}
 	},
+	// 41 → 42：隐藏目录只能由本实例的所有者设置。
+	func(raw map[string]any) {
+		if l, ok := raw["lumibox"].(map[string]any); ok {
+			delete(l, "hidden")
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1
@@ -269,6 +275,7 @@ type Lumibox struct {
 	Scopes     []string  `json:"scopes"` // 令牌限定的目录，可以有好几个；空表示不限
 	ReadOnly   bool      `json:"read_only"`
 	Libraries  Libraries `json:"libraries"`
+	Hidden     []string  `json:"hidden,omitempty"`
 }
 
 // Root 是浏览文件、搜索时的起点：令牌只限定一个目录时从那里开始，否则从根目录开始
@@ -736,6 +743,7 @@ func clone(s State) State {
 	s.LinkPending = slices.Clone(s.LinkPending)
 	s.AgentRes = s.AgentRes.clone()
 	s.Lumibox.Scopes = slices.Clone(s.Lumibox.Scopes)
+	s.Lumibox.Hidden = slices.Clone(s.Lumibox.Hidden)
 	s.Lumibox.Libraries = Libraries{slices.Clone(s.Lumibox.Libraries.Video), slices.Clone(s.Lumibox.Libraries.Comic), slices.Clone(s.Lumibox.Libraries.Novel)}
 	return s
 }
@@ -873,6 +881,11 @@ func (s *Store) Lumibox() Lumibox {
 func (s *Store) SetLumibox(lb Lumibox) error {
 	return s.Update(func(st *State) {
 		lb.Connection = st.Lumibox.Connection
+		// 刷新令牌、探测权限不能清除隐藏列表，也不能把目录带给另一网盘。
+		lb.Hidden = nil
+		if lb.URL != "" && lb.URL == st.Lumibox.URL && lb.User == st.Lumibox.User {
+			lb.Hidden = st.Lumibox.Hidden
+		}
 		if st.Lumibox.URL != lb.URL || st.Lumibox.Token != lb.Token || st.Lumibox.User != lb.User {
 			st.AgentRes.keepSearchOnly()
 			st.BookImports = BookImports{}

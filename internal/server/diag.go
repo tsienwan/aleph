@@ -87,8 +87,8 @@ func (a *lb) checkLumibox(ctx context.Context) diagCheck {
 			return err
 		}
 		a.learned(l, info)
-		d.Facts["user"], d.Facts["scopes"], d.Facts["read_only"] = info.User.Name, scopesView(info.Paths), info.ReadOnly
-		dirs := append(append(append([]string{}, l.Libraries.Video...), l.Libraries.Comic...), l.Libraries.Novel...)
+		d.Facts["user"], d.Facts["scopes"], d.Facts["read_only"] = info.User.Name, publicDirs(l, scopesView(info.Paths)), info.ReadOnly
+		dirs := publicDirs(l, append(append(append([]string{}, l.Libraries.Video...), l.Libraries.Comic...), l.Libraries.Novel...))
 		var (
 			mu      sync.Mutex
 			wg      sync.WaitGroup

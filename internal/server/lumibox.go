@@ -124,6 +124,7 @@ type lb struct {
 	delivering  sync.Map // 正在等回话的请求，暂时不能按掉线处理
 	o           Options
 	linkMu      sync.Mutex // 切换连接与按原连接写回改名、下载结果互斥。列目录、等任务时不持有。
+	folders     folderAccess
 	cache       ttlCache
 	slots       chan struct{}
 	previews    chan struct{}
@@ -199,35 +200,46 @@ func (a *lb) beginPreview(ctx context.Context) bool {
 func (a *lb) endPreview() { <-a.previews }
 
 func (a *lb) list(ctx context.Context, c *lumibox.Client, dir string) ([]lumibox.Entry, error) {
-	key := "list\x00" + c.URL() + "\x00" + dir
-	if v, ok := a.cache.get(key); ok {
-		return v.([]lumibox.Entry), nil
-	}
-	if err := a.acquire(ctx); err != nil {
-		return nil, err
-	}
-	defer a.release()
-	items, err := c.List(ctx, dir)
+	l, err := a.readListing(ctx, c, dir)
 	if err != nil {
 		return nil, err
 	}
-	// 切换连接会清空缓存；在那之前发出的请求不能再把旧目录填回来。
-	a.linkMu.Lock()
-	if cfg := a.o.Store.Lumibox(); c.Matches(cfg.URL, cfg.Token) {
-		a.cache.put(key, items, listTTL)
+	items := a.filterEntries(a.o.Store.Lumibox(), dir, l.Items)
+	// 媒体条目、目录选择和封面都不能把父目录的权限带进另一个挂载。
+	if slices.ContainsFunc(items, func(e lumibox.Entry) bool { return e.Mount }) {
+		items = slices.DeleteFunc(slices.Clone(items), func(e lumibox.Entry) bool {
+			if !e.Mount || !e.IsDir {
+				return false
+			}
+			if !validName(e.Name) {
+				return true
+			}
+			_, err := a.readListing(ctx, c, path.Join(dir, e.Name))
+			return err != nil
+		})
 	}
-	a.linkMu.Unlock()
 	return items, nil
 }
 
 // fail 把访问 Lumibox 的失败写成响应。
 func fail(w http.ResponseWriter, err error) {
+	if folderDenied(err) {
+		code, msg := lumiErr(err)
+		writeErr(w, http.StatusForbidden, code, msg)
+		return
+	}
 	code, msg := lumiErr(err)
 	writeErr(w, http.StatusBadGateway, code, msg)
 }
 
 // lumiErr 是访问 Lumibox 的失败对应的错误代码和说明。
 func lumiErr(err error) (code, msg string) {
+	if errors.Is(err, errHiddenFolder) {
+		return "hidden_folder", errHiddenFolder.Error()
+	}
+	if errors.Is(err, errVaultLocked) {
+		return "vault_locked", errVaultLocked.Error()
+	}
 	var le *lumibox.Error
 	code, msg = "lumibox_unreachable", err.Error()
 	if errors.As(err, &le) {
@@ -280,6 +292,7 @@ func scopesView(s []string) []string {
 
 func settingsView(l store.Lumibox) map[string]any {
 	for _, list := range []*[]string{&l.Libraries.Video, &l.Libraries.Comic, &l.Libraries.Novel} {
+		*list = publicDirs(l, *list)
 		if *list == nil {
 			*list = []string{}
 		}
@@ -289,7 +302,7 @@ func settingsView(l store.Lumibox) map[string]any {
 		"folder_scope": namingScope(l),
 		"url":          l.URL,
 		"user":         l.User,
-		"scopes":       scopesView(l.Scopes),
+		"scopes":       publicDirs(l, scopesView(l.Scopes)),
 		"read_only":    l.ReadOnly,
 		"libraries":    l.Libraries,
 	}}
@@ -347,11 +360,13 @@ func (a *lb) connect(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
 	}
+	a.folders.lockAll()
 	a.cache.reset()
 	writeJSON(w, http.StatusOK, settingsView(a.o.Store.Lumibox()))
 }
 
 func (a *lb) disconnect(w http.ResponseWriter, r *http.Request) {
+	defer a.folders.lockAll()
 	a.linkMu.Lock()
 	defer a.linkMu.Unlock()
 	if err := a.o.Store.SetLumibox(store.Lumibox{}); err != nil {
@@ -382,7 +397,7 @@ func (a *lb) setLibraries(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "not_connected", "还没有连接 Lumibox。")
 		return
 	}
-	for _, list := range []*[]string{&in.Video, &in.Comic, &in.Novel} {
+	for i, list := range []*[]string{&in.Video, &in.Comic, &in.Novel} {
 		clean := []string{}
 		for _, p := range *list {
 			p = cleanDir(p)
@@ -390,7 +405,13 @@ func (a *lb) setLibraries(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, http.StatusBadRequest, "bad_path", "目录要写成以 / 开头的路径。")
 				return
 			}
-			if !slices.Contains(clean, p) {
+			if !hiddenPath(cur, p) && !slices.Contains(clean, p) {
+				clean = append(clean, p)
+			}
+		}
+		// 表单不会收到隐藏路径，保存可见库时要保留这些选择。
+		for _, p := range [][]string{cur.Libraries.Video, cur.Libraries.Comic, cur.Libraries.Novel}[i] {
+			if hiddenPath(cur, p) {
 				clean = append(clean, p)
 			}
 		}
@@ -572,6 +593,9 @@ func (a *lb) collect(ctx context.Context, c *lumibox.Client, kind string, dirs [
 	books := indexImportedBooks(&st, c, kind)
 	items, failed := []Item{}, []string{}
 	for i, dir := range dirs {
+		if folderDenied(errs[i]) {
+			continue
+		}
 		if errs[i] != nil {
 			if len(dirs) == 1 {
 				return nil, nil, errs[i]
@@ -590,7 +614,7 @@ func (a *lb) collect(ctx context.Context, c *lumibox.Client, kind string, dirs [
 		g := groupEntries(kind, lists[i])
 		labels := books[dir].labels(lists[i], g)
 		for _, e := range lists[i] {
-			if strings.HasPrefix(e.Name, ".") || g.hidden[e.Name] {
+			if !a.visibleMedia(ctx, st.Lumibox, path.Join(dir, e.Name)) || strings.HasPrefix(e.Name, ".") || g.hidden[e.Name] {
 				continue
 			}
 			stem, ext := splitExt(e.Name)
@@ -800,6 +824,13 @@ func (a *lb) cover(w http.ResponseWriter, r *http.Request) {
 	if cfg.URL == "" || dir == "" || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
 		http.NotFound(w, r)
 		return
+	}
+	if !a.summaryVisible(r.Context(), cfg)(dir, name) {
+		http.NotFound(w, r)
+		return
+	}
+	if root, _ := a.folders.knownVault(cfg.Connection, path.Join(dir, name)); root != "" {
+		w = &noStore{ResponseWriter: w}
 	}
 	if scope := q.Get("scope"); scope != "" && scope != namingScope(cfg) {
 		http.NotFound(w, r)

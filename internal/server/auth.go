@@ -615,11 +615,33 @@ func (a *authn) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	bad := func() {
 		writeErr(w, http.StatusForbidden, "bad_passkey", "这个 Passkey 登录不了。")
 	}
+	use, ok := a.passkeyProof(r, in, "")
+	if !ok {
+		bad()
+		return
+	}
+	err := a.startSession(w, r, "passkey", use)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// 复用已登记的通行密钥和单次票据。不同操作追加独立的用途，不能把文件夹验证交给登录入口或另一个会话。
+func (a *authn) scopedChallenge(challenge []byte, purpose string) []byte {
+	if purpose == "" {
+		return challenge
+	}
+	return a.sign("folder-proof\x00"+purpose+"\x00", challenge)
+}
+
+// 调用者持有 check，票据、签名计数与动态码一起串行核对。
+func (a *authn) passkeyProof(r *http.Request, in credentialIn, purpose string) (func(*store.Auth), bool) {
 	t, ok := a.ticket(in.Ceremony)
 	raw, ok2 := decode(in.ClientDataJSON, in.AuthenticatorData, in.Signature)
 	if !ok || !ok2 {
-		bad()
-		return
+		return nil, false
 	}
 	var found *store.Passkey
 	passkeys := a.o.Store.Get().Auth.Passkeys
@@ -629,28 +651,21 @@ func (a *authn) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if found == nil {
-		bad()
-		return
+		return nil, false
 	}
 	pub, _ := auth.B64.DecodeString(found.PublicKey)
-	count, err := a.expect(r, t.challenge).VerifyAssertion(auth.Credential{PublicKey: pub, SignCount: found.SignCount}, raw[0], raw[1], raw[2])
+	count, err := a.expect(r, a.scopedChallenge(t.challenge, purpose)).VerifyAssertion(auth.Credential{PublicKey: pub, SignCount: found.SignCount}, raw[0], raw[1], raw[2])
 	if err != nil {
-		bad()
-		return
+		return nil, false
 	}
 	a.spend(t)
-	err = a.startSession(w, r, "passkey", func(au *store.Auth) {
+	return func(au *store.Auth) {
 		for i := range au.Passkeys {
 			if au.Passkeys[i].ID == in.ID {
 				au.Passkeys[i].SignCount = count
 			}
 		}
-	})
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}, true
 }
 
 type passkeyView struct {

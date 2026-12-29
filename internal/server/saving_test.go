@@ -274,7 +274,7 @@ func TestSaveAs(t *testing.T) {
 	}
 }
 
-// 没有说存成什么的：交给 Lumibox 的和以前一个字都不差，也不去问它支不支持、不列目录。
+// 没有说存成什么的：交给 Lumibox 的和以前一个字都不差，不用探测功能，只核对各个目的地的访问权限。
 func TestSavePlain(t *testing.T) {
 	v, _ := newSaving(t, &shelfOfWorks{})
 	v.d.token = "" // 旧版也一样
@@ -289,8 +289,8 @@ func TestSavePlain(t *testing.T) {
 	if got := v.l.sent(); !slices.Equal(got, want) {
 		t.Fatalf("收到 %q", got)
 	}
-	if v.d.asked != asked || len(v.d.lists) != 0 {
-		t.Fatalf("不该多问：查令牌 %d 次，列目录 %v", v.d.asked-asked, v.d.lists)
+	if v.d.asked != asked || len(v.d.lists) != 2 || v.d.lists["/影视"] != 1 || v.d.lists["/软件"] != 1 {
+		t.Fatalf("每个目的地应只核对一次权限，查令牌 %d 次，列目录 %v", v.d.asked-asked, v.d.lists)
 	}
 	if len(v.a.news.Plans()) != 0 {
 		t.Fatal("编号重用时，以前那个任务的计划要去掉")

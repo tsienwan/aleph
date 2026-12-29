@@ -27,6 +27,12 @@ func (a *lb) setTweak(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_tweak", "片头最长 10 分钟，片尾最长 15 分钟，字幕最多挪 2 分钟。")
 		return
 	}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if a.staleMedia(r.Context(), dir, in.Name, "") {
+		writeErr(w, http.StatusNotFound, "not_found", "这项内容已删除。")
+		return
+	}
 	in.Dir = dir
 	err := a.o.Store.Update(func(s *store.State) {
 		next := []store.Tweak{}

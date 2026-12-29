@@ -34,6 +34,9 @@ func fakeLumibox(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("/api/v1/fs/list", func(w http.ResponseWriter, r *http.Request) {
 		lists := map[string]string{
+			"/漫画/星港":    `[{"name":"第1话","is_dir":true}]`,
+			"/视频/深海纪录":  `[{"name":"第1集.mp4"}]`,
+			"/文档":       `[{"name":"海报.jpg"}]`,
 			"/":         `[{"name":"漫画","is_dir":true},{"name":"视频","is_dir":true},{"name":"说明.txt","size":3}]`,
 			"/漫画":       `[{"name":"星港漫游","is_dir":true,"mtime":"1970-01-01T00:00:05Z"},{"name":"单行本.cbz","size":2048,"mtime":"1970-01-01T00:00:06Z"},{"name":".隐藏","is_dir":true}]`,
 			"/漫画/星港漫游":  `[{"name":"002.jpg","size":10,"mtime":"1970-01-01T00:00:01Z"},{"name":"cover.png","size":20,"mtime":"1970-01-01T00:00:02Z"},{"name":"tvshow.nfo","size":60,"mtime":"1970-01-01T00:00:02Z"}]`,

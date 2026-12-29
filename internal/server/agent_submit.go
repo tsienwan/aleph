@@ -29,7 +29,7 @@ func (s *agentRes) dirs(g store.ResourceGrant) []string {
 
 // 令牌可以在不换连接的情况下变成只读或缩小范围。旧令牌没限定目录时沿用助手的授权。
 func resourceDirAllowed(conf store.Lumibox, dst string) bool {
-	return !conf.ReadOnly && inDriveScope(conf, dst)
+	return !conf.ReadOnly && inDriveScope(conf, dst) && !hiddenPath(conf, dst)
 }
 
 func inDriveScope(conf store.Lumibox, dst string) bool {
@@ -43,7 +43,7 @@ func resourceDirs(conf store.Lumibox, dirs []string) []string {
 	if conf.ReadOnly {
 		return nil
 	}
-	if len(conf.Scopes) == 0 || slices.Contains(conf.Scopes, "/") {
+	if len(conf.Hidden) == 0 && (len(conf.Scopes) == 0 || slices.Contains(conf.Scopes, "/")) {
 		return dirs
 	}
 	denied := func(d string) bool { return !resourceDirAllowed(conf, d) }
@@ -55,7 +55,7 @@ func resourceDirs(conf store.Lumibox, dirs []string) []string {
 
 func resourceWritable(l lumibox.Listing) bool {
 	// 兼容只提供 write 的服务；返回权限明细时还须允许离线下载。
-	return l.Write && (l.Perms == nil || slices.Contains(l.Perms, "offline"))
+	return l.Vault == nil && l.Write && (l.Perms == nil || slices.Contains(l.Perms, "offline"))
 }
 
 var (
@@ -264,6 +264,7 @@ func (s *agentRes) submit(c mcpCall, id, dst string, approved *approval) (text s
 		}
 		return denied()
 	}
+	l.Items = s.rs.a.filterEntries(conf, dst, l.Items)
 	var d deal
 	var preview *reviewNaming
 	var unavailable bool

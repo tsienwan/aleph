@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -27,6 +28,12 @@ func (a *lb) setFavorite(w http.ResponseWriter, r *http.Request) {
 	dir := libDir(cfg.Libraries, in.Kind, in.Dir)
 	if dir == "" || !validName(in.Name) || len(in.Name) > 512 {
 		writeErr(w, http.StatusBadRequest, "bad_request", "没有这一项。")
+		return
+	}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if in.On && a.staleMedia(r.Context(), dir, in.Name, "") {
+		writeErr(w, http.StatusNotFound, "not_found", "这项内容已删除。")
 		return
 	}
 	full := false
@@ -81,14 +88,16 @@ func isFavorite(st store.State, kind, dir, name string) bool {
 }
 
 // favorites 按收藏的先后（新的在前）返回最多 n 项收藏，只列还在库目录里的。
-func (a *lb) favorites(n int) []Item {
+func (a *lb) favorites(n int) []Item { return a.favoritesFor(context.Background(), n) }
+func (a *lb) favoritesFor(ctx context.Context, n int) []Item {
 	st := a.o.Store.Get()
 	out := []Item{}
+	visible := a.summaryVisible(ctx, st.Lumibox)
 	for _, f := range st.Favorites {
 		if len(out) == n {
 			break
 		}
-		if !f.Visible(st.Lumibox.Connection) || !st.Lumibox.Libraries.Has(f.Kind, f.Dir) {
+		if !f.Visible(st.Lumibox.Connection) || !st.Lumibox.Libraries.Has(f.Kind, f.Dir) || !visible(f.Dir, f.Name) {
 			continue
 		}
 		title := f.Name

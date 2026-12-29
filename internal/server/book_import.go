@@ -100,7 +100,7 @@ func importForbidden(w http.ResponseWriter) {
 }
 
 func importPath(l store.Lumibox, dir string) bool {
-	return cleanDir(dir) == dir && validSkillText(dir, 2048, false) && inDriveScope(l, dir)
+	return cleanDir(dir) == dir && validSkillText(dir, 2048, false) && inDriveScope(l, dir) && !hiddenPath(l, dir)
 }
 
 func (b *bookImports) config(w http.ResponseWriter, r *http.Request) {
@@ -131,8 +131,12 @@ func (b *bookImports) config(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	inbox := c.inbox(st).Dir
+	if hiddenPath(cfg, inbox) {
+		inbox = ""
+	}
 	writeJSON(w, 200, map[string]any{"drive": c.drive, "root": root, "comic": comic, "novel": novel,
-		"revision": c.revision, "readOnly": cfg.ReadOnly, "inbox": c.inbox(st).Dir})
+		"revision": c.revision, "readOnly": cfg.ReadOnly, "inbox": inbox})
 }
 
 func (d *bookDraft) current(st *store.Store, client *lumibox.Client) bool {

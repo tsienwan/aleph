@@ -123,6 +123,12 @@ func (a *lb) agree(ctx context.Context, w http.ResponseWriter, c *lumibox.Client
 			dstFail(w, err)
 			return deal{}, false
 		}
+		cfg := a.o.Store.Lumibox()
+		if err := a.checkListing(ctx, cfg, dst, l, false); err != nil {
+			fail(w, err)
+			return deal{}, false
+		}
+		l.Items = a.filterEntries(cfg, dst, l.Items)
 		h = save.home(t, a.shelfOf(dst, l.Items))
 		if a.differentEdition(ctx, c, dst, l.Items, save, h) {
 			h.joined, h.taken = false, true
@@ -165,6 +171,19 @@ func (a *lb) hand(ctx context.Context, c *lumibox.Client, connection string, p p
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handWait)
 	defer cancel()
 	dst := p.folder()
+	cfg := a.o.Store.Lumibox()
+	if hiddenPath(cfg, dst) {
+		return nil, errHiddenFolder
+	}
+	if !a.visibleMedia(ctx, cfg, dst) {
+		return nil, errVaultLocked
+	}
+	// 不指定整理方式时之前没有读取目标目录，仍要校验加密库。
+	if p.plan == nil && !p.agent {
+		if _, err := a.readListing(ctx, c, p.dst); err != nil {
+			return nil, err
+		}
+	}
 	single := len(p.links) <= 1 && (p.agent || p.title != "" || p.plan != nil)
 	if p.agent && a.news == nil {
 		return nil, errors.New("请先检查本地任务记录")

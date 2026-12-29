@@ -43,17 +43,23 @@ export interface PasskeyList {
 
 // passkeyLogin 用 Passkey 登录；用户取消时浏览器会抛出错误，由调用方决定要不要显示。
 export async function passkeyLogin(): Promise<void> {
-  const { ceremony, options } = await send<Begin<LoginOptions>>("POST", "/auth/passkey/begin", {});
-  const cred = (await navigator.credentials.get({ publicKey: { ...options, challenge: decode(options.challenge) } })) as PublicKeyCredential | null;
+  const assertion = await passkeyAssertion("/auth/passkey/begin", {});
+  await send("POST", "/auth/passkey/finish", assertion);
+}
+
+// 登录与文件夹解锁共用设备端的验证操作，挑战由各自的服务器入口签发。
+export async function passkeyAssertion(endpoint: string, body: unknown, signal?: AbortSignal) {
+  const { ceremony, options } = await send<Begin<LoginOptions>>("POST", endpoint, body, signal);
+  const cred = (await navigator.credentials.get({ signal, publicKey: { ...options, challenge: decode(options.challenge) } })) as PublicKeyCredential | null;
   if (!cred) throw new Error("cancelled");
   const res = cred.response as AuthenticatorAssertionResponse;
-  await send("POST", "/auth/passkey/finish", {
+  return {
     ceremony,
     id: cred.id,
     client_data: encode(res.clientDataJSON),
     authenticator_data: encode(res.authenticatorData),
     signature: encode(res.signature),
-  });
+  };
 }
 
 // passkeyAdd 给已经登录的所有者添加一个 Passkey。

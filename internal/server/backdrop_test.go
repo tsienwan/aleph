@@ -74,7 +74,7 @@ func TestMediaVideoBackdrops(t *testing.T) {
 func TestBackdropSeasonScope(t *testing.T) {
 	s := newSite(t)
 	s.png("/t/p/w1280/known.png")
-	a := infoHarness(t, newDrive(t, nil))
+	a := infoHarness(t, newDrive(t, map[string][]lumibox.Entry{"/影视": {}}))
 	cfg := a.o.Store.Lumibox()
 	it := store.Info{Kind: "video", Dir: "/影视", Name: "雾港 第二季", Connection: cfg.Connection, Source: "tmdb", SourceID: "tv:11"}
 	if err := a.o.Infos.Put(it); err != nil {
@@ -122,7 +122,7 @@ func TestBackdropSeasonScope(t *testing.T) {
 
 func TestBackdropColdQueue(t *testing.T) {
 	s := newSite(t)
-	a := infoHarness(t, newDrive(t, nil))
+	a := infoHarness(t, newDrive(t, map[string][]lumibox.Entry{"/影视": {}}))
 	cfg := a.o.Store.Lumibox()
 	const count = 7
 	gate := make(chan struct{})
@@ -169,7 +169,7 @@ func TestBackdropColdQueue(t *testing.T) {
 
 func TestBackdropSlow(t *testing.T) {
 	s := newSite(t)
-	a := infoHarness(t, newDrive(t, nil))
+	a := infoHarness(t, newDrive(t, map[string][]lumibox.Entry{"/影视": {}}))
 	cfg := a.o.Store.Lumibox()
 	it := store.Info{Kind: "video", Dir: "/影视", Name: "海港", Connection: cfg.Connection, Source: "tmdb", SourceID: "movie:9"}
 	if err := a.o.Infos.Put(it); err != nil {
@@ -206,7 +206,7 @@ func TestBackdropUnavailable(t *testing.T) {
 	s.HandleFunc("GET /3/tv/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	})
-	a := infoHarness(t, newDrive(t, nil))
+	a := infoHarness(t, newDrive(t, map[string][]lumibox.Entry{"/影视": {}}))
 	cfg := a.o.Store.Lumibox()
 	for _, id := range []string{"tv:6", "tv:7", "tv:8"} {
 		it := store.Info{Kind: "video", Dir: "/影视", Name: "剧" + id, Connection: cfg.Connection, Source: "tmdb", SourceID: id}
@@ -278,7 +278,7 @@ func TestBackdropLookup(t *testing.T) {
 	s.body("/3/movie/2", `{"id":2,"backdrop_path":null}`)
 	s.body("/3/movie/3", `{"id":3,"backdrop_path":"//example.com/foo.png"}`)
 	s.png("/t/p/w1280/series.png")
-	a := infoHarness(t, newDrive(t, nil))
+	a := infoHarness(t, newDrive(t, map[string][]lumibox.Entry{"/影视": {}}))
 	cfg := a.o.Store.Lumibox()
 	var items []Item
 	for _, id := range []string{"tv:1", "movie:2", "movie:3"} {
@@ -340,7 +340,7 @@ func TestBackdropLookupRematch(t *testing.T) {
 		<-release
 		w.Write([]byte(`{"id":8,"backdrop_path":"/old.png"}`))
 	})
-	a := infoHarness(t, newDrive(t, nil))
+	a := infoHarness(t, newDrive(t, map[string][]lumibox.Entry{"/影视": {}}))
 	var unblock sync.Once
 	resume := func() { unblock.Do(func() { close(release) }) }
 	defer resume()

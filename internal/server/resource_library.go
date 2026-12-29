@@ -96,7 +96,7 @@ func (s *libraryScan) list(ctx context.Context, dir string) ([]lumibox.Entry, er
 	if v, ok := s.dirs[dir]; ok {
 		return v, s.fail[dir]
 	}
-	if len(s.dirs) >= 48 || dir == "" || cleanDir(dir) != dir {
+	if hiddenPath(s.cfg, dir) || len(s.dirs) >= 48 || dir == "" || cleanDir(dir) != dir {
 		return nil, errLibraryUnknown
 	}
 	if s.demo {
@@ -110,6 +110,7 @@ func (s *libraryScan) list(ctx context.Context, dir string) ([]lumibox.Entry, er
 	}
 	defer s.a.release()
 	s.dirs[dir], s.fail[dir] = s.c.List(ctx, dir)
+	s.dirs[dir] = s.a.filterEntries(s.cfg, dir, s.dirs[dir])
 	return s.dirs[dir], s.fail[dir]
 }
 

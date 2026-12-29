@@ -76,6 +76,11 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		defer a.release()
 		return lumibox.New(cfg.URL, cfg.Token).Dir(ctx, dir)
 	}
+	ctx = context.WithValue(ctx, privateFilesKey{}, true)
+	if err := a.checkHidden(ctx, cfg, dir, false); err != nil {
+		fail(w, err)
+		return
+	}
 	l, err := list()
 	switch {
 	case err != nil && asked == "": // 令牌能进的目录可能在 Lumibox 里改过了
@@ -93,6 +98,29 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	a.linkMu.Lock()
+	current := a.o.Store.Lumibox()
+	if cfg.Connection != current.Connection {
+		a.linkMu.Unlock()
+		handFail(w, errDownloadStale)
+		return
+	}
+	cfg = current
+	if err = a.checkListing(ctx, cfg, dir, l, true); err != nil {
+		a.linkMu.Unlock()
+		fail(w, err)
+		return
+	}
+	a.cache.put("list\x00"+cfg.URL+"\x00"+dir, l, listTTL)
+	a.linkMu.Unlock()
+	idle := 0
+	if l.Vault != nil {
+		idle = l.Vault.LockAfter
+	}
+	if hiddenPath(cfg, dir) && (idle == 0 || idle > int(hiddenIdle.Seconds())) {
+		idle = int(hiddenIdle.Seconds())
+	}
+	l.Items = a.filterEntries(cfg, dir, l.Items)
 	items := make([]fileEntry, 0, len(l.Items))
 	for _, e := range l.Items {
 		it := fileEntry{Name: e.Name, Size: e.Size, Mtime: e.Mtime, IsDir: e.IsDir}
@@ -110,7 +138,7 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		return naturalLess(strings.ToLower(items[i].Name), strings.ToLower(items[j].Name))
 	})
 	// 不能写有两种：令牌是只读的，或者只是这一个目录不能写（比如放着各个存储的最外层）
-	writeBig(w, r, map[string]any{"state": "ok", "path": dir, "root": cfg.Root(), "write": l.Write && !cfg.ReadOnly, "read_only": cfg.ReadOnly, "items": items})
+	writeBig(w, r, map[string]any{"state": "ok", "path": dir, "root": cfg.Root(), "write": l.Write && !cfg.ReadOnly, "read_only": cfg.ReadOnly, "private_seconds": idle, "vault": l.Vault != nil, "hidden": hiddenPath(cfg, dir), "items": items})
 }
 
 // relearn 重新问一次令牌的信息，返回最新的。令牌的权限和能进的目录都能在 Lumibox 里改，存着的那份可能已经旧了。
@@ -135,7 +163,8 @@ func (a *lb) learned(cfg store.Lumibox, info lumibox.TokenInfo) store.Lumibox {
 			st.Lumibox.User, st.Lumibox.Scopes, st.Lumibox.ReadOnly = now.User, now.Scopes, now.ReadOnly
 		}
 	})
-	if err == nil && moved {
+	if err == nil && (moved || cfg.User != now.User) {
+		a.folders.lockAll()
 		a.cache.reset()
 	}
 	return now
@@ -158,6 +187,9 @@ func (a *lb) fileThumb(w http.ResponseWriter, r *http.Request) {
 		if c != nil {
 			http.NotFound(w, r)
 		}
+		return
+	}
+	if !a.fileAccess(w, r, c, path.Dir(p)) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
@@ -183,7 +215,7 @@ func (a *lb) fileThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Cache-Control", "private, max-age=604800, immutable") // 地址里带着大小和修改时间
+	w.Header().Set("Cache-Control", "private, no-store") // 文件夹随时可能被锁定。
 	io.Copy(w, io.LimitReader(res.Body, maxCover))
 }
 
@@ -236,6 +268,9 @@ func (a *lb) serveFile(w http.ResponseWriter, r *http.Request, p, ctype, disposi
 	if c == nil {
 		return
 	}
+	if !a.fileAccess(w, r, c, path.Dir(p)) {
+		return
+	}
 	res, err := c.Download(r.Context(), p, r.Header.Get("Range"), r.Header.Get("If-Range"))
 	if err != nil {
 		var le *lumibox.Error
@@ -269,6 +304,9 @@ func (a *lb) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := filePath(w, r, "dir")
 	if dir == "" {
+		return
+	}
+	if !a.fileAccess(w, r, c, dir) {
 		return
 	}
 	name := r.URL.Query().Get("name")
@@ -307,6 +345,9 @@ func (a *lb) mkdir(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	if !a.fileAccess(w, r, c, dir) {
+		return
+	}
 	if err := c.Mkdir(ctx, dir, name); err != nil {
 		fail(w, err)
 		return
@@ -341,6 +382,10 @@ func (a *lb) editable(w http.ResponseWriter, raw string) string {
 			return ""
 		}
 	}
+	if containsHidden(cfg, p) {
+		writeErr(w, http.StatusConflict, "folder_protected", "请先恢复显示里面的隐藏文件夹。")
+		return ""
+	}
 	if libUnder(cfg.Libraries, p) {
 		writeErr(w, http.StatusConflict, "file_library", "媒体库正在用这个文件夹（或者它里面的文件夹）。先在设置里把它从媒体库去掉，再改名或删除。")
 		return ""
@@ -370,6 +415,9 @@ func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_name", "文件名不对：不能为空，不能带 / 或 \\。")
 		return
 	}
+	if !a.editAccess(w, r, c, p) {
+		return
+	}
 	if name != path.Base(p) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
@@ -390,7 +438,7 @@ func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }
 
-// remove 删除一个文件或文件夹。进度和收藏留着：从网盘的回收站找回来以后还接得上，找不到的项目界面本来就不显示。
+// remove 删除文件或目录。
 func (a *lb) remove(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path string `json:"path"`
@@ -398,7 +446,7 @@ func (a *lb) remove(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c := a.client(w)
+	connection, c := a.connection(w)
 	if c == nil {
 		return
 	}
@@ -408,6 +456,13 @@ func (a *lb) remove(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
+	if !a.currentConnection(c, connection) {
+		handFail(w, errDownloadStale)
+		return
+	}
+	if !a.editAccess(w, r, c, p) {
+		return
+	}
 	if err := c.Remove(ctx, p); err != nil {
 		fail(w, err)
 		return

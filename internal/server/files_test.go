@@ -89,10 +89,24 @@ func TestFileRenameRemove(t *testing.T) {
 	if got, _ := lastImage.Load().(string); got != `remove{"paths":["/漫画/星港"]}` {
 		t.Fatalf("发给 Lumibox 的删除不对：%s", got)
 	}
+	if s = h.st.Get(); len(s.Progress) != 1 || s.Progress[0].Name != "电影.mkv" || len(s.Favorites) != 0 || len(s.Bookmarks) != 0 {
+		t.Fatal("删除漫画后仍有记录或误删电影")
+	}
+	if rec := h.do("PUT", "/api/v1/progress", `{"kind":"comic","dir":"/漫画","name":"星港","part":"第01话","pos":4,"total":8}`); rec.Code != 200 || len(h.st.Get().Progress) != 1 {
+		t.Fatalf("补报重新创建了已删除的漫画或没有确认补报：%d %s", rec.Code, rec.Body)
+	}
 	if rec := h.do("POST", "/api/v1/files/remove", `{"path":"/视频"}`); rec.Code != http.StatusConflict {
 		t.Fatalf("媒体库的目录不该能删，得到 %d", rec.Code)
 	}
+	if err := h.st.Update(func(s *store.State) {
+		s.Progress = append(s.Progress, store.Progress{Dir: "/", Name: "删不掉", Kind: "comic"})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if rec := h.do("POST", "/api/v1/files/remove", `{"path":"/删不掉"}`); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "网盘拒绝了") {
 		t.Fatalf("Lumibox 报的失败要说出来，得到 %d %s", rec.Code, rec.Body)
+	}
+	if len(h.st.Get().Progress) != 2 {
+		t.Fatal("上游拒绝删除不应该清理本地记录")
 	}
 }

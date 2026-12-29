@@ -337,11 +337,11 @@ func (a *lb) renameJob(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	if err == nil && t.e.IsDir {
 		inside, err = a.insideOf(ctx, t)
 	}
-	if err != nil {
-		fail(w, err)
+	if !a.renameConnection(w, t.c, cfg.Connection) {
 		return
 	}
-	if !a.renameConnection(w, t.c, cfg.Connection) {
+	if err != nil {
+		fail(w, err)
 		return
 	}
 	was := ""

@@ -121,7 +121,7 @@ func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) 
 	b := &beside{a: a, c: t.c, into: into, prefix: prefix, manual: manual}
 	b.allowed = func() bool {
 		cfg := a.o.Store.Lumibox()
-		return !cfg.ReadOnly && t.infoAllowed(cfg, x.info.Connection, manual || x.kept)
+		return !cfg.ReadOnly && a.visibleMedia(ctx, cfg, into) && t.infoAllowed(cfg, x.info.Connection, manual || x.kept)
 	}
 	for _, w := range x.info.Wrote {
 		if name, ok := strings.CutPrefix(w.Name, prefix); ok && !strings.Contains(name, "/") {
@@ -131,6 +131,9 @@ func (a *lb) writeBeside(ctx context.Context, t target, x applied, manual bool) 
 	if err := a.acquire(ctx); err == nil {
 		b.list, err = t.c.Dir(ctx, into)
 		a.release()
+		if err == nil {
+			err = a.checkListing(ctx, a.o.Store.Lumibox(), into, b.list, false)
+		}
 		b.broken = err != nil
 	} else {
 		b.broken = true

@@ -66,7 +66,15 @@ func (a *lb) bookmarks(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "书签的内容不对。")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bookmarks": bookmarksOf(a.o.Store.Get(), q.Get("kind"), dir, q.Get("name"))})
+	st := a.o.Store.Get()
+	list := bookmarksOf(st, q.Get("kind"), dir, q.Get("name"))
+	if len(list) > 0 && !a.summaryVisible(r.Context(), st.Lumibox)(dir, q.Get("name")) {
+		list = list[:0]
+	}
+	list = slices.DeleteFunc(list, func(b store.Bookmark) bool {
+		return !a.visibleMedia(r.Context(), st.Lumibox, store.MediaPart(dir, b.Name, b.Part))
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"bookmarks": list})
 }
 
 func (a *lb) addBookmark(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +93,12 @@ func (a *lb) addBookmark(w http.ResponseWriter, r *http.Request) {
 		note = string(r[:maxBookmarkNote]) + "…"
 	}
 	b := store.Bookmark{ID: store.NewID(), Kind: in.Kind, Dir: dir, Name: in.Name, Part: in.Part, Pos: in.Pos, Total: in.Total, Note: note, Added: time.Now().Unix()}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if a.staleMedia(r.Context(), dir, in.Name, in.Part) {
+		writeErr(w, http.StatusNotFound, "not_found", "这项内容已删除。")
+		return
+	}
 	full := false
 	err := a.o.Store.Update(func(s *store.State) {
 		mine := bookmarksOf(*s, b.Kind, b.Dir, b.Name)

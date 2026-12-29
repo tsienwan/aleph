@@ -121,6 +121,12 @@ func (a *lb) markProgress(w http.ResponseWriter, r *http.Request) {
 		}
 		last = lastPart(list)
 	}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if in.State == "done" && a.staleMedia(r.Context(), dir, in.Name, last) {
+		writeErr(w, http.StatusNotFound, "not_found", "这项内容已删除。")
+		return
+	}
 	err := a.o.Store.Update(func(s *store.State) {
 		next := make([]store.Progress, 0, len(s.Progress)+1)
 		if in.State == "done" {

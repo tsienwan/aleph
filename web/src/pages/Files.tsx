@@ -1,19 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronRight, CloudDownload, Download, Eye, Folder, FolderPlus, LayoutGrid, List, PencilLine, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import {
+  ChevronRight,
+  CloudDownload,
+  Download,
+  Eye,
+  EyeOff,
+  Folder,
+  FolderPlus,
+  LockKeyhole,
+  LayoutGrid,
+  List,
+  PencilLine,
+  Trash2,
+  TriangleAlert,
+  Upload,
+  X,
+} from "lucide-react";
 import { noBox, send, useBoot, useGet } from "../api";
 import { DropMenu } from "../components/Drop";
 import { FileArt } from "../components/FileArt";
 import { FilePick } from "../components/FilePick";
 import { Preview } from "../components/Preview";
 import { Empty, Page } from "../components/ui";
-import { dateOf, downloadURL, filesLink, humanSize, join, previewKind } from "../files";
+import { dateOf, downloadURL, filesLink, humanSize, join, mediaFile, previewKind } from "../files";
 import { askText, toast } from "../components/Sheet";
 import { t } from "../i18n";
 import { uploadOne } from "./files/upload";
-import { useHunch, useKept } from "../keep";
+import { forget, useHunch, useKept } from "../keep";
+import { announceFolderChange } from "../net";
 import { ItemSheet } from "./files/ItemSheet";
+import { FolderVerification, HiddenFolders, PrivateGate, usePrivateIdle } from "./files/FolderPrivacy";
+import type { FolderProof } from "./files/FolderPrivacy";
+import { forgetFileProgress, usePlayer } from "../player";
 import { FileEntries } from "./files/FileEntries";
 import { Thumb } from "./files/Thumb";
 
@@ -32,6 +52,9 @@ interface FilesData {
   root: string;
   write: boolean;
   read_only: boolean; // 令牌本身是只读的；不是的话，只是这一个目录不能写
+  private_seconds?: number;
+  hidden?: boolean;
+  vault?: boolean;
   items: Entry[];
 }
 
@@ -48,7 +71,21 @@ const viewKey = "aleph.files.view";
 
 // Item 是一项：文件夹点进去；能预览的打开预览；其余直接下载。
 // 列表里电脑上时间和大小各占一栏，手机上写在名字下面。
-function Item({ dir, entry, grid, index, on, onOpen }: { dir: string; entry: Entry; grid: boolean; index: number; on: boolean; onOpen: (name: string) => void }) {
+function Item({
+  dir,
+  entry,
+  grid,
+  index,
+  on,
+  onOpen,
+}: {
+  dir: string;
+  entry: Entry;
+  grid: boolean;
+  index: number;
+  on: boolean;
+  onOpen: (name: string) => void;
+}) {
   const full = join(dir, entry.name);
   const attrs = {
     className: grid ? "tile" : "file-row",
@@ -109,7 +146,15 @@ export default function Files() {
   const open = params.get("open");
   const [rev, setRev] = useState(0);
   const { boot } = useBoot();
-  const { data, error } = useGet<FilesData>(asked ? `/files?path=${encodeURIComponent(asked)}` : "/files", rev);
+  const player = usePlayer();
+  const [proof, setProof] = useState<FolderProof | null>(null);
+  const [manager, setManager] = useState(false);
+  const [localLock, setLocalLock] = useState<{ path: string; vault: boolean } | null>(null);
+  const hold = localLock?.path === asked;
+  const { data: listing, error, errorCode } = useGet<FilesData>(hold ? null : asked ? `/files?path=${encodeURIComponent(asked)}` : "/files", rev);
+  const vaultLocked = hold ? localLock.vault : errorCode === "vault_locked";
+  const gated = hold || vaultLocked || errorCode === "hidden_folder";
+  const data = gated || error ? null : listing;
   const [jobs, setJobs] = useState<Job[]>([]);
   const [view, setView] = useState<View>(() => (localStorage.getItem(viewKey) as View) || "auto");
   const [more, setMore] = useState<{ entry: Entry; at: HTMLElement; point?: { x: number; y: number } } | null>(null); // 开着谁的菜单
@@ -131,6 +176,41 @@ export default function Files() {
   const write = useHunch(top ? "aleph.hunch.write.top" : "aleph.hunch.write", data?.state === "ok" ? data.write : undefined, true);
   const rest = dir.startsWith(root) ? dir.slice(root.length).split("/").filter(Boolean) : [];
   const crumbs = rest.map((name, i) => ({ name, path: join(root === "/" ? "" : root, rest.slice(0, i + 1).join("/")).replace(/^\/\//, "/") }));
+
+  const refresh = () => setRev((n) => n + 1);
+  const stopUnder = (folder: string) => {
+    const n = player.now;
+    if (!n) return;
+    const file = mediaFile(n.dir, n.name, n.part);
+    if (folder === "/" || file === folder || file.startsWith(folder + "/")) player.close();
+  };
+  const lock = (hiddenOnly = false, expired = false) => {
+    forget();
+    setManager(false);
+    setProof(null);
+    setMore(null);
+    setAct(null);
+    if (!hiddenOnly || data?.hidden) {
+      setLocalLock({ path: asked, vault: !!data?.vault && !data.hidden });
+      setJobs([]);
+      stopUnder(dir);
+    }
+    // 超时由服务端核对。后台页签的计时器不能锁住仍在另一个窗口使用的库。
+    if (!expired) {
+      void send("POST", "/files/privacy/lock", { path: hiddenOnly ? "" : dir, hidden: hiddenOnly || !!data?.hidden })
+        .then(announceFolderChange)
+        .catch((e: Error) => toast.error(e.message));
+    }
+  };
+  usePrivateIdle(data?.private_seconds ?? 0, dir, () => lock(false, true));
+  useEffect(() => {
+    if (!hold) setLocalLock(null);
+  }, [asked, hold]);
+  const gateProof: FolderProof = vaultLocked ? { action: "vault", path: dir } : { action: "hidden", path: "" };
+  useEffect(() => {
+    if (errorCode === "vault_locked" || errorCode === "hidden_folder")
+      setProof({ action: errorCode === "vault_locked" ? "vault" : "hidden", path: errorCode === "vault_locked" ? dir : "" });
+  }, [errorCode, dir]);
 
   const items = data?.items ?? [];
   const files = items.filter((e) => !e.is_dir);
@@ -217,6 +297,7 @@ export default function Files() {
     <Page
       title={t("文件")}
       action={
+        !gated &&
         write && (
           <FilePick className="pill-btn pill-main" label={t("上传")} onPick={pick}>
             <Upload size={17} strokeWidth={2.2} aria-hidden />
@@ -227,23 +308,42 @@ export default function Files() {
     >
       <div className="files-bar">
         <nav className="crumbs" aria-label={t("所在的目录")}>
-          {placed && <Link to={filesLink(root)} aria-current={crumbs.length ? undefined : "page"}>{root === "/" ? t("全部文件") : root.split("/").pop()}</Link>}
-          {placed && crumbs.map((c, i) => (
-            <span key={c.path} className="crumb">
-              <ChevronRight size={14} strokeWidth={1.8} aria-hidden />
-              <Link to={filesLink(c.path)} aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.name}</Link>
-            </span>
-          ))}
+          {placed && (
+            <Link to={filesLink(root)} aria-current={crumbs.length ? undefined : "page"}>
+              {root === "/" ? t("全部文件") : root.split("/").pop()}
+            </Link>
+          )}
+          {data &&
+            placed &&
+            crumbs.map((c, i) => (
+              <span key={c.path} className="crumb">
+                <ChevronRight size={14} strokeWidth={1.8} aria-hidden />
+                <Link to={filesLink(c.path)} aria-current={i === crumbs.length - 1 ? "page" : undefined}>
+                  {c.name}
+                </Link>
+              </span>
+            ))}
           {data && items.length > 0 && <span className="crumbs-n">{t("{n} 项", { n: items.length })}</span>}
         </nav>
         <div className="tool-set">
+          {data?.private_seconds ? (
+            <button type="button" className="ib" onClick={() => lock()} aria-label={t("立即锁定")} title={t("立即锁定")}>
+              <LockKeyhole size={19} aria-hidden />
+            </button>
+          ) : (
+            !gated && (
+              <button type="button" className="ib" onClick={() => setManager(true)} aria-label={t("已隐藏的文件夹")} title={t("已隐藏的文件夹")}>
+                <EyeOff size={19} aria-hidden />
+              </button>
+            )
+          )}
           <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
             <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
           </button>
           <Link to="/downloads" className="ib" aria-label={t("下载任务")} title={t("下载任务")}>
             <CloudDownload size={20} strokeWidth={1.8} aria-hidden />
           </Link>
-          {write && (
+          {!gated && write && (
             <button type="button" className="ib" onClick={mkdir} aria-label={t("新建文件夹")} title={t("新建文件夹")}>
               <FolderPlus size={20} strokeWidth={1.8} aria-hidden />
             </button>
@@ -251,7 +351,8 @@ export default function Files() {
         </div>
       </div>
 
-      {error && (
+      {gated && !proof && <PrivateGate vault={vaultLocked} open={() => setProof(gateProof)} />}
+      {!gated && error && (
         <div className="card card-note card-note-icon alert" role="alert">
           <TriangleAlert size={18} strokeWidth={1.8} aria-hidden />
           <span>{error}</span>
@@ -281,7 +382,7 @@ export default function Files() {
         </p>
       )}
 
-      {jobs.length > 0 && (
+      {!gated && jobs.length > 0 && (
         <div className="card list uploads-dock">
           <div className="uploads-head">
             <strong>{uploading ? t("正在上传") : failed ? t("{n} 个没有传上去", { n: failed }) : t("上传完了")}</strong>
@@ -295,7 +396,9 @@ export default function Files() {
             <div key={j.id} className="upload-row">
               <span className="file-text">
                 <strong className="ellipsis">{j.name}</strong>
-                <span className={j.error ? "upload-error" : undefined}>{j.error ?? (j.done >= 1 ? t("已上传") : t("正在上传 {percent}%", { percent: Math.round(j.done * 100) }))}</span>
+                <span className={j.error ? "upload-error" : undefined}>
+                  {j.error ?? (j.done >= 1 ? t("已上传") : t("正在上传 {percent}%", { percent: Math.round(j.done * 100) }))}
+                </span>
               </span>
               {!j.error && j.done < 1 && <progress value={j.done} max={1} aria-label={t("上传进度")} />}
             </div>
@@ -315,7 +418,12 @@ export default function Files() {
             ...(more.entry.is_dir || previewKind(more.entry.name)
               ? [{ icon: more.entry.is_dir ? Folder : Eye, label: t("打开"), act: () => more.at.click() }]
               : []),
-            ...(more.entry.is_dir ? [] : [{ icon: Download, label: t("下载"), download: { url: downloadURL(join(dir, more.entry.name)), name: more.entry.name } }]),
+            ...(more.entry.is_dir
+              ? []
+              : [{ icon: Download, label: t("下载"), download: { url: downloadURL(join(dir, more.entry.name)), name: more.entry.name } }]),
+            ...(more.entry.is_dir
+              ? [{ icon: EyeOff, label: t("隐藏文件夹"), act: () => setProof({ action: "hide", path: join(dir, more.entry.name) }) }]
+              : []),
             ...(data.write
               ? [
                   { icon: PencilLine, label: t("改名"), act: () => setAct({ entry: more.entry, what: "rename" }) },
@@ -326,13 +434,50 @@ export default function Files() {
           onClose={() => setMore(null)}
         />
       )}
-      {act && (
+      {proof && (
+        <FolderVerification
+          proof={proof}
+          passkey={!!boot?.passkey}
+          onClose={() => setProof(null)}
+          onDone={() => {
+            setProof(null);
+            setLocalLock(null);
+            if (proof.action === "hide") {
+              announceFolderChange();
+              stopUnder(proof.path);
+              toast.ok(t("已隐藏文件夹"));
+            }
+            if (proof.action === "hidden" && !gated) setManager(true);
+            refresh();
+          }}
+        />
+      )}
+      {manager && (
+        <HiddenFolders
+          onClose={() => setManager(false)}
+          onChanged={() => {
+            announceFolderChange();
+            refresh();
+          }}
+          onLock={(expired) => lock(true, expired)}
+          onVerify={() => {
+            setManager(false);
+            setProof({ action: "hidden", path: "" });
+          }}
+        />
+      )}
+      {act && !gated && (
         <ItemSheet
           dir={dir}
           entry={act.entry}
           what={act.what}
           onClose={() => setAct(null)}
           onDone={() => {
+            if (act.what === "remove") {
+              const full = join(dir, act.entry.name);
+              stopUnder(full);
+              forgetFileProgress(full, act.entry.playback_key);
+            }
             setAct(null);
             setRev((n) => n + 1);
           }}

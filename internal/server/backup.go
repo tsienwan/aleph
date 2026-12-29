@@ -178,6 +178,16 @@ func (b *backups) cloud(ctx context.Context) error {
 		if st.Lumibox.URL == "" {
 			return errors.New("没有连接 Lumibox")
 		}
+		ctx, cancel := context.WithTimeout(ctx, cloudTime)
+		defer cancel()
+		c := lumibox.New(st.Lumibox.URL, st.Lumibox.Token)
+		// 后台备份没有设备解锁授权。上传前先核对目录，不能等到清旧备份时才发现它已上锁。
+		if hiddenPath(st.Lumibox, st.Backup.Dir) {
+			return errHiddenFolder
+		}
+		if _, err := c.List(ctx, st.Backup.Dir); err != nil {
+			return err
+		}
 		now := time.Now()
 		plain, err := b.data.Pack(b.o.Version, true, now)
 		if err != nil {
@@ -187,9 +197,13 @@ func (b *backups) cloud(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeout(ctx, cloudTime)
-		defer cancel()
-		c := lumibox.New(st.Lumibox.URL, st.Lumibox.Token)
+		current := b.o.Store.Lumibox()
+		if !c.Matches(current.URL, current.Token) || current.ReadOnly || current.Connection != st.Lumibox.Connection {
+			return errDownloadStale
+		}
+		if hiddenPath(current, st.Backup.Dir) {
+			return errHiddenFolder
+		}
 		if err := c.Upload(ctx, st.Backup.Dir, "aleph-backup-"+now.Format("20060102-1504")+".aleph", bytes.NewReader(sealed), int64(len(sealed))); err != nil {
 			return err
 		}
@@ -205,6 +219,9 @@ func (b *backups) cloud(ctx context.Context) error {
 		}
 		slices.Sort(old)
 		for len(old) > cloudKeep {
+			if hiddenPath(b.o.Store.Lumibox(), st.Backup.Dir) {
+				return nil
+			}
 			if err := c.Remove(ctx, path.Join(st.Backup.Dir, old[0])); err != nil {
 				log.Printf("删旧备份 %s：%v", old[0], err)
 			}
@@ -230,9 +247,13 @@ func (b *backups) cloud(ctx context.Context) error {
 
 func (b *backups) view() map[string]any {
 	st := b.o.Store.Get()
+	hidden := hiddenPath(st.Lumibox, st.Backup.Dir)
+	if hidden {
+		st.Backup.Dir, st.Backup.Error = "", ""
+	}
 	return map[string]any{
 		"snapshots": b.snapshots(),
-		"cloud":     map[string]any{"dir": st.Backup.Dir, "password": st.Backup.Password != "", "last": st.Backup.Last, "error": st.Backup.Error},
+		"cloud":     map[string]any{"dir": st.Backup.Dir, "hidden": hidden, "password": st.Backup.Password != "", "last": st.Backup.Last, "error": st.Backup.Error},
 		"lumibox":   st.Lumibox.URL != "" && !st.Lumibox.ReadOnly,
 	}
 }

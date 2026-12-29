@@ -128,7 +128,7 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 	lc := b.o.Store.Lumibox()
 	lumiKey := ""
 	if lc.URL != "" {
-		lumiKey = lc.URL + "\x00" + lc.Token
+		lumiKey = lc.URL + "\x00" + lc.Token + "\x00" + lc.Connection + "\x00" + strings.Join(lc.Hidden, "\x00")
 	}
 	if lumiKey != "" && !b.lumi.fresh(lumiKey, inboxLumiTTL) {
 		wg.Add(1)
@@ -156,9 +156,11 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 		if b.lumi.err {
 			unreachable = append(unreachable, "lumibox")
 		}
-		items = append(items, b.lb.updateItems()...)
 	}
 	b.mu.Unlock()
+	if lumiKey != "" {
+		items = append(items, b.lb.updateItems()...)
+	}
 	st := b.o.Store.Get()
 	if b.follows != nil {
 		items = append(items, b.follows.items(st)...)
@@ -168,7 +170,7 @@ func (b *inbox) collect(parent context.Context) ([]InboxItem, []string) {
 		items = append(items, b.al.items()...)
 	}
 	if b.bk != nil {
-		if c, late := b.bk.late(time.Now()); late {
+		if c, late := b.bk.late(time.Now()); late && !hiddenPath(st.Lumibox, c.Dir) {
 			items = append(items, InboxItem{ID: "backup:" + strconv.FormatInt(c.Last, 10), Kind: "backup", Title: c.Dir, Detail: clipInbox(c.Error), At: c.Last, Link: "/settings/backup"})
 		}
 	}
@@ -257,12 +259,19 @@ func (b *inbox) lumiItems(ctx context.Context, conf store.Lumibox) ([]InboxItem,
 	if err != nil {
 		return nil, err
 	}
+	var plans map[string]store.Plan
+	if b.lb.news != nil {
+		plans = b.lb.plansFor(conf.URL)
+	}
 	since := time.Now().Add(-inboxFailWin).Unix()
 	items := []InboxItem{}
 	count := map[string]int{}
 	for _, t := range ts {
 		kind := map[string]string{"failed": "download", "succeeded": "download_done"}[t.State]
 		if t.Kind != "offline" || kind == "" || t.FinishedAt < since || count[kind] == inboxPerKind {
+			continue
+		}
+		if p, ok := planOf(t, plans); ok && !b.lb.visibleMedia(context.Background(), conf, p.Path()) {
 			continue
 		}
 		count[kind]++

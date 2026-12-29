@@ -79,10 +79,12 @@ func (a *lb) search(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	// 网盘的索引按令牌授权，未按当前设备的空闲锁过滤。按父目录合并核对，避免每个文件请求一次。
+	visible := a.searchDirectories(ctx, cfg, res.Hits)
 	items := make([]searchHit, 0, min(len(res.Hits), maxSearchHits))
 	for _, h := range res.Hits {
 		full := cleanDir(h.Path)
-		if full == "" || full == "/" || len(items) >= maxSearchHits {
+		if full == "" || full == "/" || !visible[path.Dir(full)] || !a.visibleMedia(ctx, cfg, full) || len(items) >= maxSearchHits {
 			continue
 		}
 		dir, name := path.Dir(full), path.Base(full)
@@ -94,6 +96,44 @@ func (a *lb) search(w http.ResponseWriter, r *http.Request) {
 		items = append(items, it)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"state": "ok", "indexed": res.Indexed > 0, "items": items, "more": len(res.Hits) > maxSearchHits})
+}
+
+// 搜索的目录核对最多占两个上游位置。无法确认时不把结果交给浏览器。
+func (a *lb) searchDirectories(ctx context.Context, cfg store.Lumibox, hits []lumibox.Hit) map[string]bool {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	dirs := map[string]bool{}
+	for _, hit := range hits[:min(len(hits), maxSearchHits)] {
+		if full := cleanDir(hit.Path); full != "" && full != "/" && !hiddenPath(cfg, full) {
+			dirs[path.Dir(full)] = false
+		}
+	}
+	work := make(chan string, len(dirs))
+	for dir := range dirs {
+		work <- dir
+	}
+	close(work)
+	results := make(chan string, len(dirs))
+	c := lumibox.New(cfg.URL, cfg.Token)
+	for range min(2, len(dirs)) {
+		go func() {
+			for dir := range work {
+				if ctx.Err() == nil {
+					if _, err := a.readListing(ctx, c, dir); err == nil {
+						results <- dir
+						continue
+					}
+				}
+				results <- ""
+			}
+		}()
+	}
+	for range len(dirs) {
+		if dir := <-results; dir != "" {
+			dirs[dir] = true
+		}
+	}
+	return dirs
 }
 
 // validLink 只认 http(s) 链接和磁力链，和 Lumibox 一致。
@@ -207,6 +247,9 @@ func (a *lb) downloads(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			history--
+		}
+		if p, ok := planOf(t, plans); ok && !a.visibleMedia(ctx, cfg, path.Join(p.Dst, p.Folder)) {
+			continue
 		}
 		t.Title = a.taskTitle(cfg.Connection, t)
 		out = append(out, taskRow{Task: t, Ref: taskRef(cfg.Connection, t), Agent: a.byAgent(cfg.Connection, t), Saved: a.savedOf(t, plans)})

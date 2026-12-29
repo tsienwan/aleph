@@ -45,6 +45,12 @@ func (a *lb) setComicTitle(w http.ResponseWriter, r *http.Request) {
 	}
 	key, title := path.Join(in.Dir, in.Name), strings.TrimSpace(*in.Title)
 	full := false
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if a.staleMedia(r.Context(), in.Dir, in.Name, "") {
+		importChanged(w)
+		return
+	}
 	err := a.o.Store.UpdateChecked(func(s *store.State) error {
 		if !current(s) {
 			return errDownloadStale

@@ -68,6 +68,7 @@ export function ItemSheet({ dir, entry, what, onDone, onClose }: { dir: string; 
         <>
           <p className="item-ask">{entry.is_dir ? t("删除文件夹“{name}”和它里面的全部内容？", { name: entry.name }) : t("删除“{name}”？", { name: entry.name })}</p>
           <p className="form-hint">{t("会从 Lumibox 接的那个网盘里删掉。能不能从回收站找回来，要看是哪家网盘；本地磁盘上的找不回来。")}</p>
+          <p className="form-hint">{t("同时清除对应的播放或阅读进度、收藏、书签和资料。")}</p>
           {error && (
             <p className="form-error" role="alert">
               {error}

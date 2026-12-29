@@ -117,7 +117,7 @@ func castOf(it store.Info, people []store.Person) (list []store.Shown) {
 // 只有自动整理的下载计划可以在片库外配资料。手动选片在等待网盘或资料站后仍须属于当前片库。
 func (t target) infoAllowed(cfg store.Lumibox, connection string, requireLibrary bool) bool {
 	return connection != "" && connection == cfg.Connection && t.c != nil && t.c.Matches(cfg.URL, cfg.Token) &&
-		inDriveScope(cfg, t.dir) && (!requireLibrary || cfg.Libraries.Has(t.kind, t.dir))
+		inDriveScope(cfg, t.dir) && !hiddenPath(cfg, t.full) && (!requireLibrary || cfg.Libraries.Has(t.kind, t.dir))
 }
 
 // takeInfo 取一条资料存下来，等到文字和封面都好了才返回；人的照片随后在后台取。

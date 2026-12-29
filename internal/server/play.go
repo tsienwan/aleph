@@ -309,7 +309,7 @@ func (a *lb) item(w http.ResponseWriter, r *http.Request) {
 	var prog *store.Progress
 	done := false // 整部看完了
 	for _, p := range st.Progress {
-		if p.Kind == t.kind && p.Dir == t.dir && p.Name == t.e.Name {
+		if p.Kind == t.kind && p.Dir == t.dir && p.Name == t.e.Name && a.visibleMedia(r.Context(), st.Lumibox, store.MediaPart(p.Dir, p.Name, p.Part)) {
 			// 看完了一集就从下一集接着
 			if finished(p) {
 				q, ok := after(list, p)
@@ -335,6 +335,10 @@ func (a *lb) item(w http.ResponseWriter, r *http.Request) {
 		"custom_title": it.CustomTitle, "title_revision": revision,
 		"cover": it.Cover, "description": desc, "description_source": from, "info": info, "favorite": isFavorite(st, t.kind, t.dir, t.e.Name),
 		"added": t.e.Mtime, "size": t.e.Size, "is_dir": t.e.IsDir, "alts": a.altFormats(r.Context(), t),
+	}
+	// 加密库不创建脱离设备验证和闲置锁的浏览器副本。
+	if root, _ := a.folders.knownVault(st.Lumibox.Connection, t.full); root != "" {
+		view["protected"] = true
 	}
 	// 保留用户导入时确认的卷次，即使封面资料里只有作品名或文件名已经改短。
 	if !t.e.IsDir {
@@ -506,7 +510,11 @@ func (a *lb) page(w http.ResponseWriter, r *http.Request) {
 	_, ext := splitExt(pages.names[n])
 	h := w.Header()
 	h.Set("Content-Type", pageTypes[ext]) // 类型按扩展名定，不信上游说的
-	h.Set("Cache-Control", "private, max-age=86400")
+	if root, _ := a.folders.knownVault(a.o.Store.Lumibox().Connection, full); root != "" {
+		h.Set("Cache-Control", "private, no-store")
+	} else {
+		h.Set("Cache-Control", "private, max-age=86400")
+	}
 	if res.ContentLength >= 0 {
 		h.Set("Content-Length", strconv.FormatInt(res.ContentLength, 10))
 	}
@@ -733,6 +741,13 @@ func (a *lb) saveProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "进度的内容不对。")
 		return
 	}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if a.staleMedia(r.Context(), dir, in.Name, in.Part) {
+		// 旧页面和离线设备的补报不能重新创建已删除的记录。
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
 	seen := time.Now()
 	now := seen.Unix()
 	p := store.Progress{Kind: in.Kind, Dir: dir, Name: in.Name, Part: in.Part, Pos: in.Pos, Total: in.Total, Updated: now}
@@ -813,6 +828,7 @@ func (a *lb) recents(ctx context.Context, n int) []Item {
 	st := a.o.Store.Get()
 	out := []Item{}
 	client := lumibox.New(st.Lumibox.URL, st.Lumibox.Token)
+	visible := a.summaryVisible(ctx, st.Lumibox)
 	upNext := a.upNext(ctx, client, st, "")
 	groups, seen := map[[2]string]grouping{}, map[[3]string]bool{}
 	for i, p := range st.Progress {
@@ -827,7 +843,7 @@ func (a *lb) recents(ctx context.Context, n int) []Item {
 		if next {
 			f = 0
 		}
-		if p.Hidden || (f == 0 && !next) || !st.Lumibox.Libraries.Has(p.Kind, p.Dir) {
+		if !a.visibleMedia(ctx, st.Lumibox, path.Join(p.Dir, p.Name)) || !a.visibleMedia(ctx, st.Lumibox, store.MediaPart(p.Dir, p.Name, p.Part)) || p.Hidden || (f == 0 && !next) || !st.Lumibox.Libraries.Has(p.Kind, p.Dir) {
 			continue
 		}
 		gk := [2]string{p.Kind, p.Dir}
@@ -835,6 +851,9 @@ func (a *lb) recents(ctx context.Context, n int) []Item {
 		if !ok {
 			g = a.groupOf(ctx, client, p.Kind, p.Dir)
 			groups[gk] = g
+		}
+		if !visible(p.Dir, p.Name) {
+			continue
 		}
 		owner, _ := g.owner(p.Name, p.Part)
 		if k := [3]string{p.Kind, p.Dir, owner}; seen[k] {

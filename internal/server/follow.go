@@ -47,7 +47,7 @@ func (a *lb) following(ctx context.Context) []playRef {
 	c := lumibox.New(st.Lumibox.URL, st.Lumibox.Token)
 	groups, seen, out := map[[2]string]grouping{}, map[playRef]bool{}, []playRef{}
 	add := func(kind, dir, name string) {
-		if !st.Lumibox.Libraries.Has(kind, dir) || len(out) >= followMax {
+		if !st.Lumibox.Libraries.Has(kind, dir) || hiddenPath(st.Lumibox, store.MediaPart(dir, name, "")) || len(out) >= followMax {
 			return
 		}
 		k := [2]string{kind, dir}
@@ -126,8 +126,16 @@ func (a *lb) updateItems() []InboxItem {
 	if a.news == nil {
 		return nil
 	}
+	// 铃铛也可能用于锁屏推送，不能继承查看它的设备当前的解锁状态。
+	cfg := a.o.Store.Lumibox()
+	ctx, cancel := context.WithTimeout(context.Background(), inboxFetchMax)
+	defer cancel()
+	visible := a.summaryVisible(ctx, cfg)
 	out := []InboxItem{}
 	for _, u := range a.news.Updates() {
+		if !cfg.Libraries.Has(u.Kind, u.Dir) || hiddenPath(cfg, store.MediaPart(u.Dir, u.Name, u.Part)) || !visible(u.Dir, u.Name) {
+			continue
+		}
 		if len(out) == inboxPerKind {
 			break
 		}

@@ -487,3 +487,61 @@
   margin-bottom: 6px;
   opacity: 0.55;
 }
+
+/* 隐藏文件夹和加密库。验证方式共用一张卡片，路径过长只在行内折行。 */
+.folder-verify .folder-passkey {
+  width: 100%;
+  min-height: 44px;
+}
+.private-folder-name {
+  overflow-wrap: anywhere;
+}
+.folder-otp {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: -5px;
+  color: var(--dim);
+  font-size: 13px;
+  text-align: center;
+}
+.folder-otp::before,
+.folder-otp::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+.private-empty,
+.private-gate {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+  color: var(--dim);
+  padding: 28px 12px;
+}
+.private-gate { margin-block: 12vh; }
+.private-empty strong,
+.private-gate strong { color: var(--text); }
+.private-gate .btn { min-height: 44px; padding-inline: 22px; }
+.private-empty p { margin: 0; font-size: 14px; }
+.private-row,
+.private-row a {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.private-row { padding-inline: 14px 6px; }
+.private-row + .private-row { border-top: 1px solid var(--line); }
+.private-row a { flex: 1; gap: 12px; min-height: 62px; padding-block: 10px; }
+.private-row svg { flex: none; color: var(--dim); }
+.private-row span { flex: 1; min-width: 0; }
+.private-row :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.private-row small { color: var(--dim); margin-top: 3px; }
+.private-row .btn { flex: none; margin-inline: 10px 6px; }

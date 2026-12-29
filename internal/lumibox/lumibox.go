@@ -104,6 +104,7 @@ type Entry struct {
 	Size  int64
 	Mtime int64
 	IsDir bool
+	Mount bool // 是挂载点，不能凭父目录的授权读取里面的文件。
 }
 
 // UnmarshalJSON 读 Lumibox 的目录项：修改时间是 RFC 3339 格式的时间（存储给不出时是零值时间）。
@@ -113,11 +114,12 @@ func (e *Entry) UnmarshalJSON(b []byte) error {
 		Size  int64     `json:"size"`
 		Mtime time.Time `json:"mtime"`
 		IsDir bool      `json:"is_dir"`
+		Mount bool      `json:"mount,omitempty"`
 	}
 	if err := json.Unmarshal(b, &r); err != nil {
 		return err
 	}
-	*e = Entry{Name: r.Name, Size: r.Size, IsDir: r.IsDir}
+	*e = Entry{Name: r.Name, Size: r.Size, IsDir: r.IsDir, Mount: r.Mount}
 	if !r.Mtime.IsZero() && r.Mtime.Unix() > 0 {
 		e.Mtime = r.Mtime.Unix()
 	}
@@ -135,7 +137,8 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 		Size  int64     `json:"size"`
 		Mtime time.Time `json:"mtime"`
 		IsDir bool      `json:"is_dir"`
-	}{e.Name, e.Size, mt, e.IsDir})
+		Mount bool      `json:"mount,omitempty"`
+	}{e.Name, e.Size, mt, e.IsDir, e.Mount})
 }
 
 // ArchiveEntry 是压缩包里的一项。
@@ -151,12 +154,28 @@ func (c *Client) Token(ctx context.Context) (TokenInfo, error) {
 	return t, c.getJSON(ctx, "/api/v1/token", nil, &t)
 }
 
-// List 列出一个目录。
+// List 用于不带当前设备验证状态的后台任务。不能忽略加密库锁定提示。
 func (c *Client) List(ctx context.Context, dir string) ([]Entry, error) {
-	var r struct {
-		Items []Entry `json:"items"`
+	l, err := c.Dir(ctx, dir)
+	l, err = unlocked(l, err)
+	return l.Items, err
+}
+
+func unlocked(l Listing, err error) (Listing, error) {
+	if err != nil {
+		return Listing{}, err
 	}
-	return r.Items, c.getJSON(ctx, "/api/v1/fs/list", url.Values{"path": {dir}}, &r)
+	if l.Vault != nil {
+		return Listing{}, &Error{Status: http.StatusForbidden, Code: "vault_locked", Message: "加密库已锁定。"}
+	}
+	return l, nil
+}
+
+// Stat 按完整路径核实是否存在。目录列表可能因隐藏规则省略仍在的文件。
+func (c *Client) Stat(ctx context.Context, file string) (Entry, error) {
+	var e Entry
+	err := c.getJSON(ctx, "/api/v1/fs/stat", url.Values{"path": {file}}, &e)
+	return e, err
 }
 
 // Archive 列出压缩包里的内容。
@@ -277,8 +296,15 @@ func (c *Client) getJSON(ctx context.Context, path string, q url.Values, out any
 	return nil
 }
 
+// Vault 是 Lumibox 返回的加密库挂载位置和空闲锁定秒数，只从列目录响应读取。
+type Vault struct {
+	Path      string `json:"path"`
+	LockAfter int    `json:"lock_after"`
+}
+
 // Listing 是一个目录的内容，和当前身份能不能往里写。
 type Listing struct {
+	Vault *Vault   `json:"vault"`
 	Items []Entry  `json:"items"`
 	Write bool     `json:"write"`
 	Perms []string `json:"perms"` // 目录允许的操作；换一个文件名写回资料时要能删除旧文件
@@ -293,7 +319,8 @@ func (c *Client) Dir(ctx context.Context, dir string) (Listing, error) {
 // FreshDir 在自动补图写入前重新核对，避免拿网盘缓存的旧目录判断文件是否存在。
 func (c *Client) FreshDir(ctx context.Context, dir string) (Listing, error) {
 	var l Listing
-	return l, c.getJSON(ctx, "/api/v1/fs/list", url.Values{"path": {dir}, "refresh": {"1"}}, &l)
+	err := c.getJSON(ctx, "/api/v1/fs/list", url.Values{"path": {dir}, "refresh": {"1"}}, &l)
+	return unlocked(l, err)
 }
 
 // Upload 把 body 流式上传成 dir 里的 name；同名文件已经存在时 Lumibox 会拒绝。size 是内容的字节数。

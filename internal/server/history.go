@@ -101,16 +101,21 @@ func (a *lb) history(w http.ResponseWriter, r *http.Request) {
 	}
 	days, works, paused := a.foot.h.View()
 	st := a.o.Store.Get()
-	list, done := []seenView{}, 0
+	list, done, total := []seenView{}, 0, 0
+	visible := a.summaryVisible(r.Context(), st.Lumibox)
 	for _, x := range works {
+		if !st.Lumibox.Libraries.Has(x.Kind, x.Dir) || !visible(x.Dir, x.Name) {
+			continue
+		}
+		total++
 		if x.Done > 0 {
 			done++
 		}
-		if len(list) < histShow && st.Lumibox.Libraries.Has(x.Kind, x.Dir) {
+		if len(list) < histShow {
 			list = append(list, seenView{Item: a.itemOf(st, x.Kind, x.Dir, x.Name), First: x.First, Last: x.Last, Secs: x.Secs, Done: x.Done})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"days": days, "works": list, "total": len(works), "done": done, "paused": paused})
+	writeJSON(w, http.StatusOK, map[string]any{"days": days, "works": list, "total": total, "done": done, "paused": paused})
 }
 
 // setHistory 停下或继续记、全部清空、去掉其中一部。
@@ -212,7 +217,7 @@ func (r *remuxer) clear() int64 {
 	r.mu.Lock()
 	busy := map[string]bool{}
 	for id, j := range r.jobs {
-		if j.State == "waiting" || j.State == "running" {
+		if j.busy() {
 			busy[id] = true
 			busy[jobID(j.key)] = true // 转换顺带取出的字幕使用独立于设备策略的编号。
 		} else {

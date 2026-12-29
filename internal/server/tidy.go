@@ -213,11 +213,14 @@ func (a *lb) finish(ctx context.Context, c *lumibox.Client, p store.Plan) (ready
 	if kind == "" || p.Folder == "" {
 		return false, nil
 	}
+	if hiddenPath(a.o.Store.Lumibox(), p.Path()) {
+		return false, &offLumibox{errHiddenFolder}
+	}
 	if a.renaming(p.Path()) {
 		return false, &offLumibox{errors.New("正在改名")}
 	}
 	a.cache.reset() // 新下好的马上看得到
-	l, err := c.Dir(ctx, p.Dst)
+	l, err := c.FreshDir(ctx, p.Dst)
 	var le *lumibox.Error
 	if err != nil && (!errors.As(err, &le) || le.Status != http.StatusNotFound) {
 		return false, &offLumibox{err}
@@ -326,9 +329,15 @@ func (a *lb) bookCover(ctx context.Context, t target, list []part) error {
 	if file == "" {
 		return nil
 	}
-	b := &beside{a: a, c: t.c, into: t.full}
+	if hiddenPath(a.o.Store.Lumibox(), t.full) {
+		return &offLumibox{errHiddenFolder}
+	}
+	b := &beside{a: a, c: t.c, into: t.full, allowed: func() bool {
+		cfg := a.o.Store.Lumibox()
+		return !cfg.ReadOnly && !hiddenPath(cfg, t.full) && t.c.Matches(cfg.URL, cfg.Token)
+	}}
 	var siblings []lumibox.Entry
-	err := b.do(ctx, func() (err error) { b.list, err = t.c.Dir(ctx, b.into); return err })
+	err := b.do(ctx, func() (err error) { b.list, err = t.c.FreshDir(ctx, b.into); return err })
 	if err == nil {
 		siblings, err = a.list(ctx, t.c, t.dir)
 	}

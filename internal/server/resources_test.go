@@ -17,13 +17,20 @@ import (
 
 const testIndexerKey = "indexer_test_key_only"
 
-// fakeOffline 是只会离线下载的假 Lumibox，记下收到了什么。
+// fakeOffline 是提供目录权限和离线下载的假 Lumibox，记下收到了什么。
 func fakeOffline(t *testing.T, h *harness) func() string {
 	t.Helper()
 	var mu sync.Mutex
 	got := ""
 	set := func(s string) { mu.Lock(); got = s; mu.Unlock() }
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/fs/list", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("path") == "/保密" {
+			w.Write([]byte(`{"items":[],"vault":{"path":"/保密","lock_after":60}}`))
+			return
+		}
+		w.Write([]byte(`{"items":[]}`))
+	})
 	mux.HandleFunc("POST /api/v1/fs/offline", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		set("links " + string(b))
@@ -190,5 +197,19 @@ func TestTaskIDReused(t *testing.T) {
 	}
 	if s := e.do("GET", "/api/v1/offline", "").Body.String(); strings.Contains(s, `"agent"`) || strings.Contains(s, "片子") {
 		t.Errorf("下载任务页认错了：%s", s)
+	}
+}
+
+func TestPrivateFoldersNoPlainDownload(t *testing.T) {
+	h := newHarness(t)
+	got := fakeOffline(t, h)
+	if err := h.st.Update(func(st *store.State) { st.Lumibox.Hidden = []string{"/隐藏"} }); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"/隐藏", "/保密"} {
+		folderStatus(t, h, "POST", "/api/v1/offline", `{"dst":"`+dir+`","urls":["https://example.com/a.zip"]}`, 403)
+	}
+	if got() != "" {
+		t.Fatal("未授权的下载不应交给网盘")
 	}
 }
