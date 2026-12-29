@@ -2,6 +2,11 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.1
+
+- **Xiaohongshu QR sign-in.** The VPS browser dialog stays open when you switch from phone sign-in to a QR code. You can refresh an expired code in place and wait for confirmation on your phone. After a brief connection loss, Aleph checks the current screen without repeating your click.
+- **Upgrading.** If you use the VPS browser, update both Aleph and the browser service. Keep the existing browser data volume to preserve saved profiles.
+
 ## v0.35.0
 
 - **Publishing accounts.** Add several accounts per platform with distinct names and editorial directions. Apply a direction to a shared brief or a single platform, then choose the destination account at publication time. Platform icons ship with Aleph.
