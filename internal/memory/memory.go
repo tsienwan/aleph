@@ -372,6 +372,43 @@ func (k *Book) Forget(id string) error {
 // Moved 是一部作品改了名、编号从 Work 变成 ToWork；Part 不空的是它里面的一集（或者装着几集的文件夹）改了名，作品没变。
 type Moved struct{ Work, ToWork, Part, ToPart string }
 
+// Removed 清除一起看过的作品记录，保留用户的个人记忆及其防剧透范围。
+// 只删单集时保留整部作品的累计时长，但不再指向已删的那一集。
+func (k *Book) Removed(moves []Moved) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	gone := map[string][]string{}
+	for _, m := range moves {
+		gone[m.Work] = append(gone[m.Work], m.Part)
+	}
+	match := func(work, part string) bool {
+		for _, p := range gone[work] {
+			if p == "" || part == p || strings.HasPrefix(part, p+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	for key, s := range k.seen {
+		if match(key, s.part) {
+			delete(k.seen, key)
+		}
+	}
+	if !slices.ContainsFunc(k.s.Works, func(w Work) bool { return match(w.Key, w.Part) }) {
+		return nil
+	}
+	return k.change(func() error {
+		k.s.Works = slices.DeleteFunc(k.s.Works, func(w Work) bool { return match(w.Key, "") })
+		for i := range k.s.Works {
+			w := &k.s.Works[i]
+			if match(w.Key, w.Part) {
+				w.Part = ""
+			}
+		}
+		return nil
+	})
+}
+
 // Renamed 在作品或者里面的集改名以后，把一起看过的和聊过的话换到新编号上，不然她就不认得这部了。
 func (k *Book) Renamed(moves []Moved) error {
 	k.mu.Lock()
