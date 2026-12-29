@@ -18,7 +18,9 @@ type Item struct {
 	Folder      bool    `json:"folder,omitempty"`   // 在网盘中是文件夹
 	Multiple    bool    `json:"multiple,omitempty"` // 已确认有多集或多部视频
 	Favorite    bool    `json:"favorite,omitempty"`
-	Next        bool    `json:"next,omitempty"` // 上一集看完了，Subtitle 是接着要看的那一集
+	BookAuthor  string  `json:"book_author,omitempty"` // 同名的书按作者区分。
+	Finished    bool    `json:"finished,omitempty"`    // 单个分卷文件是否已读完。
+	Next        bool    `json:"next,omitempty"`        // 上一集看完了，Subtitle 是接着要看的那一集
 	*BookLabels
 }
 

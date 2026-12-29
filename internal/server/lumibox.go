@@ -465,6 +465,15 @@ func (a *lb) media(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dirs := cfg.Libraries.Of(kind)
+	// 详情和阅读页只需同一书库目录下的文件。不能借这个筛选项浏览任意路径。
+	bookDir := r.URL.Query().Get("book_dir")
+	if bookDir != "" {
+		if kind == "video" || !cfg.Libraries.Has(kind, bookDir) || !importPath(cfg, bookDir) {
+			writeErr(w, http.StatusNotFound, "not_found", "没有这一项。")
+			return
+		}
+		dirs = []string{bookDir}
+	}
 	if len(dirs) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{"state": "no_library", "continue": []Item{}, "items": []Item{}, "failed": []string{}})
 		return
@@ -487,9 +496,35 @@ func (a *lb) media(w http.ResponseWriter, r *http.Request) {
 	cont, groups, seen := []Item{}, map[string]grouping{}, map[[2]string]bool{}
 	client := lumibox.New(cfg.URL, cfg.Token)
 	st := a.o.Store.Get()
+	if bookDir != "" {
+		if st.Lumibox.Connection != cfg.Connection || !client.Matches(st.Lumibox.URL, st.Lumibox.Token) ||
+			!st.Lumibox.Libraries.Has(kind, bookDir) || !importPath(st.Lumibox, bookDir) {
+			bookChanged(w)
+			return
+		}
+		// 分卷各自有独立的进度。不为列出它们打开书或读取其他作品的目录。
+		for _, p := range st.Progress {
+			if p.Kind != kind || p.Dir != bookDir {
+				continue
+			}
+			if it := byID[[2]string{bookDir, p.Name}]; it != nil && !it.Folder {
+				it.Finished, it.Progress = finished(p), fraction(p)
+			}
+		}
+		writeBig(w, r, map[string]any{"items": items})
+		return
+	}
 	upNext := a.upNext(r.Context(), client, st, kind)
 	for i, p := range st.Progress {
-		if p.Kind != kind || p.Hidden {
+		if p.Kind != kind {
+			continue
+		}
+		if kind != "video" && finished(p) {
+			if it := byID[[2]string{p.Dir, p.Name}]; it != nil && !it.Folder {
+				it.Finished = true
+			}
+		}
+		if p.Hidden {
 			continue
 		}
 		q, next := upNext[i]

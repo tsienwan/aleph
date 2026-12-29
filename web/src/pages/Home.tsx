@@ -5,6 +5,7 @@ import { useBoot, useGet } from "../api";
 import type { Footprints, HomeData, Item, MediaKind } from "../api";
 import { CoverCard, VideoScene, WideCard, detailPath, kindIcon, playPath, sub, tone } from "../components/Cover";
 import { ItemActs, ResumeRow } from "../components/ItemActs";
+import { shelfCards } from "../components/BookVolumes";
 import { WeekShelf } from "../components/WeekShelf";
 import { Chips } from "../components/ui";
 import { k, t } from "../i18n";
@@ -139,17 +140,20 @@ export default function Home() {
   const pass = (it: Item) => filter === "all" || it.kind === filter;
 
   // 每一项只出现一次：大展示用掉的，下面的几排就不再列。
-  const cont = (data?.continue ?? []).filter(pass);
-  const added = (data?.added ?? []).filter(pass);
+  const recent = (data?.continue ?? []).filter(pass);
+  const ids = new Set(recent.map(key));
+  const added = (data?.added ?? []).filter(it => pass(it) && !ids.has(key(it)));
+  const cards = shelfCards([...recent, ...added], recent);
+  const cont = cards.filter(it => ids.has(key(it)));
   const resume = cont[0];
   const used = new Set<string>(resume ? [key(resume)] : []);
-  const fresh = added.filter((it) => !used.has(key(it)) && !cont.some((c) => key(c) === key(it)));
+  const fresh = cards.filter(it => !ids.has(key(it)));
   const slides = [...(resume ? [resume] : []), ...fresh.slice(0, resume ? 3 : 4)];
   slides.forEach((it) => used.add(key(it)));
   const rest = cont.filter((it) => !used.has(key(it)));
   const reading = fresh.filter((it) => !used.has(key(it)) && it.kind !== "video");
   const videos = fresh.filter((it) => !used.has(key(it)) && it.kind === "video").slice(0, 8);
-  const favs = (data?.favorites ?? []).filter(pass);
+  const favs = shelfCards((data?.favorites ?? []).filter(pass), recent);
 
   return (
     <div className="page page-home">

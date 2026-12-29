@@ -37,13 +37,20 @@ function lastUnit(text: string) {
     if (/\p{L}$/u.test(text.slice(0, p.index)) && (/^[册冊话話章]$/u.test(p[1])
       || /^[卷巻]$/u.test(p[1]) && /^(?:19|20)\d\d$/.test(p[2].normalize("NFKC")))) return;
     const space = /[a-z]$/i.test(p[1]) ? " " : "";
-    return { start: p.index, value: p[1] + space + p[2] + (p[3] ? "–" + p[3] : "") };
+    return { start: p.index, unit: p[1], from: p[2], to: p[3], value: p[1] + space + p[2] + (p[3] ? "–" + p[3] : "") };
   }
   const s = suffix.exec(text);
   if (!s || s[3] && s[5]) return;
   if (!s[1] && (!/^[0-9０-９]/u.test(s[2]) || /[0-9０-９]$/u.test(text.slice(0, s.index)))) return;
   const end = s[3] || s[5];
-  return { start: s.index, value: (s[1] ? "第" : "") + s[2] + (end ? "–" + end : "") + s[4] };
+  return { start: s.index, unit: s[4], from: s[2], to: end, value: (s[1] ? "第" : "") + s[2] + (end ? "–" + end : "") + s[4] };
+}
+
+// 复用标题清理的语法，避免书架和详情对同一个卷号有不同理解。
+export function bookUnit(volume: string) {
+  const value = volume.normalize("NFKC").trim();
+  const match = lastUnit(value);
+  if (match) return { ...match, parent: value.slice(0, match.start).trim() };
 }
 
 export function comicNameParts(raw: string): { title: string; volume: string } {

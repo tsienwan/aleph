@@ -222,7 +222,7 @@ function useNovelPaging(ready: boolean) {
   };
 }
 
-export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: ViewProps) {
+export function NovelView({ query, resume, onProgress, onNext, nextLabel, prefs, ctl }: ViewProps) {
   const [blocks, setBlocks] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const last = useRef(resume); // 最近一次算出的位置，换字号、行距后回到这里
@@ -231,7 +231,7 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
   const pages = useMemo(() => shown?.map((list) => list.map((p) => p.text)) ?? null, [shown]);
   const lang = useMemo(() => scriptLang(blocks?.slice(0, 3).join("\n") ?? ""), [blocks]);
   const paging = useNovelPaging(!!blocks);
-  const speaker = useSpeak(pages, lang, onNext);
+  const speaker = useSpeak(pages, lang, nextLabel ? null : onNext);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -291,9 +291,11 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
   };
   useEffect(() => () => mark("found", null), []);
 
-  // 回到上次读到的地方。
-  useEffect(() => {
-    if (blocks && resume > 0) scrollToNovel(resume, blocks.length);
+  // 在新正文挂载以后再定位，切换前提前回顶会把上一卷的阅读位置写成开头。
+  useLayoutEffect(() => {
+    if (!blocks) return;
+    if (resume > 0) scrollToNovel(resume, blocks.length);
+    else window.scrollTo(0, 0);
   }, [blocks, resume]);
   // 换了字号、行距，排版变了，回到原来读的那一句。
   useLayoutEffect(() => {
@@ -309,7 +311,8 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
     return () => window.removeEventListener("scroll", onScroll);
   }, [blocks]);
 
-  useEffect(() => {
+  // 卸载前仍能量到正文的实际位置。快速切卷可能连第一次定时保存都没等到。
+  useLayoutEffect(() => {
     if (!blocks) return;
     const total = blocks.length;
     let sent = -1;
@@ -324,9 +327,14 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
       sent = pos;
       onProgress(pos, total);
     };
+    const hide = () => { if (document.visibilityState === "hidden") report(); };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", report);
     const timer = window.setInterval(report, 5000);
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", report);
       report();
     };
   }, [blocks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -341,7 +349,7 @@ export function NovelView({ query, resume, onProgress, onNext, prefs, ctl }: Vie
         <div className="play-end">
           {onNext ? (
             <button type="button" className="btn btn-primary" onClick={onNext}>
-              {t("下一章")}
+              {nextLabel ?? t("下一章")}
             </button>
           ) : (
             <span>{t("全文完")}</span>

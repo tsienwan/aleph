@@ -5,6 +5,10 @@ import { useGet } from "../api";
 import type { ItemData, MediaKind } from "../api";
 import { useReadPrefs } from "../components/Reader";
 import { ComicTitleSheet } from "../components/ComicTitleSheet";
+import { BookVolumes, useBookGroup, volumeLabel } from "../components/BookVolumes";
+import type { BookFile } from "../bookSeries";
+import { playPath } from "../components/Cover";
+import { Sheet } from "../components/Sheet";
 import { provideScene } from "../companion/scene";
 import { beside, mains, numberOf } from "../episodes";
 import { t } from "../i18n";
@@ -34,10 +38,12 @@ export default function Play() {
   const [revision, setRevision] = useState(0);
   const { data, error } = useGet<ItemData>(loose ? null : `/item?${base}`, revision);
   const editable = kind === "comic" && !!data?.title_revision;
+  const group = useBookGroup(data, revision);
+  const bookTitle = group ? group.current.title + " · " + volumeLabel(group.current) : data?.title ?? name;
   const [chosen, setChosen] = useState<string | null>(null);
   const [jump, setJump] = useState<{ part: string; pos: number } | null>(null); // 跳到别的章节里的书签
   const [prefs, setPrefs] = useReadPrefs();
-  const [sheet, setSheet] = useState<"prefs" | "bookmarks" | "toc" | "parts" | "find" | "title" | null>(null);
+  const [sheet, setSheet] = useState<"prefs" | "bookmarks" | "toc" | "parts" | "find" | "title" | "volumes" | null>(null);
   const [comicToc, setComicToc] = useState<string | null>(null);
   const [findText, setFindText] = useState("");
   const marks = useBookmarks(kind === "comic" || kind === "novel" ? base : null);
@@ -52,6 +58,7 @@ export default function Play() {
   const many = parts.length > 1 && index >= 0; // 不止一卷（一话），或者有别的格式：顶上写出正在看哪一卷，右边能换
   const count = mains(parts).length;
   const next = beside(parts, part, 1);
+  const following = !many ? group?.next : undefined;
   const isPdf = /\.pdf$/i.test(part || (data?.name ?? ""));
   const View = kind === "video" ? null : isPdf ? PdfView : readers[kind as Exclude<MediaKind, "video">];
   const hasToc = kind === "novel" || isPdf || comicToc === query;
@@ -60,7 +67,7 @@ export default function Play() {
   const resume =
     jump && jump.part === part ? jump.pos : part === saved?.part && (chosen === null || chosen === saved.part) ? saved.pos : 0;
   // 看漫画、小说时告诉小葵在看什么（视频由 Watch 登记）；正文只有你同意以后才给
-  const about = { kind, title: data?.title ?? name, part: parts.length > 1 ? (parts[index]?.title ?? "") : "" };
+  const about = { kind, title: bookTitle, part: parts.length > 1 ? (parts[index]?.title ?? "") : "" };
   const aboutRef = useRef(about);
   aboutRef.current = about;
   useEffect(() => {
@@ -83,15 +90,25 @@ export default function Play() {
     });
   }, [kind, dir, name, part, readKind]);
   const pick = (id: string) => {
-    window.scrollTo(0, 0);
+    if (kind !== "novel") window.scrollTo(0, 0);
     setJump(null);
     setChosen(id);
+  };
+  const readFile = (file: BookFile) => {
+    setSheet(null);
+    if (file.item.id === name) return;
+    if (kind !== "novel") window.scrollTo(0, 0);
+    setJump(null);
+    setChosen(null);
+    setComicToc(null);
+    setFindText("");
+    navigate(playPath(file.item), { replace: true });
   };
   const toBookmark = (b: BookmarkData) => {
     setSheet(null);
     if (b.part === part) ctl.current?.go(b.pos);
     else {
-      window.scrollTo(0, 0);
+      if (kind !== "novel") window.scrollTo(0, 0);
       setJump({ part: b.part, pos: b.pos });
       setChosen(b.part);
     }
@@ -106,7 +123,7 @@ export default function Play() {
         {/* 等读到作品再写：先写网址里的文件名，过一会儿又得换成标题、多出第几话。读不出来才写文件名 */}
         {View && (data || error) && (
           <h1 className={editable ? "play-name play-name-editable" : "play-name"}>
-            <span className="play-title">{data?.title ?? name}</span>
+            <span className="play-title">{bookTitle}</span>
             {editable && <button className="play-name-edit" type="button" onClick={() => setSheet("title")}
               title={t("修改书名")} aria-label={t("修改书名")} aria-haspopup="dialog">
               <PencilLine size={14} aria-hidden />
@@ -122,6 +139,11 @@ export default function Play() {
               </span>
             )}
           </h1>
+        )}
+        {View && !many && group && group.files.length > 1 && (
+          <button type="button" className="icon-btn" onClick={() => setSheet("volumes")} aria-haspopup="dialog" aria-label={t("切换分卷")} title={t("切换分卷")}>
+            <BookCopy size={19} strokeWidth={1.8} aria-hidden />
+          </button>
         )}
         {View && many && (
           <button type="button" className="icon-btn" onClick={() => setSheet("parts")} aria-haspopup="dialog" aria-label={t("选集：{part}", { part: parts[index].title })} title={t("选集")}>
@@ -141,7 +163,8 @@ export default function Play() {
             onComicToc={setComicToc}
             resume={resume}
             onProgress={(pos, total) => saveProgress(kind, dir, name, part, pos, total, data.title, next === null)}
-            onNext={next ? () => pick(next.id) : null}
+            onNext={next ? () => pick(next.id) : following ? () => readFile(following) : null}
+            nextLabel={following ? t("阅读 {range}", { range: volumeLabel(following) }) : undefined}
             prefs={prefs}
             ctl={ctl}
           />
@@ -169,6 +192,11 @@ export default function Play() {
             </button>
           </div>
         </>
+      )}
+      {sheet === "volumes" && group && (
+        <Sheet title={t("切换分卷")} sub={group.current.title} onClose={() => setSheet(null)}>
+          <BookVolumes group={group} onRead={readFile} />
+        </Sheet>
       )}
       {sheet === "title" && editable && data && <ComicTitleSheet data={data} onClose={() => setSheet(null)}
         onSaved={() => { setSheet(null); setRevision(v => v + 1); }} />}

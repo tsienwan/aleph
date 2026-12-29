@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { comicNameParts, comicTitle } from "../src/comicTitle.ts";
+import { bookCards, bookFile, bookGroup, indexBooks } from "../src/bookSeries.ts";
+import type { Item } from "../src/api.ts";
 import { comicRenameFields, groupEditions, importComicVolume, validBookBase, type Found } from "../src/pages/settings/bookEditions.ts";
 
 function check(raw: string, title: string, volume = "") {
@@ -66,4 +68,56 @@ assert.deepEqual(owned("新书名", "旧书名 第41至48卷.cbz"), [{ start: 41
 assert.deepEqual(owned("新书名 第3卷", "旧书名 第2卷.cbz"), [{ start: 3, end: 3 }]);
 assert.deepEqual(owned("新书名", "旧书名 第2卷.cbz", ["Vol.04"]), [{ start: 4, end: 4 }]);
 assert.deepEqual(owned("新书名", "旧书名 2025.cbz"), []);
-console.log("漫画书名和卷次检查通过");
+
+// 书架上的一张卡始终指向一个实际文件。卷次从原文件、导入确认和手动改名里提取。
+const entry = (id: string, more: Partial<Item> = {}): Item => ({
+  id, title: comicTitle(id), dir: "/漫画", kind: "comic", subtitle: "", cover: "", progress: 0, ...more,
+});
+const cards = (items: Item[], latest: Item[] = []) => bookCards(items, latest, f => f.from + "–" + f.to);
+const earlier = entry("云海航记 第三十三至四十卷.cbz", { finished: true, added: 12 });
+const selected = entry(long, { title: "云海航记", book_author: "林溪", added: 5, progress: 0.2 });
+const later = entry("短名.azw3", { title: "短名", book_title: "云海航记", book_volumes: ["49–56"], added: 9, progress: 0.5 });
+const file = bookFile(selected)!;
+const rows = [later, earlier, selected];
+assert.deepEqual([file.title, file.unit, file.from, file.to], ["云海航记", "volume", 41, 48]);
+assert.equal(bookGroup(file, []).files.length, 1);
+assert.equal(bookGroup(file, [selected]).gaps.length, 0);
+assert.equal(bookGroup(file, [later]).files.length, 1);
+assert.equal(bookGroup(file, [later, { ...selected, added: 9 }]).files.length, 1);
+const sequence = bookGroup(file, rows);
+assert.deepEqual(sequence.files.map(f => f.item.id), [earlier.id, selected.id, later.id]);
+assert.equal(sequence.next?.item.id, later.id);
+assert.deepEqual(sequence.gaps, []);
+assert.equal(cards(rows)[0].id, selected.id);
+assert.equal(cards(rows, [later, selected])[0].id, later.id);
+assert.equal(cards(rows, [selected, later])[0].progress, 0.2);
+assert.equal(cards(rows)[0].added, 12);
+const inventory = indexBooks(rows);
+assert.equal(bookCards([selected], [selected], f => f.title, inventory)[0].shelfCount, 3);
+assert.equal(bookCards([earlier, later], [selected], f => f.title, inventory)[0].id, later.id);
+assert.equal(bookGroup(bookFile({ ...selected, title: "归途", custom_title: true })!, rows).files.length, 1);
+assert.equal(bookGroup(bookFile({ ...selected, book_volumes: ["第30卷"] })!, rows).files.length, 1);
+assert.equal(bookCards([selected], [selected], f => f.title, null)[0].shelfCount, undefined);
+assert.equal(selected.added, 5);
+assert.equal(rows[0].id, later.id);
+const holes = bookGroup(bookFile(earlier)!, [later, earlier]);
+assert.deepEqual(holes.gaps, [{ from: 41, to: 48 }]);
+assert.equal(holes.next, undefined);
+const overlap = bookGroup(file, [...rows, entry("云海航记 Vol.45-52.epub")]);
+assert.equal(overlap.overlap, true);
+assert.equal(overlap.next, undefined);
+assert.equal(overlap.files.length, 4);
+assert.equal(cards([earlier, selected, entry("云海航记 第1卷.cbz", { book_author: "另一位" })]).length, 3);
+assert.equal(cards([selected, { ...earlier, dir: "/漫画库" }, { ...earlier, kind: "novel" }, { ...later, folder: true },
+  entry("云海航记（珍藏版） 第2卷.zip"), entry("云海航记 第10话.cbz"), entry("云海航记 2025.cbz")]).length, 7);
+assert.equal(cards([entry("星港 第1章.txt", { kind: "novel" }), entry("星港 Chapter 2.epub", { kind: "novel" })]).length, 1);
+assert.equal(cards([entry("星港 第1卷 第1话.cbz"), entry("星港 第2卷 第2话.cbz")]).length, 2);
+assert.equal(cards([entry("星港 第1话.cbz"), entry("星港 Ch.2.cbz")]).length, 1);
+assert.equal(cards([entry("星港 第1话.cbz"), entry("旧名 Ch.2.cbz", { title: "星港", custom_title: true })]).length, 1);
+assert.equal(bookFile(entry("星港 第1话.cbz", { title: "云海 第7话", custom_title: true }))?.from, 7);
+assert.equal(bookFile(entry("星港 第1话.cbz", { book_volumes: ["第20话"] }))?.from, 20);
+assert.equal(bookFile(entry("星港 第1话.cbz", { kind: "video" })), null);
+for (const id of ["星港 2025.azw3", "星港 1-3.azw3", "星港 第10至1卷.cbz", "第3卷.cbz", "星港 Vol.0.epub"]) {
+  assert.equal(bookFile(entry(id)), null, id);
+}
+console.log("漫画书名、卷次和跨文件续读检查通过");

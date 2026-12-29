@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { BookOpen, BookText, Clapperboard } from "lucide-react";
+import { BookCopy, BookOpen, BookText, Clapperboard } from "lucide-react";
 import type { Item, MediaKind } from "../api";
 import { ago, k, t } from "../i18n";
 
@@ -55,6 +55,11 @@ export function Cover({ item }: { item: Item }) {
           {fit && <img src={item.cover} alt="" className="cover-blur loaded" aria-hidden />}
           <img src={item.cover} alt="" loading="lazy" decoding="async" className={shape !== "loading" ? "cover-img loaded" : "cover-img"} onLoad={onLoad} onError={onError} />
         </>
+      )}
+      {item.shelfCount && item.shelfCount > 1 && (
+        <span className="volume-count" role="img" aria-label={t("{n} 个文件", { n: item.shelfCount })}>
+          <BookCopy size={13} strokeWidth={1.9} aria-hidden />{item.shelfCount}
+        </span>
       )}
       <Progress value={item.progress} />
     </div>

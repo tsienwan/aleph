@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BookOpen, BookText, Clapperboard, Dices, GalleryHorizontal, LayoutGrid, BookSearch as SearchIcon, TriangleAlert } from "lucide-react";
 import { noBox, useBoot, useGet } from "../api";
 import type { Item, MediaData } from "../api";
+import { indexBooks } from "../bookSeries";
 import { CoverCard, WideCard } from "../components/Cover";
+import { shelfCards } from "../components/BookVolumes";
 import { ResumeRow } from "../components/ItemActs";
 import { openRandom } from "../components/RandomPick";
 import { Chips, Empty, Section } from "../components/ui";
 import { BookBrowser } from "./settings/BookAccountSheet";
-import { k, t } from "../i18n";
+import { k, t, useLang } from "../i18n";
 
 // 每一类媒体的文案都写成整句，翻译时才不用拼词。
 const kinds = [
@@ -34,7 +36,7 @@ const kinds = [
     failed: k("读不到漫画库。"),
     noLibrary: k("还没有选漫画的目录"),
     empty: k("漫画库是空的"),
-    hint: k("漫画文件夹、CBZ、ZIP、PDF 和未加密的 AZW3、MOBI 各算一部。"),
+    hint: k("支持漫画文件夹、CBZ、ZIP、PDF 和未加密的 AZW3、MOBI。可识别的同名分卷会放在一起。"),
   },
   {
     key: "novel" as const,
@@ -46,7 +48,7 @@ const kinds = [
     failed: k("读不到书库。"),
     noLibrary: k("还没有选小说的目录"),
     empty: k("书库是空的"),
-    hint: k("小说文件夹、TXT、MD、EPUB、PDF 和未加密的 AZW3、MOBI 各算一本。"),
+    hint: k("支持小说文件夹、TXT、MD、EPUB、PDF 和未加密的 AZW3、MOBI。可识别的同名分卷会放在一起。"),
   },
 ];
 
@@ -94,10 +96,21 @@ export default function Media() {
     { key: "f:favorite", label: t("收藏") },
   ];
 
-  let items: Item[] = data?.items ?? [];
-  if (filter === "unfinished") items = items.filter((x) => x.progress > 0);
-  if (filter === "favorite") items = items.filter((x) => x.favorite);
-  if (filter === "added") items = [...items].sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
+  const lang = useLang();
+  // 书库、继续读和各筛选项共用卷次索引，切换筛选不重新解析书名。
+  const inventory = useMemo(() => data && kind.key !== "video" ? indexBooks(data.items) : null, [data, kind.key]);
+  const { items, reading } = useMemo(() => {
+    let items: Item[] = data?.items ?? [];
+    let reading = data?.continue ?? [];
+    if (filter === "unfinished") items = items.filter((x) => x.progress > 0);
+    if (filter === "favorite") items = items.filter((x) => x.favorite);
+    if (inventory) {
+      items = shelfCards(items, reading, inventory);
+      reading = shelfCards(reading, reading, inventory);
+    }
+    if (filter === "added") items = [...items].sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
+    return { items, reading };
+  }, [data, filter, inventory, lang]);
   const ViewIcon = view === "wide" ? LayoutGrid : GalleryHorizontal;
   const viewLabel = view === "wide" ? t("改成海报") : t("改成横图");
 
@@ -145,7 +158,7 @@ export default function Media() {
       {data?.state === "ok" && data.items.length === 0 && <Empty icon={kind.icon} title={t(kind.empty)} hint={`${t("这个目录里没有认得出的内容。")} ${t(kind.hint)}`} action={t("换个目录")} />}
       {filter === "all" && data && data.continue.length > 0 && (
         <Section title={t(kind.cont)}>
-          <ResumeRow items={data.continue} onDone={() => setRev((n) => n + 1)} />
+          <ResumeRow items={reading} onDone={() => setRev((n) => n + 1)} />
         </Section>
       )}
       {data && data.items.length > 0 && (

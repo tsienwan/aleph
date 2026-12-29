@@ -42,6 +42,9 @@ export interface Item {
   custom_title?: boolean;
   book_title?: string;
   book_volumes?: string[];
+  book_author?: string;
+  shelfCount?: number; // 书卡归并后才有，不参与接口请求和文件操作
+  finished?: boolean;
   id: string;
   dir: string; // 在哪个库目录里
   kind: MediaKind;
@@ -90,6 +93,8 @@ export interface HomeData {
 // 一项的详情：标题、各集（各话、各章）、上次看到哪里、封面和简介。
 export interface ItemData {
   custom_title?: boolean;
+  book_title?: string;
+  book_volumes?: string[];
   title_revision?: string;
   kind: MediaKind;
   dir: string;

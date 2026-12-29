@@ -15,6 +15,7 @@ export interface ViewProps {
   resume: number; // 上次看到的位置；0 表示从头开始
   onProgress: (pos: number, total: number) => void;
   onNext: (() => void) | null; // 有下一集、下一话时才有
+  nextLabel?: string; // 跨文件继续读时写明下一份收录的范围
   prefs: ReadPrefs;
   ctl: MutableRefObject<ReaderCtl | null>; // 页面通过它问现在读到哪、跳到书签的位置
 }

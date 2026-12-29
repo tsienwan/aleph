@@ -42,6 +42,48 @@ func TestBookMediaUsesConfirmedLabels(t *testing.T) {
 	}
 }
 
+func TestBookMediaDirectory(t *testing.T) {
+	m := setupBookDrive(t)
+	data, _, _ := kindleFixture(t, 8)
+	p := m.preview("原书 Vol.1.azw3", string(data))
+	p.Title, p.Volume, p.Kind = "星港", "Vol.41-48", "comic"
+	m.api("POST", "/save", importSaveBody(p, "/漫画", "保留原文件名.azw3"), 200, nil)
+	const path = "/api/v1/media?kind=comic&book_dir=/漫画"
+	for _, bad := range []string{path + "/其他", "/api/v1/media?kind=video&book_dir=/漫画", "/api/v1/media?kind=novel&book_dir=/漫画"} {
+		if rec := m.do("GET", bad, ""); rec.Code != 404 {
+			t.Fatalf("分卷查询只允许当前类别的书库目录：%d", rec.Code)
+		}
+	}
+	check := func(done bool, progress float64) {
+		t.Helper()
+		rec := m.do("GET", path, "")
+		var result struct{ Items []Item }
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Items) != 1 {
+			t.Fatalf("读取分卷失败 %s", rec.Body)
+		}
+		it := result.Items[0]
+		if it.BookLabels == nil || it.BookTitle != p.Title || !slices.Equal(it.BookVolumes, []string{p.Volume}) ||
+			it.ID != "保留原文件名.azw3" || it.Progress != progress || it.Finished != done {
+			t.Fatalf("分卷的标签或独立进度不匹配 %+v", it)
+		}
+	}
+	m.do("PUT", "/api/v1/progress", `{"kind":"comic","dir":"/漫画","name":"保留原文件名.azw3","pos":3,"total":10}`)
+	check(false, 0.3)
+	m.do("PUT", "/api/v1/progress", `{"kind":"comic","dir":"/漫画","name":"保留原文件名.azw3","pos":10,"total":10}`)
+	check(true, 0)
+	m.mu.Lock()
+	reads := m.reads
+	m.mu.Unlock()
+	if reads != 0 {
+		t.Fatal("分卷列表不读取文件内容")
+	}
+	rec := m.do("GET", "/api/v1/item?kind=comic&dir=/漫画&name=保留原文件名.azw3", "")
+	var labels BookLabels
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &labels) != nil || labels.BookTitle != p.Title || !slices.Equal(labels.BookVolumes, []string{p.Volume}) {
+		t.Fatalf("详情和书架的卷次不一致 %s", rec.Body)
+	}
+}
+
 func TestBookMediaOnlyCurrentFile(t *testing.T) {
 	id, rev, drive := store.NewID(), store.NewID(), store.NewID()
 	cfg := store.Lumibox{URL: "https://books.example.com", Token: store.NewID(), Connection: drive, Scopes: []string{"/小说"}, Libraries: store.Libraries{Novel: []string{"/小说", "/其他"}}}

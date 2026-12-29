@@ -188,6 +188,12 @@
   }
 
   .page-media .media-kinds .chip { padding-inline: clamp(6px, 2.5vw, 12px); }
+
+  /* 给四个书架筛选项留出文字空间，更长的译文仍可横向滑动。 */
+  .page-media .media-filters .chip {
+    min-width: 44px;
+    padding-inline: clamp(8px, 2.2vw, 14px);
+  }
 }
 
 .demo-note {

@@ -330,12 +330,22 @@ func (a *lb) item(w http.ResponseWriter, r *http.Request) {
 	if desc == "" {
 		desc, from = a.description(r.Context(), t), ""
 	}
-	writeBig(w, r, map[string]any{
+	view := map[string]any{
 		"kind": t.kind, "dir": t.dir, "name": t.e.Name, "title": it.Title, "file_title": title, "parts": list, "progress": prog, "finished": done, "tweak": tweakView(tweakOf(st, t.dir, t.e.Name)),
 		"custom_title": it.CustomTitle, "title_revision": revision,
 		"cover": it.Cover, "description": desc, "description_source": from, "info": info, "favorite": isFavorite(st, t.kind, t.dir, t.e.Name),
 		"added": t.e.Mtime, "size": t.e.Size, "is_dir": t.e.IsDir, "alts": a.altFormats(r.Context(), t),
-	})
+	}
+	// 保留用户导入时确认的卷次，即使封面资料里只有作品名或文件名已经改短。
+	if !t.e.IsDir {
+		if f := indexImportedBooks(&st, t.c, t.kind)[t.dir][t.e.Name]; f != nil && f.Size == t.e.Size && f.Mtime == t.e.Mtime {
+			view["book_title"] = f.Title
+			if f.Volume != "" {
+				view["book_volumes"] = []string{f.Volume}
+			}
+		}
+	}
+	writeBig(w, r, view)
 }
 
 // 漫画的页由目录内的名字或 Kindle 索引确定。接口只接受页码，不接收路径或字节范围。

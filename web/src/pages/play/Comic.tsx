@@ -146,7 +146,7 @@ export function PdfView(props: ViewProps & { url?: string }) {
   return <ComicPages {...props} ctl={wrapped} source={source} />;
 }
 
-function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProps & { source: PageSource }) {
+function ComicPages({ resume, onProgress, onNext, nextLabel, prefs, ctl, source }: ViewProps & { source: PageSource }) {
   const { count, error, chapters } = source;
   const data = source.loaded ? source : null;
   const mode = prefs.comicMode;
@@ -410,7 +410,7 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
     <div className="play-end">
       {onNext ? (
         <button type="button" className="btn btn-primary" onClick={onNext}>
-          {t("下一话")}
+          {nextLabel ?? t("下一话")}
         </button>
       ) : (
         <span>{t("已经是最后一页了")}</span>

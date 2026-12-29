@@ -4,6 +4,7 @@ import { CircleCheck, ImageUp, PencilLine, Play, Sparkles, Star, TriangleAlert }
 import { get, send, useGet } from "../api";
 import type { Item, ItemData, MediaKind } from "../api";
 import { PageBack } from "../components/Back";
+import { BookVolumes, useBookGroup, volumeLabel } from "../components/BookVolumes";
 import { Cover, detailPath, playPath } from "../components/Cover";
 import { ComicTitleSheet } from "../components/ComicTitleSheet";
 import { sourceName } from "../components/MetaPick";
@@ -40,6 +41,7 @@ export default function Title() {
   const [rev, setRev] = useState(0);
   const { data, error } = useGet<ItemData>(`/item?kind=${encodeURIComponent(kind)}&dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`, rev);
   const [fav, setFav] = useState<{ key: string; on: boolean } | null>(null);
+  const group = useBookGroup(data, rev);
   const [meta, setMeta] = useState(false);
   const [rename, setRename] = useState(false);
   const [editTitle, setEditTitle] = useState(false);
@@ -128,7 +130,8 @@ export default function Title() {
   const alts = data.alts ?? [];
   const info = data.info;
   const count = mains(parts).length;
-  const title = data.title;
+  const title = group?.current.title ?? data.title;
+  const range = group ? volumeLabel(group.current) : "";
   const comic = k2 === "comic" && !!data.title_revision;
   const facts = [
     info?.year ?? "",
@@ -163,12 +166,12 @@ export default function Title() {
           <Cover item={item} />
         </div>
         <div className="detail-text">
-          <em>{t(kindName[k2])}</em>
-          <h1>{data.title}</h1>
+          <em>{t(kindName[k2])}{group && <> · {group.files.length > 1 ? t("当前文件 · {range}", { range }) : t("已收录 {range}", { range })}</>}</em>
+          <h1>{title}</h1>
           {info?.original && info.original !== title && <p className="detail-file">{info.original}</p>}
           {info?.tagline && <p className="detail-tagline">{info.tagline}</p>}
           {/* 整理过的文件夹就叫“片名 (年份)”“书名 (作者)”，不再写一遍 */}
-          {info && !comic && ![title, `${title} (${info.year})`, `${title} (${info.author})`].includes(data.file_title) && <p className="detail-file">{data.file_title}</p>}
+          {info && !comic && !group && ![title, `${title} (${info.year})`, `${title} (${info.author})`].includes(data.file_title) && <p className="detail-file">{data.file_title}</p>}
           {(facts.length > 0 || !!data.info?.rating) && (
             <p className="detail-meta">
               {!!data.info?.rating && (
@@ -216,7 +219,7 @@ export default function Title() {
               <Star size={16} strokeWidth={1.9} fill={isFav ? "currentColor" : "none"} aria-hidden />
               <span>{isFav ? t("已收藏") : t("收藏")}</span>
             </button>
-            {parts.length > 0 && <SaveButton kind={k2} dir={data.dir} name={data.name} title={data.title} cover={data.cover} parts={parts} />}
+            {parts.length > 0 && <SaveButton kind={k2} dir={data.dir} name={data.name} title={group ? title + " · " + range : data.title} cover={data.cover} parts={parts} />}
             {parts.length > 0 && (
               <button type="button" className={done ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"} aria-pressed={done} onClick={toggleDone}>
                 <CircleCheck size={16} strokeWidth={1.9} aria-hidden />
@@ -237,6 +240,11 @@ export default function Title() {
           </div>
         </div>
       </section>
+      {group && group.files.length > 1 && (
+        <Section title={t("收录内容")} aside={t("{n} 个文件", { n: group.files.length })}>
+          <BookVolumes group={group} />
+        </Section>
+      )}
       {data.description && (
         <Section title={t("简介")} aside={onlyIn(info?.overview_lang ?? "")}>
           <Desc text={data.description} />

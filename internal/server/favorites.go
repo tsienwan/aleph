@@ -130,6 +130,9 @@ func (a *lb) decorate(it *Item) {
 	if info.Title != "" && !it.CustomTitle {
 		it.Title = info.Title
 	}
+	if it.Kind == "comic" || it.Kind == "novel" {
+		it.BookAuthor = info.Author
+	}
 	if info.CoverFile() != "" {
 		it.Cover = "/api/v1/cover?" + url.Values{"kind": {it.Kind}, "dir": {it.Dir}, "name": {it.ID}, "v": {"m" + strconv.FormatInt(info.Updated, 10)}}.Encode()
 	}
