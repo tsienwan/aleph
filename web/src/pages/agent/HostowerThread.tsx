@@ -8,6 +8,7 @@ import { hostName, isBusy, isOpen, moving, peerKey, peerQuery, samePeer, stateKi
 import { MadeFiles } from "./Made";
 import { DownloadSlot } from "../downloads/ChatDownloads";
 import { Bubbles, Fail, Live, Under, UserMsg } from "./Messages";
+import { withBooks, type BookLine } from "./bookTurns";
 import { SpecialistReply } from "./Specialist";
 import { Ticker } from "./Ticker";
 import { peerName, tellApart } from "./names";
@@ -203,7 +204,7 @@ function WaitCard({ chat, peers, agents }: { chat: HoChat; peers: Peer[]; agents
 }
 
 // onRetry 把没做成的那条再发一次；群聊里只再问那一个。children 是正在发的和排着的，接在说过的后面。
-export function HostowerThread({ hs, onRetry, children }: { hs: Hostower; onRetry?: (turn: HoTurn, r: HoReply) => void; children?: ReactNode }) {
+export function HostowerThread({ hs, books, onRetry, children }: { hs: Hostower; books?: BookLine[]; onRetry?: (turn: HoTurn, r: HoReply) => void; children?: ReactNode }) {
   const { chat, peers, agents } = hs; // peers 是这个会话里的助手，带着主机的别名
   const group = !!chat && peers.length > 1;
   const turns = useMemo(
@@ -226,7 +227,7 @@ export function HostowerThread({ hs, onRetry, children }: { hs: Hostower; onRetr
   );
   return (
     <>
-      {turns}
+      {withBooks(turns, books)}
       {children}
       {chat && chat.waiting.length > 0 && <WaitCard chat={chat} peers={peers} agents={agents} />}
       {chat && hs.running && !chat.mine && (

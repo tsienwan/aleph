@@ -2,6 +2,7 @@ import { ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, 
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { bookWebsiteLink } from "../../bookAddress";
+import { bookSources } from "../../bookIntent";
 import { Cover, detailPath, playPath, tone } from "../../components/Cover";
 import { Sheet, toast } from "../../components/Sheet";
 import { t, tError } from "../../i18n";
@@ -15,7 +16,7 @@ import { ErrorLine } from "./parts";
 
 export interface BookBrowserProps {
   onClose: () => void; kind?: "comic" | "novel"; onSaved?: () => void;
-  inline?: boolean; shelfOnly?: boolean; query?: string; language?: string; volume?: string;
+  inline?: boolean; shelfOnly?: boolean; sourceName?: string; query?: string; language?: string; volume?: string;
 }
 interface Props extends BookBrowserProps {
   sources: BookSource[]; shelfRev: number; onSettings: () => void; onImport: (id: string) => void;
@@ -118,12 +119,10 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
   const list = useRef<HTMLDivElement>(null);
 
   const shelf: BookSource = { id: shelfId, name: t("我的书架"), enabled: true, kind: "opds", revision: "", search: true, browse: false, authenticated: false, url: "" };
-  const enabled = [shelf, ...sources.filter(s => s.enabled)];
+  const named = seed.sourceName;
+  const { enabled, options, chosen } = bookSources(shelf, sources, useBookScope(), seed);
   const sites = enabled.filter(s => s.kind === "website");
   const catalogs = enabled.filter(s => s.browse);
-  const options = enabled.filter(s => s.search && s.kind !== "website");
-  const inScope = useBookScope();
-  const chosen = seed.shelfOnly ? [shelf] : options.filter(inScope);
   const { current, request, search, back, drop } = useBookResults(inline ? chosen : enabled, shelfRev);
   const busy = current.some(b => b.busy);
   const restored = chosen.find(s => s.id === updated && submitted && !current.some(b => b.source.id === s.id));
@@ -142,7 +141,7 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
     search(text, chosen);
     jump();
   }
-  // 仅刚收到的找书回复或用户主动点开的历史卡片会挂载内嵌搜索。
+  // 仅刚发出的明确找书命令或用户主动点开的历史卡片会挂载内嵌搜索。
   // 普通图书页、分享链接只预填；来源刷新、翻页和编辑检索词不重发。
   const start = useEffectEvent(submit);
   useEffect(() => {
@@ -194,7 +193,7 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
         <BookOpen size={20} aria-hidden />
         <div><strong><bdi>{submitted || seed.query}</bdi></strong>
           <small title={current.map(b => b.source.name).join(t("、"))}>
-            {[language, rangeLabel, seed.shelfOnly ? shelf.name : current.length > 0 && t("{n} 个来源", { n: current.length })].filter(Boolean).join(" · ")}
+            {[language, rangeLabel, seed.shelfOnly ? shelf.name : named || (current.length > 0 && t("{n} 个来源", { n: current.length }))].filter(Boolean).join(" · ")}
           </small>
         </div>
         <button className="btn btn-soft btn-sm" aria-haspopup="dialog" onClick={() => setScope(true)}>
@@ -292,7 +291,12 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
             request(s, { query: "" }); jump();
           }}><FolderOpen size={18} aria-hidden /><bdi>{s.name}</bdi><ChevronRight size={17} aria-hidden /></button>)}</div>
         </section>}
-        {inline && !chosen.length && <p className="set-note">{t("请先在搜索范围中勾选来源。")}</p>}
+        {inline && !chosen.length && <div className="set-note" role="status">
+          <p>{!named ? t("请先在搜索范围中勾选来源。") : options.length
+            ? t("尚未勾选“{name}”，请在搜索范围中勾选后再搜索。", { name: named })
+            : t("未找到可搜索的来源“{name}”。请在管理来源中检查连接。", { name: named })}</p>
+          {named && !options.length && <button className="link" onClick={onSettings}>{t("管理来源")}</button>}
+        </div>}
         {!inline && !current.length && !catalogs.length && <div className="bs-start">
           <Library size={32} strokeWidth={1.5} aria-hidden />
           <strong>{t("我的书架")}</strong>

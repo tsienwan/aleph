@@ -1,25 +1,18 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { BookOpen, Search } from "lucide-react";
-import { requestedTerms, searchRequest, searchTerms, shelfOnly, type BookIntent } from "../../bookIntent";
+import { bookTarget, directBook, searchTerms, type BookIntent, type BookLookup } from "../../bookIntent";
 import type { ChatMessage } from "../../api";
 import { t } from "../../i18n";
 import { BookBrowser } from "../settings/BookAccountSheet";
-import { BookTurns } from "./bookTurns";
 import { MadeSlot } from "./Made";
 
-// 历史消息只能手动重查。自动搜索须核对本次发送的消息编号和用户给出的检索词。
-export function BookProposal({ book, question }: { book: BookIntent; question?: Pick<ChatMessage, "id" | "text"> }) {
-  const turns = useContext(BookTurns);
-  const turn = question?.id ? turns.get(question.id) : undefined;
-  const [query, setQuery] = useState("");
+// 只有本页刚发出的明确找书命令可直接检索。历史记录或智能体给出的书目都须手动点选。
+export function BookProposal({ book, question, lookup }: {
+  book: BookIntent; question?: Pick<ChatMessage, "id" | "text">; lookup?: BookLookup;
+}) {
+  const [query, setQuery] = useState(() => lookup ? searchTerms(book) : "");
   const mount = useRef<HTMLDivElement>(null);
   const slot = useContext(MadeSlot);
-  useEffect(() => {
-    if (!turn || turn.used || query) return;
-    turn.used = true;
-    const terms = requestedTerms(turn.request, book);
-    if (terms) setQuery(terms);
-  }, [turn, query, book]);
   useEffect(() => {
     const el = mount.current;
     if (!el || !slot || !query) return;
@@ -28,8 +21,9 @@ export function BookProposal({ book, question }: { book: BookIntent; question?: 
     return () => resize.disconnect();
   }, [slot, query]);
 
+  const target = lookup ?? bookTarget(requestBody(question?.text ?? ""));
   if (query) return <div className="bub book-chat" ref={mount}>
-    <BookBrowser inline query={query} shelfOnly={shelfOnly(turn?.request ?? question?.text ?? "")}
+    <BookBrowser inline query={query} shelfOnly={target.shelfOnly} sourceName={target.sourceName}
       volume={book.volume} language={book.language} kind={book.kind} onClose={() => setQuery("")} />
   </div>;
   return <div className="bub book-draft skill-form">
@@ -44,11 +38,14 @@ export function BookProposal({ book, question }: { book: BookIntent; question?: 
   </div>;
 }
 
-export function bookRequest(text: string) {
+function requestBody(text: string) {
   const prefix = bookPrompt();
-  const template = text.startsWith(prefix);
-  const body = template ? text.slice(prefix.length).trim() : text;
-  return searchRequest(body, template) ? body : "";
+  return text.startsWith(prefix) ? text.slice(prefix.length).trim() : text;
+}
+
+export function bookRequest(text: string, name?: string) {
+  const body = requestBody(text);
+  return directBook(body, name, body !== text);
 }
 
 export function bookPrompt() {

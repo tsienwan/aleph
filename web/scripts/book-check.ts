@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { bookCommand, parseBookIntent, parseBookReply, requestedTerms, searchRequest, searchTerms, shelfOnly, takeBookIntent } from "../src/bookIntent.ts";
+import { bookCommand, bookSources, directBook, parseBookIntent, parseBookReply, requestedTerms, searchRequest, searchTerms, shelfOnly, takeBookIntent } from "../src/bookIntent.ts";
+import { withBooks } from "../src/pages/agent/bookTurns.ts";
 import { groupEditions, missing, volumes, volumeText, type Found } from "../src/pages/settings/bookEditions.ts";
 
 const book = { title: "云海航记", volume: "41-48", kind: "comic" };
@@ -36,6 +37,52 @@ assert.equal(shelfOnly("搜索漫画《云海航记》并下载到本地"), fals
 assert.equal(searchRequest("《云海航记》", true), true);
 assert.equal(searchRequest("不要搜索漫画《云海航记》", true), false);
 assert.equal(searchRequest("《云海航记》 cookie: abc", true), false);
+// 直接从这次发送的原话生成卡片，书架和指定来源不借助智能体改写或授权。
+assert.deepEqual(directBook("帮我在 Aleph 的书架里搜索漫画《云海航记》，找一下第 41 至 48 卷的中文合集。只搜索，不下载。"),
+  { book: { ...book, language: "zh" }, shelfOnly: true });
+assert.deepEqual(directBook("请帮我搜一下云海航记漫画 第41卷到第48卷 中文合集，只查书架"), { book: { ...book, language: "zh" }, shelfOnly: true });
+assert.deepEqual(directBook("拾光，帮我在 Z-Library 搜索云海航记漫画", "拾光"),
+  { book: { title: book.title, kind: "comic" }, shelfOnly: false, sourceName: "Z-Library" });
+assert.equal(directBook("帮我找云海航记漫画")?.book.title, book.title);
+assert.equal(directBook("帮我找《云海航记》第41至48卷，中文漫画，优先 AZW3")?.book.volume, "41-48");
+assert.equal(directBook("搜小说《云海航记》，日文")?.book.language, "ja");
+assert.equal(directBook("找这本书 ISBN 0-12345678-9")?.book.isbn, "0-12345678-9");
+assert.equal(directBook("搜索漫画《云海航记》，不联网")?.shelfOnly, true);
+assert.equal(directBook("在我的书库里找漫画《云海航记》")?.shelfOnly, true);
+assert.equal(directBook("搜索漫画《云海航记》，只在北馆里搜")?.sourceName, "北馆");
+assert.equal(directBook("我的 Z-Library 搜漫画《云海航记》")?.sourceName, "Z-Library");
+assert.equal(directBook("搜小说《不要回头》")?.book.title, "不要回头");
+assert.equal(directBook("不要搜小说《不要回头》"), undefined);
+assert.deepEqual(directBook("在网上找小说《云海航记》")?.book, { title: book.title, kind: "novel" });
+assert.equal(directBook("在网上找小说《云海航记》")?.sourceName, undefined);
+assert.equal(directBook("找漫画《云海航记》，只搜中文")?.sourceName, undefined);
+assert.equal(directBook("找漫画《云海航记》，只搜中文")?.book.language, "zh");
+for (const limit of ["不要查外网", "不要用外部来源", "不搜外网", "别联网", "不需要访问外部来源"]) {
+  assert.equal(directBook("找漫画《云海航记》，" + limit)?.shelfOnly, true, limit);
+}
+for (const title of ["The New Voyage", "The Town in Winter", "Nightfall: On the Road"]) {
+  assert.equal(directBook(title, undefined, true)?.book.title, title);
+}
+assert.equal(directBook("《云海航记》", undefined, true)?.book.title, book.title);
+for (const question of ["我想知道如何搜索漫画《云海航记》", "搜索漫画《云海航记》的配置教程", "帮我查漫画《云海航记》的作者",
+  "帮我找本漫画", "搜一部漫画看看", "找几本类似《云海航记》的小说", "找漫画《甲》和《乙》", "不要在书架里找漫画《云海航记》",
+  "找漫画《云海航记》，别在北馆搜索", "找漫画《云海航记》，不用 Z-Library", "搜索漫画《云海航记》，取消搜索",
+  "找漫画《云海航记》 密钥", "帮我在 Z-Library 搜索账号", "找漫画《云海航记》第48至41卷", "搜索漫画《云海航记》\n附加文字"]) {
+  assert.equal(directBook(question), undefined, question);
+}
+const shelf = { id: "shelf", kind: "opds", name: "我的书架", enabled: true, search: true };
+const source = { id: "a", name: "Z-Library", enabled: true, kind: "webform", search: true };
+const others = [{ ...source, id: "b", name: "北馆" }, { ...source, id: "c", name: "Z-Library 备用" },
+  { ...source, id: "d", enabled: false }, { ...source, id: "e", kind: "website" }];
+const requested = directBook("在 ZLib 搜索云海航记漫画")!;
+assert.deepEqual(bookSources(shelf, others, () => true, requested).chosen, []);
+assert.deepEqual(bookSources(shelf, [source, ...others], s => s !== source, requested).chosen, []);
+assert.deepEqual(bookSources(shelf, [source, ...others], () => true, requested).chosen, [source]);
+assert.deepEqual(bookSources(shelf, [source, ...others], () => true, { shelfOnly: true, sourceName: source.name }).chosen, [shelf]);
+assert.deepEqual(bookSources(shelf, [source, ...others], s => s === others[0], directBook("帮我找云海航记漫画")!).chosen, [others[0]]);
+assert.deepEqual(withBooks(undefined, [{ after: 0, node: "书甲" }]), ["书甲"]);
+assert.deepEqual(withBooks(["问", "答", "再问"], [{ after: 0, node: "书甲" }, { after: 2, node: "书乙" }, { after: 2, node: "书丙" }]),
+  ["书甲", "问", "答", "书乙", "书丙", "再问"]);
 assert.equal(requestedTerms("帮我找《云海航记》第41卷", { title: "云海航记", author: "未提及", isbn: "0123456789" }), "云海航记");
 assert.equal(requestedTerms("找林溪的《云海航记》", { title: "云海航记", author: "林溪" }), "云海航记 林溪");
 assert.equal(requestedTerms("ISBN 0-12345678-9", { title: "未提及", isbn: "0123456789" }), "0123456789");

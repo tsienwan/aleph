@@ -1,40 +1,28 @@
-import { createContext, useLayoutEffect, useRef, useState } from "react";
-import type { Posted } from "./outbox";
+import { useRef, useState, type ReactNode } from "react";
+import type { BookLookup } from "../../bookIntent";
 
-// 授权只跟随当前页面亲自发出的那条消息，既不写入会话，也不把模型回复当成授权。
-export interface BookTurn {
-  topic: string;
-  request: string;
-  used: boolean;
+interface BookTurn { id: number; after: number; request: string; lookup: BookLookup }
+export interface BookLine { after: number; node: ReactNode }
+
+// 只保留当前话题的本页检索，按发送当时的消息数插入。之后再发普通消息，已挂载的卡片不重查。
+export function withBooks(messages: ReactNode[] | undefined, books?: BookLine[]) {
+  if (!books?.length) return messages;
+  const lines = messages?.slice() ?? [];
+  books.forEach(({ after, node }, i) => lines.splice(after + i, 0, node));
+  return lines;
 }
 
-const empty: ReadonlyMap<string, BookTurn> = new Map();
-export const BookTurns = createContext(empty);
-
 export function useBookTurns(spot: string | null, born: { current: string }) {
-  const [turns, setTurns] = useState(new Map<string, BookTurn>());
-  const visit = useRef({ spot });
-  useLayoutEffect(() => {
-    // 新建话题首条消息成功时，临时地址会替换为会话编号。
-    if (visit.current.spot?.startsWith("new:") && spot === born.current) visit.current.spot = spot;
-    else if (spot !== visit.current.spot) {
-      visit.current = { spot };
-      setTurns(new Map());
-    }
-  }, [spot, born]);
-
-  function track(request: string, give: (id: string, key: string) => Promise<Posted>) {
-    if (!request) return give;
-    const here = visit.current;
-    return async (id: string, key: string) => {
-      const posted = await give(id, key);
-      if (posted?.key && visit.current === here) {
-        const turn = { topic: posted.key, request, used: false };
-        setTurns(old => new Map([...old].filter(([, t]) => t.topic === posted.key && !t.used).slice(-31)).set(id, turn));
-      }
-      return posted;
-    };
+  const next = useRef(0);
+  const [page, setPage] = useState<{ spot: string | null; turns: BookTurn[] }>({ spot, turns: [] });
+  if (page.spot !== spot) {
+    // 新话题第一次向远端发消息时临时地址会替换成会话编号。
+    const same = page.spot?.startsWith("new:") && spot === born.current;
+    setPage({ spot, turns: same ? page.turns : [] });
   }
-  const active = turns.size && turns.values().next().value?.topic === spot ? turns : empty;
-  return { turns: active, track };
+  function append(request: string, lookup: BookLookup, after: number) {
+    const turn = { id: ++next.current, request, lookup, after };
+    setPage(old => ({ spot, turns: [...old.turns.slice(-31), turn] }));
+  }
+  return { turns: page.turns, append, clear: () => setPage({ spot, turns: [] }) };
 }

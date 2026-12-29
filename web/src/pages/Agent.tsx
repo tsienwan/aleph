@@ -20,9 +20,8 @@ import { t } from "../i18n";
 import { useKept, useLastKnown, usePatient } from "../keep";
 import { backForm, jobKey, jobPath, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
-import { bookPrompt, bookRequest } from "./agent/BookProposal";
-import { bookCommand } from "../bookIntent";
-import { BookTurns, useBookTurns } from "./agent/bookTurns";
+import { BookProposal, bookRequest } from "./agent/BookProposal";
+import { useBookTurns, withBooks } from "./agent/bookTurns";
 import { Composer, Welcome, putBack } from "./agent/Composer";
 import { EditBot, useEditsAway } from "./agent/EditBot";
 import { GroupSheet, LibrarySheet, ProfileSheet, useLibrary } from "./agent/Extras";
@@ -522,8 +521,7 @@ export default function Agent() {
         return null;
       }
     };
-    const request = !as && !files.length && !group ? bookRequest(text) : "";
-    return post({ at: from, text, files, draft: as, n: 0 }, books.track(request, give)).then((back) => (retry ? "" : back));
+    return post({ at: from, text, files, draft: as, n: 0 }, give).then((back) => (retry ? "" : back));
   };
 
   // 群聊里能点名的人；点了谁就只有谁回答
@@ -532,7 +530,7 @@ export default function Agent() {
     const from = into();
     if (!from) return Promise.resolve("");
     near.current = true;
-    const give = books.track(!group && !to ? bookRequest(text) : "", (id, key) => hs.give(id, key, text, to, retry));
+    const give = (id: string, key: string) => hs.give(id, key, text, to, retry);
     return post({ at: from, text, files: [], draft: "", n: hs.chat?.turns.length ?? 0 }, give).then((back) => (retry ? "" : back));
   };
   // 没做成的那条再发一次
@@ -647,7 +645,7 @@ export default function Agent() {
   const first = going ? undefined : mine[0];
   const opening = !!current && current !== "new" && (hs.id ? !hs.chat : chat?.id !== current && !mine.length); // 点开了一个话题，内容还没取回来
   const nobody = current === "new" && !person; // 只接了 Hostower，那边又没有登记助手；或者名单还没读到
-  const fresh = !!current && !opening && !nobody && !hs.id && !messages?.length && !mine.length && !run && !hs.chat;
+  const fresh = !!current && !opening && !nobody && !hs.id && !messages?.length && !mine.length && !run && !hs.chat && !books.turns.length;
   const off = !!person && !person.gone && !person.online && viaHo;
   const mute = nobody || !!person?.gone || (off && !hs.running) || (!!hs.id && !hs.chat && !!hs.error); // 没人能聊，或者这个话题打不开：不放一个用不了的输入框
   const twins = person?.agent && !person.bot && !person.peers.length ? (hl.agents ?? []).filter((a) => a.kind === person.agent && !a.own && !a.profile) : [];
@@ -716,6 +714,15 @@ export default function Agent() {
     </>
   );
   const noOne = <p className="ho-nobody">{hl.agents ? t("Hostower 里还没有能选的助手。先到它的“助手 → 团队”里登记一个。") : `${t("没读到 Hostower 上有哪些助手。")}${hl.trouble ?? ""}`}</p>;
+  const bookLines = books.turns.map(({ id, after, request, lookup }) => ({
+    after, node: <div className="said" key={`book-${id}`}>
+      <UserMsg text={request} />
+      <div className="reply">
+        <p className="reply-note">{t("Aleph 直接检索，仅本页可见，未发送给智能体。")}</p>
+        <BookProposal book={lookup.book} lookup={lookup} />
+      </div>
+    </div>,
+  }));
   const talk = !!current && (
     <>
       <TalkHead
@@ -731,7 +738,7 @@ export default function Agent() {
         acts={{
           back: () => go({}),
           open: (c) => go({ c }),
-          fresh: () => person && go({ w: person.key, c: "new" }),
+          fresh: () => { books.clear(); if (person) go({ w: person.key, c: "new" }); },
           find: () => setFind({ at: current, word: "" }),
           library: () => setSheet("library"),
           profile: () => setSheet("profile"),
@@ -747,24 +754,22 @@ export default function Agent() {
         {nobody && ready && noOne}
         <ChatDownloads chat={viaHo ? hs.chat?.id : chat?.agent === "hermes" ? chat.id : undefined} hostower={viaHo} active={viaHo ? hs.running || hs.moving : running} onGrow={grow}>
           <SpecialistSource source={source} topic={current} open={newBot}>
-            <BookTurns.Provider value={books.turns}>
-              <MadeSlot.Provider value={madeSlot}>
-                <HostowerThread hs={hs} onRetry={mute ? undefined : retryFar}>
-                  {viaHo && queue}
-                </HostowerThread>
-                <Speaker.Provider value={speaker}>
-                  <DraftSlot.Provider value={slotDone}>{said}</DraftSlot.Provider>
-                  {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
-                  {(run || running) && (
-                    <DraftSlot.Provider value={slotLive}>
-                      <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
-                      {runID && <DownloadSlot turn={runID} />}
-                    </DraftSlot.Provider>
-                  )}
-                  {!viaHo && queue}
-                </Speaker.Provider>
-              </MadeSlot.Provider>
-            </BookTurns.Provider>
+            <MadeSlot.Provider value={madeSlot}>
+              <HostowerThread hs={hs} books={viaHo ? bookLines : undefined} onRetry={mute ? undefined : retryFar}>
+                {viaHo && queue}
+              </HostowerThread>
+              <Speaker.Provider value={speaker}>
+                <DraftSlot.Provider value={slotDone}>{viaHo ? said : withBooks(said, bookLines)}</DraftSlot.Provider>
+                {/* 事件流还没接上时先画着“正在思考”；答完了、会话还没重新读回来时留着最后的样子：都免得闪一下空白 */}
+                {(run || running) && (
+                  <DraftSlot.Provider value={slotLive}>
+                    <Answer m={run ?? JUST_ON} live={running} waiting={!!live?.approval || !!live?.question} />
+                    {runID && <DownloadSlot turn={runID} />}
+                  </DraftSlot.Provider>
+                )}
+                {!viaHo && queue}
+              </Speaker.Provider>
+            </MadeSlot.Provider>
           </SpecialistSource>
         </ChatDownloads>
         {live && <ApprovalCard key={live.approval?.id} run={live} onError={setError} grow={grow} />}
@@ -792,9 +797,14 @@ export default function Agent() {
           options={options}
           onPick={setPick}
           onSend={(text, files) => {
-            const findBook = !group && !draft && !files.length && bookCommand(text, person?.name);
-            const body = findBook ? bookPrompt() + text : text;
-            return viaHo ? sendHo(body, members && mentioned(text, members)?.map((m) => m.peer)) : sendText(body, files);
+            // 两种连接共用同一个入口。先判定再进发件箱，书架检索也不会把书名传给远端助手。
+            const lookup = !group && !draft && !files.length && bookRequest(text, person?.name);
+            if (lookup) {
+              near.current = true;
+              books.append(text, lookup, (viaHo ? hs.chat?.turns : messages)?.length ?? 0);
+              return Promise.resolve("");
+            }
+            return viaHo ? sendHo(text, members && mentioned(text, members)?.map((m) => m.peer)) : sendText(text, files);
           }}
           onStop={hs.id ? ((hs.running ? hs.chat?.mine : hs.moving) ? hs.stop : undefined) : stop}
           seed={seed}
