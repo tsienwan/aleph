@@ -66,7 +66,13 @@ type ToolUse struct {
 	Duration float64 `json:"duration,omitempty"`
 }
 
-// Message 是一条聊天消息。Role 是 user 或 assistant；Error 是这一轮失败的原因。
+// SkillRef 只保留调用的标识和版本，避免把技能正文写入聊天记录。
+type SkillRef struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision,omitempty"`
+}
+
+// Message 是一条聊天消息。Role 是 user 或 assistant，Error 是这一轮失败的原因。
 type Message struct {
 	Proactive bool         `json:"proactive,omitempty"` // 助手主动联系，没对应的用户消息
 	Run       string       `json:"run,omitempty"`       // 只在这一轮最后一条回答上标明，用来对齐下载卡片。
@@ -78,8 +84,9 @@ type Message struct {
 	Files     []Attachment `json:"files,omitempty"` // 用户随消息发的图片和文件
 	Made      []Made       `json:"made,omitempty"`  // Agent 在这条回答里交给你的文件
 	Error     string       `json:"error,omitempty"`
-	State     string       `json:"state,omitempty"`   // assistant 的这一轮怎么结束的：completed、failed、cancelled
-	Draft     string       `json:"draft,omitempty"`   // user 的这一条要 Agent 写成哪个平台的发布草稿
+	State     string       `json:"state,omitempty"` // assistant 的这一轮怎么结束的：completed、failed、cancelled
+	Draft     string       `json:"draft,omitempty"` // user 的这一条要 Agent 写成哪个平台的发布草稿
+	Skill     *SkillRef    `json:"skill,omitempty"`
 	Took      int64        `json:"took,omitempty"`    // assistant 的这一轮用了多少毫秒，等你同意、等你回答的不算；以前的没有
 	Thought   int64        `json:"thought,omitempty"` // 其中想了多少毫秒
 	At        int64        `json:"at"`
@@ -94,6 +101,7 @@ type Queued struct {
 	Text  string       `json:"text"`
 	Files []Attachment `json:"files,omitempty"`
 	Draft string       `json:"draft,omitempty"`
+	Skill *SkillRef    `json:"skill,omitempty"`
 	Model Pick         `json:"model"`          // 按下发送时选的，不跟着后来改的变
 	Told  bool         `json:"told,omitempty"` // 已经用“现在就说”告诉它了，这一轮结束时记进会话，不再发
 	At    int64        `json:"at"`
@@ -101,7 +109,7 @@ type Queued struct {
 
 // Said 是它发出去以后记进会话的样子。
 func (q Queued) Said(at int64) Message {
-	return Message{ID: q.ID, Role: "user", Text: q.Text, Files: q.Files, Draft: q.Draft, At: at}
+	return Message{ID: q.ID, Role: "user", Text: q.Text, Files: q.Files, Draft: q.Draft, Skill: q.Skill, At: at}
 }
 
 // Attachment 是聊天里的一个文件：用户随消息发的，或者从 Agent 那边取来的。内容放在数据目录的 attachments 下，按编号存。

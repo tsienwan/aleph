@@ -149,7 +149,7 @@ func (s *agentRes) directGuide(ch store.Chat, h store.Hermes, run string, lead b
 	}
 	if n := len(ch.Messages); n > 0 {
 		msg := ch.Messages[n-1]
-		if msg.Role == "user" && !msg.Proactive && len(msg.Files) == 0 && msg.Draft == "" {
+		if msg.Role == "user" && !msg.Proactive && len(msg.Files) == 0 && msg.Draft == "" && msg.Skill == nil {
 			route.follow = s.follows.intent(st, msg.Text)
 		}
 	}

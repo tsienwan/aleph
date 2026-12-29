@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { BookOpen, Search } from "lucide-react";
-import { bookTarget, directBook, searchTerms, type BookIntent, type BookLookup } from "../../bookIntent";
+import { bookTarget, searchTerms, type BookIntent, type BookLookup } from "../../bookIntent";
 import type { ChatMessage } from "../../api";
 import { t } from "../../i18n";
 import { BookBrowser } from "../settings/BookAccountSheet";
@@ -24,13 +24,13 @@ export function BookProposal({ book, question, lookup }: {
   const target = lookup ?? bookTarget(requestBody(question?.text ?? ""));
   if (query) return <div className="bub book-chat" ref={mount}>
     <BookBrowser inline query={query} shelfOnly={target.shelfOnly} sourceName={target.sourceName}
-      volume={book.volume} language={book.language} kind={book.kind} onClose={() => setQuery("")} />
+      volume={book.volume} format={book.format} language={book.language} kind={book.kind} onClose={() => setQuery("")} />
   </div>;
   return <div className="bub book-draft skill-form">
     <div className="book-summary">
       <small><BookOpen size={15} aria-hidden/> {t("图书和漫画")}</small>
       <strong>{book.title}</strong>
-      <small>{[book.author, book.isbn, book.language, book.volume].filter(Boolean).join(" · ")}</small>
+      <small>{[book.author, book.isbn, book.language, book.format, book.volume].filter(Boolean).join(" · ")}</small>
     </div>
     <button type="button" className="btn btn-primary" onClick={() => setQuery(searchTerms(book))}>
       <Search size={16} aria-hidden/>{t("搜索图书")}
@@ -43,11 +43,7 @@ function requestBody(text: string) {
   return text.startsWith(prefix) ? text.slice(prefix.length).trim() : text;
 }
 
-export function bookRequest(text: string, name?: string) {
-  const body = requestBody(text);
-  return directBook(body, name, body !== text);
-}
-
+// 仅折叠过去发出的固定提示，输入框不再生成模板。
 export function bookPrompt() {
   return [
     t("请把我的找书需求整理成一个 aleph-book JSON 代码块。只返回书目，不访问网站，不填凭据、链接或路径。选填项不确定时请省略。"),

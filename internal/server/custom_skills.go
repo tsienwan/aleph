@@ -167,7 +167,8 @@ func (x *customSkill) validate(hosts bool, credentials []credentialInfo) error {
 	x.Description = strings.TrimSpace(x.Description)
 	x.Instructions = strings.TrimSpace(x.Instructions)
 	switch strings.ToLower(x.Name) {
-	case "aleph-resources", "ebook-library", "aleph-skill-creator", "资源搜索与保存", "电子书检索与整理", "制作技能":
+	case "aleph-resources", "ebook-library", "aleph-skill-creator", "aleph-production", "资源搜索与保存", "电子书检索与整理", "制作技能", "分工制作",
+		"create-xiaohongshu", "create-douyin", "create-bilibili", "create-tiktok":
 		return errSkillName
 	}
 	if x.Requires == nil || len(x.Requires) > len(skillServices)+len(credentials) {

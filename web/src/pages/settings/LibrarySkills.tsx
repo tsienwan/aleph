@@ -1,13 +1,15 @@
-import { Download, Search } from "lucide-react";
+import { Download, MessageSquarePlus, Search, UsersRound } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useGet } from "../../api";
 import { setHandoff } from "../../companion/talk";
 import { Sheet } from "../../components/Sheet";
 import { SkillLogo } from "../../components/SkillLogo";
 import { t } from "../../i18n";
 import { builtinRequirements, customSkillPath, type SkillList } from "../../skillCredentials";
+import { contentPlatforms, contentSkillId, type ContentPlatform } from "../../taskSkills";
 import { SkillCreator } from "../agent/SkillCreator";
+import { contentSummary, contentTitle, skillExample } from "../agent/skillText";
 import { BookBrowser, bookPath, type BookConnection } from "./BookAccountSheet";
 import { CustomSkillSheet } from "./CustomSkillSheet";
 import type { SkillCard } from "./SkillCatalog";
@@ -24,12 +26,47 @@ function MakeSkill({ close, refresh }: { close: () => void; refresh: () => void 
   }} />;
 }
 
+function ChatExample({ close, text }: { close: () => void; text: string }) {
+  const navigate = useNavigate();
+  return <>
+    <p className="skill-instructions" dir="auto">{text}</p>
+    <button type="button" className="btn btn-primary" onClick={() => {
+      setHandoff(text);
+      close();
+      navigate("/agent?c=new");
+    }}>
+      <MessageSquarePlus size={17} aria-hidden />{t("填入对话")}
+    </button>
+  </>;
+}
+
+function writingSkill(platform?: ContentPlatform): SkillCard {
+  const id = platform ? contentSkillId(platform) : "aleph-production";
+  const title = platform ? contentTitle(platform) : t("分工制作");
+  const summary = platform ? contentSummary(platform) : t("按步骤分配创作和审核，成稿由你确认后发布。");
+  return {
+    id, title, summary, badge: t("内置技能"), installed: 0, update: false,
+    detail: close => <Sheet title={title} sub={t("内置技能")} icon={<SkillLogo id={id} />} quiet onClose={close}>
+      <div className="skill-form">
+        <p>{summary}</p>
+        <p className="set-note">{platform ? t("单聊时说出平台和创作需求即可。发布前需要你确认。")
+          : t("说出多个平台即可共用选题和素材，再分别改编。开始前可以为每个平台补充要求、核对分工。")}</p>
+        <ChatExample close={close} text={skillExample(platform)} />
+        {!platform && <Link className="btn btn-soft" to="/drafts/make"><UsersRound size={17} aria-hidden />{t("手动分工")}</Link>}
+        <Link className="link" to="/drafts">{t("创作中心")}</Link>
+      </div>
+    </Sheet>,
+  };
+}
+
 function BookSkill({ close, status, refresh }: { close: () => void; status: ServiceStatus; refresh: () => void }) {
   const [search, setSearch] = useState(false);
   return <Sheet title={t("电子书检索与整理")} sub="ebook-library" icon={<SkillLogo id="ebook-library" />} quiet onClose={close}>
     <div className="skill-form">
       <p>{t("按书名、作者或 ISBN 选版，判断文件是否需要解压。")}</p>
-      <button type="button" className="btn btn-primary" onClick={() => setSearch(true)}>
+      <p className="set-note">{t("单聊时自动搜索已选来源，下载前需要你确认。")}</p>
+      <ChatExample close={close} text={t("帮我找漫画《云海航记》第 3 卷")} />
+      <button type="button" className="btn btn-soft" onClick={() => setSearch(true)}>
         <Search size={17} aria-hidden />{t("搜索图书和漫画")}
       </button>
       {search && <BookBrowser onClose={() => { setSearch(false); refresh(); }} />}
@@ -58,7 +95,7 @@ export function useLibrarySkills(sums: ServiceStatus) {
     detail: close => <MakeSkill close={close} refresh={refresh} />,
   };
   const ebook: SkillCard = {
-    id: "ebook-library", title: t("电子书检索与整理"), badge: t("外部技能"),
+    id: "ebook-library", title: t("电子书检索与整理"), badge: t("内置技能"),
     installed: 0, update: false,
     summary: t("按书名、作者或 ISBN 选版，判断文件是否需要解压。"),
     detail: close => <BookSkill close={close} status={status} refresh={refresh} />,
@@ -68,5 +105,6 @@ export function useLibrarySkills(sums: ServiceStatus) {
     installed: 0, update: false,
     detail: close => <CustomSkillSheet key={skill.id} initial={skill} onClose={close} onSaved={refresh} status={status} />,
   }));
-  return { creator, ebook, saved, error: custom.error, refresh };
+  const writing = [writingSkill(), ...contentPlatforms.map(writingSkill)];
+  return { creator, ebook, writing, saved, error: custom.error, refresh };
 }

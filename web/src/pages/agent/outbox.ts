@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { Attachment } from "../../api";
+import type { Attachment, SkillRef } from "../../api";
 import type { Platform } from "../../draft";
 
 // 发件箱：连着按几次发送时一条一条地交给后端，先后不会乱；新话题的后几条要等第一条有了会话编号才知道发给谁。
@@ -12,6 +12,7 @@ export interface Out {
   text: string;
   files: Attachment[];
   draft: Platform | "";
+  skill?: SkillRef;
   n: number; // 发的时候 Hostower 的会话里有几条：那边没有编号，靠它认出已经在会话里了
   sent?: boolean; // 后端已经收下了，等会话读回来
 }

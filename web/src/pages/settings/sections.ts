@@ -102,7 +102,8 @@ const sections: SectionDef[] = [
     icon: Puzzle,
     group: agents,
     label: () => t("技能库"),
-    has: () => ["aleph-resources", "Hermes", t("资源搜索"), t("制作技能"), t("自定义技能"), "ebook-library", t("电子书检索与整理")],
+    has: () => ["aleph-resources", "Hermes", t("资源搜索"), t("制作技能"), t("自定义技能"), "ebook-library", t("电子书检索与整理"),
+      t("分工制作"), t("创作中心"), t("小红书"), t("抖音"), t("哔哩哔哩"), "Bilibili", "TikTok"],
   },
   {
     id: "openclaw",

@@ -1,6 +1,6 @@
 import { PencilLine } from "lucide-react";
 import { useState } from "react";
-import type { Attachment, Held } from "../../api";
+import type { Attachment, Held, SkillRef } from "../../api";
 import { toast } from "../../components/Sheet";
 import type { Platform } from "../../draft";
 import { haptic } from "../../haptics";
@@ -14,6 +14,7 @@ export interface Waiting {
   text: string;
   files?: Attachment[];
   draft?: Platform;
+  skill?: SkillRef;
   told?: boolean; // 已经告诉正在干活的它了
   write?: boolean; // 发的时候放开了改文件
 }
@@ -58,7 +59,7 @@ export function Queue({ items, sending, held, onBack, onTell, onGo }: {
       {[...items, ...sending].map((q, i) => {
         const mine = i < items.length && !q.told;
         return (
-          <UserMsg key={q.id} text={q.text} files={q.files} draft={q.draft} waiting>
+          <UserMsg key={q.id} text={q.text} files={q.files} draft={q.draft} skill={q.skill} waiting>
             <p className="wait-line" data-nofind>
               {q.write && (
                 <span className="wait-write">
@@ -66,7 +67,7 @@ export function Queue({ items, sending, held, onBack, onTell, onGo }: {
                 </span>
               )}
               <span>{q.told ? t("已告诉它") : held ? t("还没发") : t("排队中")}</span>
-              {mine && onTell && !held && q.text && !q.files?.length && !q.draft && (
+              {mine && onTell && !held && q.text && !q.files?.length && !q.draft && !q.skill && (
                 <button type="button" className="wait-act" disabled={!!busy} title={t("不等这条答完，马上告诉它")} onClick={act(q.id, () => onTell(q))}>
                   {t("现在就说")}
                 </button>

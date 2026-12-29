@@ -1,10 +1,13 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { BookLookup } from "../../bookIntent";
 
-interface BookTurn { id: number; after: number; request: string; lookup: BookLookup }
+import type { ProductionRequest } from "../drafts/stages";
+
+export type LocalTask = { lookup: BookLookup } | { production: ProductionRequest };
+interface BookTurn { id: number; after: number; request: string; task: LocalTask }
 export interface BookLine { after: number; node: ReactNode }
 
-// 只保留当前话题的本页检索，按发送当时的消息数插入。之后再发普通消息，已挂载的卡片不重查。
+// 只保留当前话题的本页技能，按发送当时的消息数插入。之后再发普通消息，已挂载的卡片不重查。
 export function withBooks(messages: ReactNode[] | undefined, books?: BookLine[]) {
   if (!books?.length) return messages;
   const lines = messages?.slice() ?? [];
@@ -20,8 +23,8 @@ export function useBookTurns(spot: string | null, born: { current: string }) {
     const same = page.spot?.startsWith("new:") && spot === born.current;
     setPage({ spot, turns: same ? page.turns : [] });
   }
-  function append(request: string, lookup: BookLookup, after: number) {
-    const turn = { id: ++next.current, request, lookup, after };
+  function append(request: string, task: LocalTask, after: number) {
+    const turn = { id: ++next.current, request, task, after };
     setPage(old => ({ spot, turns: [...old.turns.slice(-31), turn] }));
   }
   return { turns: page.turns, append, clear: () => setPage({ spot, turns: [] }) };

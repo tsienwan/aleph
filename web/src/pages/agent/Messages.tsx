@@ -21,6 +21,7 @@ import { renderResourceTable } from "./ResourceTable";
 import { PeerFace } from "./PersonFace";
 import { questionOf } from "./proposal";
 import { creatorPrompt } from "./SkillCreator";
+import { contentQuestion, contentTitle, skillLabel } from "./skillText";
 import { SkillProposal } from "./SkillProposal";
 import { Ticker, span } from "./Ticker";
 
@@ -179,7 +180,7 @@ export function Fail({ text, calm, out, onRetry, recheck }: { text: string; calm
       {recheck && (
         <Link className="btn btn-soft btn-sm" to={`/drafts/${encodeURIComponent(recheck)}`} data-nofind>
           <FilePenLine size={14} strokeWidth={2.2} aria-hidden />
-          {t("去草稿里再确认")}
+          {t("去创作中心确认")}
         </Link>
       )}
     </div>
@@ -241,7 +242,7 @@ function Files({ files }: { files: Attachment[] }) {
   );
 }
 
-// 确认发布草稿时 Aleph 代你发的那条：整块草稿太长，显示成一张小卡片，点开是那份草稿。
+// 确认发布时 Aleph 代你发的那条：整块草稿太长，显示成一张小卡片，点开是那份草稿。
 const confirmRe = /^我确认发布这份草稿（编号 (d_[0-9a-f]+)）/;
 // confirmOf 是这条在确认发布哪份草稿；不是确认发布的就没有。
 export const confirmOf = (text: string) => confirmRe.exec(text)?.[1];
@@ -255,7 +256,7 @@ function ConfirmedMsg({ id, text }: { id: string; text: string }) {
           <Send size={16} aria-hidden />
         </span>
         <span className="msg-confirm-text">
-          <strong>{d ? t("确认发布到{p}", { p: platformName(d.platform) }) : t("确认发布草稿")}</strong>
+          <strong>{d ? t("确认发布到{p}", { p: platformName(d.platform) }) : t("确认发布")}</strong>
           <small className="ellipsis">{d?.title || d?.body.split("\n")[0] || id}</small>
         </span>
         <ChevronRight size={18} aria-hidden />
@@ -278,11 +279,12 @@ function skillQuestionOf(text: string, hosts: boolean) {
 }
 
 // sending 是正在交给后端，waiting 是排着队（见 Queue）；children 接在气泡下面。
-export function UserMsg({ text, files, sending, waiting, draft, at, children }: { text: string; files?: Attachment[]; sending?: boolean; waiting?: boolean; draft?: Platform; at?: number; children?: ReactNode }) {
+export function UserMsg({ text, files, sending, waiting, draft, skill, at, children }: { text: string; files?: Attachment[]; sending?: boolean; waiting?: boolean; draft?: Platform; skill?: ChatMessage["skill"]; at?: number; children?: ReactNode }) {
   const hosts = useHosts();
+  const content = !skill && !files?.length && !draft ? contentQuestion(text) : undefined;
   const confirmed = confirmOf(text);
   if (confirmed) return <ConfirmedMsg id={confirmed} text={text} />;
-  const shortcut = !draft && !files?.length && (questionOf(text) ?? skillQuestionOf(text, hosts));
+  const shortcut = !skill && !draft && !files?.length && (questionOf(text) ?? skillQuestionOf(text, hosts));
   return (
     <div className={`msg msg-user ${sending ? "msg-sending" : waiting ? "msg-wait" : ""}`} data-mark={at ? `a${at}` : undefined}>
       {!!files?.length && <Files files={files} />}
@@ -297,12 +299,14 @@ export function UserMsg({ text, files, sending, waiting, draft, at, children }: 
         </div>
       ) : text && (
         <p className="msg-bubble">
-          <At text={text} />
+          <At text={content?.body ?? text} />
         </p>
       )}
+      {skill && <span className="msg-draft"><FilePenLine size={13} aria-hidden /> {skillLabel(skill.id)}</span>}
+      {content && <span className="msg-draft"><FilePenLine size={13} aria-hidden /> {contentTitle(content.platform)}</span>}
       {draft && (
         <span className="msg-draft">
-          <FilePenLine size={13} aria-hidden /> {t("写成{p}草稿", { p: platformName(draft) })}
+          <FilePenLine size={13} aria-hidden /> {platformName(draft)} · {t("内容创作")}
         </span>
       )}
       {children}
@@ -311,7 +315,7 @@ export function UserMsg({ text, files, sending, waiting, draft, at, children }: 
 }
 
 export function Bubble({ m, onRetry, recheck, question }: { question?: Pick<ChatMessage, "id" | "text">; m: ChatMessage; onRetry?: () => void; recheck?: string }) {
-  if (m.role === "user") return <UserMsg text={m.text} files={m.files} draft={m.draft} at={m.at} />;
+  if (m.role === "user") return <UserMsg text={m.text} files={m.files} draft={m.draft} skill={m.skill} at={m.at} />;
   return <Answer m={m} question={question} onRetry={onRetry} recheck={recheck} />;
 }
 

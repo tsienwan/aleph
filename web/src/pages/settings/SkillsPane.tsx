@@ -100,7 +100,7 @@ export function SkillsPane({ indexer, sums, onSaved }: PaneProps) {
         if (directory?.groups.some((g) => g !== group && g.bots.some((b) =>
           b.target.instance === bot.target.instance && b.target.identity === bot.target.identity))) refresh();
       }} />,
-  }, library.ebook, ...library.saved];
+  }, library.ebook, ...library.writing, ...library.saved];
   return <>
     <SkillCatalog items={cards} loading={loading} />
     <ErrorLine error={library.error} />

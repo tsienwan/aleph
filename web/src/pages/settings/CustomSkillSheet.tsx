@@ -72,9 +72,15 @@ export function CustomSkillSheet({ initial, onClose, onSaved, status }: Props) {
     } finally { setBusy(false); }
   }
 
-  // 只在所有者明确选用时把已保存的正文带到输入框。选择助手、编辑和发送仍由用户完成。
+  // 常规使用只填入技能名。手动选取的网页摘录仍保留原文预览，发送前可删改。
   function fill(excerpt?: string) {
     if (!saved) return;
+    if (!excerpt && !/[「」]/u.test(saved.name)) {
+      setHandoff(t("使用「{name}」技能，", { name: saved.name }));
+      onClose();
+      navigate("/agent?c=new");
+      return;
+    }
     // 只带入内置服务名。自定义凭据的名称、地址、编号也留在设置里。
     const services = saved.requires.filter(id => !isCustomCredential(id)).map(id => serviceName(id)).join(t("、"));
     setHandoff([t("请按以下技能协助我。只使用已有权限，不要索取凭据。涉及写入或对外操作时，先向我确认。"),

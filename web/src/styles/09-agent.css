@@ -735,6 +735,33 @@
     inset 0 0 0 2px var(--acc-text);
 }
 
+.composer-skill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 0;
+  color: var(--acc-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.composer-skill button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-block: -4px;
+  color: var(--dim);
+  border-radius: 50%;
+}
+.composer-skill button:is(:focus-visible, :hover) { background: var(--field); color: var(--text); }
+.composer-skill span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .composer textarea {
   width: 100%;
   min-height: 40px;

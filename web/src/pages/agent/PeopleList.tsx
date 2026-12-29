@@ -153,7 +153,7 @@ export function PeopleList({ people, now, ready, ho, own, unread, onOpen, onHit,
             </button>
           )}
         </div>
-        <Link to="/drafts" className="round" aria-label={t("草稿")} title={t("草稿")}>
+        <Link to="/drafts" className="round" aria-label={t("创作中心")} title={t("创作中心")}>
           <FilePenLine size={18} strokeWidth={1.8} aria-hidden />
         </Link>
         {add.length > 0 && (

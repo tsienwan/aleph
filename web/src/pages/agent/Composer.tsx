@@ -1,12 +1,13 @@
-import { bookPrompt } from "./BookProposal";
-import { ArrowUp, AtSign, Brain, ChevronRight, Clapperboard, Crown, FilePenLine, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, AtSign, Brain, ChevronRight, Clapperboard, Crown, FileText, Gauge, HardDrive, ListChecks, LoaderCircle, Paperclip, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import type { AgentKind, Attachment, ModelOptions, ModelPick } from "../../api";
-import { PLATFORMS, platformName } from "../../draft";
-import type { Platform } from "../../draft";
+import { skillName } from "./skillText";
+import { selectChatSkill, type ResolvedSkill } from "../../taskSkills";
+import { customSkillPath, type SkillList } from "../../skillCredentials";
+import { useGet } from "../../api";
 import { haptic } from "../../haptics";
 import { trackUpload } from "../../shellUpdate";
 import { takeHandoff } from "../../companion/talk";
@@ -19,7 +20,6 @@ import { atChatEnd, showLastLine, watchKeyboard } from "./keyboard";
 import { Group, Menu, Option } from "./Menu";
 import { EFFORTS, MAX_FILE, MAX_FILES, fileURL, isImage, size } from "./Messages";
 import { PersonFace } from "./PersonFace";
-import { skillCommand } from "../../skillCredentials";
 import { SkillCreator } from "./SkillCreator";
 import type { Person } from "./people";
 
@@ -142,6 +142,7 @@ export function Composer({
   wait,
   agent,
   members,
+  group,
   remote,
   pick,
   options,
@@ -149,8 +150,7 @@ export function Composer({
   onSend,
   onStop,
   seed,
-  draft,
-  onDraft,
+  recipient,
   stage,
 }: {
   id: string; // 写了一半的话记在谁名下：话题的编号，新话题是“new:和谁”
@@ -160,16 +160,16 @@ export function Composer({
   stopping: boolean;
   wait: boolean; // 这个话题还没读到，不知道它用的是哪个模型：先不画那几个菜单，也先不能发，免得按别的模型发出去
   agent: AgentKind;
+  group: boolean;
   members?: Member[]; // 群聊里能点名的人
   remote?: ReactNode; // 经 Hostower 聊时换成这几个菜单；那边不收附件，也没有草稿
   pick: ModelPick;
   options: ModelOptions | null;
   onPick: (p: ModelPick) => void;
-  onSend: (text: string, files: Attachment[]) => Promise<string>; // 空的是发出去了，不然是该放回哪个话题的输入框
+  onSend: (text: string, files: Attachment[], skill?: ResolvedSkill) => Promise<string>; // 空的是发出去了，不然是该放回哪个话题的输入框
   onStop?: () => void; // 没有就是这一条不能在这里停
   seed?: { text: string; n: number } | null; // 点了空对话里的建议：把这句话放进输入框
-  draft: Platform | ""; // 要 Agent 写成哪个平台的发布草稿
-  onDraft: (p: Platform | "") => void;
+  recipient?: string;
   stage?: ReactNode; // 站在输入框上沿的小葵（关掉时没有）
 }) {
   const [text, setText] = useState(() => drafts()[id] ?? "");
@@ -261,19 +261,29 @@ export function Composer({
   const ready = away ? [] : uploads.filter((u) => u.file).map((u) => u.file as Attachment);
   const chars = away ? length(text.trim()) : 0;
   const over = chars > MAX_TEXT;
-  const canSend = (!!text.trim() || ready.length > 0) && !loading && !over && !wait;
   const [creating, setCreating] = useState(false);
-  const request = !members && !draft && !uploads.length ? skillCommand(text) : null;
-  useEffect(() => setCreating(false), [id]);
+  const [plain, setPlain] = useState(false);
+  const images = ready.length > 0 && ready.length === uploads.length && ready.every(f => isImage(f.type)) &&
+    ready.reduce((n, f) => n + f.size, 0) <= 6 * 1024 * 1024;
+  const skill = useMemo(() => plain ? undefined : selectChatSkill(text, { name: recipient, files: uploads.length > 0, images, group }),
+    [text, plain, recipient, uploads.length, images, group]);
+  const wanted = skill?.id === "custom" ? skill.name : "";
+  const saved = useGet<SkillList>(wanted ? customSkillPath : null);
+  const custom = wanted && !saved.error && saved.data?.skills.find(item => item.name.toLowerCase() === wanted.toLowerCase());
+  const resolved: ResolvedSkill | undefined = skill?.id !== "custom" ? skill : custom ? { id: "custom", saved: custom } : undefined;
+  const canSend = (!!text.trim() || ready.length > 0) && !loading && !over && !wait && (!skill || !!resolved);
+  const request = skill?.id === "aleph-skill-creator" ? skill.request : null;
+  useEffect(() => { setCreating(false); setPlain(false); }, [id, seed]);
 
   // 发出去就清空，接着写下一句：它还在回答、上一条还没交到，都照样能发。没发出去再放回来，等的时候又写了的接在后面
   const submit = async () => {
     if (!canSend) return;
-    if (request !== null) return setCreating(true);
+    if (request === "" || request && request.length > 2000) return setCreating(true);
     haptic("tap");
     setText("");
     setUploads([]);
-    const back = await onSend(text.trim(), ready);
+    setPlain(false);
+    const back = await onSend(text.trim(), ready, resolved);
     if (back) giveBack(back, text, uploads);
   };
 
@@ -383,6 +393,14 @@ export function Composer({
           </div>,
           document.body,
         )}
+      {skill && <div className="composer-skill" role="status">
+        <Sparkles size={14} aria-hidden />
+        <span>{wanted && !custom ? saved.error || (saved.read ? t("未找到这个技能") : t("正在读取…")) : skillName(skill)}</span>
+        <button type="button" title={t("普通对话")} aria-label={t("普通对话")} onClick={() => {
+          setPlain(true);
+          box.current?.focus();
+        }}><X size={14} aria-hidden /></button>
+      </div>}
       <textarea
         ref={box}
         rows={1}
@@ -391,6 +409,7 @@ export function Composer({
         aria-label={hint}
         enterKeyHint="send"
         onChange={(e) => {
+          if (!e.target.value.trim()) setPlain(false);
           setText(e.target.value);
           look();
         }}
@@ -497,47 +516,6 @@ export function Composer({
                 }
               </Menu>
             )}
-            <Menu label={t("写成发布草稿")} icon={<FilePenLine size={14} aria-hidden />} value={draft ? platformName(draft) : t("草稿")} className={draft ? "mpick-lit" : "mpick-quiet"}>
-              {(close) => (
-                <>
-                  {!members && !uploads.length && <button type="button" role="menuitem" className="mpick-opt mpick-more" onClick={() => {
-                    const next = text.startsWith(bookPrompt()) ? text : bookPrompt() + text;
-                    onDraft("");
-                    close();
-                    setText(next);
-                    caret(next.length);
-                  }}>
-                    <span className="mpick-opt-text"><span className="mpick-name">{t("搜索图书")}</span></span>
-                    <ChevronRight size={17} aria-hidden/>
-                  </button>}
-                  <Link role="menuitem" className="mpick-opt mpick-more" to="/drafts/make">
-                    <span className="mpick-opt-text"><span className="mpick-name">{t("分工制作")}</span></span>
-                    <ChevronRight size={17} aria-hidden />
-                  </Link>
-                  <Option
-                    on={!draft}
-                    title={t("不写草稿")}
-                    hint={t("普通对话")}
-                    onPick={() => {
-                      onDraft("");
-                      close();
-                    }}
-                  />
-                  {PLATFORMS.map((p) => (
-                    <Option
-                      key={p}
-                      on={draft === p}
-                      title={platformName(p)}
-                      hint={t("先写成草稿卡片，你确认之后才发布")}
-                      onPick={() => {
-                        onDraft(p);
-                        close();
-                      }}
-                    />
-                  ))}
-                </>
-              )}
-            </Menu>
           </>
         )}
         <span className="composer-gap" />
@@ -551,8 +529,8 @@ export function Composer({
             <Square size={13} fill="currentColor" aria-hidden />
           </button>
         )}
-        <button type="submit" className="composer-btn" disabled={!canSend} aria-label={request !== null ? t("制作技能") : t("发送")} title={request !== null ? t("制作技能") : t("发送")}>
-          {request !== null ? <Sparkles size={18} aria-hidden /> : <ArrowUp size={18} aria-hidden />}
+        <button type="submit" className="composer-btn" disabled={!canSend} aria-label={t("发送")} title={skill ? skillName(skill) : t("发送")}>
+          <ArrowUp size={18} aria-hidden />
         </button>
       </div>
     </form>

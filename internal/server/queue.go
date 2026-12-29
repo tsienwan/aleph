@@ -214,8 +214,17 @@ func (c *chat) advance(id string, end func(*store.Chat) string) func() {
 			c.wrapUp(ru)
 			return
 		}
-		if next.Draft != "" {
-			turn.Text += "\n\n" + draftGuide(next.Draft)
+		guide, err := c.chatSkill(next.Skill, next.Draft)
+		if err != nil {
+			ru.fail(err.Error())
+			if ru.cancel != nil {
+				ru.cancel()
+			}
+			c.wrapUp(ru)
+			return
+		}
+		if guide != "" {
+			turn.Text += "\n\n" + guide
 		}
 		c.launch(ru, ch, turn, false)
 	}
@@ -435,7 +444,7 @@ func (c *chat) tell(w http.ResponseWriter, r *http.Request) {
 		c.mu.Unlock()
 		c.writeView(w, r, ch.ID)
 		return
-	case ch.Agent != "hermes" || len(q.Files) > 0 || q.Draft != "":
+	case ch.Agent != "hermes" || len(q.Files) > 0 || q.Draft != "" || q.Skill != nil:
 		ok = false
 		writeErr(w, http.StatusBadRequest, "steer_text_only", "只有发给 Hermes 的纯文字才能现在就说，这一条答完会接着发。")
 	case ru == nil || c.telling[q.ID]:

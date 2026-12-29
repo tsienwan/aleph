@@ -493,3 +493,105 @@ console.log("✓ 会话技能草稿的格式、长度和所需服务检查通过
   assert.equal(stageReply({ chat: { ...view.chat, messages: [question, { ...answer, state: "cancelled" }] } }, sent), "failed");
 }
 console.log("✓ 分工制作平台、成稿与交接身份检查通过");
+
+{
+  const { selectChatSkill } = await import("../src/taskSkills.ts");
+  const { proposedTeam, fromRequest } = await import("../src/pages/drafts/stages.ts");
+  const id = (text: string) => selectChatSkill(text, { name: "小海" })?.id;
+  for (const [text, expected] of [
+    ["小海，写一篇小红书笔记，介绍露营，别发布", "create-xiaohongshu"],
+    ["可以帮我写篇小红书图文吗？", "create-xiaohongshu"],
+    ["帮我做个抖音，30 秒说清楚这个功能", "create-douyin"],
+    ["把它改成B站视频脚本", "create-bilibili"],
+    ["Write a TikTok video script for a weekend walk", "create-tiktok"],
+    ["请分工制作露营图文", "aleph-production"],
+    ["把这份内容发布到多个平台", "aleph-production"],
+    ["请分别为小红书和抖音制作创意文案", "aleph-production"],
+    ["按上述素材出三版", "aleph-production"],
+    ["基于上文分别做小红书和抖音的文案", "aleph-production"],
+    ["写抖音、TikTok 的脚本", "aleph-production"],
+    ["把周末城市漫步做成小红书、抖音和B站三个版本", "aleph-production"],
+    ["参考抖音和B站，帮我写一篇小红书笔记", "create-xiaohongshu"],
+    ["请把这篇小红书笔记改成抖音视频脚本", "create-douyin"],
+    ["分工做一份哔哩哔哩视频脚本", "aleph-production"],
+    ["帮我从书架找漫画《星空》", "ebook-library"],
+    ["给我做一个技能：从会议记录整理待办", "aleph-skill-creator"],
+    ["帮我做一个能写小红书文案的技能", "aleph-skill-creator"],
+    ["/skill 今日阅读笔记", "aleph-skill-creator"],
+    ["使用「读书周报」技能，整理下面的内容", "custom"],
+    ["使用技能“文案”写小红书笔记", "custom"],
+  ]) {
+    assert.equal(id(text), expected, text);
+    assert.equal(selectChatSkill(text, { group: true }), undefined);
+  }
+  for (const text of [
+    "不需要写小红书笔记", "分工制作一个应用程序", "分析抖音脚本怎么写", "昨天我写了一篇小红书", "这本小说怎么样？",
+    "写抖音还是TikTok 的脚本", "请把“写一篇小红书笔记”翻译成英语", "怎样用「周报」技能？",
+    "使用「读书周报」技能会不会扣费？", "昨天有人在抖音写了什么", "整理一下这段材料\n写篇小红书图文",
+    "「分工制作小红书图文」", "总结下面的文案，帮我写一篇小红书", "继续", "只讨论怎么写小红书", "不要发布到多个平台", "别把这份内容做成抖音和小红书文案", "上述素材出三版合适吗？", "参考这些方案给个建议",
+    "Please explain how to make a TikTok video", "我刚刚做了个抖音视频", "如何制作技能？",
+  ]) assert.equal(id(text), undefined, text);
+  assert.equal(selectChatSkill("分工制作一份抖音脚本", { files: true }), undefined);
+  assert.equal(selectChatSkill("请搜索漫画《星空》", { files: true }), undefined);
+  const direct = selectChatSkill("小海，帮我从 Z-Library 搜索漫画《云海航记》卷41~卷48，优先 AZW3", { name: "小海" });
+  assert.ok(direct?.id === "ebook-library");
+  assert.deepEqual([direct.lookup.book.volume, direct.lookup.book.format, direct.lookup.sourceName], ["41-48", "AZW3", "Z-Library"]);
+  const one = { id: "one", instance: "Hermes", profile: "sea", name: "小海" };
+  const second = { ...one, id: "two", profile: "sky" };
+  const lead = { kind: "hermes", profile: "sea" };
+  assert.deepEqual(proposedTeam([one], lead), { ids: Array(5).fill("one"), same: true });
+  assert.equal(proposedTeam([one]).same, false);
+  assert.equal(proposedTeam([second], lead).same, false);
+  assert.deepEqual(proposedTeam([second, one], lead), { ids: ["one","one","two","two","one"], same: false });
+  assert.equal(fromRequest({ brief: "分工制作一个视频脚本" }).platforms.length, 0);
+  const prompt = "请分工制作周末城市漫步的小红书图文和抖音视频脚本。";
+  assert.deepEqual(selectChatSkill(prompt, { files: true, images: true }), { id: "aleph-production", platforms: ["xiaohongshu", "douyin"] });
+  assert.equal(selectChatSkill(prompt, { files: true }), undefined);
+}
+console.log("✓ 单聊技能匹配、普通对话和分工目标检查通过");
+
+{
+  const { activePlatform, assignStep, finishedSteps, fromRequest, nextPlatform, recordResult, redoFrom, resultsOf, retryStep, teamFor, totalSteps, turnBody } =
+    await import("../src/pages/drafts/stages.ts");
+  let p = fromRequest({ brief: "周末漫步", platforms: ["xiaohongshu", "douyin"], images: [{id: "art"}] });
+  p.notes = { xiaohongshu: "四张图", douyin: "十秒" };
+  p.assigned = ["plan", "design", "adapt", "review", "final"];
+  p = assignStep(p, 3, "photo-reviewer");
+  p = assignStep({ ...p, selected: "douyin" }, 2, "video-designer");
+  p = assignStep(p, 0, "planner");
+  p.selected = "xiaohongshu";
+  assert.deepEqual(teamFor(p), ["planner", "design", "adapt", "photo-reviewer", "final"]);
+  assert.deepEqual(teamFor(p,"douyin"), ["planner", "design", "video-designer", "review", "final"]);
+  for (let i = 0; i < 8; i++) {
+    const body = turnBody(p, "request_" + i);
+    assert.equal(body.agent, ["planner","design","adapt","photo-reviewer","final","video-designer","review","final"][i]);
+    assert.deepEqual(body.images, i === 0 ? ["art"] : undefined);
+    assert.equal(body.notes, i < 2 ? undefined : i < 5 ? "四张图" : "十秒");
+    assert.equal(body.stage, ["concept", "design", "adapt", "review", "final", "adapt", "review", "final"][i]);
+    const sources = i < 5 ? [0,1,2,3].slice(0, i) : [0,1,5,6].slice(0, i-3);
+    assert.deepEqual(body.inputs, sources.map(j => "text_" + j));
+    assert.deepEqual(body.sources, sources.map(j => "chat_" + j));
+    p = recordResult(p, { chat: "chat_" + i, text: "text_" + i, agent: body.agent });
+    if (i === 4) {
+      assert.equal(nextPlatform({...p, skipped:["douyin"]}), undefined);
+      p.selected = nextPlatform(p);
+      assert.equal(activePlatform(p), "douyin");
+    }
+  }
+  assert.equal(nextPlatform(p), undefined);
+  assert.equal(finishedSteps(p), totalSteps(p));
+  const redo = redoFrom(p, 2);
+  assert.equal(finishedSteps(redo), 5);
+  assert.equal(turnBody(redo, "retry").replaces, "chat_5");
+  const retry = retryStep(redo, "chat_failure");
+  assert.equal(turnBody(retry, "retry").replaces, "chat_failure");
+  const revised = recordResult(retry, {chat:"chat_new", agent:"one", text:"updated"});
+  assert.equal(turnBody(revised, "review").replaces, undefined);
+  assert.equal(turnBody(redoFrom(p, 1), "design").replaces, "chat_1");
+  assert.equal(turnBody(redoFrom(p, 0), "concept").replaces, undefined);
+  assert.deepEqual(resultsOf(redo, "xiaohongshu"), resultsOf(p, "xiaohongshu"));
+  assert.deepEqual(resultsOf(redo), p.shared);
+  assert.equal(finishedSteps(redoFrom(redo, 1)), 1);
+  assert.equal(totalSteps(fromRequest({brief:"", platforms:["post:周刊"]})), 5);
+}
+console.log("✓ 多平台只共用选题和设计，独立交接与重做检查通过");

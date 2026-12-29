@@ -587,6 +587,8 @@ export interface Made {
   state?: string; // loading 正在取；没取来的原因：gone 不在了、big 太大、failed 没取成；空的是还没取
 }
 
+export interface SkillRef { id: string; revision?: string }
+
 export interface ChatMessage {
   run?: string;
   proactive?: boolean;
@@ -599,6 +601,7 @@ export interface ChatMessage {
   made?: Made[];
   error?: string;
   state?: string;
+  skill?: SkillRef;
   draft?: import("./draftPlatforms").Platform; // 这一条要 Agent 写成哪个平台的发布草稿
   took?: number; // 这条回答用了多少毫秒，等你的时间不算；以前的没有
   thought?: number; // 其中想了多少毫秒
@@ -611,6 +614,7 @@ export interface Queued {
   text: string;
   files?: Attachment[];
   draft?: ChatMessage["draft"];
+  skill?: SkillRef;
   told?: boolean;
   write?: boolean; // 经 Hostower 的：发的时候放开了改文件
 }

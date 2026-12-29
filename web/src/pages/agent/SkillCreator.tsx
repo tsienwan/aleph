@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Sheet } from "../../components/Sheet";
 import { SkillLogo } from "../../components/SkillLogo";
-import { useHosts } from "../../hosts";
 import { t } from "../../i18n";
 import { visibleServices } from "../../skillCredentials";
 import { serviceName } from "../settings/SkillServices";
@@ -29,7 +28,6 @@ interface CreatorProps {
 
 export function SkillCreator({ request = "", onFill, onClose, manual }: CreatorProps) {
   const [value, setValue] = useState(request);
-  const hosts = useHosts();
   return <Sheet title={t("制作技能")} sub={t("内置技能")} icon={<SkillLogo id="aleph-skill-creator" />} quiet keep onClose={onClose}>
     <div className="set-form skill-form">
       <label className="field">
@@ -41,7 +39,7 @@ export function SkillCreator({ request = "", onFill, onClose, manual }: CreatorP
       {value.length > 2000 && <p className="form-error" role="alert">{t("一条消息最多 {n} 字", { n: 2000 })}</p>}
       <div className="skill-buttons">
         {manual && <button type="button" className="btn btn-soft" onClick={manual}>{t("手动创建")}</button>}
-        <button type="button" className="btn btn-primary" disabled={!value.trim() || value.length > 2000} onClick={() => onFill(creatorPrompt(value, hosts))}>{t("填入对话")}</button>
+        <button type="button" className="btn btn-primary" disabled={!value.trim() || value.length > 2000} onClick={() => onFill("/skill " + value.trim())}>{t("填入对话")}</button>
       </div>
       {manual && <p className="set-note">{t("在对话中输入 /skill 也能制作技能。")}</p>}
     </div>

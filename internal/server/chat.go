@@ -618,15 +618,16 @@ func (c *chat) remove(w http.ResponseWriter, r *http.Request) {
 // 它还在回答、或者前面还有排着的，就排到队尾，返回里的 queued 是 true，run 是正在回答的那一轮。
 func (c *chat) send(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ID    string     `json:"id"` // 页面给这一条起的编号；没收到回应再发一次时用同一个，不会发成两条
-		Chat  string     `json:"chat"`
-		Agent string     `json:"agent"` // 新对话用哪个 Agent：hermes（默认）、openclaw 或 codex
-		Bot   *store.Bot `json:"bot"`   // 新对话和 Hermes 里的哪个智能体聊；不给就是 Hermes 自己
-		Text  string     `json:"text"`
-		Files []string   `json:"files"`
-		Model store.Pick `json:"model"`
-		Draft string     `json:"draft"` // 要 Agent 写成哪个平台的发布草稿；为空是普通消息
-		First bool       `json:"first"` // 要排队的话排在最前面：没做成的那条“再试一次”，不用等到后面那些发完
+		ID    string          `json:"id"` // 页面给这一条起的编号；没收到回应再发一次时用同一个，不会发成两条
+		Chat  string          `json:"chat"`
+		Agent string          `json:"agent"` // 新对话用哪个 Agent：hermes（默认）、openclaw 或 codex
+		Bot   *store.Bot      `json:"bot"`   // 新对话和 Hermes 里的哪个智能体聊；不给就是 Hermes 自己
+		Text  string          `json:"text"`
+		Files []string        `json:"files"`
+		Model store.Pick      `json:"model"`
+		Draft string          `json:"draft"`
+		Skill *store.SkillRef `json:"skill"`
+		First bool            `json:"first"` // 要排队的话排在最前面：没做成的那条“再试一次”，不用等到后面那些发完
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -675,19 +676,31 @@ func (c *chat) send(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_platform", "不认识这个平台。")
 		return
 	}
+	guide, err := c.chatSkill(in.Skill, in.Draft)
+	if err != nil {
+		switch err {
+		case errSkillChanged:
+			writeErr(w, http.StatusConflict, "custom_skill_changed", err.Error())
+		case errSkillStorage:
+			writeErr(w, http.StatusServiceUnavailable, "custom_skill_unavailable", err.Error())
+		default:
+			writeErr(w, http.StatusBadRequest, "custom_skill_fields", errSkillFields.Error())
+		}
+		return
+	}
 	turn, files, ok := c.attach(w, in.Text, in.Files)
 	if !ok {
 		return
 	}
-	if in.Draft != "" {
-		turn.Text += "\n\n" + draftGuide(in.Draft)
+	if guide != "" {
+		turn.Text += "\n\n" + guide
 	}
 	if code, text := c.offline(in.Agent); code != "" {
 		writeErr(w, http.StatusConflict, code, text)
 		return
 	}
 	now := time.Now().Unix()
-	q := store.Queued{ID: in.ID, Text: in.Text, Files: files, Draft: in.Draft, Model: in.Model, At: now}
+	q := store.Queued{ID: in.ID, Text: in.Text, Files: files, Draft: in.Draft, Skill: in.Skill, Model: in.Model, At: now}
 	reply := func(chat, run string, queued bool) {
 		writeJSON(w, http.StatusOK, map[string]any{"chat": chat, "run": run, "queued": queued, "rev": c.o.Chats.Rev()})
 	}

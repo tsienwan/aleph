@@ -20,14 +20,19 @@ import { t } from "../i18n";
 import { useKept, useLastKnown, usePatient } from "../keep";
 import { backForm, jobKey, jobPath, openForms, pullForm } from "./agent/botform";
 import { ChatSheet } from "./agent/ChatSheet";
-import { BookProposal, bookRequest } from "./agent/BookProposal";
+import { BookProposal } from "./agent/BookProposal";
+import { creatorPrompt } from "./agent/SkillCreator";
+import { contentPrompt, contentQuestion } from "./agent/skillText";
+import { useHosts } from "../hosts";
+import { recentMaterials } from "./drafts/ProductionMaterials";
+import Production from "./drafts/Production";
 import { useBookTurns, withBooks } from "./agent/bookTurns";
 import { Composer, Welcome, putBack } from "./agent/Composer";
 import { EditBot, useEditsAway } from "./agent/EditBot";
 import { GroupSheet, LibrarySheet, ProfileSheet, useLibrary } from "./agent/Extras";
 import { FindBar } from "./agent/FindBar";
 import type { FindIn } from "./agent/FindBar";
-import { botKey, hoID, hoKey, keyOf, leadKey, mentioned, peerKey, proactivePath, samePeer } from "./agent/hochat";
+import { MAX_TEXT, length, botKey, hoID, hoKey, keyOf, leadKey, mentioned, peerKey, proactivePath, samePeer } from "./agent/hochat";
 import { HostowerThread } from "./agent/HostowerThread";
 import { HostowerTools } from "./agent/HostowerTools";
 import { MadeSlot, useMade } from "./agent/Made";
@@ -167,7 +172,7 @@ export default function Agent() {
   const options = optionsOf[slot] ?? null;
   const [picks, setPicks] = useState<Record<string, ModelPick>>({});
   const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
-  const [draft, setDraft] = useState<Platform | "">("");
+  const hosts = useHosts();
   const [find, setFind] = useState<(FindIn & { at: string }) | null>(null); // 在聊天中查找；at 是在哪个话题里
   const [sheet, setSheet] = useState<"library" | "profile" | "edit" | "group" | "rename" | "remove" | { proactive: string } | null>(null);
   const proactive = proactivePath(person, current);
@@ -264,7 +269,6 @@ export default function Agent() {
     setSheet((x) => (x === "rename" || x === "remove" || typeof x === "object" ? null : x)); // 不把上个话题的操作带过来
     if (born.current !== current) {
       born.current = ""; // 只在刚发出去那一下有用：以后再回到它就是普通的换话题
-      setDraft(""); // 新话题发出第一条后换到它的编号：不算换话题，草稿开关不复位
     }
     if (!current || current === "new" || hoID(current)) return setView(() => NOTHING);
     if (chat?.id !== current) loadChat(current);
@@ -471,13 +475,13 @@ export default function Agent() {
   }, [make]);
 
   // sendText 把一条交给发件箱，一条一条地发。retry 是没做成的那条再发一次：不是从输入框来的，没发出去也不放回输入框
-  const sendText = (text: string, files: Attachment[], as: Platform | "" = draft, retry = false): Promise<string> => {
+  const sendText = (text: string, files: Attachment[], skill?: ChatMessage["skill"], as: Platform | "" = "", retry = false): Promise<string> => {
     const from = into();
     if (!from) return Promise.resolve("");
     setError(null);
     near.current = true;
     const open = (key: string) => here.current === from || here.current === key || (!!key && born.current === key);
-    const mine: ChatMessage = { role: "user", text, files, at: Math.floor(Date.now() / 1000), draft: as || undefined };
+    const mine: ChatMessage = { role: "user", text, files, at: Math.floor(Date.now() / 1000), skill, draft: as || undefined };
     // key 空的是新话题的第一条
     const give = async (id: string, key: string): Promise<Posted> => {
       try {
@@ -490,7 +494,8 @@ export default function Agent() {
             text,
             files: files.map((f) => f.id),
             model: pick,
-            draft: as,
+            skill,
+            draft: as || undefined,
             first: retry,
           }),
         );
@@ -508,7 +513,7 @@ export default function Agent() {
         const { chat: c, run } = now.current;
         const mineNow = c?.id === key && !has(c, id);
         if (mineNow && !r.queued && !run) setView(() => ({ chat: { ...c, messages: [...c.messages, { ...mine, id }] }, run: r.run }));
-        else if (mineNow && r.queued && run && run === r.run && !retry) setView(() => ({ run, chat: { ...c, queue: [...(c.queue ?? []), { id, text, files, draft: as || undefined }] } }));
+        else if (mineNow && r.queued && run && run === r.run && !retry) setView(() => ({ run, chat: { ...c, queue: [...(c.queue ?? []), { id, text, files, skill, draft: as || undefined }] } }));
         else {
           loadChat((owed.current = key));
           return { key, shown: false };
@@ -521,7 +526,7 @@ export default function Agent() {
         return null;
       }
     };
-    return post({ at: from, text, files, draft: as, n: 0 }, give).then((back) => (retry ? "" : back));
+    return post({ at: from, text, files, skill, draft: as, n: 0 }, give).then((back) => (retry ? "" : back));
   };
 
   // 群聊里能点名的人；点了谁就只有谁回答
@@ -536,7 +541,7 @@ export default function Agent() {
   // 没做成的那条再发一次
   const again = useRef({ mine: (_: ChatMessage) => {}, far: (_: HoTurn, __: HoReply) => {} });
   again.current = {
-    mine: (m) => void sendText(m.text, m.files ?? [], m.draft ?? "", true),
+    mine: (m) => void sendText(m.text, m.files ?? [], m.skill, m.draft ?? "", true),
     far: (x, r) => void sendHo(x.text, group ? [{ host: r.host, kind: r.kind, profile: r.profile }] : undefined, true),
   };
   const retryFar = useCallback((x: HoTurn, r: HoReply) => again.current.far(x, r), []);
@@ -567,13 +572,14 @@ export default function Agent() {
       throw e;
     }
   };
-  // 撤回的放回输入框，附件和草稿的开关也放回去
+  // 撤回后只恢复用户原话，修改后重选本次技能。
   const withdraw = async (q: Waiting) => {
     const from = spot;
     const it = viaHo ? await hs.withdraw(q.id) : await lined("DELETE", encodeURIComponent(q.id));
     if (!it || !from) return;
-    putBack(from, it.text, it.files);
-    if (it.draft && here.current === from) setDraft(it.draft);
+    const prefix = creatorPrompt("", hosts);
+    const value = it.text.startsWith(prefix) ? "/skill " + it.text.slice(prefix.length) : contentQuestion(it.text)?.body ?? it.text;
+    putBack(from, value, it.files);
   };
   const [deaf, setDeaf] = useState(false); // 这个 Hermes 太旧，不能中途插话：试过一次就不再放这个按钮
   const tell = async (q: Waiting) => {
@@ -674,13 +680,13 @@ export default function Agent() {
         const old = messages[i - 1];
         const ask = i === messages.length - 1 && !running && m.role === "assistant" && !m.proactive ? messages.slice(0, i).findLast((x) => x.role === "user") : undefined;
         const recheck = ask && confirmOf(ask.text);
-        const bubble = <Bubble m={m} question={old?.role === "user" && !old.draft ? old : undefined}
+        const bubble = <Bubble m={m} question={old?.role === "user" && !old.draft && !old.skill ? old : undefined}
           onRetry={ask && !recheck ? () => again.current.mine(ask) : undefined} recheck={recheck} />;
         return (
           <div key={i} className="said">
             {m.role === "user" && m.at > 0 && (!old || m.at - old.at > 3600) && <time className="stamp">{stampOf(m.at)}</time>}
             {m.proactive && <ProactiveStamp at={m.at} />}
-            {m.role === "assistant" && !m.proactive && m.state === "completed" && !m.error && old?.role === "user" && !old.draft && m.text.includes("aleph-specialist")
+            {m.role === "assistant" && !m.proactive && m.state === "completed" && !m.error && old?.role === "user" && !old.draft && !old.skill && m.text.includes("aleph-specialist")
               ? <SpecialistReply question={old.text} text={m.text}>{bubble}</SpecialistReply> : bubble}
             {m.role === "assistant" && m.run && <DownloadSlot turn={m.run} />}
           </div>
@@ -702,7 +708,7 @@ export default function Agent() {
 
   const queue = (
     <>
-      {first && <UserMsg key={first.id} text={first.text} files={first.files} draft={first.draft || undefined} sending />}
+      {first && <UserMsg key={first.id} text={first.text} files={first.files} skill={first.skill} draft={first.draft || undefined} sending />}
       <Queue
         items={line}
         sending={mine.filter((o) => o !== first).map((o) => ({ ...o, draft: o.draft || undefined }))}
@@ -714,12 +720,14 @@ export default function Agent() {
     </>
   );
   const noOne = <p className="ho-nobody">{hl.agents ? t("Hostower 里还没有能选的助手。先到它的“助手 → 团队”里登记一个。") : `${t("没读到 Hostower 上有哪些助手。")}${hl.trouble ?? ""}`}</p>;
-  const bookLines = books.turns.map(({ id, after, request, lookup }) => ({
-    after, node: <div className="said" key={`book-${id}`}>
-      <UserMsg text={request} />
+  const bookLines = books.turns.map(({ id, after, request, task }) => ({
+    after, node: <div className="said" key={`skill-${id}`}>
+      <UserMsg text={request} files={"production" in task ? task.production.images : undefined} />
       <div className="reply">
-        <p className="reply-note">{t("Aleph 直接检索，仅本页可见，未发送给智能体。")}</p>
-        <BookProposal book={lookup.book} lookup={lookup} />
+        {"lookup" in task ? <>
+          <p className="reply-note">{t("Aleph 直接检索，仅本页可见，未发送给智能体。")}</p>
+          <BookProposal book={task.lookup.book} lookup={task.lookup} />
+        </> : <Production request={task.production} />}
       </div>
     </div>,
   }));
@@ -791,25 +799,46 @@ export default function Agent() {
           stopping={hs.id ? hs.stopping || !hs.running : !!run?.stopping}
           wait={hs.id ? !hs.chat : !!current && current !== "new" && !fixed && !error}
           agent={agent}
+          group={group}
           members={members}
           remote={viaHo ? <>{hs.ready && <HostowerTools choices={hs.choices} pick={hs.pick} onPick={hs.setPick} canWrite={hs.canWrite} write={hs.write} onWrite={hs.setWrite} />}</> : undefined}
           pick={pick}
           options={options}
           onPick={setPick}
-          onSend={(text, files) => {
-            // 两种连接共用同一个入口。先判定再进发件箱，书架检索也不会把书名传给远端助手。
-            const lookup = !group && !draft && !files.length && bookRequest(text, person?.name);
-            if (lookup) {
+          recipient={person?.name}
+          onSend={async (text, files, skill) => {
+            if (group) skill = undefined;
+            // 只处理这次发送。书架和网页检索留在当前页，分工只展示候选，选中的素材才会写进需求。
+            if (skill?.id === "ebook-library" || skill?.id === "aleph-production") {
               near.current = true;
-              books.append(text, lookup, (viaHo ? hs.chat?.turns : messages)?.length ?? 0);
-              return Promise.resolve("");
+              const task = skill.id === "ebook-library" ? { lookup: skill.lookup } : {
+                production: {
+                  brief: text, platforms: skill.platforms, images: files,
+                  choices: viaHo ? recentMaterials(undefined, hs.chat?.turns) : recentMaterials(messages),
+                  lead: viaHo ? undefined : { kind: agent, profile: bot?.profile ?? "" },
+                },
+              };
+              books.append(text, task, (viaHo ? hs.chat?.turns : messages)?.length ?? 0);
+              return "";
+            }
+            if (skill && !viaHo) {
+              return sendText(text, files, skill.id === "custom"
+                ? { id: skill.saved.id, revision: skill.saved.revision }
+                : { id: skill.id });
+            }
+            if (skill?.id === "aleph-skill-creator") text = creatorPrompt(skill.request, hosts);
+            else if (skill?.id === "custom") {
+              text = [t("请按以下技能协助我。只使用已有权限，不要索取凭据。涉及写入或对外操作时，先向我确认。"),
+                skill.saved.instructions, "", t("我的需求"), text].join("\n");
+            } else if (skill) text = contentPrompt(skill.platform, text);
+            if (viaHo && length(text) > MAX_TEXT) {
+              toast.error(t("一条消息最多 {n} 字", { n: MAX_TEXT }));
+              return spot ?? current;
             }
             return viaHo ? sendHo(text, members && mentioned(text, members)?.map((m) => m.peer)) : sendText(text, files);
           }}
           onStop={hs.id ? ((hs.running ? hs.chat?.mine : hs.moving) ? hs.stop : undefined) : stop}
           seed={seed}
-          draft={draft}
-          onDraft={setDraft}
           stage={sunnyOn ? <Companion mood={mood} cue={cue} tool={live?.tools.findLast((x) => !x.done)?.tool} ctx={{ idle: !first && !runID && !hs.running && !hs.moving && !linkDown && !problem && (fresh || !!chat || !!hs.chat), fresh, runId: runID ?? (hs.running && hs.chat ? `${hs.chat.id}#${hs.chat.turns.length}` : null) }} /> : undefined}
         />
       ) : (
