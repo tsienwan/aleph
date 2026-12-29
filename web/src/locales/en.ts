@@ -1,6 +1,10 @@
 // 英文词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
+  "恢复后，关闭“显示隐藏文件夹”也能看到这个目录。加密库仍需解锁。": "Once restored, this folder stays visible even when “Show hidden folders” is off. Vaults still need to be unlocked.",
+  "显示隐藏文件夹": "Show hidden folders",
+  "验证后在原目录中显示，闲置 5 分钟自动关闭。加密库需单独解锁。": "Verify to see hidden folders in their original locations. They hide again after 5 minutes of inactivity. Unlock each vault separately.",
+  "部分目录已锁定或暂时无法访问。解锁后重新打开列表。": "Some folders are locked or unavailable. Reopen this list after unlocking them.",
   "视频转换缓存": "Video conversion cache",
   "服务器缓存": "Server cache",
   "闲置缓存上限": "Idle cache limit",
@@ -90,10 +94,8 @@ const en: Record<string, string> = {
   "已隐藏的文件夹": "Hidden folders",
   "仅在 Aleph 中隐藏。验证身份后可查看或恢复显示，网盘文件保持原样。": "Hidden only in Aleph. Verify your identity to view or unhide it. Files on your drive stay in place.",
   "仅解锁当前设备上的这个库。闲置后按 Lumibox 的设置自动锁定。": "Unlocks only this vault on this device. It locks again after the idle time set in Lumibox.",
-  "验证后可在此设备上查看和恢复显示，闲置 5 分钟后自动锁定。": "Verify to view and unhide folders on this device. Access locks after 5 minutes of inactivity.",
   "用 Passkey 验证": "Verify with a passkey",
   "或输入动态码": "Or enter an authenticator code",
-  "恢复显示后，无需验证即可在普通列表中看到这个文件夹。": "The folder will appear in the regular list without verification.",
   "恢复显示": "Unhide",
   "已恢复显示": "Folder unhidden",
   "没有隐藏的文件夹": "No hidden folders",

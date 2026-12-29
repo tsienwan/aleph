@@ -163,6 +163,10 @@ func TestPrivateFoldersExpire(t *testing.T) {
 		t.Fatal("授权未生效")
 	}
 	f.grants[k] = folderGrant{time.Now().Add(-time.Minute), 2 * time.Minute}
+	old := f.grants[k]
+	if left := f.remaining(k, 2*time.Minute, false); left <= 0 || left > time.Minute || f.grants[k] != old {
+		t.Fatal("查询剩余时间不能延长授权")
+	}
 	if f.check(k, 30*time.Second, true) || f.check(k, 2*time.Minute, true) {
 		t.Fatal("到期后触摸不应重新打开")
 	}
@@ -242,5 +246,189 @@ func TestPrivateFoldersPolicyChange(t *testing.T) {
 	f.grant(k, 240*time.Second)
 	if _, err := f.learn(k.connection, k.root, nil); err != nil || f.check(k, 240*time.Second, false) {
 		t.Fatal("取消挂载后保留了旧授权")
+	}
+}
+
+func TestShowHiddenInFiles(t *testing.T) {
+	h := privateDrive(t)
+	if err := h.st.Update(func(s *store.State) {
+		s.Lumibox.Hidden = []string{"/漫画/收藏", "/甲库/相册"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unlock := func(action, dir string) {
+		t.Helper()
+		b := fmt.Sprintf(`{"action":%q,"path":%q,"code":%q}`, action, dir, nextCode(h))
+		folderStatus(t, h, "POST", protect+"/unlock", b, 200)
+	}
+	status := func(open bool) {
+		t.Helper()
+		var got map[string]int64
+		b := folderStatus(t, h, "GET", protect+"/status", "", 200)
+		if err := json.Unmarshal([]byte(b), &got); err != nil || len(got) != 1 || (got["remaining_ms"] > 0) != open || got["remaining_ms"] > hiddenIdle.Milliseconds() {
+			t.Fatalf("状态只能返回本会话的剩余时间：%s", b)
+		}
+	}
+	browser := "/api/v1/files?view=browser&path="
+	list := func(target, name string, visible bool) {
+		t.Helper()
+		var got struct {
+			Items []fileEntry
+			Left  int64 `json:"hidden_ms"`
+		}
+		body := folderStatus(t, h, "GET", target, "", 200)
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatal(err)
+		}
+		if (got.Left > 0) != visible {
+			t.Fatalf("开关与预期不符 %s", body)
+		}
+		for _, e := range got.Items {
+			if e.Name == name {
+				if !visible || !e.Hidden || !e.IsDir {
+					t.Fatalf("不应展示或遗漏隐藏标识 %s", body)
+				}
+				return
+			}
+			if e.Hidden {
+				t.Fatalf("误标了其他文件夹 %s", body)
+			}
+		}
+		if visible {
+			t.Fatalf("原目录中没有隐藏文件夹 %s", body)
+		}
+	}
+	status(false)
+	list(browser+"/漫画", "收藏", false)
+	folderStatus(t, h, "GET", browser+"/漫画/收藏", "", 403)
+	unlock("hidden", "")
+	status(true)
+	list(browser+"/漫画", "收藏", true)
+	// 文件选择器和搜索不能因为文件页开了开关而把隐藏项带出去。
+	list("/api/v1/files?path=/漫画", "收藏", false)
+	if body := folderStatus(t, h, "GET", "/api/v1/search?q=书", "", 200); strings.Contains(body, "藏书.cbz") {
+		t.Fatal("搜索泄露了隐藏目录")
+	}
+	// 冷启动时还没打开过加密库，管理列表和恢复操作也要检查库的授权。
+	if b := folderStatus(t, h, "GET", protect, "", 200); strings.Contains(b, "相册") || !strings.Contains(b, "/漫画/收藏") {
+		t.Fatalf("未按库的授权筛选 %s", b)
+	}
+	folderStatus(t, h, "POST", protect+"/restore", `{"path":"/甲库/相册"}`, 403)
+	folderStatus(t, h, "GET", browser+"/甲库", "", 403)
+	unlock("vault", "/甲库")
+	list(browser+"/甲库", "相册", true)
+	if b := folderStatus(t, h, "GET", protect, "", 200); !strings.Contains(b, "/甲库/相册") {
+		t.Fatalf("已打开的库无法管理隐藏目录 %s", b)
+	}
+
+	first := h.cookie
+	w := httptest.NewRecorder()
+	if err := h.au.startSession(w, httptest.NewRequest("POST", "/", nil), "passkey", nil); err != nil {
+		t.Fatal(err)
+	}
+	h.cookie = w.Result().Cookies()[0]
+	status(false)
+	list(browser+"/漫画", "收藏", false)
+	folderStatus(t, h, "GET", browser+"/甲库", "", 403)
+	h.cookie = first
+	status(true)
+	folderStatus(t, h, "POST", protect+"/lock", `{"hidden":true}`, 200)
+	status(false)
+	list(browser+"/甲库", "相册", false)
+	list(browser+"/漫画", "收藏", false)
+	folderStatus(t, h, "GET", browser+"/甲库/相册", "", 403)
+	folderStatus(t, h, "GET", protect, "", 403)
+	if len(h.st.Lumibox().Hidden) != 2 {
+		t.Fatal("切换显示不能修改隐藏记录")
+	}
+	unlock("hidden", "")
+	folderStatus(t, h, "POST", protect+"/lock", `{"path":"/甲库"}`, 200)
+	status(true)
+	list(browser+"/漫画", "收藏", true)
+	folderStatus(t, h, "GET", browser+"/甲库", "", 403)
+}
+
+func TestPrivateFoldersNestedMounts(t *testing.T) {
+	f := folderAccess{}
+	k := folderKey{rand.Text(), rand.Text(), "/库"}
+	inner := folderKey{k.session, k.connection, "/库/一"}
+	other := folderKey{k.session, k.connection, "/库/二"}
+	learn := func(dir, root string) {
+		t.Helper()
+		var v *lumibox.Vault
+		if root != "" {
+			v = &lumibox.Vault{Path: root, LockAfter: 120}
+		}
+		if _, err := f.learn(k.connection, dir, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []folderKey{k, inner, other} {
+		learn(key.root, key.root)
+		f.grant(key, 2*time.Minute)
+	}
+	learn("/库/公开/目录", "")
+	if root, _ := f.knownVault(k.connection, "/库/公开/目录/影片"); root != "" {
+		t.Fatal("公开的子挂载不应继承父库的锁")
+	}
+	if root, _ := f.knownVault(k.connection, "/库/公开/同级"); root != k.root {
+		t.Fatal("只认识公开子目录，不能连带开放同级目录")
+	}
+	learn("/库/公开/目录", "/库")
+	if root, _ := f.knownVault(k.connection, "/库/公开/目录/影片"); root != k.root {
+		t.Fatal("公开子挂载已撤销，必须重新按上级库检查")
+	}
+	learn("/库/一/目录", "/库")
+	if root, _ := f.knownVault(k.connection, "/库/一/目录"); root != k.root || f.check(inner, 2*time.Minute, false) {
+		t.Fatal("子挂载撤销后仍沿用了旧授权")
+	}
+	if !f.check(k, 2*time.Minute, false) || !f.check(other, 2*time.Minute, false) {
+		t.Fatal("不应锁上独立的上级或同级库")
+	}
+}
+
+func TestPrivateFoldersPassive(t *testing.T) {
+	h := privateDrive(t)
+	// 冷启动时目录策略尚未读入，不能把未识别的库当成公开目录。
+	folderStatus(t, h, "GET", protect+"/status?path=/甲库", "", 403)
+	code := func(action, dir string) {
+		t.Helper()
+		folderStatus(t, h, "POST", protect+"/unlock", fmt.Sprintf(`{"action":%q,"path":%q,"code":%q}`, action, dir, nextCode(h)), 200)
+	}
+	code("hidden", "")
+	code("hide", "/漫画/收藏")
+	code("vault", "/甲库")
+	read := func(dir string, passive bool) int64 {
+		t.Helper()
+		extra := ""
+		if passive {
+			extra = "&passive=1"
+		}
+		body := folderStatus(t, h, "GET", "/api/v1/files?view=browser&path="+dir+extra, "", 200)
+		var got struct {
+			Left int64 `json:"private_ms"`
+		}
+		if err := json.Unmarshal([]byte(body), &got); err != nil || got.Left < 1 {
+			t.Fatalf("缺少剩余授权 %s", body)
+		}
+		return got.Left
+	}
+	for _, dir := range []string{"/漫画/收藏", "/甲库"} {
+		first := read(dir, false)
+		time.Sleep(12 * time.Millisecond)
+		body := folderStatus(t, h, "GET", protect+"/status?path="+dir, "", 200)
+		var status struct {
+			Left int64 `json:"remaining_ms"`
+		}
+		if err := json.Unmarshal([]byte(body), &status); err != nil || status.Left <= 0 || status.Left >= first {
+			t.Fatalf("播放器应取得剩余时间且不续期：%s", body)
+		}
+		if read(dir, true) >= first {
+			t.Fatal("后台检查不应刷新期限")
+		}
+	}
+	folderStatus(t, h, "POST", protect+"/lock", "{}", 200)
+	for _, dir := range []string{"/漫画/收藏", "/甲库"} {
+		folderStatus(t, h, "GET", protect+"/status?path="+dir, "", 403)
 	}
 }

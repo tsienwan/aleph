@@ -1,6 +1,10 @@
 // 法语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "恢复后，关闭“显示隐藏文件夹”也能看到这个目录。加密库仍需解锁。": "Une fois rétabli, ce dossier restera visible même si l’affichage des dossiers masqués est désactivé. Les coffres doivent toujours être déverrouillés.",
+  "显示隐藏文件夹": "Afficher les dossiers masqués",
+  "验证后在原目录中显示，闲置 5 分钟自动关闭。加密库需单独解锁。": "Après vérification, les dossiers apparaissent à leur emplacement initial. Ils sont masqués après 5 minutes d’inactivité. Déverrouillez chaque coffre séparément.",
+  "部分目录已锁定或暂时无法访问。解锁后重新打开列表。": "Certains dossiers sont verrouillés ou inaccessibles. Rouvrez cette liste après les avoir déverrouillés.",
   "视频转换缓存": "Cache de conversion vidéo",
   "服务器缓存": "Cache du serveur",
   "闲置缓存上限": "Limite du cache inutilisé",
@@ -90,10 +94,8 @@ const dict: Record<string, string> = {
   "已隐藏的文件夹": "Dossiers masqués",
   "仅在 Aleph 中隐藏。验证身份后可查看或恢复显示，网盘文件保持原样。": "Masqué uniquement dans Aleph. Vérifiez votre identité pour le consulter ou le réafficher. Les fichiers restent sur le disque.",
   "仅解锁当前设备上的这个库。闲置后按 Lumibox 的设置自动锁定。": "Seul ce coffre sera ouvert sur cet appareil. Il se reverrouille après le délai défini dans Lumibox.",
-  "验证后可在此设备上查看和恢复显示，闲置 5 分钟后自动锁定。": "Vérifiez votre identité pour consulter ou réafficher les dossiers sur cet appareil. Verrouillage après 5 min d’inactivité.",
   "用 Passkey 验证": "Vérifier avec une clé d’accès",
   "或输入动态码": "Ou saisir un code de vérification",
-  "恢复显示后，无需验证即可在普通列表中看到这个文件夹。": "Le dossier apparaîtra dans la liste ordinaire sans vérification.",
   "恢复显示": "Réafficher",
   "已恢复显示": "Dossier réaffiché",
   "没有隐藏的文件夹": "Aucun dossier masqué",

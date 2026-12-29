@@ -545,3 +545,47 @@
 }
 .private-row small { color: var(--dim); margin-top: 3px; }
 .private-row .btn { flex: none; margin-inline: 10px 6px; }
+
+/* 文件页的临时显示保留原来的排序，用小标记区分仍处于隐藏状态的目录。 */
+.files-hidden[aria-pressed="true"] {
+  color: var(--acc-text);
+  background: var(--glass-on);
+}
+:is(.file-art, .tile-art):has(.file-hidden-badge) { position: relative; }
+.file-hidden-badge {
+  position: absolute;
+  inset: auto -2px 0 auto;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.tile-art .file-hidden-badge {
+  inset: auto 7% 11% auto;
+  width: 26px;
+  height: 26px;
+}
+.tile-art .file-hidden-badge svg { width: 16px; height: 16px; }
+
+@media (max-width: 480px) {
+  .files-bar .crumbs :is(a, button) { padding-inline: 4px; }
+  .files-bar .crumbs > a:first-child { margin-left: -4px; }
+  .files-bar .crumbs-n { white-space: nowrap; }
+  /* 四个工具和多级路径同排时，优先保留可点击的目录，避免计数单独占一行。 */
+  .files-bar:has(.tool-set > :last-child:nth-child(4)) .crumbs:has(.crumb) .crumbs-n { display: none; }
+  .files-bar:has(.tool-set > :nth-child(5)) {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .files-bar:has(.tool-set > :nth-child(5)) .crumbs {
+    flex-basis: 100%;
+    margin-top: 0;
+  }
+  .files-bar:has(.tool-set > :nth-child(5)) .tool-set {
+    margin-left: auto;
+  }
+}

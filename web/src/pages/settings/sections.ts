@@ -42,7 +42,7 @@ const agents = (hosts: boolean) => (hosts ? t("Agent 和主机") : "Agent");
 export const shownSections = (hosts: boolean) => sections.filter((s) => (hosts || s.id !== "hostower") && (s.id !== "shortcuts" || shortcutDevice() !== null));
 
 const sections: SectionDef[] = [
-  { id: "general", icon: SlidersHorizontal, group: () => null, label: () => t("通用"), has: (hosts) => [t("外观"), t("主题色"), t("语言"), t("震动反馈"), t("视频转换缓存"), t("服务器缓存"), ...(hosts ? [t("主机"), "Hostower"] : [])] },
+  { id: "general", icon: SlidersHorizontal, group: () => null, label: () => t("通用"), has: (hosts) => [t("外观"), t("主题色"), t("语言"), t("震动反馈"), t("显示隐藏文件夹"), t("视频转换缓存"), t("服务器缓存"), ...(hosts ? [t("主机"), "Hostower"] : [])] },
   { id: "shortcuts", icon: Layers, group: () => null, label: () => t("快捷指令库") },
   { id: "ledger", icon: Wallet, group: () => null, label: () => t("我的账本"), has: () => [t("随手记账"), t("记账设置")] },
   {

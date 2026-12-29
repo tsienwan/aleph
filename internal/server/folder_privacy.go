@@ -130,13 +130,13 @@ func (a *lb) unlockFolder(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
-		if l.Vault == nil {
-			writeErr(w, 409, "folder_changed", "目录已更改，请刷新。")
-			return
-		}
 		idle, err = a.folders.learn(cfg.Connection, in.Path, l.Vault)
 		if err != nil {
 			fail(w, err)
+			return
+		}
+		if l.Vault == nil {
+			writeErr(w, 409, "folder_changed", "目录已更改，请刷新。")
 			return
 		}
 		root = l.Vault.Path
@@ -159,14 +159,14 @@ func (a *lb) unlockFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Action == "hide" {
-		a.changeHidden(w, cfg, in.Path, true)
+		a.changeHidden(w, cfg, in.Path, true, h)
 		return
 	}
 	a.folders.grant(folderKey{h, cfg.Connection, root}, idle)
 	writeJSON(w, 200, map[string]any{"ok": true, "seconds": int(idle / time.Second)})
 }
 
-func (a *lb) changeHidden(w http.ResponseWriter, cfg store.Lumibox, dir string, hide bool) {
+func (a *lb) changeHidden(w http.ResponseWriter, cfg store.Lumibox, dir string, hide bool, session string) {
 	tooMany := errors.New("已隐藏的文件夹太多")
 	err := a.o.Store.UpdateChecked(func(st *store.State) error {
 		if st.Lumibox.Connection != cfg.Connection || !inDriveScope(st.Lumibox, dir) {
@@ -203,27 +203,118 @@ func (a *lb) changeHidden(w http.ResponseWriter, cfg store.Lumibox, dir string, 
 	if hide {
 		// 其他设备若已打开隐藏列表，下次也必须重新验证。
 		a.folders.mu.Lock()
-		a.folders.lockRoot(cfg.Connection, "")
+		for k := range a.folders.grants {
+			if k.connection == cfg.Connection && k.root == "" && k.session != session {
+				delete(a.folders.grants, k)
+			}
+		}
 		a.folders.mu.Unlock()
 		a.rx.removeMedia(cfg.Connection, store.MediaPaths{dir: true})
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
+// 设置页只需要开关状态。播放器按已打开的文件复查会话，不续期。
+func (a *lb) hiddenStatus(w http.ResponseWriter, r *http.Request) {
+	cfg := a.o.Store.Lumibox()
+	if dir := r.URL.Query().Get("path"); dir != "" {
+		if !validFolder(dir) || !inDriveScope(cfg, dir) {
+			writeErr(w, 400, "bad_path", "目录不对。")
+			return
+		}
+		if cfg.URL == "" {
+			if a.demo() {
+				writeJSON(w, 200, map[string]int64{"remaining_ms": 0, "seconds": 0})
+			} else {
+				fail(w, errNotFound)
+			}
+			return
+		}
+		var v *lumibox.Vault
+		if root, idle := a.folders.knownVault(cfg.Connection, dir); root != "" {
+			v = &lumibox.Vault{Path: root, LockAfter: int(idle.Seconds())}
+		} else {
+			// 重启或更换网盘后没有已知挂载，不等于目录公开。优先使用刚播放时的目录缓存。
+			ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), privateFilesKey{}, true), 8*time.Second)
+			defer cancel()
+			l, err := a.readListing(ctx, lumibox.New(cfg.URL, cfg.Token), dir)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			v = l.Vault
+		}
+		idle, left, err := a.privateWindow(r.Context(), cfg, dir, v)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]int64{"remaining_ms": left.Milliseconds(), "seconds": int64(idle.Seconds())})
+		return
+	}
+	left := a.folders.remaining(folderKey{sessionHash(r), cfg.Connection, ""}, hiddenIdle, false)
+	writeJSON(w, 200, map[string]int64{"remaining_ms": left.Milliseconds()})
+}
+
 func (a *lb) hiddenFolders(w http.ResponseWriter, r *http.Request) {
 	cfg := a.o.Store.Lumibox()
-	if !a.hiddenOpen(r.Context(), cfg, true) {
+	if !a.hiddenOpen(r.Context(), cfg, false) {
+		fail(w, errHiddenFolder)
+		return
+	}
+	// 重启后可能还不知道哪些父目录属于加密库。先按父目录去重检查，
+	// 再按本次会话筛选，不能仅凭打开隐藏开关就透露库内路径。
+	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), privateFilesKey{}, true), 10*time.Second)
+	defer cancel()
+	c := lumibox.New(cfg.URL, cfg.Token)
+	type access struct {
+		ok    bool
+		vault *lumibox.Vault
+	}
+	parents := make(map[string]access)
+	for _, h := range cfg.Hidden {
+		dir := path.Dir(h)
+		if _, ok := parents[dir]; ok || !inDriveScope(cfg, h) {
+			continue
+		}
+		l, err := a.readListing(ctx, c, dir)
+		parents[dir] = access{err == nil, l.Vault}
+	}
+	remaining := a.folders.remaining(folderKey{sessionFor(ctx), cfg.Connection, ""}, hiddenIdle, false)
+	if !a.currentConnection(c, cfg.Connection) || remaining < time.Millisecond {
 		fail(w, errHiddenFolder)
 		return
 	}
 	items := []string{}
+	var recheck time.Duration
+	unavailable := false
 	for _, h := range cfg.Hidden {
-		if inDriveScope(cfg, h) {
-			items = append(items, h)
+		if !inDriveScope(cfg, h) {
+			continue
 		}
+		dir := path.Dir(h)
+		if !parents[dir].ok {
+			unavailable = true
+			continue
+		}
+		if v := parents[dir].vault; v != nil {
+			_, left, err := a.privateWindow(ctx, cfg, dir, v)
+			if err != nil {
+				unavailable = true
+				continue
+			}
+			if recheck == 0 || recheck > left {
+				recheck = left
+			}
+		}
+		items = append(items, h)
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "seconds": int(hiddenIdle.Seconds())})
+	writeJSON(w, 200, map[string]any{
+		"items": items, "unavailable": unavailable, "recheck_ms": recheck.Milliseconds(),
+		"seconds": int(hiddenIdle.Seconds()), "remaining_ms": remaining.Milliseconds(),
+	})
 }
+
 func (a *lb) restoreFolder(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path string `json:"path"`
@@ -231,18 +322,35 @@ func (a *lb) restoreFolder(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	a.linkMu.Lock()
-	defer a.linkMu.Unlock()
 	cfg := a.o.Store.Lumibox()
-	if !a.hiddenOpen(r.Context(), cfg, true) {
+	if !a.hiddenOpen(r.Context(), cfg, false) {
 		fail(w, errHiddenFolder)
 		return
 	}
-	if !slices.Contains(cfg.Hidden, in.Path) {
+	if !inDriveScope(cfg, in.Path) || !slices.Contains(cfg.Hidden, in.Path) {
 		writeErr(w, 404, "not_found", "没有这个目录。")
 		return
 	}
-	a.changeHidden(w, cfg, in.Path, false)
+	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), privateFilesKey{}, true), 30*time.Second)
+	defer cancel()
+	dir := path.Dir(in.Path)
+	c := lumibox.New(cfg.URL, cfg.Token)
+	l, err := a.readListing(ctx, c, dir)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if !a.currentConnection(c, cfg.Connection) || !a.hiddenOpen(ctx, cfg, true) {
+		fail(w, errHiddenFolder)
+		return
+	}
+	if _, _, err := a.privateWindow(ctx, cfg, dir, l.Vault); err != nil {
+		fail(w, err)
+		return
+	}
+	a.changeHidden(w, cfg, in.Path, false, "")
 }
 
 func (a *lb) lockFolders(w http.ResponseWriter, r *http.Request) {

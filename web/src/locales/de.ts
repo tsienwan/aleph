@@ -1,6 +1,10 @@
 // 德语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "恢复后，关闭“显示隐藏文件夹”也能看到这个目录。加密库仍需解锁。": "Nach dem Einblenden bleibt der Ordner auch sichtbar, wenn die Anzeige ausgeblendeter Ordner deaktiviert ist. Tresore müssen weiterhin entsperrt werden.",
+  "显示隐藏文件夹": "Versteckte Ordner anzeigen",
+  "验证后在原目录中显示，闲置 5 分钟自动关闭。加密库需单独解锁。": "Nach der Bestätigung erscheinen die Ordner am ursprünglichen Ort. Nach 5 Minuten ohne Aktivität werden sie wieder ausgeblendet. Tresore separat entsperren.",
+  "部分目录已锁定或暂时无法访问。解锁后重新打开列表。": "Einige Ordner sind gesperrt oder nicht erreichbar. Öffne die Liste nach dem Entsperren erneut.",
   "视频转换缓存": "Cache für Videokonvertierung",
   "服务器缓存": "Servercache",
   "闲置缓存上限": "Limit für ungenutzten Cache",
@@ -90,10 +94,8 @@ const dict: Record<string, string> = {
   "已隐藏的文件夹": "Ausgeblendete Ordner",
   "仅在 Aleph 中隐藏。验证身份后可查看或恢复显示，网盘文件保持原样。": "Nur in Aleph ausgeblendet. Nach der Bestätigung kannst du ihn öffnen oder einblenden. Die Dateien bleiben unverändert.",
   "仅解锁当前设备上的这个库。闲置后按 Lumibox 的设置自动锁定。": "Nur dieser Tresor wird auf diesem Gerät entsperrt. Bei Inaktivität gilt die Sperrzeit von Lumibox.",
-  "验证后可在此设备上查看和恢复显示，闲置 5 分钟后自动锁定。": "Nach der Bestätigung kannst du Ordner auf diesem Gerät öffnen und einblenden. Nach 5 Minuten ohne Aktivität wird der Zugang gesperrt.",
   "用 Passkey 验证": "Mit Passkey bestätigen",
   "或输入动态码": "Oder Authentifizierungscode eingeben",
-  "恢复显示后，无需验证即可在普通列表中看到这个文件夹。": "Der Ordner wird wieder ohne Bestätigung in der normalen Liste angezeigt.",
   "恢复显示": "Einblenden",
   "已恢复显示": "Ordner eingeblendet",
   "没有隐藏的文件夹": "Keine ausgeblendeten Ordner",

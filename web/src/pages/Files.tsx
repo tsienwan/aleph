@@ -42,6 +42,7 @@ interface Entry {
   size: number;
   mtime: number;
   is_dir: boolean;
+  hidden?: boolean;
   thumb?: string;
   playback_key?: string;
 }
@@ -53,6 +54,9 @@ interface FilesData {
   write: boolean;
   read_only: boolean; // 令牌本身是只读的；不是的话，只是这一个目录不能写
   private_seconds?: number;
+  private_ms?: number;
+  hidden_ms?: number;
+  hidden_seconds?: number;
   hidden?: boolean;
   vault?: boolean;
   items: Entry[];
@@ -96,10 +100,16 @@ function Item({
   };
   const size = entry.is_dir ? "" : humanSize(entry.size);
   const when = entry.mtime > 0 ? dateOf(entry.mtime) : "";
+  const badge = entry.hidden && (
+    <span className="file-hidden-badge" role="img" aria-label={t("已隐藏的文件夹")}>
+      <EyeOff size={14} strokeWidth={2} aria-hidden />
+    </span>
+  );
   const body = grid ? (
     <>
       <span className="tile-art">
         <Thumb entry={entry} big />
+        {badge}
       </span>
       <span className="tile-name">{entry.name}</span>
       {size && <span className="tile-size">{size}</span>}
@@ -108,6 +118,7 @@ function Item({
     <>
       <span className="file-art">
         <Thumb entry={entry} />
+        {badge}
       </span>
       <span className="file-text">
         <strong className="ellipsis">{entry.name}</strong>
@@ -148,10 +159,12 @@ export default function Files() {
   const { boot } = useBoot();
   const player = usePlayer();
   const [proof, setProof] = useState<FolderProof | null>(null);
-  const [manager, setManager] = useState(false);
+  const [manager, setManager] = useState<string | null>(null); // 空字符串打开列表，有路径直接确认恢复
   const [localLock, setLocalLock] = useState<{ path: string; vault: boolean } | null>(null);
   const hold = localLock?.path === asked;
-  const { data: listing, error, errorCode } = useGet<FilesData>(hold ? null : asked ? `/files?path=${encodeURIComponent(asked)}` : "/files", rev);
+  const [recheck, setRecheck] = useState<string | null>(null);
+  const passive = recheck === asked;
+  const { data: listing, error, errorCode } = useGet<FilesData>(hold ? null : `/files?view=browser&path=${encodeURIComponent(asked)}${passive ? "&passive=1" : ""}`, rev);
   const vaultLocked = hold ? localLock.vault : errorCode === "vault_locked";
   const gated = hold || vaultLocked || errorCode === "hidden_folder";
   const data = gated || error ? null : listing;
@@ -177,7 +190,10 @@ export default function Files() {
   const rest = dir.startsWith(root) ? dir.slice(root.length).split("/").filter(Boolean) : [];
   const crumbs = rest.map((name, i) => ({ name, path: join(root === "/" ? "" : root, rest.slice(0, i + 1).join("/")).replace(/^\/\//, "/") }));
 
-  const refresh = () => setRev((n) => n + 1);
+  const refresh = () => {
+    setRecheck(null);
+    setRev((n) => n + 1);
+  };
   const stopUnder = (folder: string) => {
     const n = player.now;
     if (!n) return;
@@ -186,31 +202,45 @@ export default function Files() {
   };
   const lock = (hiddenOnly = false, expired = false) => {
     forget();
-    setManager(false);
+    setManager(null);
     setProof(null);
     setMore(null);
     setAct(null);
+    const reload = () => {
+      setLocalLock(null);
+      setRecheck(asked);
+      setRev((n) => n + 1);
+    };
+    // 计时结束只清屏并询问服务端。其他标签页可能刚续期，复查本身不能续期。
+    if (expired) return reload();
     if (!hiddenOnly || data?.hidden) {
       setLocalLock({ path: asked, vault: !!data?.vault && !data.hidden });
       setJobs([]);
       stopUnder(dir);
     }
-    // 超时由服务端核对。后台页签的计时器不能锁住仍在另一个窗口使用的库。
-    if (!expired) {
-      void send("POST", "/files/privacy/lock", { path: hiddenOnly ? "" : dir, hidden: hiddenOnly || !!data?.hidden })
-        .then(announceFolderChange)
-        .catch((e: Error) => toast.error(e.message));
-    }
+    void send("POST", "/files/privacy/lock", { path: hiddenOnly ? "" : dir, hidden: hiddenOnly || !!data?.hidden })
+      .then(() => {
+        announceFolderChange();
+        reload();
+      })
+      .catch((e: Error) => toast.error(e.message));
   };
-  usePrivateIdle(data?.private_seconds ?? 0, dir, () => lock(false, true));
+  usePrivateIdle(data?.private_seconds ?? 0, dir, () => lock(false, true), data?.private_ms);
+  // 在普通目录里展示隐藏项时也要计时。到点只收起隐藏项，不锁住外层加密库。
+  usePrivateIdle(data?.hidden_ms && !data.hidden ? (data.hidden_seconds ?? 0) : 0, "", () => lock(true, true), data?.hidden_ms);
   useEffect(() => {
     if (!hold) setLocalLock(null);
-  }, [asked, hold]);
+    if (!passive) setRecheck(null);
+  }, [asked, hold, passive]);
   const gateProof: FolderProof = vaultLocked ? { action: "vault", path: dir } : { action: "hidden", path: "" };
   useEffect(() => {
-    if (errorCode === "vault_locked" || errorCode === "hidden_folder")
-      setProof({ action: errorCode === "vault_locked" ? "vault" : "hidden", path: errorCode === "vault_locked" ? dir : "" });
-  }, [errorCode, dir]);
+    if (errorCode !== "vault_locked" && errorCode !== "hidden_folder") return;
+    setJobs([]);
+    setMore(null);
+    setAct(null);
+    setManager(null);
+    if (!passive) setProof({ action: errorCode === "vault_locked" ? "vault" : "hidden", path: errorCode === "vault_locked" ? dir : "" });
+  }, [errorCode, dir, passive]);
 
   const items = data?.items ?? [];
   const files = items.filter((e) => !e.is_dir);
@@ -268,7 +298,7 @@ export default function Files() {
         patch(batch[i].id, { error: (err as Error).message });
       }
     }
-    setRev((n) => n + 1);
+    refresh();
   };
 
   const mkdir = async () => {
@@ -276,7 +306,7 @@ export default function Files() {
     if (!name) return;
     try {
       await send("POST", "/files/mkdir", { path: dir, name });
-      setRev((n) => n + 1);
+      refresh();
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -326,16 +356,22 @@ export default function Files() {
           {data && items.length > 0 && <span className="crumbs-n">{t("{n} 项", { n: items.length })}</span>}
         </nav>
         <div className="tool-set">
-          {data?.private_seconds ? (
+          {!!data?.private_seconds && (
             <button type="button" className="ib" onClick={() => lock()} aria-label={t("立即锁定")} title={t("立即锁定")}>
               <LockKeyhole size={19} aria-hidden />
             </button>
-          ) : (
-            !gated && (
-              <button type="button" className="ib" onClick={() => setManager(true)} aria-label={t("已隐藏的文件夹")} title={t("已隐藏的文件夹")}>
-                <EyeOff size={19} aria-hidden />
-              </button>
-            )
+          )}
+          {!gated && (
+            <button
+              type="button"
+              className="ib files-hidden"
+              onClick={() => setManager("")}
+              aria-pressed={!!data?.hidden_ms}
+              aria-label={t("已隐藏的文件夹")}
+              title={t("已隐藏的文件夹")}
+            >
+              {data?.hidden_ms ? <Eye size={19} aria-hidden /> : <EyeOff size={19} aria-hidden />}
+            </button>
           )}
           <button type="button" className="ib" onClick={toggleView} aria-label={viewLabel} title={viewLabel}>
             <ViewIcon size={20} strokeWidth={1.8} aria-hidden />
@@ -382,7 +418,7 @@ export default function Files() {
         </p>
       )}
 
-      {!gated && jobs.length > 0 && (
+      {data && jobs.length > 0 && (
         <div className="card list uploads-dock">
           <div className="uploads-head">
             <strong>{uploading ? t("正在上传") : failed ? t("{n} 个没有传上去", { n: failed }) : t("上传完了")}</strong>
@@ -421,10 +457,12 @@ export default function Files() {
             ...(more.entry.is_dir
               ? []
               : [{ icon: Download, label: t("下载"), download: { url: downloadURL(join(dir, more.entry.name)), name: more.entry.name } }]),
-            ...(more.entry.is_dir
-              ? [{ icon: EyeOff, label: t("隐藏文件夹"), act: () => setProof({ action: "hide", path: join(dir, more.entry.name) }) }]
-              : []),
-            ...(data.write
+            ...(more.entry.hidden
+              ? [{ icon: Eye, label: t("恢复显示"), act: () => setManager(join(dir, more.entry.name)) }]
+              : more.entry.is_dir
+                ? [{ icon: EyeOff, label: t("隐藏文件夹"), act: () => setProof({ action: "hide", path: join(dir, more.entry.name) }) }]
+                : []),
+            ...(data.write && !more.entry.hidden
               ? [
                   { icon: PencilLine, label: t("改名"), act: () => setAct({ entry: more.entry, what: "rename" }) },
                   { icon: Trash2, label: t("删除"), danger: true, line: true, act: () => setAct({ entry: more.entry, what: "remove" }) },
@@ -442,31 +480,34 @@ export default function Files() {
           onDone={() => {
             setProof(null);
             setLocalLock(null);
+            setRecheck(null);
+            if (proof.action !== "vault") announceFolderChange();
             if (proof.action === "hide") {
-              announceFolderChange();
               stopUnder(proof.path);
               toast.ok(t("已隐藏文件夹"));
             }
-            if (proof.action === "hidden" && !gated) setManager(true);
+            if (proof.action === "hidden" && !gated) setManager("");
             refresh();
           }}
         />
       )}
-      {manager && (
+      {manager !== null && !gated && (!manager || items.some((e) => e.hidden && join(dir, e.name) === manager)) && (
         <HiddenFolders
-          onClose={() => setManager(false)}
+          restorePath={manager}
+          onClose={() => setManager(null)}
           onChanged={() => {
+            if (manager) setManager(null);
             announceFolderChange();
             refresh();
           }}
           onLock={(expired) => lock(true, expired)}
           onVerify={() => {
-            setManager(false);
+            setManager(null);
             setProof({ action: "hidden", path: "" });
           }}
         />
       )}
-      {act && !gated && (
+      {act && data && items.includes(act.entry) && (
         <ItemSheet
           dir={dir}
           entry={act.entry}
@@ -479,7 +520,7 @@ export default function Files() {
               forgetFileProgress(full, act.entry.playback_key);
             }
             setAct(null);
-            setRev((n) => n + 1);
+            refresh();
           }}
         />
       )}

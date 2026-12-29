@@ -10,6 +10,7 @@ import { k, t } from "../../i18n";
 import { accents, getAccent, getTheme, setAccent, setTheme } from "../../theme";
 import type { Accent, ThemeChoice } from "../../theme";
 import { VideoCache } from "./VideoCache";
+import { HiddenFolderSwitch } from "./HiddenFolderSwitch";
 import { LangRow } from "./LangRow";
 import { Label, RadioCards, Switch, themes } from "./parts";
 
@@ -135,6 +136,7 @@ export function GeneralPane() {
       {boot && !boot.demo && <VideoCache />}
       <Label>{t("这台设备")}</Label>
       <div className="set-group">
+        <HiddenFolderSwitch />
         <div className="set-row">
           <span className="row-text">
             <strong>{t("震动反馈")}</strong>

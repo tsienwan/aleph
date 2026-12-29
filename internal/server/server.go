@@ -288,6 +288,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("POST /api/v1/files/privacy/begin", a.beginFolderProof)
 	api.HandleFunc("POST /api/v1/files/privacy/unlock", a.unlockFolder)
 	api.HandleFunc("GET /api/v1/files/privacy", a.hiddenFolders)
+	api.HandleFunc("GET /api/v1/files/privacy/status", a.hiddenStatus)
 	api.HandleFunc("POST /api/v1/files/privacy/restore", a.restoreFolder)
 	api.HandleFunc("POST /api/v1/files/privacy/lock", a.lockFolders)
 	api.HandleFunc("POST /api/v1/files/privacy/touch", a.touchFolder)

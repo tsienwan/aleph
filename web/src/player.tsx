@@ -13,6 +13,7 @@ import { conversionStatus, PlaySource, streamQuery } from "./playSource";
 import type { Conversion } from "./playSource";
 import { t } from "./i18n";
 import { netBack, netDown, suspect } from "./net";
+import { usePlaybackPrivacy } from "./usePlaybackPrivacy";
 import { haptic } from "./haptics";
 import { decodeText, mediaFile } from "./files";
 import { parseSubtitle, pickSubtitle } from "./subs";
@@ -713,6 +714,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     [video, now, failed, canConvert, remux, source, subs, subsRead, sub, subFailed, subLoading, subProgress, pickSub, rate, setRate, hold, sleep, setSleep, cue, setCue, tweak, setTweak, applyTweak, note, say, start, release, attach, detach],
   );
 
+  usePlaybackPrivacy(now, video, value.close);
   return (
     <Ctx.Provider value={value}>
       {children}

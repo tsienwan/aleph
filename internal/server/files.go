@@ -27,6 +27,7 @@ type fileEntry struct {
 	Size        int64  `json:"size"`
 	Mtime       int64  `json:"mtime"`
 	IsDir       bool   `json:"is_dir"`
+	Hidden      bool   `json:"hidden,omitempty"`       // 本级直接隐藏的文件夹，临时显示时仍保留标记
 	Thumb       string `json:"thumb,omitempty"`        // 图片才有：缩略图的地址
 	PlaybackKey string `json:"playback_key,omitempty"` // 把本地续播点限定在这一连接、这一个文件版本
 }
@@ -107,7 +108,7 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg = current
-	if err = a.checkListing(ctx, cfg, dir, l, true); err != nil {
+	if err = a.checkListing(ctx, cfg, dir, l, !r.URL.Query().Has("passive")); err != nil {
 		a.linkMu.Unlock()
 		fail(w, err)
 		return
@@ -115,17 +116,30 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 	a.observeMedia(cfg, dir, l.Items, started)
 	a.cache.put("list\x00"+cfg.URL+"\x00"+dir, l, listTTL)
 	a.linkMu.Unlock()
-	idle := 0
-	if l.Vault != nil {
-		idle = l.Vault.LockAfter
+	idle, left, err := a.privateWindow(ctx, cfg, dir, l.Vault)
+	if err != nil {
+		fail(w, err)
+		return
 	}
-	if hiddenPath(cfg, dir) && (idle == 0 || idle > int(hiddenIdle.Seconds())) {
-		idle = int(hiddenIdle.Seconds())
+	// 只有文件浏览器主动请求、且当前会话仍有授权时才展示。选目录、导入、检索
+	// 和后台任务不继承这个开关。不要改动与其他会话共用的原始目录缓存。
+	var showFor time.Duration
+	if r.URL.Query().Get("view") == "browser" {
+		showFor = a.folders.remaining(folderKey{sessionFor(ctx), cfg.Connection, ""}, hiddenIdle, false)
 	}
-	l.Items = a.filterEntries(cfg, dir, l.Items)
+	hidden := make(map[string]bool)
+	for _, p := range cfg.Hidden {
+		if path.Dir(p) == dir {
+			hidden[path.Base(p)] = true
+		}
+	}
 	items := make([]fileEntry, 0, len(l.Items))
 	for _, e := range l.Items {
-		it := fileEntry{Name: e.Name, Size: e.Size, Mtime: e.Mtime, IsDir: e.IsDir}
+		marked := hidden[e.Name]
+		if marked && (showFor < time.Millisecond || !e.IsDir) {
+			continue
+		}
+		it := fileEntry{Name: e.Name, Size: e.Size, Mtime: e.Mtime, IsDir: e.IsDir, Hidden: marked}
 		if _, ext := splitExt(e.Name); !e.IsDir && imageExt[ext] {
 			it.Thumb = "/api/v1/files/thumb?" + url.Values{"path": {path.Join(dir, e.Name)}, "v": {version(e)}}.Encode()
 		} else if !e.IsDir && videoExt[ext] && cfg.Connection != "" {
@@ -140,7 +154,12 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		return naturalLess(strings.ToLower(items[i].Name), strings.ToLower(items[j].Name))
 	})
 	// 不能写有两种：令牌是只读的，或者只是这一个目录不能写（比如放着各个存储的最外层）
-	writeBig(w, r, map[string]any{"state": "ok", "path": dir, "root": cfg.Root(), "write": l.Write && !cfg.ReadOnly, "read_only": cfg.ReadOnly, "private_seconds": idle, "vault": l.Vault != nil, "hidden": hiddenPath(cfg, dir), "items": items})
+	writeBig(w, r, map[string]any{
+		"state": "ok", "path": dir, "root": cfg.Root(), "items": items,
+		"write": l.Write && !cfg.ReadOnly, "read_only": cfg.ReadOnly,
+		"private_seconds": int(idle.Seconds()), "private_ms": left.Milliseconds(), "vault": l.Vault != nil, "hidden": hiddenPath(cfg, dir),
+		"hidden_ms": showFor.Milliseconds(), "hidden_seconds": int(hiddenIdle.Seconds()),
+	})
 }
 
 // relearn 重新问一次令牌的信息，返回最新的。令牌的权限和能进的目录都能在 Lumibox 里改，存着的那份可能已经旧了。

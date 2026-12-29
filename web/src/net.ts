@@ -23,6 +23,7 @@ function set(next: Partial<Net>) {
 }
 
 // 同一浏览器的窗口共用登录会话。只发出重读信号，目录、身份和验证结果都不跨窗口传递。
+export const folderChange = "aleph:folders-changed";
 const folderChanges = (() => {
   try {
     return new window.BroadcastChannel("aleph:folders");
@@ -32,11 +33,13 @@ const folderChanges = (() => {
 })();
 folderChanges?.addEventListener("message", () => {
   forget();
+  window.dispatchEvent(new Event(folderChange));
   set({ rev: state.rev + 1 });
 });
 
 export function announceFolderChange() {
   forget();
+  window.dispatchEvent(new Event(folderChange));
   folderChanges?.postMessage(null);
 }
 

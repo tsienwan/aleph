@@ -38,7 +38,8 @@ type folderAccess struct {
 	auth   *authn
 	mu     sync.Mutex
 	grants map[folderKey]folderGrant
-	// 仅用于本机摘要的额外过滤。文件和目录的授权仍须核对 Lumibox 的目录响应。
+	// 用于摘要过滤和定位要锁定的库。零时限仅标记已确认的库内公开子目录。
+	// 文件和目录的授权仍须核对 Lumibox 的目录响应。
 	vaults map[string]map[string]time.Duration
 }
 
@@ -80,8 +81,13 @@ func (f *folderAccess) lockAll() {
 }
 
 func (f *folderAccess) check(k folderKey, idle time.Duration, touch bool) bool {
+	return f.remaining(k, idle, touch) > 0
+}
+
+// 读取设置时只看剩余时间，不续期。检查和续期共用一把锁。
+func (f *folderAccess) remaining(k folderKey, idle time.Duration, touch bool) time.Duration {
 	if k.session == "" || k.connection == "" {
-		return false
+		return 0
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -89,13 +95,13 @@ func (f *folderAccess) check(k folderKey, idle time.Duration, touch bool) bool {
 	g, ok := f.grants[k]
 	if !ok || now.Sub(g.last) >= min(idle, g.idle) {
 		delete(f.grants, k)
-		return false
+		return 0
 	}
 	if touch {
 		g.last, g.idle = now, idle
 		f.grants[k] = g
 	}
-	return true
+	return min(idle, g.idle) - now.Sub(g.last)
 }
 
 func (f *folderAccess) learn(connection, dir string, v *lumibox.Vault) (time.Duration, error) {
@@ -109,6 +115,10 @@ func (f *folderAccess) learn(connection, dir string, v *lumibox.Vault) (time.Dur
 			f.lockRoot(connection, dir)
 		}
 		delete(f.vaults[connection], dir)
+		// 公开的子挂载不继承父库的锁。只记录实际读过的路径，不推测上级目录。
+		if root, _ := f.lookup(connection, dir); root != "" {
+			f.vaults[connection][dir] = 0
+		}
 		return 0, nil
 	}
 	if f.vaults == nil {
@@ -116,6 +126,14 @@ func (f *folderAccess) learn(connection, dir string, v *lumibox.Vault) (time.Dur
 	}
 	if f.vaults[connection] == nil {
 		f.vaults[connection] = map[string]time.Duration{}
+	}
+	// 挂载可嵌套。更短的命中说明本路径上的旧下级挂载已撤掉。
+	// 反过来，子目录没有锁或独立上锁，都不能撤掉上级库对其他目录的保护。
+	for at := range f.vaults[connection] {
+		if len(at) > len(v.Path) && within(dir, at) {
+			f.lockRoot(connection, at)
+			delete(f.vaults[connection], at)
+		}
 	}
 	idle := time.Duration(v.LockAfter) * time.Second
 	if previous := f.vaults[connection][v.Path]; previous != 0 && previous != idle {
@@ -137,12 +155,20 @@ func (f *folderAccess) lockRoot(connection, root string) {
 func (f *folderAccess) knownVault(connection, dir string) (string, time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.lookup(connection, dir)
+}
+
+// 调用者持有 mu，和网盘一样按最长命中路径取挂载。
+func (f *folderAccess) lookup(connection, dir string) (string, time.Duration) {
 	var root string
 	var idle time.Duration
 	for at, secs := range f.vaults[connection] {
 		if len(at) > len(root) && within(dir, at) {
 			root, idle = at, secs
 		}
+	}
+	if idle == 0 {
+		return "", 0
 	}
 	return root, idle
 }
@@ -189,6 +215,29 @@ func (a *lb) checkListing(ctx context.Context, cfg store.Lumibox, dir string, l 
 		return errVaultLocked
 	}
 	return nil
+}
+
+// 以本次目录实际命中的挂载为准。公开的子挂载不能继承缓存中的上级锁。
+func (a *lb) privateWindow(ctx context.Context, cfg store.Lumibox, dir string, v *lumibox.Vault) (time.Duration, time.Duration, error) {
+	var idle, left time.Duration
+	if v != nil {
+		idle = time.Duration(v.LockAfter) * time.Second
+		left = a.folders.remaining(folderKey{sessionFor(ctx), cfg.Connection, v.Path}, idle, false)
+		if left < time.Millisecond {
+			return 0, 0, errVaultLocked
+		}
+	}
+	if hiddenPath(cfg, dir) {
+		h := a.folders.remaining(folderKey{sessionFor(ctx), cfg.Connection, ""}, hiddenIdle, false)
+		if h < time.Millisecond {
+			return 0, 0, errHiddenFolder
+		}
+		if idle == 0 {
+			return hiddenIdle, h, nil
+		}
+		return min(idle, hiddenIdle), min(left, h), nil
+	}
+	return idle, left, nil
 }
 
 func (a *lb) visibleMedia(ctx context.Context, cfg store.Lumibox, file string) bool {
