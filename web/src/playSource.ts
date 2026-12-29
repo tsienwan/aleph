@@ -242,6 +242,9 @@ export class PlaySource {
   force = () => this.convert(true);
   retry = () => this.convert(!!this.job?.forced, true, this.awaiting ? this.resume : this.video.currentTime ? this.position : this.job?.resume);
 
+  // 连续点按时从最新的定位目标累加，换流期间不能使用已经清零的媒体时钟。
+  skip = (seconds: number) => this.seek(this.position + seconds);
+
   seek = (time: number) => {
     if (!Number.isFinite(time)) return;
     const v = this.video;

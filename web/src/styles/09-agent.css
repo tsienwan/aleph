@@ -48,7 +48,7 @@
 /* 手机上有正在播放的小窗时，输入框停在小窗上面 */
 @media (max-width: 899px) {
   .shell.has-mini {
-    --composer-b: calc(var(--dock) + 80px);
+    --composer-b: calc(var(--mini-top) + 10px);
   }
 }
 

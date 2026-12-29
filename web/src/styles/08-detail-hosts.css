@@ -294,23 +294,6 @@ a.shelf-head:active {
     padding-bottom: calc(var(--dock) + 24px);
   }
 
-  /* 小窗：浮在页签栏上面的圆角卡片 */
-  .mini {
-    left: 10px;
-    right: 10px;
-    bottom: calc(var(--dock) + 6px);
-    height: 64px;
-    padding: 0 6px 0 8px;
-    overflow: hidden;
-    border-top: 0;
-    border-radius: 20px;
-    box-shadow: var(--glass-rim), var(--glass-lift);
-  }
-
-  .has-mini .main {
-    padding-bottom: calc(var(--dock) + 70px + 24px);
-  }
-
   /* 分类：纯文字，选中的用药丸框起来 */
   .chips {
     gap: 2px;

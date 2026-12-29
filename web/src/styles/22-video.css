@@ -212,7 +212,8 @@
   height: 46px;
 }
 
-.vc-round small {
+.vc-round small,
+.mini-skip small {
   position: absolute;
   inset: 0;
   display: grid;
@@ -345,6 +346,11 @@
   opacity: 0.6;
 }
 
+/* 始终由滑条本身接收手势。WebKit 在滑块移到手指下方、命中元素改变时可能取消点按。 */
+.vslide > span {
+  pointer-events: none;
+}
+
 .vc-seek {
   margin: 0 10px;
 }
@@ -440,7 +446,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   transform: translateX(-50%);
-  pointer-events: none;
 }
 
 /* ---------- 字幕、倍速的选项 ---------- */

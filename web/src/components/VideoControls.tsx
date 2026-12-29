@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Captions, CaptionsOff, Check, ChevronsLeft, ChevronsRight, FastForward, LoaderCircle, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SkipForward, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Captions, CaptionsOff, Check, ChevronsLeft, ChevronsRight, FastForward, LoaderCircle, Maximize, Minimize, Pause, PictureInPicture2, Play, SkipForward, Volume1, Volume2, VolumeX } from "lucide-react";
 import { clock, toggle, useVideoGestures } from "../gestures";
 import { haptic } from "../haptics";
 import { t } from "../i18n";
 import { HOLD_RATE, RATES, canFull, canPip, isFull, nextRate, rateText, toggleFull, togglePip } from "../playback";
 import { Slide } from "./Slide";
+import { SeekBar, SkipButton } from "./SeekControls";
 import { useMedia } from "./ui";
 
 const EDGE = 12; // 弹出的单子离屏幕边上至少留这么多
@@ -81,21 +82,7 @@ export function Timeline({ at, ahead, duration, onHold, onSeek }: TimelineProps 
   return (
     <>
       <span className="vc-time vc-at">{clock(at)}</span>
-      <Slide
-        className="vc-seek"
-        label={t("进度")}
-        value={duration ? Math.min(1, at / duration) : 0}
-        ahead={duration ? Math.min(1, ahead / duration) : 0}
-        text={`${clock(at)} / ${clock(duration)}`}
-        hint={(v) => clock(v * duration)}
-        step={duration ? 5 / duration : 0}
-        disabled={!duration}
-        onHold={onHold}
-        onChange={(v) => {
-          onSeek(Math.max(0, Math.min(duration - 0.1, v * duration)));
-          haptic("seek");
-        }}
-      />
+      <SeekBar at={at} ahead={ahead} duration={duration} onHold={onHold} onSeek={onSeek} />
       <span className="vc-time vc-dur">{clock(duration)}</span>
     </>
   );
@@ -374,6 +361,10 @@ export function Controls({ video, stage, keys, auto, totalDuration, start = 0, o
     haptic("tap");
     toggle(video);
   };
+  const step = (direction: -1 | 1, seconds: number) => {
+    skip(direction, seconds);
+    wake(video.paused);
+  };
   const silence = () => {
     if (s.muted && !video.volume) video.volume = 1;
     video.muted = !s.muted;
@@ -429,17 +420,11 @@ export function Controls({ video, stage, keys, auto, totalDuration, start = 0, o
           <div className="vc-ui" inert={!shown}>
             {!mouse && (
               <div className="vc-mid">
-                {duration > 0 && <button type="button" className="vc-round" data-vc onClick={() => (skip(-1, 10), wake(video.paused))} aria-label={t("快退 {n} 秒", { n: 10 })}>
-                  <RotateCcw size={27} strokeWidth={1.6} aria-hidden />
-                  <small aria-hidden>10</small>
-                </button>}
+                {duration > 0 && <SkipButton direction={-1} onSkip={step} />}
                 <button type="button" className="vc-big" data-vc onClick={press} aria-label={play}>
                   {s.waiting ? <LoaderCircle size={28} strokeWidth={2} className="spin" aria-hidden /> : <PlayIcon size={28} strokeWidth={0} fill="currentColor" aria-hidden />}
                 </button>
-                {duration > 0 && <button type="button" className="vc-round" data-vc onClick={() => (skip(1, 10), wake(video.paused))} aria-label={t("快进 {n} 秒", { n: 10 })}>
-                  <RotateCw size={27} strokeWidth={1.6} aria-hidden />
-                  <small aria-hidden>10</small>
-                </button>}
+                {duration > 0 && <SkipButton direction={1} onSkip={step} />}
               </div>
             )}
             {!wide && (

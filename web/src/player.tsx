@@ -5,6 +5,8 @@ import { LoaderCircle, Pause, Play, TriangleAlert, X } from "lucide-react";
 import { get, send } from "./api";
 import type { Part, Tweak } from "./api";
 import { wholeDuration } from "./compatibility";
+import { SeekBar, SkipButton } from "./components/SeekControls";
+import { clock } from "./gestures";
 import { findSaved } from "./offline";
 import { filePosition, saveFilePosition } from "./filePosition";
 import { conversionStatus, PlaySource, streamQuery } from "./playSource";
@@ -47,6 +49,7 @@ interface PlayerCtx {
   convert: () => void;
   retry: () => void;
   seek: (time: number) => void;
+  skip: (seconds: number) => void;
   restore: () => void;
   subs: SubInfo[]; // 这一集旁边的外挂字幕，后面跟着视频里自带的
   subsRead: boolean; // 两种都列完了：这时还是空的才是没有字幕
@@ -582,14 +585,13 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
   useEffect(() => {
     if (!now || !("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
-    const seek = (d: number) => source.seek(source.position + d);
     const one = !series(now); // 只有一个文件时按钮是快进快退，有好几集时是上一集下一集（苹果的锁屏上两种只显示一种）
     const acts: [MediaSessionAction, MediaSessionActionHandler | null][] = [
       ["play", () => source.setPlaying(true)],
       ["pause", () => source.setPlaying(false)],
       ["seekto", (d) => d.seekTime !== undefined && source.seek(d.seekTime)],
-      ["seekbackward", one ? (d) => void seek(-(d.seekOffset || 10)) : null],
-      ["seekforward", one ? (d) => void seek(d.seekOffset || 10) : null],
+      ["seekbackward", one ? (d) => source.skip(-(d.seekOffset || 10)) : null],
+      ["seekforward", one ? (d) => source.skip(d.seekOffset || 10) : null],
       ["previoustrack", beside(now.parts, now.part, -1) ? () => step(-1) : null],
       ["nexttrack", beside(now.parts, now.part, 1) ? () => step(1) : null],
     ];
@@ -655,6 +657,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
       adapt: source.adapt,
       convert: source.force,
       seek: source.seek,
+      skip: source.skip,
       retry: source.retry,
       restore: source.restore,
       subs,
@@ -724,7 +727,7 @@ function usePlaying(video: HTMLVideoElement) {
   const [state, setState] = useState({ playing: !video.paused, time: 0 });
   useEffect(() => {
     const update = () => setState({ playing: !video.paused, time: video.currentTime });
-    const events = ["play", "pause", "timeupdate", "loadedmetadata", "emptied"];
+    const events = ["play", "pause", "timeupdate", "seeking", "seeked", "loadedmetadata", "durationchange", "emptied"];
     events.forEach((e) => video.addEventListener(e, update));
     update();
     return () => events.forEach((e) => video.removeEventListener(e, update));
@@ -747,9 +750,11 @@ function useSwipeAway(ref: RefObject<HTMLElement | null>, active: boolean, onAwa
       el.style.setProperty("opacity", x ? String(Math.max(0.2, 1 - Math.abs(x) / 240)) : "");
     };
     const down = (e: PointerEvent) => {
-      if (e.pointerType === "mouse") return;
-      start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      if (!e.isPrimary) return;
       dx = 0;
+      // 原生监听先于 React 收到事件。起点在滑条上时，整个手势都交给滑条。
+      if (e.pointerType === "mouse" || (e.target as Element).closest('[role="slider"]')) return;
+      start = { x: e.clientX, y: e.clientY, id: e.pointerId };
       dragging = false;
     };
     const move = (e: PointerEvent) => {
@@ -761,13 +766,13 @@ function useSwipeAway(ref: RefObject<HTMLElement | null>, active: boolean, onAwa
       }
       if (dragging) set(dx);
     };
-    const up = () => {
-      if (!start) return;
+    const up = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id) return;
       start = null;
       if (!dragging) return;
       dragging = false;
       el.classList.remove("dragging");
-      if (Math.abs(dx) > 90) {
+      if (e.type === "pointerup" && Math.abs(dx) > 90) {
         set(0);
         away.current();
       } else set(0);
@@ -777,7 +782,7 @@ function useSwipeAway(ref: RefObject<HTMLElement | null>, active: boolean, onAwa
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
     // 划动之后松手不要再触发点击（不然会顺手打开播放页）
-    const click = (e: MouseEvent) => Math.abs(dx) > 12 && (e.stopPropagation(), e.preventDefault());
+    const click = (e: MouseEvent) => e.detail > 0 && Math.abs(dx) > 12 && (e.stopPropagation(), e.preventDefault());
     el.addEventListener("click", click, true);
     return () => {
       el.removeEventListener("pointerdown", down);
@@ -791,7 +796,7 @@ function useSwipeAway(ref: RefObject<HTMLElement | null>, active: boolean, onAwa
 
 // MiniPlayer：离开播放页后接着放的小窗。点画面或标题回到播放页；手机上在页签栏上面，电脑上在右下角。
 export function MiniPlayer() {
-  const { video, now, remux, tweak, close } = usePlayer();
+  const { video, now, remux, tweak, close, seek, skip, failed } = usePlayer();
   const navigate = useNavigate();
   const slot = useSlot(!!now);
   const box = useRef<HTMLDivElement>(null);
@@ -808,11 +813,15 @@ export function MiniPlayer() {
   if (!now) return null;
   const part = now.parts.length > 1 ? now.parts.find((p) => p.id === now.part) : undefined;
   const converting = !remux?.live && (remux?.state === "waiting" || remux?.state === "running");
-  const duration = wholeDuration(video.duration, remux);
-  const at = converting ? remux.resume ?? 0 : (remux?.start ?? 0) + time;
   const blocked = remux?.state === "failed" && !video.hasAttribute("src");
+  const duration = blocked || failed ? 0 : wholeDuration(video.duration, remux);
+  const at = converting ? remux.resume ?? 0 : (remux?.start ?? 0) + time;
   const status = remux && (remux.state !== "failed" || blocked) ? conversionStatus(remux) : null;
   const open = () => navigate(watchPath(now));
+  const step = (direction: -1 | 1, seconds: number) => {
+    haptic("seek");
+    skip(direction * seconds);
+  };
   const toggle = () => {
     haptic("tap");
     if (video.paused) video.play().catch(() => null);
@@ -822,12 +831,13 @@ export function MiniPlayer() {
     <div className="mini" ref={box} role="region" aria-label={t("正在播放")}>
       <div className="mini-video" onClick={open}>
         <div className="mini-slot" aria-hidden={converting} ref={slot} />
-        <progress className="mini-progress" value={duration ? at / duration : 0} max={1} aria-hidden />
       </div>
+      <SeekBar key={now.part} mini at={at} duration={duration} onSeek={seek} />
       <button type="button" className="mini-text" onClick={open}>
         <strong>{now.title}</strong>
-        <span>{status ?? part?.title ?? t("正在播放")}</span>
+        <span>{status ?? part?.title ?? (duration ? `${clock(at)} / ${clock(duration)}` : t("正在播放"))}</span>
       </button>
+      <SkipButton mini direction={-1} onSkip={step} disabled={!duration} />
       {status && !remux?.live ? (
         <button type="button" className="ib" onClick={open} aria-label={status} title={status}>
           {converting ? <LoaderCircle size={22} className="spin" aria-hidden /> : <TriangleAlert size={22} aria-hidden />}
@@ -837,6 +847,7 @@ export function MiniPlayer() {
           {playing ? <Pause size={22} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden />}
         </button>
       )}
+      <SkipButton mini direction={1} onSkip={step} disabled={!duration} />
       <button type="button" className="ib" onClick={() => (haptic("tap"), dismiss())} aria-label={t("关闭")} title={t("关闭")}>
         <X size={22} strokeWidth={1.8} aria-hidden />
       </button>

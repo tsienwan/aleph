@@ -29,6 +29,7 @@ export function Slide({
   onChange: (v: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const pointer = useRef<number | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const at = drag ?? value;
@@ -39,8 +40,9 @@ export function Slide({
     return Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
   };
   const down = (e: PointerEvent) => {
-    if (disabled || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (disabled || !e.isPrimary || e.button !== 0 || pointer.current !== null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    pointer.current = e.pointerId;
     const v = where(e);
     setDrag(v);
     onHold?.(true);
@@ -49,13 +51,14 @@ export function Slide({
   const move = (e: PointerEvent) => {
     const v = where(e);
     if (e.pointerType === "mouse") setOver(v);
-    if (drag === null) return;
+    if (pointer.current !== e.pointerId) return;
     setDrag(v);
     if (live) onChange(v);
   };
   const end = (e: PointerEvent, ok: boolean) => {
-    if (drag === null) return;
-    if (ok && !live) onChange(where(e));
+    if (pointer.current !== e.pointerId) return;
+    pointer.current = null;
+    if (ok && !disabled && !live) onChange(where(e));
     setDrag(null);
     onHold?.(false);
   };
@@ -78,12 +81,13 @@ export function Slide({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(at * 100)}
-      aria-valuetext={text}
+      aria-valuetext={drag !== null && hint ? hint(drag) : text}
       style={{ "--at": at, "--ahead": Math.max(at, ahead), "--spot": spot ?? 0 } as CSSProperties}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={(e) => end(e, true)}
       onPointerCancel={(e) => end(e, false)}
+      onLostPointerCapture={(e) => end(e, false)}
       onPointerLeave={() => setOver(null)}
       onKeyDown={key}
     >

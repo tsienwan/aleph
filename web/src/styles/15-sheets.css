@@ -275,7 +275,7 @@
 }
 
 body:has(.has-mini) .toasts {
-  --toast-b: calc(var(--dock) + 84px);
+  --toast-b: calc(var(--mini-top) + 6px);
 }
 
 @keyframes sheet-up {
@@ -327,7 +327,7 @@ body:has(.has-mini) .toasts {
 }
 
 .has-mini .uploads-dock {
-  bottom: calc(var(--dock) + 84px);
+  bottom: calc(var(--mini-top) + 6px);
 }
 
 .uploads-head {
