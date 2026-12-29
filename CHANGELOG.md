@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.2
+
+- **Xiaohongshu QR sign-in.** The VPS browser uses a private graphical display to fix a redirect to an error page when switching from SMS to QR sign-in. Aleph enlarges the sign-in panel on phones and lets you switch back to the full view.
+- **Sign-in errors.** When the platform returns a sign-in error, Aleph stops polling and offers to reopen the sign-in page without clearing the saved profile.
+- **Upgrading.** Update both Aleph and its VPS browser. For Hostower installations, upgrade Hostower first, then update the Aleph instance under Apps → Installed.
+
 ## v0.35.1
 
 - **Xiaohongshu QR sign-in.** The VPS browser dialog stays open when you switch from phone sign-in to a QR code. You can refresh an expired code in place and wait for confirmation on your phone. After a brief connection loss, Aleph checks the current screen without repeating your click.
