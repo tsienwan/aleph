@@ -239,6 +239,8 @@ var migrations = []func(raw map[string]any){
 	},
 	// 42 → 43：转换缓存默认沿用本实例的启动参数。
 	func(raw map[string]any) { delete(raw, "remux_cache_gib") },
+	// 43 → 44：发布账号与本机的创作页登录目录一一对应。
+	func(raw map[string]any) { delete(raw, "creator_accounts") },
 }
 
 var formatVersion = len(migrations) + 1
@@ -527,6 +529,7 @@ type PushSub struct {
 
 // State 是全部设置。Progress 按最近看的排在前面，Favorites 按收藏的先后、新的在前。
 type State struct {
+	CreatorAccounts   []CreatorAccount   `json:"creator_accounts,omitempty"`
 	Version           int                `json:"version"`
 	RemuxCacheGiB     int                `json:"remux_cache_gib,omitempty"` // 零表示继承本实例的启动参数
 	Lumibox           Lumibox            `json:"lumibox"`
@@ -721,6 +724,7 @@ func (s *Store) ProductionTag(fields ...string) string {
 }
 
 func clone(s State) State {
+	s.CreatorAccounts = slices.Clone(s.CreatorAccounts)
 	s.ChatFollowPermits = slices.Clone(s.ChatFollowPermits)
 	s.ResourceFollows = slices.Clone(s.ResourceFollows)
 	for i := range s.ResourceFollows {

@@ -23,7 +23,10 @@ self.addEventListener("activate", (e) => {
 
 // ranged 从存下的完整响应里切出浏览器要的那一段。
 async function ranged(res, header) {
-  const blob = await res.blob();
+  return rangeBlob(await res.blob(), header, res.headers.get("Content-Type"));
+}
+
+function rangeBlob(blob, header, type) {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   const size = blob.size;
   let start = 0;
@@ -36,13 +39,13 @@ async function ranged(res, header) {
       if (m[2] !== "") end = Math.min(size - 1, Number(m[2]));
     }
   }
-  if (start >= size || start > end) {
+  if (!m || (!m[1] && !m[2]) || start >= size || start > end) {
     return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
   }
   return new Response(blob.slice(start, end + 1), {
     status: 206,
     headers: {
-      "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
+      "Content-Type": type || "application/octet-stream",
       "Content-Range": `bytes ${start}-${end}/${size}`,
       "Content-Length": String(end - start + 1),
       "Accept-Ranges": "bytes",
@@ -212,6 +215,38 @@ async function acceptShare(req) {
   } catch { return fallback(); }
 }
 
+// 素材预览只从发起播放的这一页索取当前文件。既不写入缓存，也不把本地视频交给服务器。
+// 每次从 File 切片，不加载整个视频；页面关闭、换标签页或预览结束都无法再读取。
+async function previewVideo(e, id) {
+  const fail = () => new Response(null, { status: 404 });
+  if (!e.clientId || e.request.destination !== "video" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return fail();
+  const client = await self.clients.get(e.clientId);
+  if (!client) return fail();
+  const { port1, port2 } = new MessageChannel();
+  let timer;
+  let file;
+  try {
+    file = await new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), 4000);
+      port1.onmessage = ({ data }) => resolve(data);
+      client.postMessage({ type: "creator-preview", id }, [port2]);
+    });
+  } catch {
+    return fail();
+  } finally {
+    clearTimeout(timer);
+    port1.close();
+  }
+  if (!(file instanceof File) || !["video/mp4", "video/quicktime"].includes(file.type)) return fail();
+  const range = e.request.headers.get("Range");
+  const reply = range ? rangeBlob(file, range, file.type) : new Response(file, { headers: {
+    "Content-Type": file.type, "Accept-Ranges": "bytes", "Content-Length": String(file.size)
+  }});
+  reply.headers.set("Cache-Control", "no-store");
+  reply.headers.set("X-Content-Type-Options", "nosniff");
+  return reply;
+}
+
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
@@ -222,6 +257,10 @@ self.addEventListener("fetch", (e) => {
   }
   if (req.method !== "GET") return;
 
+  if (url.pathname.startsWith("/api/v1/local-preview/")) {
+    e.respondWith(previewVideo(e,url.pathname.slice("/api/v1/local-preview/".length)));
+    return;
+  }
   if (url.pathname === "/api/v1/boot") {
     e.respondWith(
       (async () => {

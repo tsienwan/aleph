@@ -68,6 +68,10 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if r.URL.Query().Has("drive") && !creatorDirectory(cfg, r.URL.Query().Get("drive"), dir) {
+		materialChanged(w)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	list := func() (lumibox.Listing, error) {
@@ -77,7 +81,9 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		defer a.release()
 		return lumibox.New(cfg.URL, cfg.Token).Dir(ctx, dir)
 	}
-	ctx = context.WithValue(ctx, privateFilesKey{}, true)
+	if !r.URL.Query().Has("drive") {
+		ctx = context.WithValue(ctx, privateFilesKey{}, true)
+	}
 	if err := a.checkHidden(ctx, cfg, dir, false); err != nil {
 		fail(w, err)
 		return
@@ -124,7 +130,7 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 	// 只有文件浏览器主动请求、且当前会话仍有授权时才展示。选目录、导入、检索
 	// 和后台任务不继承这个开关。不要改动与其他会话共用的原始目录缓存。
 	var showFor time.Duration
-	if r.URL.Query().Get("view") == "browser" {
+	if r.URL.Query().Get("view") == "browser" && !r.URL.Query().Has("drive") {
 		showFor = a.folders.remaining(folderKey{sessionFor(ctx), cfg.Connection, ""}, hiddenIdle, false)
 	}
 	hidden := make(map[string]bool)
@@ -210,7 +216,24 @@ func (a *lb) fileThumb(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !a.fileAccess(w, r, c, path.Dir(p)) {
+	if q := r.URL.Query(); q.Has("drive") {
+		cfg := a.o.Store.Lumibox()
+		if !creatorDirectory(cfg, q.Get("drive"), p) || !c.Matches(cfg.URL, cfg.Token) {
+			materialChanged(w)
+			return
+		}
+		list, err := a.readListing(r.Context(), c, path.Dir(p))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if !a.currentConnection(c, cfg.Connection) || !slices.ContainsFunc(list.Items, func(e lumibox.Entry) bool {
+			return !e.IsDir && e.Name == path.Base(p) && version(e) == q.Get("v")
+		}) {
+			materialChanged(w)
+			return
+		}
+	} else if !a.fileAccess(w, r, c, path.Dir(p)) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
@@ -285,14 +308,27 @@ func (a *lb) raw(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *lb) serveFile(w http.ResponseWriter, r *http.Request, p, ctype, disposition string) {
-	c := a.client(w)
-	if c == nil {
-		return
+	var res *http.Response
+	var err error
+	if q := r.URL.Query(); q.Has("drive") {
+		size, sErr := strconv.ParseInt(q.Get("size"), 10, 64)
+		mtime, tErr := strconv.ParseInt(q.Get("mtime"), 10, 64)
+		if sErr != nil || tErr != nil {
+			materialChanged(w)
+			return
+		}
+		res, err = a.openMaterial(r.Context(), driveMaterial{Drive: q.Get("drive"), Path: p, Mtime: mtime}, size, r.Header.Get("Range"))
+		if err == errMedia {
+			materialChanged(w)
+			return
+		}
+	} else {
+		c := a.client(w)
+		if c == nil || !a.fileAccess(w, r, c, path.Dir(p)) {
+			return
+		}
+		res, err = c.Download(r.Context(), p, r.Header.Get("Range"), r.Header.Get("If-Range"))
 	}
-	if !a.fileAccess(w, r, c, path.Dir(p)) {
-		return
-	}
-	res, err := c.Download(r.Context(), p, r.Header.Get("Range"), r.Header.Get("If-Range"))
 	if err != nil {
 		var le *lumibox.Error
 		if errors.As(err, &le) && le.Status == http.StatusRequestedRangeNotSatisfiable {
@@ -319,15 +355,8 @@ func (a *lb) serveFile(w http.ResponseWriter, r *http.Request, p, ctype, disposi
 
 // upload 把请求体流式转给 Lumibox，不落到 Aleph 的磁盘上，也不整个读进内存。
 func (a *lb) upload(w http.ResponseWriter, r *http.Request) {
-	c := a.client(w)
-	if c == nil {
-		return
-	}
 	dir := filePath(w, r, "dir")
 	if dir == "" {
-		return
-	}
-	if !a.fileAccess(w, r, c, dir) {
 		return
 	}
 	name := r.URL.Query().Get("name")
@@ -337,6 +366,10 @@ func (a *lb) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.ContentLength < 0 {
 		writeErr(w, http.StatusLengthRequired, "length_required", "上传要带上文件的大小。")
+		return
+	}
+	c := a.writeClient(w, r, dir, name)
+	if c == nil {
 		return
 	}
 	if err := c.Upload(r.Context(), dir, name, io.LimitReader(r.Body, r.ContentLength), r.ContentLength); err != nil {
@@ -355,10 +388,6 @@ func (a *lb) mkdir(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c := a.client(w)
-	if c == nil {
-		return
-	}
 	dir, name := cleanDir(in.Path), strings.TrimSpace(in.Name)
 	if dir == "" || !validName(name) || len(name) > 255 {
 		writeErr(w, http.StatusBadRequest, "bad_name", "文件名不对：不能为空，不能带 / 或 \\。")
@@ -366,7 +395,8 @@ func (a *lb) mkdir(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if !a.fileAccess(w, r, c, dir) {
+	c := a.writeClient(w, r, dir, name)
+	if c == nil {
 		return
 	}
 	if err := c.Mkdir(ctx, dir, name); err != nil {

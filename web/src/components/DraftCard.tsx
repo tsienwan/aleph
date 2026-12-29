@@ -7,7 +7,7 @@ import { toast } from "./Sheet";
 import { t } from "../i18n";
 import { CopyButton } from "./Markdown";
 
-// DraftCard 是回答里的一张草稿卡片：Agent 写好的待发布内容。点“保存成稿”存进创作中心，在那里改好、确认之后才交回给 Agent 发布。
+// 只把成稿保存到创作中心，打开编辑页再选择发布方式。
 export function DraftCard({ draft, chat, live, savedId }: { savedId?: string; draft: DraftContent; chat: string | null; live: boolean }) {
   const [saved, setSaved] = useState(savedId ?? "");
   const [busy, setBusy] = useState(false);

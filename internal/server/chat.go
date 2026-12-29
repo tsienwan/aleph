@@ -253,16 +253,19 @@ func (r *run) done() bool {
 }
 
 type chat struct {
-	cards    *agentRes
-	leadNote func(*store.Bot) string
-	o        Options
-	att      *attachments
-	draftMu  sync.Mutex // 保存、编辑和确认作品要串行，读完请求再锁；先于 mu
-	mu       sync.Mutex
-	runs     map[string]*run   // 按 Aleph 的回答编号
-	busy     map[string]string // 正在回答的会话和它的回答编号
-	held     map[string]string // 队伍停着的会话和原因，见 queue.go
-	deleting map[string]bool   // 等 Hermes 确认删除时，只占住当前话题
+	drive        *lb // 用户选中的创作素材沿用文件页的会话和网盘权限
+	cards        *agentRes
+	leadNote     func(*store.Bot) string
+	o            Options
+	att          *attachments
+	publications map[string]*publication // 由 draftMu 保护，键为稿件编号
+	browserMu    sync.Mutex              // 只串行登录、断开和投稿占位，不在持有 draftMu 时等待浏览器
+	draftMu      sync.Mutex              // 保存、编辑和确认作品要串行，读完请求再锁；先于 mu
+	mu           sync.Mutex
+	runs         map[string]*run   // 按 Aleph 的回答编号
+	busy         map[string]string // 正在回答的会话和它的回答编号
+	held         map[string]string // 队伍停着的会话和原因，见 queue.go
+	deleting     map[string]bool   // 等 Hermes 确认删除时，只占住当前话题
 
 	telling map[string]bool      // 正在问 Hermes 收不收的那几条
 	back    lately[store.Queued] // 刚撤回的几条，按“会话/编号”

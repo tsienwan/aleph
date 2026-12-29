@@ -15,12 +15,9 @@ import (
 	"github.com/tsienwan/aleph/internal/store"
 )
 
-// 发布草稿：小红书、抖音这类平台没有给个人用的发布接口，所以发布交给 Agent 用它自己的工具去做（比如浏览器）。
-// 为了不让 Agent 自作主张地发出去，走的是“先出草稿 → 你确认 → 再发”：
-//  1. 发消息时选了“写成草稿”，Aleph 在发给 Agent 的内容后面附一段说明，让它把成稿放进 draft 代码块，并且先别发；
-//  2. 页面把回答里的 draft 代码块显示成草稿卡片，你存下来、在草稿页里改；
-//  3. 你点“确认发布”后，Aleph 才把确认过的内容原样发回给原来那个对话里的 Agent，让它发布。
-// Aleph 自己不碰任何平台的账号。
+// 成稿和发布分开。保存只产生可编辑的版本。用户可在官方创作页手动发布，
+// 或确认后交给独立浏览器投稿（见 publication.go）。原对话里的助手只能在用户
+// 明确选择交给它发布后接收成稿，不能使用创作浏览器的登录信息。
 
 const (
 	maxDraftTitle  = 200
@@ -274,6 +271,10 @@ func (c *chat) updateDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.Status == "submitting" {
+		publicationBusy(w)
+		return
+	}
 	if d.Status == "published" {
 		writeErr(w, http.StatusConflict, "draft_published", "已经发布了，不能再改。")
 		return
@@ -283,6 +284,7 @@ func (c *chat) updateDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Platform, d.Title, d.Body, d.Tags, d.Images = in.Platform, in.Title, in.Body, in.Tags, in.Images
+	d.Delivery = nil
 	d.Status, d.Confirmed, d.Updated, d.Ver = "draft", 0, time.Now().Unix(), randomID("v_")
 	if err := c.o.Drafts.Put(d); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
@@ -345,6 +347,7 @@ func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	d.Delivery = nil
 	d.Status, d.Confirmed, d.Updated, d.Ver = "confirmed", now, now, randomID("v_")
 	if err := c.o.Drafts.Put(d); err != nil {
 		// 已经交给 Agent 了，记不下状态也照样返回，页面上能看到对话
@@ -354,11 +357,13 @@ func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"draft": d, "chat": ch.ID, "run": runID})
 }
 
-// publishedDraft 是你把草稿标记为已发布，可以带上发好之后的链接。
+// publishedDraft 只记录发布结果。用户在官方创作页完成发布时明确传 manual，
+// 无需先交给 Agent，不能把打开创作页、复制文案当成已经发布。
 func (c *chat) publishedDraft(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Link string `json:"link"`
-		Ver  string `json:"ver"`
+		Link   string `json:"link"`
+		Ver    string `json:"ver"`
+		Manual bool   `json:"manual"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -372,14 +377,27 @@ func (c *chat) publishedDraft(w http.ResponseWriter, r *http.Request) {
 	in.Link = strings.TrimSpace(in.Link)
 	if in.Link != "" {
 		p, err := url.Parse(in.Link)
-		if err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" || len(in.Link) > maxDraftURL {
+		if err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Hostname() == "" || p.User != nil || len(in.Link) > maxDraftURL {
 			writeErr(w, http.StatusBadRequest, "bad_publish_link", "链接要是 http 或 https 开头的网址。")
 			return
 		}
 	}
-	if d.Status == "draft" {
+	if d.Status == "submitting" && (c.publications[d.ID] != nil || !in.Manual) {
+		publicationBusy(w)
+		return
+	}
+	if d.Status == "draft" && !in.Manual {
 		writeErr(w, http.StatusConflict, "draft_not_confirmed", "还没确认发布。")
 		return
+	}
+	if d.Status == "published" {
+		writeErr(w, http.StatusConflict, "draft_published", "已经发布了，不能再改。")
+		return
+	}
+	if d.Status == "submitting" && d.Delivery != nil {
+		d.Delivery.Result = "manual"
+	} else {
+		d.Delivery = nil
 	}
 	d.Status, d.Link, d.Updated, d.Ver = "published", in.Link, time.Now().Unix(), randomID("v_")
 	if err := c.o.Drafts.Put(d); err != nil {
@@ -394,6 +412,10 @@ func (c *chat) deleteDraft(w http.ResponseWriter, r *http.Request) {
 	defer c.draftMu.Unlock()
 	d, ok := c.draftToChange(w, r, r.URL.Query().Get("ver"))
 	if !ok {
+		return
+	}
+	if d.Status == "submitting" {
+		publicationBusy(w)
 		return
 	}
 	if err := c.o.Drafts.Delete(d.ID); err != nil {

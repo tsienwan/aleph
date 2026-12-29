@@ -1,6 +1,6 @@
 import { t } from "./i18n";
-import { isCustomPlatform, platformOf, type BuiltinPlatform, type Platform } from "./draftPlatforms";
-export { PLATFORMS, platformClass, videoPlatform, type Platform } from "./draftPlatforms";
+import { isCustomPlatform, platformOf, type BuiltinPlatform, type DraftContent, type Platform } from "./draftPlatforms";
+export { PLATFORMS, plainText, platformClass, videoPlatform, type DraftContent, type Platform } from "./draftPlatforms";
 
 // 发布草稿：Agent 把要发布的内容写在 draft 代码块里，页面显示成草稿卡片。格式（键可以写中文或英文）：
 //   平台: 小红书
@@ -11,21 +11,14 @@ export { PLATFORMS, platformClass, videoPlatform, type Platform } from "./draftP
 //   正文
 // 没有 --- 时整块都算正文。
 
-export type DraftStatus = "draft" | "confirmed" | "published";
-
-export interface DraftContent {
-  platform: Platform;
-  title: string;
-  body: string;
-  tags: string[];
-  images: string[];
-}
+export type DraftStatus = "draft" | "confirmed" | "submitting" | "published";
 
 export interface Draft extends DraftContent {
   id: string;
   chat: string;
   group?: string;
   status: DraftStatus;
+  delivery?: { profile?: string; alias?: string; provider: "vps" | "chrome"; account: string; caption: string; count: number; result: string };
   link?: string;
   ver: string;
   created: number;
@@ -104,9 +97,4 @@ export function parseDraft(text: string): DraftContent | null {
   d.body = (sep >= 0 ? lines.slice(sep + 1) : lines).join("\n").trim();
   if (!d.title && !d.body) return null;
   return d;
-}
-
-// plainText 是复制到平台上用的纯文字：标题、正文、话题标签。
-export function plainText(d: DraftContent): string {
-  return [d.title, d.body, d.tags.map((x) => `#${x}`).join(" ")].filter(Boolean).join("\n\n");
 }

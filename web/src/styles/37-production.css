@@ -295,3 +295,26 @@
 .make-images img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .make-images svg { position: absolute; top: 4px; inset-inline-end: 4px; padding: 2px; color: var(--text); background: var(--card); border-radius: 50%; }
 .make-images [aria-pressed=true] { outline: 2px solid var(--acc-text); }
+
+/* 账号方向只能由用户加入创作需求。 */
+.make-focus { min-width: 0; }
+.make-focus > summary, .make-focus button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 40px;
+  color: var(--acc-text);
+  font-size: 14px;
+  font-weight: 550;
+  list-style: none;
+}
+.make-focus > summary::-webkit-details-marker { display: none; }
+.make-focus[open] > summary svg { transform: rotate(180deg); }
+.make-focus > div { max-height: min(260px, 36dvh); overflow-y: auto; border-radius: 12px; background: var(--chip); }
+.make-focus button { width: 100%; padding: 10px 12px; text-align: start; }
+.make-focus button + button { border-top: 1px solid var(--line); }
+.make-focus button span { display: grid; flex: 1; min-width: 0; gap: 4px; color: var(--text); overflow-wrap: anywhere; }
+.make-focus button small { font-size: 13px; line-height: 1.5; font-weight: 450; color: var(--dim); }
+.make-focus button > small { max-width: 40%; }
+.make-focus button:disabled { opacity: .6; cursor: default; }

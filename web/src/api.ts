@@ -276,6 +276,11 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   return res.json() as Promise<T>;
 }
 
+// 投稿附件分片直接发送原始字节，沿用通用请求的登录与错误处理。
+export async function putPublicationChunk(path: string, data: Blob) {
+  await call(path, { method: "PUT", body: data });
+}
+
 // fetchFile 用 POST 取一份文件（导出备份）。
 export async function fetchFile(path: string, body: unknown): Promise<{ name: string; data: Blob }> {
   const res = await call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

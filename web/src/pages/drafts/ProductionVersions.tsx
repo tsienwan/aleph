@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ask, Sheet } from "../../components/Sheet";
 import { parseDraft, platformName } from "../../draft";
 import { t } from "../../i18n";
+import { AccountFocus } from "./AccountFocus";
 import { activePlatform, finalBlock, redoFrom, resultsOf, stages, totalSteps, type Channel, type Project } from "./stages";
 
 export function versionDraft(p: Project, key: Channel) {
@@ -47,7 +48,7 @@ export function ProductionVersions({ project, locked, change }: {
     </div>
     <div className="make-version-note">
       <span className="ellipsis" dir="auto" title={current || undefined}>
-        {project.shared.length && current ? current : t("共用 2 步，每个平台 3 步，共 {n} 步", { n: totalSteps(project) })}
+        {current || t("共用 2 步，每个平台 3 步，共 {n} 步", { n: totalSteps(project) })}
       </span>
       <button type="button" className="link" disabled={locked} onClick={() => { setText(current); setEditing(true); }}>
         {current ? <Check size={14} aria-hidden /> : <Pencil size={14} aria-hidden />}{t("本版要求")}
@@ -57,6 +58,7 @@ export function ProductionVersions({ project, locked, change }: {
       <div className="make-select">
         <textarea className="make-notes" value={text} rows={4} maxLength={600} aria-label={t("本版要求")}
           placeholder={t("补充画幅、时长、受众或文案风格…")} onChange={e => setText(e.target.value)} />
+        <AccountFocus key={key} platform={key} text={text} limit={600} change={setText} />
         <p className="set-note">{t("只交给这个平台的改编、审核和成稿助手。")}</p>
         <button type="button" className="btn btn-primary" onClick={() => void save()}>
           {hasWork && text.trim() !== current ? t("重新改编") : t("完成")}

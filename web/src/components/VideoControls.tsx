@@ -504,10 +504,22 @@ export function Controls({ video, stage, keys, auto, totalDuration, start = 0, o
 }
 
 /** Clip 是一段单独的视频（文件预览、对话里 Agent 做的），连同它的控件。换一段时用 key 换掉整个。 */
-export function Clip({ src, className, autoPlay, keys = null, onError }: { src: string; className: string; autoPlay?: boolean; keys?: "dialog" | null; onError: () => void }) {
+export function Clip({ src, localFile, className, autoPlay, keys = null, onError }: { src?: string; localFile?: File; className: string; autoPlay?: boolean; keys?: "dialog" | null; onError: () => void }) {
   const stage = useRef<HTMLDivElement>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   useEffect(() => (video ? solo(video) : undefined), [video]);
+  useEffect(() => {
+    if (!video || !localFile) return;
+    // 仅在浏览器支持 File 类型的 srcObject 时传入。
+    Reflect.set(video, "srcObject", localFile);
+    const timer = window.setTimeout(() => {
+      if (!video.readyState) onError();
+    }, 3000);
+    return () => {
+      window.clearTimeout(timer);
+      video.srcObject = null;
+    };
+  }, [video, localFile, onError]);
   return (
     <div className={`vp ${className}`} ref={stage}>
       <video ref={setVideo} src={src} autoPlay={autoPlay} playsInline preload="metadata" onError={onError} />

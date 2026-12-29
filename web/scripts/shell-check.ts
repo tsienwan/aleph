@@ -213,3 +213,65 @@ online = boot = null;
 assert.equal(await run("fetch", "/files"), await html(next).text());
 assert.equal(await run("fetch", "/api/v1/boot"), JSON.stringify({ authed: true }));
 console.log("前端恢复、版本核对和离线缓存检查通过");
+
+// 本机视频只由请求页面授权一次切片。用独立 worker 模拟换页、错误目标与不合法的 Range。
+{
+  const id = "b341ab90-0de1-41bc-9188-b15852b66a5b";
+  const route = origin + "/api/v1/local-preview/";
+  let preview: (e: unknown) => void;
+  let reads = 0;
+  class Pair {
+    port1 = { onmessage: (_: { data: File }) => {}, close() {} };
+    port2 = { postMessage: (data: File) => this.port1.onmessage({ data }) };
+  }
+  const file = new File(["0123456789"], "sample.mp4", { type: "video/mp4" });
+  const clients = {
+    async get(key: string) {
+      if (key !== "active") return;
+      return {
+        postMessage(msg: { type: string; id: string }, [port]: [Pair["port2"]]) {
+          assert.equal(msg.type, "creator-preview");
+          assert.equal(msg.id, id);
+          reads++;
+          port.postMessage(file);
+        },
+      };
+    },
+  };
+  runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), {
+    URL, Response, File, MessageChannel: Pair, setTimeout, clearTimeout,
+    self: { location: { origin }, clients, addEventListener(k: string, cb: (e: unknown) => void) { if (k === "fetch") preview = cb; } },
+    // 故意不提供 fetch 和 caches。所有响应都应在内存中生成。
+  });
+  function play(range: string, clientId = "active", destination = "video", key = id) {
+    let result: Promise<Response> | undefined;
+    preview({
+      clientId,
+      request: { url: route + key, destination, method: "GET", headers: new Headers(range ? { Range: range } : {}) },
+      respondWith(r: Promise<Response>) { result = r; },
+    });
+    assert.ok(result);
+    return result;
+  }
+  assert.equal((await play("", "other")).status, 404);
+  assert.equal((await play("", "", "video")).status, 404);
+  assert.equal((await play("", "active", "document")).status, 404);
+  assert.equal((await play("", "active", "video", "bad")).status, 404);
+  assert.equal(reads, 0);
+  const part = await play("bytes=3-6");
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("Content-Range"), "bytes 3-6/10");
+  assert.equal(part.headers.get("Cache-Control"), "no-store");
+  assert.equal(part.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(await part.text(), "3456");
+  assert.equal(await (await play("bytes=-2")).text(), "89");
+  assert.equal(await (await play("bytes=8-")).text(), "89");
+  assert.equal((await play("bytes=10-")).status, 416);
+  assert.equal((await play("bytes=2-1")).status, 416);
+  assert.equal((await play("bytes=-")).status, 416);
+  const all = await play("");
+  assert.equal(all.status, 200);
+  assert.equal(all.headers.get("Cache-Control"), "no-store");
+  assert.equal(await all.text(), "0123456789");
+  console.log("✓ 素材视频预览仅应答当前页面，按需读分片且不缓存");
+}

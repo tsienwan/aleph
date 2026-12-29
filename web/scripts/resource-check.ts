@@ -457,7 +457,23 @@ console.log("✓ 会话资源行匹配、歧义核对和手动下载隐私筛选
 console.log("✓ 会话技能草稿的格式、长度和所需服务检查通过");
 
 {
-  const { platformOf, videoPlatform, platformClass, isCustomPlatform } = await import("../src/draftPlatforms.ts");
+  const { platformOf, videoPlatform, platformClass, isCustomPlatform, plainText } = await import("../src/draftPlatforms.ts");
+  const { creatorPlatforms, creatorSites, hasCreatorPage } = await import("../src/creatorSites.ts");
+  assert.equal(hasCreatorPage("other"), false);
+  assert.equal(hasCreatorPage("post:周刊"), false);
+  assert.equal(hasCreatorPage("video:示例"), false);
+  for (const platform of creatorPlatforms) {
+    const { home, compose } = creatorSites[platform];
+    for (const page of [new URL(home), new URL(compose)]) {
+      assert.equal(page.protocol, "https:");
+      assert.equal(page.origin, new URL(home).origin);
+      assert.equal(page.username + page.password + page.search + page.hash, "");
+    }
+    const d = { platform, title: "沿河漫步", body: "从花市出发", tags: ["周末", "散步"], images: ["https://example.com/picture.jpg"] };
+    assert.equal(plainText(d), "沿河漫步\n\n从花市出发\n\n#周末 #散步");
+    assert.equal(plainText(d, "caption"), platform === "xiaohongshu" ? plainText(d) : "沿河漫步\n\n#周末 #散步");
+    if (videoPlatform(platform)) assert.equal(plainText({ ...d, title: "", tags: [] }, "caption"), "");
+  }
   const { inputProblem, finalBlock, stageReply } = await import("../src/pages/drafts/stages.ts");
   assert.equal(platformOf("TikTok"), "tiktok");
   assert.equal(platformOf("抖音"), "douyin");
@@ -595,3 +611,29 @@ console.log("✓ 单聊技能匹配、普通对话和分工目标检查通过");
   assert.equal(totalSteps(fromRequest({brief:"", platforms:["post:周刊"]})), 5);
 }
 console.log("✓ 多平台只共用选题和设计，独立交接与重做检查通过");
+
+// 素材的项目名、平台目录和文件名必须是单独的路径段。
+{
+  const { safePart, existingName, nextName, accountFolder, resourceKind } = await import("../src/pages/drafts/archiveNames.ts");
+  assert.equal(safePart(" ../../ "), "");
+  assert.equal(safePart(". 旅/行\\计划:\n. "), "旅 行 计划");
+  assert.equal(safePart("con.txt"), "_con.txt");
+  assert.equal(safePart("故事🌅", 8), "故事");
+  assert.equal(safePart("e\u0301"), "é");
+  assert.equal(safePart("图\u202e片"), "图 片");
+  const names = new Set(["sea.jpg"]);
+  assert.equal(existingName("Café", ["Cafe\u0301", "另一份"]), "Cafe\u0301");
+  assert.equal(existingName("Sea", ["sea", "SEA"]), null);
+  assert.equal(existingName("Sea", ["Seas"]), undefined);
+  assert.equal(nextName("Sea.JPG", names), "Sea (2).JPG");
+  assert.equal(nextName("sea.jpg", names), "sea (3).jpg");
+  assert.equal(nextName(".../../.jpg", names), "file.jpg");
+  assert.equal(accountFolder("旅行号", "acct_a"), "旅行号");
+  assert.notEqual(accountFolder("甲/乙", "acct_a"), accountFolder("甲 乙", "acct_b"));
+  assert.equal(resourceKind("", "风景.WEBP"), "image");
+  assert.equal(resourceKind("video/quicktime", "剪辑"), "video");
+  assert.equal(resourceKind("", "旁白.m4a"), "audio");
+  assert.equal(resourceKind("", "配文.srt"), "document");
+  assert.equal(resourceKind("", "源文件.psd"), "other");
+  console.log("✓ 归档目录、文件重名、账号区分与素材分类");
+}

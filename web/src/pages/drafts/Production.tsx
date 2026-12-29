@@ -9,6 +9,7 @@ import { t } from "../../i18n";
 import { MadeSlot } from "../agent/Made";
 import { Menu, Option } from "../agent/Menu";
 import { ErrorLine, Switch } from "../settings/parts";
+import { AccountFocus } from "./AccountFocus";
 import { ProductionPicker } from "./PlatformPicker";
 import { ProductionMaterials } from "./ProductionMaterials";
 import { ProductionVersions, versionDraft } from "./ProductionVersions";
@@ -118,6 +119,7 @@ export default function Production({ request, resume }: { request?: ProductionRe
         <textarea value={brief} rows={3} maxLength={2000} onChange={e => change({ ...project, brief: e.target.value })}
           placeholder={t("想写什么、给谁看、有哪些素材或限制？")} />
       </label>
+      {!multi && <AccountFocus key={platform} platform={platform} text={brief} limit={2000} change={value => change({ ...project, brief: value })} />}
     </div> : source)}
     {setup && !!request?.choices?.length && <ProductionMaterials choices={request.choices} project={project} change={change} />}
     {multi && <ProductionVersions project={project} locked={locked} change={change} />}

@@ -3,6 +3,20 @@ export const PLATFORMS = ["xiaohongshu", "douyin", "bilibili", "tiktok", "other"
 export type BuiltinPlatform = (typeof PLATFORMS)[number];
 export type Platform = BuiltinPlatform | `post:${string}` | `video:${string}`;
 
+export interface DraftContent {
+  platform: Platform;
+  title: string;
+  body: string;
+  tags: string[];
+  images: string[];
+}
+
+// 整份文案可单独复制。带到创作页的视频简介只用标题和话题，保留脚本供拍摄参考。
+export function plainText(d: DraftContent, mode: "full" | "caption" = "full"): string {
+  const body = mode === "caption" && videoPlatform(d.platform) ? "" : d.body;
+  return [d.title, body, d.tags.map((x) => `#${x}`).join(" ")].filter(Boolean).join("\n\n");
+}
+
 export function isCustomPlatform(p: string): p is Exclude<Platform, BuiltinPlatform> {
   return /^(?:post|video):[\p{L}\p{N}][\p{L}\p{N} ._-]{0,31}$/u.test(p) && p === p.trimEnd();
 }

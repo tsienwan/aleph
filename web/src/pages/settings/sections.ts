@@ -141,7 +141,7 @@ const sections: SectionDef[] = [
     group: () => t("账号"),
     label: () => t("凭据管理"),
     lead: () => t("集中管理服务账号与密钥。每项连接单独授权。"),
-    has: () => [t("图书账号"), t("OPDS 目录"), "API Key", t("阅读器密码")],
+    has: () => [t("图书账号"), t("OPDS 目录"), "API Key", t("阅读器密码"), t("发布账号"), t("小红书"), t("抖音"), t("哔哩哔哩"), "TikTok"],
   },
   {
     id: "backup",

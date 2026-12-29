@@ -205,3 +205,53 @@ func waitIdle(t *testing.T, h *harness, chat string) {
 	}
 	t.Fatal("等不到回答结束")
 }
+
+func TestDraftPublishedInCreatorPage(t *testing.T) {
+	h := newHarness(t)
+	const chat = "c_local"
+	if err := h.chats.Put(store.Chat{ID: chat, Title: "周末游记"}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.do("POST", "/api/v1/drafts", `{"chat":"c_local","platform":"douyin","title":"雨后散步","body":"沿着河边走。"}`)
+	var out struct{ Draft store.Draft }
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &out) != nil || out.Draft.Status != "draft" {
+		t.Fatalf("没有生成成稿 %d", r.Code)
+	}
+	d := out.Draft
+	base := "/api/v1/drafts/" + d.ID
+	mark := func(ver, link string, manual bool, status int) {
+		t.Helper()
+		data, err := json.Marshal(map[string]any{"ver": ver, "link": link, "manual": manual})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := h.do("POST", base+"/published", string(data))
+		if res.Code != status {
+			t.Fatalf("标记结果 %d，预期 %d", res.Code, status)
+		}
+		if status == 200 {
+			if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	mark(d.Ver, "", false, 409)
+	mark("v_old", "", true, 409)
+	mark(d.Ver, "javascript:void(0)", true, 400)
+	mark(d.Ver, "https://name@example.com/", true, 400)
+	const link = "https://example.com/video/1"
+	mark(d.Ver, link, true, 200)
+	done := out.Draft
+	if done.Ver == d.Ver || done.Status != "published" || done.Confirmed != 0 || done.Link != link || done.Platform != d.Platform || done.Body != d.Body {
+		t.Fatalf("标记与手动发布不符 %+v", done)
+	}
+	mark(d.Ver, "", true, 409)
+	mark(done.Ver, "", true, 409)
+	mark(done.Ver, "https://example.com/other", false, 409)
+	if got := h.do("POST", base+"/confirm", `{"ver":"`+done.Ver+`","again":true}`); got.Code != 409 {
+		t.Fatalf("已发作品不应再交给 Agent %d", got.Code)
+	}
+	if ch, ok := h.chats.Get(chat); !ok || len(ch.Messages) != 0 {
+		t.Fatal("手动发布不应触发 Agent 或写入对话")
+	}
+}

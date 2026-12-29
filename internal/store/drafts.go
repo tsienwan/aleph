@@ -24,27 +24,58 @@ var draftMigrations = []func(raw map[string]any){
 			delete(d, "group")
 		}
 	},
+	// 2 → 3：旧稿没有浏览器投稿记录。升级不会重新排队，也不会改变已发布的稿件。
+	func(raw map[string]any) {
+		drafts, _ := raw["drafts"].([]any)
+		for _, row := range drafts {
+			d, _ := row.(map[string]any)
+			delete(d, "delivery")
+		}
+	},
 }
 
 var draftVersion = len(draftMigrations) + 1
 
-// Draft 是一份发布草稿。Status 是 draft（还在改）、confirmed（你确认过、已交给 Agent 发布）或 published（发好了）。
+// CreatorAccount 只记用途和核对过的创作页昵称。平台登录状态留在独立浏览器目录。
+type CreatorAccount struct {
+	ID       string `json:"id"`
+	Platform string `json:"platform"`
+	Alias    string `json:"alias"`
+	Focus    string `json:"focus,omitempty"`
+	Identity string `json:"identity,omitempty"`
+	Ver      string `json:"ver"`
+	Primary  bool   `json:"primary,omitempty"` // 复用首次添加账号前的平台登录目录
+}
+
+// DraftDelivery 留下本次核对过的账号和实际简介，不保存平台凭据或文件路径。
+type DraftDelivery struct {
+	Profile  string `json:"profile,omitempty"`
+	Alias    string `json:"alias,omitempty"`
+	Provider string `json:"provider"`
+	Account  string `json:"account"`
+	Caption  string `json:"caption"`
+	Count    int    `json:"count"`
+	Result   string `json:"result"`
+}
+
+// Draft 的 submitting 状态也用于中断后待核对的作品。没有平台回执时不能据此自动重试。
 type Draft struct {
-	ID        string   `json:"id"`
-	Chat      string   `json:"chat"`            // 从哪个对话来的，确认之后交回给这个对话
-	Group     string   `json:"group,omitempty"` // 多平台共用设计，单个平台的作品为空
-	Platform  string   `json:"platform"`        // 内置平台标识，或 post:名称、video:名称
-	Title     string   `json:"title"`
-	Body      string   `json:"body"`
-	Tags      []string `json:"tags"`
-	Images    []string `json:"images"`
-	Status    string   `json:"status"`
-	Link      string   `json:"link,omitempty"` // 发好之后的链接
-	Sum       string   `json:"sum"`            // 存下时的内容指纹：同一张卡片点两次只存一份
-	Ver       string   `json:"ver"`            // 变更版本：保存、确认和标记发布后都会更新
-	Created   int64    `json:"created"`
-	Updated   int64    `json:"updated"`
-	Confirmed int64    `json:"confirmed,omitempty"`
+	Delivery  *DraftDelivery `json:"delivery,omitempty"`
+	ID        string         `json:"id"`
+	Chat      string         `json:"chat"`            // 从哪个对话来的，确认之后交回给这个对话
+	Group     string         `json:"group,omitempty"` // 多平台共用设计，单个平台的作品为空
+	Platform  string         `json:"platform"`        // 内置平台标识，或 post:名称、video:名称
+	Title     string         `json:"title"`
+	Body      string         `json:"body"`
+	Tags      []string       `json:"tags"`
+	Images    []string       `json:"images"`
+	Status    string         `json:"status"`
+	Link      string         `json:"link,omitempty"` // 发好之后的链接
+	Sum       string         `json:"sum"`            // 存下时的内容指纹：同一张卡片点两次只存一份
+	Ver       string         `json:"ver"`            // 变更版本：保存、确认和标记发布后都会更新
+	Created   int64          `json:"created"`
+	Updated   int64          `json:"updated"`
+	Confirmed int64          `json:"confirmed,omitempty"`
 }
 
 type draftFile struct {
@@ -82,6 +113,10 @@ func OpenDrafts(dir string) (*Drafts, error) {
 }
 
 func cloneDraft(d Draft) Draft {
+	if d.Delivery != nil {
+		v := *d.Delivery
+		d.Delivery = &v
+	}
 	d.Tags = slices.Clone(d.Tags)
 	d.Images = slices.Clone(d.Images)
 	return d
@@ -133,13 +168,19 @@ func (s *Drafts) Put(d Draft) error {
 		}
 	}
 	for len(next) > MaxDrafts {
-		// 先丢最早的已发布的，没有就丢最早的
-		i := len(next) - 1
+		// 先丢已发布的，待核对的投稿不能因新增作品丢掉防重记录。
+		i := -1
 		for j := len(next) - 1; j > 0; j-- {
+			if i < 0 && next[j].Status != "submitting" {
+				i = j
+			}
 			if next[j].Status == "published" {
 				i = j
 				break
 			}
+		}
+		if i < 0 {
+			return errors.New("请先核对尚未完成的投稿")
 		}
 		next = slices.Delete(next, i, i+1)
 	}

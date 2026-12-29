@@ -115,6 +115,7 @@ func (d Data) Pack(app string, images bool, now time.Time) ([]byte, error) {
 	}
 	js("manifest.json", manifest{Format: bundleFormat, App: app, At: now.Unix()})
 	st := d.Store.Get()
+	st.CreatorAccounts = nil // 发布账号与本机专用浏览器目录绑定。
 	// 登录用的东西、推送的私钥和收通知的设备不进备份：恢复时用不上，留着只多一处可能泄露的地方
 	st.Auth, st.Recall, st.AgentRes = Auth{}, Recall{}, AgentRes{}
 	st.BookSources, st.BookEpoch, st.BookImports = nil, "", BookImports{}
@@ -322,6 +323,7 @@ func (d Data) Restore(p *Packed) error {
 		*st = clone(p.config)
 		// 各实例的磁盘容量不同，不把备份来源的保留额度带到当前实例。
 		st.RemuxCacheGiB = was.RemuxCacheGiB
+		st.CreatorAccounts = was.CreatorAccounts
 		st.Auth, st.Recall, st.AgentRes = was.Auth, was.Recall, was.AgentRes
 		st.BookSources, st.BookEpoch = was.BookSources, was.BookEpoch
 		st.BookImports = BookImports{}

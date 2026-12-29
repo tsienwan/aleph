@@ -8,6 +8,7 @@ import { credentialPath, customSkillPath, type CredentialList, type SkillList } 
 import { serviceName, skillLinks } from "./SkillServices";
 import type { Summary } from "../Settings";
 import { BookAccountSheet, bookPath, type BookConnection } from "./BookAccountSheet";
+import { CreatorAccounts } from "./CreatorAccounts";
 import { CredentialEditor, credentialKind } from "./CredentialEditor";
 import { ErrorLine, Label, Tile } from "./parts";
 import type { SectionDef, SectionId } from "./sections";
@@ -97,6 +98,7 @@ export function CredentialsPane({ sections, sums }: { sections: SectionDef[]; su
     {open?.startsWith("cred_") && credentials.data && !credentials.error && !selected &&
       <ErrorLine error={t("凭据不存在或已移除。")} />}
     {(open === "add" || selected) && <CredentialEditor key={open} initial={selected} onSaved={refresh} onClose={close} />}
+    <CreatorAccounts focus={requested === "publish"} />
     <BookEntry key={rev} refresh={refresh} open={open === "books"} setOpen={value => value ? setOpen("books") : close()} />
     <Label>{t("媒体")}</Label>
     {rows(["lumibox", "indexer", "meta"])}

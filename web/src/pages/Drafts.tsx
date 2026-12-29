@@ -5,6 +5,8 @@ import { get, send } from "../api";
 import { CopyButton } from "../components/Markdown";
 import { Empty } from "../components/ui";
 import { platformClass, platformLimits, platformName, plainText, splitTags, type Draft, type DraftContent, type DraftStatus, type Platform } from "../draft";
+import { PublicationProgress } from "./drafts/PublicationProgress";
+import { PublishSheet } from "./drafts/PublishSheet";
 import { PlatformPicker } from "./drafts/PlatformPicker";
 import { PageBack } from "../components/Back";
 import { Sheet, ask, toast } from "../components/Sheet";
@@ -12,10 +14,10 @@ import { ago, t } from "../i18n";
 import { ProjectList, ResumeProduction, type ProjectHead } from "./drafts/ResumeProduction";
 import Production from "./drafts/Production";
 
-// 创作中心：列表和编辑。草稿由 Agent 写、你来改；点“确认发布”之后，Aleph 才把这一版原样交回给写它的 Agent，
-// 由它用自己的工具发布。Aleph 自己不碰任何平台的账号。
+// 发布面板默认让用户在官方页面操作。只有另外选择交给 Agent 并二次确认才向原对话发消息。
 
 function statusName(s: DraftStatus): string {
+  if(s==="submitting")return t("投稿待核对");
   return s === "draft" ? t("待确认") : s === "confirmed" ? t("已交给 Agent") : t("已发布");
 }
 
@@ -47,7 +49,7 @@ function DraftList() {
     items.push(d);
     batches.set(d.group, items);
   }
-  const groups = (["draft", "confirmed", "published"] as DraftStatus[]).map(s => ({
+  const groups = (["draft", "submitting", "confirmed", "published"] as DraftStatus[]).map(s => ({
     s, items: (list ?? []).filter(d => !d.group && d.status === s),
   }));
   return (
@@ -57,7 +59,7 @@ function DraftList() {
         <h1>{t("创作中心")}</h1>
         <Link className="btn btn-primary btn-sm" to="/drafts/make"><FilePenLine size={16} aria-hidden />{t("分工制作")}</Link>
       </header>
-      <p className="page-lead">{t("Agent 写好的待发布内容。在这里改好、确认之后，才会交回给 Agent，由它用自己的工具发布。")}</p>
+      <p className="page-lead">{t("核对成稿后，前往官方创作页发布，或交给有发布权限的 Agent。")}</p>
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -143,9 +145,10 @@ function Editor({ id }: { id: string }) {
   const navigate = useNavigate();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [form, setForm] = useState<Form | null>(null);
-  const [busy, setBusy] = useState<"save" | "confirm" | "done" | "delete" | null>(null);
+  const [busy, setBusy] = useState<"save" | "prepare" | "confirm" | "done" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [link, setLink] = useState("");
   const [conflict, setConflict] = useState(false);
 
@@ -177,13 +180,14 @@ function Editor({ id }: { id: string }) {
 
   const content = fromForm(form);
   const dirty = JSON.stringify(content) !== JSON.stringify(fromForm(toForm(draft)));
-  const locked = draft.status === "published";
+  const locked = draft.status === "published" || draft.status === "submitting";
   const limit = platformLimits(form.platform);
   const set = (p: Partial<Form>) => setForm({ ...form, ...p });
 
   const report = (e: unknown) => {
     if ((e as {code?: string}).code === "draft_changed") {
       setAsking(false);
+      setPublishing(false);
       setConflict(true);
     }
     toast.error((e as Error).message);
@@ -203,6 +207,27 @@ function Editor({ id }: { id: string }) {
     }
   };
 
+  // 打开发布面板前先保存或核对版本。打开平台、下载素材都不会改变发布状态。
+  const prepare = async () => {
+    if (dirty) {
+      if (await save()) setPublishing(true);
+      return;
+    }
+    setBusy("prepare");
+    try {
+      const result = await get<{ draft: Draft }>(`/drafts/${encodeURIComponent(id)}`);
+      if (result.draft.ver !== draft.ver) {
+        setConflict(true);
+        return;
+      }
+      setPublishing(true);
+    } catch (e) {
+      report(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const confirm = async () => {
     const d = dirty ? await save() : draft;
     if (!d) return;
@@ -217,10 +242,11 @@ function Editor({ id }: { id: string }) {
     }
   };
 
-  const markDone = async () => {
+  const markDone = async (manualLink?: string) => {
     setBusy("done");
     try {
-      const r = await send<{ draft: Draft }>("POST", `/drafts/${encodeURIComponent(id)}/published`, { link: link.trim(), ver: draft.ver });
+      const r = await send<{ draft: Draft }>("POST", `/drafts/${encodeURIComponent(id)}/published`, { link: manualLink ?? link.trim(), ver: draft.ver, manual: manualLink !== undefined });
+      setPublishing(false);
       load(r.draft);
     } catch (e) {
       report(e);
@@ -253,6 +279,7 @@ function Editor({ id }: { id: string }) {
           <Link className="link" to={"/drafts/" + encodeURIComponent(id)}>{t("打开最新版本")}</Link>
         </p>
       </div>}
+      <PublicationProgress key={draft.ver} draft={draft} done={load} mark={()=>setPublishing(true)}/>
       {draft.status === "confirmed" && (
         <div className="draft-banner">
           <p>
@@ -263,7 +290,7 @@ function Editor({ id }: { id: string }) {
           </p>
           <div className="draft-done">
             <input type="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder={t("发好之后的链接（可以不填）")} aria-label={t("发好之后的链接")} maxLength={2000} />
-            <button type="button" className="btn btn-soft" disabled={busy !== null} onClick={markDone}>
+            <button type="button" className="btn btn-soft" disabled={busy !== null || dirty} onClick={() => void markDone()}>
               {busy === "done" ? <LoaderCircle size={16} className="spin" aria-hidden /> : <CircleCheck size={16} aria-hidden />} {t("标记为已发布")}
             </button>
           </div>
@@ -289,7 +316,7 @@ function Editor({ id }: { id: string }) {
           if (dirty && !locked) save();
         }}
       >
-        <fieldset disabled={locked} className="draft-fields">
+        <fieldset disabled={locked || busy !== null} className="draft-fields">
           {draft.group ? <div className="draft-group-target">
             <span className={"draft-plat draft-" + platformClass(form.platform)}>{platformName(form.platform)}</span>
             <span>{t("本次修改和确认仅对这个平台生效。")}</span>
@@ -306,7 +333,7 @@ function Editor({ id }: { id: string }) {
               {t("正文")}
               <Count n={[...form.body].length} max={limit.body} />
             </span>
-            <textarea value={form.body} onChange={(e) => set({ body: e.target.value })} rows={12} maxLength={20000} />
+            <textarea value={form.body} onChange={(e) => set({ body: e.target.value })} rows={7} maxLength={20000} />
           </label>
           <label className="draft-field">
             <span className="draft-label">{t("话题标签")}</span>
@@ -315,7 +342,7 @@ function Editor({ id }: { id: string }) {
           <label className="draft-field">
             <span className="draft-label">{t("配图地址")}</span>
             <textarea value={form.images} onChange={(e) => set({ images: e.target.value })} rows={3} placeholder="https://" spellCheck={false} />
-            <small className="form-hint">{t("一行一个，发布时由 Agent 下载后上传。")}</small>
+            <small className="form-hint">{t("每行一个链接。在发布面板查看配图，再到平台上传。")}</small>
           </label>
         </fieldset>
         <div className="draft-bar">
@@ -324,21 +351,23 @@ function Editor({ id }: { id: string }) {
               {busy === "save" && <LoaderCircle size={16} className="spin" aria-hidden />} {dirty ? t("保存") : t("已保存")}
             </button>
           )}
-          {draft.status !== "published" && (
-            <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => setAsking(true)}>
-              <Send size={16} aria-hidden /> {draft.status === "confirmed" ? t("重新确认") : t("确认发布")}
+          {!locked && (
+            <button type="button" className="btn btn-primary" disabled={busy !== null || conflict} onClick={() => void prepare()}>
+              {busy === "prepare" ? <LoaderCircle size={16} className="spin" aria-hidden /> : <Send size={16} aria-hidden />} {t("准备发布")}
             </button>
           )}
           <CopyButton text={plainText(content)} label={t("复制文案")} className="btn btn-soft" />
           <span className="draft-bar-gap" />
-          <button type="button" className="icon-btn" disabled={busy !== null} onClick={remove} aria-label={t("删掉这份作品")} title={t("删掉这份作品")}>
+          <button type="button" className="icon-btn" disabled={busy !== null || draft.status==="submitting"} onClick={remove} aria-label={t("删掉这份作品")} title={t("删掉这份作品")}>
             <Trash2 size={18} aria-hidden />
           </button>
         </div>
         {draft.status === "confirmed" && dirty && <p className="form-hint">{t("已经交给 Agent 的那一版不会跟着变；改完要重新确认，Agent 才会收到新的一版。")}</p>}
       </form>
 
-      {asking && <ConfirmSheet platform={form.platform} dirty={dirty} again={draft.status === "confirmed"} busy={busy === "confirm" || busy === "save"} onConfirm={confirm} onClose={() => setAsking(false)} />}
+      {publishing && <PublishSheet draft={draft} busy={busy !== null} onClose={() => setPublishing(false)}
+        onUpdate={d=>{setPublishing(false);load(d)}} onMark={(link) => void markDone(link)} onAgent={() => { setPublishing(false); setAsking(true); }} />}
+      {asking && <ConfirmSheet platform={form.platform} dirty={dirty} again={draft.status === "confirmed"} busy={busy === "confirm" || busy === "save"} onConfirm={confirm} onClose={() => { setAsking(false); setPublishing(true); }} />}
     </div>
   );
 }
@@ -356,7 +385,7 @@ function ConfirmSheet({ platform, dirty, again, busy, onConfirm, onClose }: { pl
           <span>{t("这份作品已经交给智能体一次了。请先到平台上检查，以免重复发布。")}</span>
         </p>
       )}
-      <p className="ask-text">{t("确认之后，Aleph 会把这一版原样发给写它的 Agent，由它用自己的工具发布。发出去之后要撤回，得你自己到平台上删。")}</p>
+      <p className="ask-text">{t("确认后将把这版作品交给原对话的 Agent 发布。请先确认它已获授权并选对账号。它无法使用你浏览器里的登录状态。")}</p>
       {dirty && <p className="form-hint">{t("还有没保存的修改，会先保存再发。")}</p>}
       <div className="sheet-actions">
         <button type="button" className="btn btn-soft" onClick={onClose} disabled={busy}>

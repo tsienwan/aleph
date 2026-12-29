@@ -318,9 +318,13 @@ func (c *Client) Dir(ctx context.Context, dir string) (Listing, error) {
 
 // FreshDir 在自动补图写入前重新核对，避免拿网盘缓存的旧目录判断文件是否存在。
 func (c *Client) FreshDir(ctx context.Context, dir string) (Listing, error) {
+	return unlocked(c.RefreshListing(ctx, dir))
+}
+
+// RefreshListing 忽略网盘的旧列表。文件页和用户确认的素材操作由调用方按会话检查加密库。
+func (c *Client) RefreshListing(ctx context.Context, dir string) (Listing, error) {
 	var l Listing
-	err := c.getJSON(ctx, "/api/v1/fs/list", url.Values{"path": {dir}, "refresh": {"1"}}, &l)
-	return unlocked(l, err)
+	return l, c.getJSON(ctx, "/api/v1/fs/list", url.Values{"path": {dir}, "refresh": {"1"}}, &l)
 }
 
 // Upload 把 body 流式上传成 dir 里的 name；同名文件已经存在时 Lumibox 会拒绝。size 是内容的字节数。

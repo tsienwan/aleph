@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from "lucide-react";
 import { decodeText, humanSize, pageURL } from "../files";
 import { t } from "../i18n";
@@ -50,7 +50,7 @@ function TextView({ url, size }: { url: string; size: number }) {
 }
 
 // 同一组图片可以左右切换（按钮、方向键、左右滑）：prev、next 有值时才能往那边走，at 和 total 显示第几张。
-export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }: { file: ViewFile; prev?: string; next?: string; at?: number; total?: number; onPrev?: () => void; onNext?: () => void; onClose: () => void }) {
+export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose, children }: { file: ViewFile; children?: ReactNode; prev?: string | true; next?: string | true; at?: number; total?: number; onPrev?: () => void; onNext?: () => void; onClose: () => void }) {
   const { kind, url } = file;
   const touch = useRef<number | null>(null);
   const [bad, setBad] = useState(""); // 放不了的音频、视频
@@ -84,7 +84,7 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
 
   // 预先把左右两张拿过来，切换时不用等。
   useEffect(() => {
-    for (const u of [prev, next]) if (u) new Image().src = u;
+    for (const u of [prev, next]) if (typeof u === "string" && u) new Image().src = u;
   }, [prev, next]);
 
   return (
@@ -112,14 +112,16 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
               <ExternalLink size={19} strokeWidth={1.8} aria-hidden />
             </a>
           )}
-          <a className="icon-btn" href={file.download} download={file.name} aria-label={save} title={save}>
+          {file.download && <a className="icon-btn" href={file.download} download={file.name} aria-label={save} title={save}>
             <Download size={20} strokeWidth={1.8} aria-hidden />
-          </a>
+          </a>}
         </div>
       </header>
       <div
         className="preview-stage"
-        onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+        onTouchStart={(e) => {
+          touch.current = e.touches.length === 1 && !(e.target instanceof Element && e.target.closest("[data-zoomed]")) ? e.touches[0].clientX : null;
+        }}
         onTouchEnd={(e) => {
           if (touch.current === null) return;
           const dx = e.changedTouches[0].clientX - touch.current;
@@ -128,8 +130,9 @@ export function Viewer({ file, prev, next, at, total, onPrev, onNext, onClose }:
           else if (dx < -60 && next) onNext?.();
         }}
       >
+        {children}
         {kind === "image" && <img key={url} className="preview-image" src={url} alt={file.name} decoding="async" />}
-        {bad === url && <p className="preview-note">{t("这个浏览器放不了这种格式，可以下载以后用别的软件打开。")}</p>}
+        {bad && bad === url && <p className="preview-note">{t("这个浏览器放不了这种格式，可以下载以后用别的软件打开。")}</p>}
         {kind === "video" && bad !== url && <Clip key={url} className="preview-media" src={url} autoPlay keys="dialog" onError={() => setBad(url)} />}
         {kind === "audio" && bad !== url && (
           <div className="preview-audio glass">

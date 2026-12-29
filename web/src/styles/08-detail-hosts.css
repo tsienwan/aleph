@@ -616,7 +616,7 @@ a.shelf-head:active {
 }
 
 /* 带图标的表单共用一条中线。头像、封面和返回按钮沿用各自的排版。 */
-.dispatch-head:has(> .head-icon > :is(svg.lucide, .skill-logo)) > .icon-btn {
+.dispatch-head:has(> .head-icon > :is(svg.lucide, .skill-logo, .creator-logo)) > .icon-btn {
   align-self: center;
 }
 

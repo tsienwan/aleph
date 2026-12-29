@@ -1,5 +1,7 @@
 import { Check, ChevronsUpDown, Circle, CircleCheck, PanelsTopLeft, Plus } from "lucide-react";
 import { useState } from "react";
+import { CreatorLogo } from "../../components/CreatorLogo";
+import { hasCreatorPage } from "../../creatorSites";
 import { Sheet } from "../../components/Sheet";
 import { Segments } from "../../components/ui";
 import { PLATFORMS, platformName, videoPlatform, type Platform } from "../../draft";
@@ -35,7 +37,7 @@ export function PlatformPicker({ value, onChange }: { value?: Platform; onChange
   const [editing, setEditing] = useState(false);
   const custom = !!value && isCustomPlatform(value);
   return <div className="draft-platform">
-    <Menu row={t("平台")} label={t("平台")} value={value ? platformName(value) : t("选择平台")} icon={<PanelsTopLeft size={17} aria-hidden />}>
+    <Menu row={t("平台")} label={t("平台")} value={value ? platformName(value) : t("选择平台")} icon={value && hasCreatorPage(value) ? <CreatorLogo platform={value} size={24} /> : <PanelsTopLeft size={17} aria-hidden />}>
       {close => <>
         {PLATFORMS.map(p => p === "other" ? null :
           <Option key={p} title={platformName(p)} on={p === value} hint={videoPlatform(p) ? t("视频脚本") : t("图文")}

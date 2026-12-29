@@ -210,7 +210,8 @@ func main() {
 
 	var cleanup []func(context.Context)
 	handler := server.New(server.Options{
-		Version: version, Static: web.FS(), Demo: *demo, Store: st, Chats: chats, Drafts: drafts,
+		BrowserSocket: os.Getenv("ALEPH_BROWSER_SOCKET"),
+		Version:       version, Static: web.FS(), Demo: *demo, Store: st, Chats: chats, Drafts: drafts,
 		Infos: infos, Remux: remux, PublicURL: publicURL, AltURLs: altURLs, Updater: updater,
 		RegisterShutdown: func(f func(context.Context)) { cleanup = append(cleanup, f) },
 	})

@@ -17,14 +17,15 @@ import (
 
 // Options 是启动服务需要的东西。
 type Options struct {
-	Version string
-	Static  fs.FS         // 构建好的前端；还没构建时为 nil
-	Demo    bool          // 没有连接 Lumibox 时返回演示数据，用来检查界面
-	Store   *store.Store  // 连接设置
-	Chats   *store.Chats  // 聊天记录
-	Drafts  *store.Drafts // 发布草稿；为 nil 时从聊天记录所在的目录打开
-	Infos   *store.Infos  // 联网查来的封面和简介
-	Remux   RemuxOptions  // 视频转换；Dir 为空时不转换
+	BrowserSocket string // 非空时使用独立创作浏览器的 Unix 套接字
+	Version       string
+	Static        fs.FS         // 构建好的前端；还没构建时为 nil
+	Demo          bool          // 没有连接 Lumibox 时返回演示数据，用来检查界面
+	Store         *store.Store  // 连接设置
+	Chats         *store.Chats  // 聊天记录
+	Drafts        *store.Drafts // 发布草稿；为 nil 时从聊天记录所在的目录打开
+	Infos         *store.Infos  // 联网查来的封面和简介
+	Remux         RemuxOptions  // 视频转换；Dir 为空时不转换
 	// PublicURL 是对外访问 Aleph 的地址，例如 https://aleph.example.com；为 nil 时只能用本机回环地址访问。
 	// 允许的主机名、Passkey 认的站点、Cookie 要不要 Secure 都由它决定，不看请求里的转发头。
 	PublicURL *url.URL
@@ -61,6 +62,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	a := newLB(o)
 	hw := newHO(o)
 	ch := newChat(o)
+	ch.drive = a
 	ch.team, ch.leadNote = hw.guide, hw.leadNote
 	su := newSunny(o)
 	au := newAuthn(o)
@@ -320,6 +322,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/chats/library", ch.library)
 	api.HandleFunc("POST /api/v1/chats/send", ch.send)
 	registerProduction(api, ch)
+	ch.publicationRoutes(api, au)
 	api.HandleFunc("GET /api/v1/drafts", ch.listDrafts)
 	api.HandleFunc("POST /api/v1/drafts", ch.createDraft)
 	api.HandleFunc("GET /api/v1/drafts/{id}", ch.getDraft)
