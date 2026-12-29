@@ -27,10 +27,28 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job) {
   if (verify.length || dialogs.some((el) => /扫码验证|短信验证|安全验证|拖动滑块|完成验证|请进行验证/.test(label(el)))) {
     return { state: "verify" };
   }
+  // 小红书可能在原地把手机表单换成扫码面板，提示用普通文本，扫码后还会移除码图。
+  // 限定在登录组件内判断过期和确认提示。分享码、文稿和预览不能开放截图或点击。
+  const loginArea = '[class*="login" i], [id*="login" i]';
+  const qrArea = '[class*="qrcode" i], [class*="qr-code" i], [class*="qr_code" i]';
+  const redQR = () =>
+    shown(loginArea + ", " + qrArea).some((panel) => {
+      if (
+        panel.closest('article, [contenteditable=true], [class*="preview" i], [class*="comment" i]') ||
+        panel.querySelector('[contenteditable=true], input[type=file]')
+      ) return false;
+      const text = label(panel).replace(/\s+/g, "");
+      if (text.length > 512) return false;
+      if (/(?:扫码|扫一扫|二维码)(?:安全)?登录/.test(text)) return true;
+      if (!panel.closest(loginArea)) return false;
+      if (/小红书(?:App)?(?:扫码|扫一扫)|已扫码|扫码成功|手机上?确认|二维码(?:已)?(?:过期|失效)|刷新二维码/i.test(text)) return true;
+      return [...panel.querySelectorAll("canvas, img, svg")].some((el) => el.closest(qrArea) && visible(el));
+    });
   if (
     /\/(login|passport|signin)(\/|$)/i.test(location.pathname) ||
     shown('input[type="password"], input[placeholder*="手机号"], .login-container, [class*="login-qrcode"], [class*="login-panel"]')
       .length ||
+    (red && redQR()) ||
     shown("h1,h2,h3,[role=heading],button").some((el) =>
       /^(请先登录|登录|立即登录|扫码登录|手机登录|登录创作服务平台)$/.test(label(el)),
     )

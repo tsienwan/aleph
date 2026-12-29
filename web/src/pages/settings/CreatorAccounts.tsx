@@ -170,6 +170,7 @@ function AccountGroup({ platform, accounts, refresh }: { platform: CreatorPlatfo
           title={connecting?.alias || t("连接{platform}", { platform: name })}
           sub={connecting ? [name, connecting.focus].filter(Boolean).join(" · ") : undefined}
           narrow
+          keep
           quiet
           icon={<CreatorLogo platform={platform} size={44} />}
           onClose={() => setConnecting(undefined)}

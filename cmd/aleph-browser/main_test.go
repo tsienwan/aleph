@@ -86,16 +86,26 @@ func TestChromiumPipe(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	step("open", "loading")
-	if screen := step("view", "login"); len(screen.Screen) < 500 {
-		t.Fatal("没有登录画面")
+	// 登录框内切换方式时地址不变，手机号输入框和登录按钮都会消失。
+	login := func() {
+		t.Helper()
+		step("open", "loading")
+		for _, stage := range []string{"手机号", "二维码", "过期刷新", "手机确认"} {
+			if screen := step("view", "login"); len(screen.Screen) < 500 {
+				t.Fatalf("%s阶段没有登录画面", stage)
+			}
+			touch = &publisher.Touch{X: 0.05, Y: 0.04, ToX: 0.05, ToY: 0.04}
+			step("touch", "loading")
+			touch = nil
+		}
 	}
-	touch = &publisher.Touch{X: 0.05, Y: 0.04, ToX: 0.05, ToY: 0.04}
-	step("touch", "loading")
-	touch = nil
+	login()
 	if rep := step("view", "account"); rep.Account != "青山" || rep.Screen != "" {
 		t.Fatal("登录后泄露画面或账号不符")
 	}
+	touch = &publisher.Touch{X: 0.05, Y: 0.04, ToX: 0.05, ToY: 0.04}
+	step("touch", "account")
+	touch = nil
 	// 登录交互后，旧页面设置的离开提示不能卡住用户明确要求的重新打开。
 	step("open", "loading")
 	step("view", "account")
@@ -103,11 +113,7 @@ func TestChromiumPipe(t *testing.T) {
 	const second = "acct_1234567890abcdef12345678"
 	profile = second
 	step("probe", "closed")
-	step("open", "loading")
-	step("view", "login")
-	touch = &publisher.Touch{X: 0.05, Y: 0.04, ToX: 0.05, ToY: 0.04}
-	step("touch", "loading")
-	touch = nil
+	login()
 	step("view", "account")
 	profile = ""
 	step("view", "closed")
@@ -157,13 +163,23 @@ func TestChromiumPipe(t *testing.T) {
 
 const testPage = `<!doctype html><meta charset="utf-8"><title>创作页测试</title>
 <style>button{height:90px; width:220px} [contenteditable]{min-height:40px}</style>
-<button id=login onclick="window.onbeforeunload=()=>true;localStorage.signed='yes';this.remove();document.querySelector('section').hidden=false">扫码登录</button>
+<div id=login>
+<div><button onclick="next(this)">使用二维码登录</button><input placeholder="输入手机号"></div>
+<div class=login-box hidden><canvas width=220 height=90 onclick="next(this)"></canvas><p>使用小红书 App 扫码登录</p></div>
+<div class=qrcode-container hidden><button onclick="next(this)">点击刷新</button><p>二维码已过期</p></div>
+<div class=login-box hidden><button onclick="window.onbeforeunload=()=>true;localStorage.signed='yes';showPage()">确认</button><p>已扫码，请在手机上确认登录</p></div>
+</div>
 <section hidden><header><div class=user-name>青山</div></header>
+<div class=qrcode-container><canvas></canvas>扫码分享</div>
+<div class=preview><div class=login-box>使用小红书 App 扫码登录</div></div>
 <input class=upload-input type=file accept="image/png" onchange="if(this.files.length===1)document.querySelector('article').hidden=false">
 <article hidden><div class=img-preview-area><div class=pr><div class=upload-item>图片</div></div></div><input placeholder="填写标题"><div contenteditable=true role=textbox></div>
 <button onclick="document.querySelector('output').textContent='发布成功'">发布</button>
 <output role=status></output></article></section>
-<script>if(localStorage.signed==="yes"){document.getElementById("login").remove();document.querySelector("section").hidden=false;
+<script>
+function next(el){const panel=el.parentElement;panel.hidden=true;panel.nextElementSibling.hidden=false}
+function showPage(){document.getElementById("login").remove();document.querySelector("section").hidden=false}
+if(localStorage.signed==="yes"){showPage();
 if(!sessionStorage.jumped){sessionStorage.jumped="1";history.replaceState(null,"","/new/home")}}</script>`
 
 func TestBadControlPacket(t *testing.T) {

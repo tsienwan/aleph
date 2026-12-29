@@ -104,6 +104,8 @@ const dict: Record<string, string> = {
   "解压扩展包，在 Chrome 扩展程序页开启开发者模式，加载解压后的目录，再刷新 Aleph。": "Décompressez l’extension, activez le mode développeur de Chrome, chargez le dossier décompressé et actualisez Aleph.",
   "下载 Chrome 扩展": "Télécharger l’extension Chrome",
   "正在核对登录账号…": "Vérification du compte…",
+  "正在更新登录画面…": "Actualisation de l’écran de connexion…",
+  "暂时无法识别登录画面，请刷新重试。": "Écran de connexion non reconnu. Actualisez pour réessayer.",
   "请完成平台验证": "Terminez la vérification",
   "登录已清除": "Session effacée",
   "连接创作页": "Ouvrir l’espace de création",

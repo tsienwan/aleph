@@ -637,3 +637,63 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.equal(resourceKind("", "源文件.psd"), "other");
   console.log("✓ 归档目录、文件重名、账号区分与素材分类");
 }
+
+// 登录画面和定时查看共用一个页面。故意让上一次查看比点击回得还慢。
+{
+  const { creatorMonitor } = await import("../src/pages/drafts/creatorMonitor.ts");
+  let scheduled: (() => void) | undefined;
+  globalThis.window = {
+    setTimeout(fn) { scheduled = fn; return 1; },
+    clearTimeout() { scheduled = undefined; },
+  };
+  const actions = [], states = [];
+  const requests = [];
+  const monitor = creatorMonitor((step, signal) => {
+    actions.push(typeof step === "object" ? "touch" : step);
+    return new Promise((resolve, reject) => requests.push({ signal, resolve, reject }));
+  }, (r) => states.push(r));
+  const tick = () => {
+    assert.ok(scheduled);
+    scheduled();
+    return requests.at(-1);
+  };
+  const point = { x: 0.5, y: 0.4, to_x: 0.5, to_y: 0.4 };
+  monitor.start("open");
+  await requests[0].resolve({ state: "login", screen: "phone" });
+  const old = tick();
+  monitor.touch(point);
+  monitor.touch(point);
+  assert.ok(old.signal.aborted);
+  await requests.at(-1).resolve({ state: "loading" });
+  await tick().resolve({ state: "identity" });
+  assert.deepEqual(states.at(-1), { state: "refreshing" });
+  await tick().resolve({ state: "login", screen: "qr" });
+  await old.resolve({ state: "login", screen: "phone" });
+  assert.equal(states.at(-1).screen, "qr");
+  assert.deepEqual(actions, ["open", "probe", "touch", "probe", "probe"]);
+
+  // 点击后断网不能重放点击，只能重读画面。登录成功后旧图不再可操作。
+  monitor.touch(point);
+  await requests.at(-1).reject(Object.assign(new Error(), { code: "network" }));
+  assert.deepEqual(states.at(-1), { state: "refreshing" });
+  // 未知页面不能显示或操作，到限后保留位置，手动刷新也只读当前页。
+  for (let i = 0; i < 16; i++) await tick().resolve({ state: "identity" });
+  assert.deepEqual(states.at(-1), { state: "unrecognized" });
+  assert.equal(scheduled, undefined);
+  monitor.touch(point);
+  monitor.start("probe");
+  assert.equal(actions.at(-1), "probe");
+  await requests.at(-1).resolve({ state: "loading" });
+  assert.deepEqual(states.at(-1), { state: "refreshing" });
+  await tick().resolve({ state: "verify", screen: "challenge" });
+  await tick().resolve({ state: "account", account: "青山" });
+  monitor.touch(point);
+  assert.equal(scheduled, undefined);
+  assert.deepEqual(actions.filter((a) => a !== "probe"), ["open", "touch", "touch"]);
+  monitor.start("probe");
+  monitor.stop();
+  await requests.at(-1).resolve({ state: "login", screen: "other" });
+  assert.deepEqual(states.at(-1), { state: "account", account: "青山" });
+  assert.equal(scheduled, undefined);
+  console.log("✓ 扫码切换、迟到画面、点击不重放和登录结束检查通过");
+}

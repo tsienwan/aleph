@@ -104,6 +104,8 @@ const en: Record<string, string> = {
   "解压扩展包，在 Chrome 扩展程序页开启开发者模式，加载解压后的目录，再刷新 Aleph。": "Unzip the extension, enable Developer mode in Chrome Extensions, load the unpacked folder, then refresh Aleph.",
   "下载 Chrome 扩展": "Download Chrome extension",
   "正在核对登录账号…": "Checking account…",
+  "正在更新登录画面…": "Updating sign-in screen…",
+  "暂时无法识别登录画面，请刷新重试。": "Sign-in screen not recognized. Refresh to try again.",
   "请完成平台验证": "Complete verification on the platform",
   "登录已清除": "Login cleared",
   "连接创作页": "Connect to creator page",

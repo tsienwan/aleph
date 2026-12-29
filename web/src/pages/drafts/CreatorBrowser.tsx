@@ -8,11 +8,10 @@ import { platformName, type Platform } from "../../draft";
 import { hasCreatorPage, type CreatorAccount } from "../../creatorSites";
 import { CreatorLogo } from "../../components/CreatorLogo";
 import { updateCreatorAccount, localCreator, resultText, type BrowserReply, type Capabilities, type Transport } from "../../publication";
+import { creatorMonitor, type Touch } from "./creatorMonitor";
 
-type Point = { x: number; y: number };
-type Touch = Point & { to_x: number; to_y: number };
-function VerificationScreen({ src, touch }: { src: string; touch: (pos: Touch) => void }) {
-  const start = useRef<Point | null>(null);
+function VerificationScreen({ reply, touch }: { reply: BrowserReply; touch: (pos: Touch) => void }) {
+  const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const point = (e: PointerEvent<HTMLImageElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const unit = (v: number) => Math.max(0, Math.min(0.9999, v));
@@ -20,26 +19,38 @@ function VerificationScreen({ src, touch }: { src: string; touch: (pos: Touch) =
   };
   return (
     <div className="creator-screen">
-      <img
-        src={"data:image/jpeg;base64," + src}
-        draggable={false}
-        alt={t("创作页登录与验证画面")}
-        onPointerDown={(e) => {
-          if (e.isPrimary && e.button === 0) {
-            start.current = point(e);
-            e.currentTarget.setPointerCapture(e.pointerId);
-          }
-        }}
-        onPointerCancel={() => {
-          start.current = null;
-        }}
-        onPointerUp={(e) => {
-          if (!start.current || !e.isPrimary) return;
-          const end = point(e);
-          touch({ ...start.current, to_x: end.x, to_y: end.y });
-          start.current = null;
-        }}
-      />
+      {reply.screen ? (
+        <img
+          src={"data:image/jpeg;base64," + reply.screen}
+          draggable={false}
+          alt={t("创作页登录与验证画面")}
+          onPointerDown={(e) => {
+            if (e.isPrimary && e.button === 0) {
+              start.current = { ...point(e), id: e.pointerId };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }
+          }}
+          onLostPointerCapture={() => {
+            start.current = null;
+          }}
+          onPointerUp={(e) => {
+            if (start.current?.id !== e.pointerId) return;
+            const { x, y } = start.current;
+            start.current = null;
+            const end = point(e);
+            touch({ x, y, to_x: end.x, to_y: end.y });
+          }}
+        />
+      ) : (
+        <div className="creator-screen-wait" role="status">
+          {reply.state === "unrecognized" ? t("暂时无法识别登录画面，请刷新重试。") : (
+            <>
+              <LoaderCircle className="spin" size={24} aria-hidden />
+              {t("正在更新登录画面…")}
+            </>
+          )}
+        </div>
+      )}
       <p className="set-note">{t("可直接在画面中点击或拖动。登录二维码只供本人使用。")}</p>
     </div>
   );
@@ -76,7 +87,7 @@ export function CreatorBrowser({
   const [message, setMessage] = useState("");
   const [cycle, setCycle] = useState(0);
   const [pending, setPending] = useState(false);
-  const current = useRef(0);
+  const monitor = useRef<ReturnType<typeof creatorMonitor> | null>(null);
   const onRead = useRef(onAccount);
   useEffect(() => {
     onRead.current = onAccount;
@@ -87,84 +98,52 @@ export function CreatorBrowser({
   const binding = useRef("");
   const available = !!caps?.sites[platform] && (!vps || caps.vps);
   useEffect(() => {
-    const id = ++current.current;
-    let timer = 0,
-      checks = 0;
-    const controller = new AbortController();
-    const receive = (r: BrowserReply) => {
-      if (current.current !== id) return;
-      setReply(r);
-      onRead.current?.(r.state === "account" && (!linked || r.account === identity) ? (r.account ?? "") : "");
-    };
-    const run = async (action: "probe" | "open" | "ping") => {
-      try {
-        const r = vps
-          ? await send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action: action === "open" ? "open" : "view" }, controller.signal)
-          : await localCreator(action, platform);
-        if (current.current !== id) return;
-        if (action === "ping") {
-          if (r.state !== "connected") {
-            receive(r);
-            return;
-          }
-          if (managing && !cycle) {
-            receive({ state: "idle" });
-            return;
-          }
-          void run(verification ? "probe" : "open");
-          return;
-        }
-        if (r.state === "loading" || r.state === "identity") {
-          if (++checks >= 16) {
-            receive({ state: "identity" });
-            return;
-          }
-          receive({ state: "loading" });
-        } else {
-          receive(r);
-          checks = 0;
-        }
-        if (["login", "verify", "identity", "loading"].includes(r.state)) {
-          timer = window.setTimeout(() => void run("probe"), r.screen ? 2200 : 1100);
-        }
-      } catch (e) {
-        if (current.current === id) {
-          receive({ state: "offline" });
-          setMessage((e as Error).message);
-        }
-      }
-    };
     setMessage("");
     if (binding.current && binding.current === identity) {
       binding.current = "";
-      return () => {
-        current.current++;
-      };
+      return;
     }
-    if (available) {
-      if (!vps) void run("ping");
-      else if (!managing || cycle) {
-        receive({ state: "loading" });
-        void run(verification ? "probe" : "open");
-      }
+    if (!available) return;
+    const receive = (r: BrowserReply, error = "") => {
+      setMessage(error);
+      setReply(r);
+      onRead.current?.(r.state === "account" && (!linked || r.account === identity) ? (r.account ?? "") : "");
+    };
+    const session = creatorMonitor((step, signal) => {
+      if (!vps) return localCreator(step === "open" ? "open" : "probe", platform);
+      const action = step === "open" ? "open" : step === "probe" ? "view" : "touch";
+      const touch = typeof step === "object" ? step : undefined;
+      return send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action, touch }, signal);
+    }, receive);
+    monitor.current = session;
+    const connect = () => {
+      if (managing && !cycle) return receive({ state: "idle" });
+      receive({ state: "loading" });
+      session.start(verification ? "probe" : "open");
+    };
+    if (vps) connect();
+    else {
+      void localCreator("ping", platform).then((r) => {
+        if (monitor.current !== session) return;
+        if (r.state === "connected") connect();
+        else receive(r);
+      }).catch((e: Error) => {
+        if (monitor.current === session) receive({ state: "offline" }, e.message);
+      });
     }
     return () => {
-      clearTimeout(timer);
-      controller.abort();
-      current.current++;
+      session.stop();
+      monitor.current = null;
     };
   }, [platform, profile, linked, identity, provider, available, cycle, verification, managing, vps]);
-  const interact = async (action: "touch" | "forget", touch?: Touch) => {
-    if (pending) return;
-    if (action === "forget" && !(await ask(t("清除这个平台在 VPS 上的登录状态？"), t("清除"), { danger: true }))) return;
+  const forget = async () => {
+    if (pending || !(await ask(t("清除这个平台在 VPS 上的登录状态？"), t("清除"), { danger: true }))) return;
     setPending(true);
     try {
-      const r = await send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action, touch });
-      if (action === "forget") {
-        current.current++;
-        setReply(r);
-        onRead.current?.("");
-      }
+      const r = await send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action: "forget" });
+      monitor.current?.stop();
+      setReply(r);
+      onRead.current?.("");
     } catch (e) {
       setMessage((e as Error).message);
     } finally {
@@ -192,6 +171,8 @@ export function CreatorBrowser({
     }
   };
   const login = reply.state === "login" || reply.state === "verify";
+  const updating = reply.state === "refreshing";
+  const frame = vps && (updating || reply.state === "unrecognized" || (login && !!reply.screen));
   return (
     <div className="creator-control">
       {change && (
@@ -243,13 +224,13 @@ export function CreatorBrowser({
                 {account ||
                   (reply.state === "loading"
                     ? t("正在核对登录账号…")
-                    : login
+                    : login || frame
                       ? t("请完成平台验证")
                       : reply.state === "forgotten"
                         ? t("登录已清除")
                         : reply.state === "idle"
                           ? t("连接创作页")
-                          : resultText(reply.state))}
+                          : resultText(reply.state === "closed" ? "offline" : reply.state))}
               </strong>
               {account && managing && <span>{t("创作页当前登录账号")}</span>}
             </div>
@@ -257,6 +238,16 @@ export function CreatorBrowser({
               <button className="link" type="button" onClick={() => void localCreator("focus", platform)}>
                 {t("打开")}
                 <ExternalLink size={14} />
+              </button>
+            ) : frame ? (
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={updating || pending || disabled}
+                aria-label={t("刷新")}
+                onClick={() => monitor.current?.start("probe")}
+              >
+                <RefreshCw size={16} />
               </button>
             ) : (
               reply.state !== "loading" &&
@@ -287,9 +278,9 @@ export function CreatorBrowser({
             </button>
           )}
           {!vps && (mismatch || managing) && <p className="set-note">{t("本机 Chrome 使用当前浏览器的登录。在创作页切换账号后，请刷新核对。")}</p>}
-          {login && vps && reply.screen && <VerificationScreen src={reply.screen} touch={(p) => void interact("touch", p)} />}
+          {frame && <VerificationScreen reply={reply} touch={(p) => !pending && !disabled && monitor.current?.touch(p)} />}
           {managing && vps && reply.state !== "forgotten" && (
-            <button type="button" className="link creator-forget" disabled={pending} onClick={() => void interact("forget")}>
+            <button type="button" className="link creator-forget" disabled={pending} onClick={() => void forget()}>
               {t("清除 VPS 登录")}
             </button>
           )}
