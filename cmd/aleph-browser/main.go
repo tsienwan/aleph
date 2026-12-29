@@ -101,7 +101,7 @@ func (w *window) do(cmd publisher.Command) publisher.Reply {
 
 // 登录窗口只报告固定的失败类别。投稿阶段沿用原有的等待和单次提交规则。
 func browserFailure(action string, err error) publisher.Reply {
-	if action == "view" || action == "touch" {
+	if action == "view" || action == "touch" || action == "fill" {
 		switch err {
 		case errLoginPage:
 			return publisher.Reply{State: "login_error"}

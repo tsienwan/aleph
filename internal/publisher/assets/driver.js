@@ -1,6 +1,6 @@
 // 只在创作页的隔离世界内执行。两种浏览器共用同一组页面规则。
 // 不读取登录存储，不调用站点接口，不接受调用方提供的选择器或代码。
-globalThis.alephCreatorStep = function (action, platform, origin, post, job) {
+globalThis.alephCreatorStep = function (action, platform, origin, post, job, fill) {
   if (location.origin !== origin || window !== window.top) return { state: "unsupported" };
   const red = platform === "xiaohongshu";
   if (!red && platform !== "douyin") return { state: "unsupported" };
@@ -20,6 +20,9 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job) {
   const unique = (els) => (els.length === 1 ? els[0] : null);
   const disabled = (el) =>
     el.matches(":disabled, [aria-disabled=true], [class*=disabled]") || getComputedStyle(el).pointerEvents === "none";
+  // 标记只在本页的隔离世界内有效。节点替换、切换登录方式、填入一次后都必须重新核对。
+  const previous = globalThis.alephLoginFields;
+  if (action === "view" || action === "fill" || action === "touch") globalThis.alephLoginFields = {};
   const verify = shown(
     'iframe[src*="captcha"], iframe[src*="verify"], [id*="captcha"], [class*="captcha-container"], .geetest_panel, [class*="verify-modal"], [class*="verify-dialog"]',
   );
@@ -27,15 +30,56 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job) {
   if (verify.length || dialogs.some((el) => /扫码验证|短信验证|安全验证|拖动滑块|完成验证|请进行验证/.test(label(el)))) {
     return { state: "verify" };
   }
-  // 只有已确认的登录页才提供取景位置。只传登录框在当前画面中的比例，二维码仍只在画面里。
+  // 只有已确认的登录页才提供取景位置。二维码仍只在画面里。
   const loginView = () => {
     const result = { state: "login" };
-    if (!red || action !== "view") return result;
+    if (!red || (action !== "view" && action !== "fill")) return result;
     const panel = unique(shown(".login-container .sso-login-wrapper")) || unique(shown(".login-container .login-box-container"));
     if (!panel) return result;
     const r = panel.getBoundingClientRect();
     if (r.width < 200 || r.height < 200 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return result;
-    result.panel = { x: r.left / innerWidth, y: r.top / innerHeight, w: r.width / innerWidth, h: r.height / innerHeight };
+    const rect = (b) => ({ x: b.left / innerWidth, y: b.top / innerHeight, w: b.width / innerWidth, h: b.height / innerHeight });
+    result.panel = rect(r);
+    // 限定小红书登录组件内可直接点到的短信表单。密码、遮挡、重名、第三方表单和额外核验均不支持填入。
+    const fields = [...panel.querySelectorAll("input")].filter((el) => {
+      if (!["text", "tel", "number"].includes(el.type) || !visible(el)) return false;
+      if (el.form && (!URL.canParse(el.form.action, location.href) || new URL(el.form.action, location.href).origin !== origin)) return false;
+      const b = el.getBoundingClientRect();
+      return b.left >= r.left && b.top >= r.top && b.right <= r.right && b.bottom <= r.bottom;
+    });
+    const field = (rule) => unique(fields.filter((el) => rule.test(clean(el.placeholder))));
+    const phone = field(/^(?:请输入)?手机号(?:码)?$/);
+    const sms = field(/^(?:请输入)?(?:短信)?验证码$/);
+    if (!phone) return result;
+    // 发送短信后平台可能锁定手机号，此时仅验证码仍可填写。
+    const editable = (el) => {
+      if (!el || el.readOnly || disabled(el)) return null;
+      const b = el.getBoundingClientRect();
+      return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === el ? el : null;
+    };
+    const targets = { phone: editable(phone), sms: editable(sms) };
+    if (action === "fill") {
+      const kind = fill?.kind;
+      if (kind !== "phone" && kind !== "sms") return result;
+      const el = targets[kind], old = previous?.[kind];
+      if (!el || !old || old.el !== el || old.id !== fill.id || previous.anchor !== phone ||
+          !/^[0-9]{1,15}$/.test(fill.digits) || (kind === "sms" && fill.digits.length > 8) ||
+          (el.maxLength > 0 && fill.digits.length > el.maxLength)) return result;
+      // 只替换当前输入框，绝不按回车、点击发送或代为登录。短信码在回传画面中用圆点遮住。
+      if (kind === "sms") el.style.setProperty("-webkit-text-security", "disc", "important");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, fill.digits);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return { state: "filled" };
+    }
+    globalThis.alephLoginFields.anchor = phone;
+    for (const [kind, el] of Object.entries(targets)) {
+      if (!el) continue;
+      const old = previous?.[kind];
+      const id = old?.el === el && previous.anchor === phone ? old.id : crypto.randomUUID().replaceAll("-", "");
+      globalThis.alephLoginFields[kind] = { el, id };
+      result[kind] = { ...rect(el.getBoundingClientRect()), id };
+    }
     return result;
   };
   // 小红书可能在原地把手机表单换成扫码面板，提示用普通文本，扫码后还会移除码图。

@@ -5,11 +5,18 @@ import { t } from "./i18n";
 import { rawURL } from "./files";
 
 export type Transport = "vps" | "chrome";
+export type LoginRect = { x: number; y: number; w: number; h: number };
+export type LoginField = LoginRect & { id: string };
+export type LoginFill = { kind: "phone" | "sms"; id: string; digits: string };
 export interface BrowserReply {
   state: string;
   account?: string;
   screen?: string;
-  panel?: { x: number; y: number; w: number; h: number };
+  panel?: LoginRect;
+  detail?: string;
+  keyboard?: boolean;
+  phone?: LoginField;
+  sms?: LoginField;
 }
 export interface CreatorDrive {
   id: string;

@@ -91,19 +91,24 @@ func (p Touch) Valid() bool {
 }
 
 type Command struct {
-	Profile  string `json:"profile,omitempty"`
-	Action   string `json:"action"`
-	Platform string `json:"platform"`
-	Job      string `json:"job,omitempty"`
-	Post     *Post  `json:"post,omitempty"`
-	Touch    *Touch `json:"touch,omitempty"`
+	Profile  string     `json:"profile,omitempty"`
+	Action   string     `json:"action"`
+	Platform string     `json:"platform"`
+	Job      string     `json:"job,omitempty"`
+	Post     *Post      `json:"post,omitempty"`
+	Touch    *Touch     `json:"touch,omitempty"`
+	Fill     *LoginFill `json:"fill,omitempty"`
 }
 
 type Reply struct {
-	State   string      `json:"state"`
-	Account string      `json:"account,omitempty"`
-	Screen  string      `json:"screen,omitempty"`
-	Panel   *LoginPanel `json:"panel,omitempty"`
+	State    string      `json:"state"`
+	Account  string      `json:"account,omitempty"`
+	Screen   string      `json:"screen,omitempty"`
+	Panel    *LoginPanel `json:"panel,omitempty"`
+	Detail   string      `json:"detail,omitempty"`
+	Keyboard bool        `json:"keyboard,omitempty"`
+	Phone    *LoginField `json:"phone,omitempty"`
+	SMS      *LoginField `json:"sms,omitempty"`
 }
 
 // LoginPanel 只是画面内的显示范围。触摸坐标始终相对完整视口，调用方不能指定截图区域。
@@ -114,6 +119,27 @@ type LoginPanel struct {
 	H float64 `json:"h"`
 }
 
+// 登录框只返回可见区域和当前元素的随机标记，不读出网页里的值。
+type LoginField struct {
+	LoginPanel
+	ID string `json:"id"`
+}
+
+// LoginFill 只允许本人为刚看到的小红书短信登录框填一组数字。没有通用键盘、选择器或提交操作。
+type LoginFill struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Digits string `json:"digits"`
+}
+
+var fieldID = regexp.MustCompile("^[a-f0-9]{32}$")
+var loginDigits = regexp.MustCompile("^[0-9]{1,15}$")
+
+func (f LoginFill) Valid() bool {
+	return fieldID.MatchString(f.ID) && loginDigits.MatchString(f.Digits) &&
+		(f.Kind == "phone" || f.Kind == "sms" && len(f.Digits) <= 8)
+}
+
 var jobName = regexp.MustCompile(`^send_[a-zA-Z0-9_-]{12,64}$`)
 
 var profileName = regexp.MustCompile(`^acct_[0-9a-f]{24}$`)
@@ -121,6 +147,10 @@ var profileName = regexp.MustCompile(`^acct_[0-9a-f]{24}$`)
 func (c Command) Valid() bool {
 	if Sites[c.Platform] == "" || c.Profile != "" && !profileName.MatchString(c.Profile) {
 		return false
+	}
+	if c.Action == "fill" || c.Fill != nil {
+		return c.Action == "fill" && c.Platform == "xiaohongshu" && c.Fill != nil && c.Fill.Valid() &&
+			c.Touch == nil && c.Post == nil && c.Job == ""
 	}
 	switch c.Action {
 	case "open", "view", "probe", "forget":

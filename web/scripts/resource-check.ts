@@ -640,7 +640,7 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
 
 // 登录画面和定时查看共用一个页面。故意让上一次查看比点击回得还慢。
 {
-  const { creatorMonitor, creatorTouch, loginPanel } = await import("../src/pages/drafts/creatorMonitor.ts");
+  const { creatorMonitor, creatorTouch, loginPanel, loginField } = await import("../src/pages/drafts/creatorMonitor.ts");
   let scheduled: (() => void) | undefined;
   globalThis.window = {
     setTimeout(fn) { scheduled = fn; return 1; },
@@ -743,5 +743,55 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.deepEqual(states.at(-1), { state: "unrecognized" });
   assert.equal(scheduled, undefined);
   remote.stop();
-  console.log("✓ 扫码切换、迟到画面、点击不重放和登录结束检查通过");
+  // 只有已核验的登录框允许输入。输入期间不显示刷新占位，不把数字放进画面状态或重放。
+  const phone = { id: "a".repeat(32), x: 0.74, y: 0.36, w: 0.1, h: 0.05 };
+  const sms = { ...phone, y: 0.49, id: "b".repeat(32) };
+  assert.deepEqual(loginField(panel, phone), phone);
+  for (const change of [{ id: "" }, { x: 0.5 }, { h: 0 }, { w: Infinity }, { y: NaN }, { w: 0.6 }]) {
+    assert.equal(loginField(panel, { ...phone, ...change }), undefined);
+  }
+  const inputs = [], frames = [];
+  const keyboard = creatorMonitor((step, signal) => {
+    inputs.push(typeof step === "object" ? step.kind || "touch" : step);
+    return new Promise((resolve, reject) => requests.push({ signal, resolve, reject }));
+  }, (r) => frames.push(r), true);
+  const login = { state: "login", screen: "desktop", detail: "hd", panel, phone, sms };
+  const number = { id: phone.id, kind: "phone", digits: "01234567890" };
+  keyboard.start("probe");
+  await requests.at(-1).resolve(login);
+  assert.deepEqual(frames.at(-1), login);
+  assert.equal(await keyboard.fill({ ...number, id: sms.id }), false);
+  const late = tick();
+  const filling = keyboard.fill(number);
+  assert.ok(late.signal.aborted);
+  keyboard.touch(point);
+  keyboard.start("open");
+  assert.equal(await keyboard.fill(number), false);
+  assert.deepEqual(inputs, ["probe", "probe", "phone"]);
+  assert.deepEqual(frames, [login]);
+  await requests.at(-1).resolve({ state: "filled" });
+  await late.resolve({ state: "login", screen: "old" });
+  await requests.at(-1).resolve({ ...login, phone: undefined });
+  assert.equal(await filling, true);
+  assert.equal(frames.at(-1).phone, undefined);
+  assert.equal(frames.at(-1).sms.id, sms.id);
+  const code = { id: sms.id, kind: "sms", digits: "001234" };
+  const unknown = keyboard.fill(code);
+  await requests.at(-1).reject(Object.assign(new Error(), { code: "network" }));
+  await requests.at(-1).resolve({ ...login, state: "verify" });
+  assert.equal(await unknown, false);
+  assert.equal(await keyboard.fill(code), false);
+  assert.equal(frames.at(-1).detail, undefined);
+  assert.equal(frames.at(-1).sms, undefined);
+  assert.equal(frames.some((r) => r.state === "refreshing"), false);
+  assert.deepEqual(inputs.slice(3), ["probe", "sms", "probe"]);
+  assert.ok(!JSON.stringify(frames).includes(code.digits));
+  await tick().resolve(login);
+  const closed = keyboard.fill(number);
+  keyboard.stop();
+  await requests.at(-1).resolve({ state: "filled" });
+  assert.equal(await closed, false);
+  assert.equal(inputs.at(-1), "phone");
+  assert.equal(scheduled, undefined);
+  console.log("✓ 登录填入、扫码切换、迟到画面、操作不重放和登录结束检查通过");
 }

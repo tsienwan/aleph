@@ -1,6 +1,6 @@
-import { CheckCircle2, Download, ExternalLink, LoaderCircle, Maximize2, Minimize2, RefreshCw, ScanLine, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { send, useGet } from "../../api";
+import { CheckCircle2, Download, ExternalLink, LoaderCircle, RefreshCw, ScanLine, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { fillCreatorLogin, send, useGet } from "../../api";
 import { ask } from "../../components/Sheet";
 import { Segments } from "../../components/ui";
 import { t } from "../../i18n";
@@ -8,61 +8,8 @@ import { platformName, type Platform } from "../../draft";
 import { hasCreatorPage, type CreatorAccount } from "../../creatorSites";
 import { CreatorLogo } from "../../components/CreatorLogo";
 import { updateCreatorAccount, localCreator, resultText, type BrowserReply, type Capabilities, type Transport } from "../../publication";
-import { creatorMonitor, creatorTouch, loginPanel, type Touch } from "./creatorMonitor";
-
-function VerificationScreen({ reply, touch }: { reply: BrowserReply; touch: (pos: Touch) => void }) {
-  const start = useRef<{ x: number; y: number; id: number } | null>(null);
-  const [full, setFull] = useState(false);
-  const crop = loginPanel(reply.panel);
-  const panel = full ? undefined : crop;
-  const point = (e: PointerEvent<HTMLImageElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const unit = (v: number) => Math.max(0, Math.min(0.9999, v));
-    return { x: unit((e.clientX - rect.left) / rect.width), y: unit((e.clientY - rect.top) / rect.height) };
-  };
-  return (
-    <div className="creator-screen">
-      <div className="creator-viewport" style={panel?.box}>
-        {reply.screen ? (
-          <img
-            style={panel?.image}
-            src={"data:image/jpeg;base64," + reply.screen}
-            draggable={false}
-            alt={t("创作页登录与验证画面")}
-            onPointerDown={(e) => {
-              if (e.isPrimary && e.button === 0) {
-                start.current = { ...point(e), id: e.pointerId };
-                e.currentTarget.setPointerCapture(e.pointerId);
-              }
-            }}
-            onLostPointerCapture={() => {
-              start.current = null;
-            }}
-            onPointerUp={(e) => {
-              if (start.current?.id !== e.pointerId) return;
-              const from = start.current;
-              start.current = null;
-              touch(creatorTouch(from, point(e), e.currentTarget.getBoundingClientRect(), e.pointerType));
-            }}
-          />
-        ) : (
-          <div className="creator-screen-wait" role="status">
-            <LoaderCircle className="spin" size={24} aria-hidden />
-            {t("正在更新登录画面…")}
-          </div>
-        )}
-      </div>
-      <div className="creator-screen-tools">
-        <p className="set-note">{t("可直接在画面中点击或拖动。登录二维码只供本人使用。")}</p>
-        {crop && (
-          <button type="button" className="icon-btn" onClick={() => setFull(!full)} aria-label={full ? t("放大登录框") : t("查看完整画面")}>
-            {full ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
+import { creatorMonitor } from "./creatorMonitor";
+import { VerificationScreen } from "./VerificationScreen";
 
 function loginProblem(state: string) {
   switch (state) {
@@ -132,9 +79,14 @@ export function CreatorBrowser({
     };
     const session = creatorMonitor((step, signal) => {
       if (!vps) return localCreator(step === "open" ? "open" : "probe", platform);
+      // 移动网络切换时请求可能一直悬挂。到时只允许重新读取，不重发点击或输入。
+      const bounded = AbortSignal.any([signal, AbortSignal.timeout(step === "open" ? 25000 : 12000)]);
+      if (typeof step === "object" && "kind" in step) {
+        return fillCreatorLogin({ platform, profile, action: "fill", fill: step }, bounded);
+      }
       const action = step === "open" ? "open" : step === "probe" ? "view" : "touch";
       const touch = typeof step === "object" ? step : undefined;
-      return send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action, touch }, signal);
+      return send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action, touch }, bounded);
     }, receive, vps);
     monitor.current = session;
     const connect = () => {
@@ -320,7 +272,16 @@ export function CreatorBrowser({
             </button>
           )}
           {!vps && (mismatch || managing) && <p className="set-note">{t("本机 Chrome 使用当前浏览器的登录。在创作页切换账号后，请刷新核对。")}</p>}
-          {frame && <VerificationScreen reply={reply} touch={(p) => !pending && !disabled && monitor.current?.touch(p)} />}
+          {frame && (
+            <VerificationScreen
+              key={platform + "/" + profile}
+              reply={reply}
+              disabled={pending || disabled}
+              touch={(p) => !pending && !disabled && monitor.current?.touch(p)}
+              fill={verification || platform !== "xiaohongshu" ? undefined :
+                async (value) => !pending && !disabled && !!(await monitor.current?.fill(value))}
+            />
+          )}
           {managing && vps && reply.state !== "forgotten" && (
             <button type="button" className="link creator-forget" disabled={pending} onClick={() => void forget()}>
               {t("清除 VPS 登录")}

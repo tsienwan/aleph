@@ -1026,8 +1026,40 @@
   width: 100%;
   border-radius: 10px;
 }
-.creator-viewport img, .creator-screen-wait { position: absolute; inset: 0; width: 100%; height: 100%; }
+.creator-desktop, .creator-viewport img, .creator-screen-wait { position: absolute; inset: 0; width: 100%; height: 100%; }
 .creator-viewport img { display: block; max-width: none; cursor: pointer; touch-action: none; user-select: none; }
+.creator-field {
+  position: absolute;
+  border-radius: 5px;
+  cursor: text;
+  background: transparent;
+  touch-action: manipulation;
+  padding: 0;
+  border: 0;
+}
+.creator-field:focus-visible { outline: 2px solid var(--acc-fill); }
+.creator-input-wrap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: rgb(0 0 0 / 45%);
+  overflow: auto;
+}
+.creator-input {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 300px);
+  gap: 16px 10px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--pop);
+}
+.creator-input .field { grid-column: 1 / -1; }
+.creator-input .field input { font-size: 16px; font-variant-numeric: tabular-nums; }
+.creator-input .btn { min-height: 42px; }
+.creator-screen-tools .set-note svg { margin-inline-end: 6px; vertical-align: text-bottom; }
 .creator-screen-wait {
   display: grid;
   place-content: center;

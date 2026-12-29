@@ -1,8 +1,8 @@
-import type { BrowserReply } from "../../publication";
+import type { BrowserReply, LoginField, LoginFill, LoginRect } from "../../publication";
 
 export type Touch = { x: number; y: number; to_x: number; to_y: number };
 
-// 取景只影响显示，图片本身仍是完整视口。异常、过扁或不完整的区域退回全图。
+// 取景只影响显示，坐标始终基于完整视口。异常、过扁或不完整的区域退回全图。
 export function loginPanel(panel: BrowserReply["panel"]) {
   if (!panel) return;
   const { x, y, w, h } = panel;
@@ -13,6 +13,14 @@ export function loginPanel(panel: BrowserReply["panel"]) {
     box: { aspectRatio: String(ratio), maxWidth: `min(410px, ${ratio * 44}svh)` },
     image: { width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-100 * x) / w}%`, top: `${(-100 * y) / h}%` },
   };
+}
+
+export function loginField(panel: LoginRect | undefined, field: LoginField | undefined) {
+  if (!panel || !field || !/^[a-f0-9]{32}$/.test(field.id)) return;
+  const { x, y, w, h } = field;
+  if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0 || x < panel.x || y < panel.y ||
+    x + w > panel.x + panel.w + 1e-6 || y + h > panel.y + panel.h + 1e-6) return;
+  return field;
 }
 
 // 按手机上的实际位移判断微小抖动。把几像素的指尖偏移放大到远端桌面，可能会把点击变成拖动图片。
@@ -28,20 +36,21 @@ export function creatorTouch(
 
 // 每次打开账号只管理一个页面。切换登录方式后只读取当前页，不能重新导航或重放点击。
 export function creatorMonitor(
-  request: (action: "probe" | "open" | Touch, signal: AbortSignal) => Promise<BrowserReply>,
+  request: (action: "probe" | "open" | Touch | LoginFill, signal: AbortSignal) => Promise<BrowserReply>,
   receive: (reply: BrowserReply, error?: string) => void,
   remote = false,
 ) {
   let timer = 0, checks = 0, failures = 0;
   let active: AbortController | undefined;
-  let stopped = false, hasFrame = false, interactive = false;
+  let stopped = false, hasFrame = false, interactive = false, writing = false;
   let panel: BrowserReply["panel"];
+  let fields: Pick<BrowserReply, "phone" | "sms"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
   const later = (ms: number) => {
     timer = window.setTimeout(() => void run("probe"), ms);
   };
   const run = async (action: "probe" | "open" | Touch) => {
-    if (stopped) return;
+    if (stopped || writing) return;
     window.clearTimeout(timer);
     // 轮询可能恰好在点击前发出，迟到的旧画面不能盖住新二维码。
     active?.abort();
@@ -76,7 +85,17 @@ export function creatorMonitor(
       hasFrame = login && !!r.screen;
       panel = hasFrame && r.state === "login" ? r.panel : undefined;
       interactive = hasFrame;
-      receive(hasFrame ? { state: r.state, screen: r.screen, panel } : { state: r.state, account: r.account });
+      fields = {};
+      const frame: BrowserReply = { state: r.state, screen: r.screen, panel };
+      if (remote && r.state === "login" && r.keyboard) frame.keyboard = true;
+      if (remote && loginPanel(panel)) {
+        if (r.detail) frame.detail = r.detail;
+        for (const kind of ["phone", "sms"] as const) {
+          const field = loginField(panel, r[kind]);
+          if (field) fields[kind] = field;
+        }
+      }
+      receive(hasFrame ? { ...frame, ...fields } : { state: r.state, account: r.account });
       if (login) later(r.screen ? 2200 : 1100);
     } catch (e) {
       if (signal.aborted) return;
@@ -92,13 +111,34 @@ export function creatorMonitor(
   };
   return {
     start(action: "open" | "probe") {
-      if (stopped) return;
+      if (stopped || writing) return;
       if (hasFrame && !interactive) placeholder("refreshing");
       checks = failures = 0;
       void run(action);
     },
     touch: (point: Touch) => {
       if (interactive) void run(point);
+    },
+    async fill(input: LoginFill) {
+      if (stopped || !interactive || writing || fields[input.kind]?.id !== input.id) return false;
+      // 保留当前画面，取消迟到的轮询。无论填入的应答是否到达，都只读一次最新页面，绝不重发数字。
+      writing = true;
+      interactive = false;
+      window.clearTimeout(timer);
+      active?.abort();
+      active = new AbortController();
+      const { signal } = active;
+      let ok = false;
+      try {
+        ok = (await request(input, signal)).state === "filled";
+      } catch {
+        // 结果不明，由用户核对画面后决定是否重新输入。
+      } finally {
+        writing = false;
+      }
+      if (signal.aborted) return false;
+      await run("probe");
+      return ok;
     },
     stop() {
       stopped = true;

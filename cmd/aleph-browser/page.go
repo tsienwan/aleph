@@ -82,6 +82,9 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 	}
 	// 同一份文档复用隔离世界。账号、素材和单次点击的校验标记不跨导航继承。
 	if c.worldID == 0 || c.worldFrame != frame || c.worldLoader != loader {
+		if cmd.Action == "fill" {
+			return publisher.Reply{State: "field_changed"}, loader, nil
+		}
 		var world struct {
 			ID int `json:"executionContextId"`
 		}
@@ -92,6 +95,22 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 			return empty, "", errPage
 		}
 		c.worldFrame, c.worldLoader, c.worldID = frame, loader, world.ID
+	}
+	if cmd.Action == "fill" {
+		// 数字作为参数交给刚才查看页面的隔离世界，不放进脚本源码、网址或日志。
+		var out evaluated
+		err = c.call("Runtime.callFunctionOn", map[string]any{
+			"executionContextId": c.worldID, "returnByValue": true,
+			"functionDeclaration": "function(platform, origin, fill) { return globalThis.alephCreatorStep('fill', platform, origin, null, '', fill) }",
+			"arguments":           []map[string]any{{"value": cmd.Platform}, {"value": origin}, {"value": cmd.Fill}},
+		}, &out)
+		if err != nil {
+			return empty, "", err
+		}
+		if out.Exception != nil || out.Result.Value.State != "filled" {
+			return publisher.Reply{State: "field_changed"}, loader, nil
+		}
+		return publisher.Reply{State: "filled"}, loader, nil
 	}
 	// 成稿只作为 JSON 参数序列化，不参与脚本或选择器拼接。
 	args, err := json.Marshal([]any{cmd.Action, cmd.Platform, origin, cmd.Post, cmd.Job})
@@ -209,11 +228,22 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		}
 		return publisher.Reply{State: "loading"}, nil
 	}
-	var screen struct {
-		Data string `json:"data"`
-	}
-	if err = c.call("Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 86, "fromSurface": true}, &screen); err != nil {
+	screen, err := c.capture(map[string]any{"format": "jpeg", "quality": 90, "fromSurface": true})
+	if err != nil {
 		return publisher.Reply{}, err
+	}
+	if len(screen) == 0 || len(screen) >= 2<<20 {
+		return publisher.Reply{}, errPage
+	}
+	// 保留普通全景和原始点击坐标。只对小登录框额外按双倍分辨率绘制无损图，
+	// 限制像素数和两张图的总长度；不支持高清截图的浏览器仍可使用全景。
+	if p := rep.Panel; p != nil && p.X >= 0 && p.Y >= 0 && p.W > 0 && p.H > 0 &&
+		p.X+p.W <= 1 && p.Y+p.H <= 1 && p.W*viewW*p.H*viewH <= 180000 {
+		clip := map[string]any{"x": p.X * viewW, "y": p.Y * viewH, "width": p.W * viewW, "height": p.H * viewH, "scale": 2}
+		detail, e := c.capture(map[string]any{"format": "png", "fromSurface": true, "clip": clip, "captureBeyondViewport": false})
+		if e == nil && len(detail)+len(screen) < 2<<20 {
+			rep.Detail = detail
+		}
 	}
 	check, id, err := c.inspect(cmd, dir)
 	if err != nil {
@@ -222,13 +252,28 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	if id != loader || check.State != rep.State {
 		return publisher.Reply{}, errPage
 	}
-	if len(screen.Data) == 0 || len(screen.Data) >= 2<<20 {
+	if !sameField(rep.Phone, check.Phone) || !sameField(rep.SMS, check.SMS) {
 		return publisher.Reply{}, errPage
 	}
 	// 页面排版尚未稳定时展示整张已核验的画面，以免手势落到错误的位置。
 	if rep.Panel != nil && (check.Panel == nil || *check.Panel != *rep.Panel) {
 		rep.Panel = nil
+		rep.Detail = ""
+		rep.Phone, rep.SMS = nil, nil
 	}
-	rep.Screen = screen.Data
+	rep.Screen = screen
+	rep.Keyboard = cmd.Platform == "xiaohongshu" && rep.State == "login"
 	return rep, nil
+}
+
+func sameField(a, b *publisher.LoginField) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func (c *chrome) capture(params map[string]any) (string, error) {
+	var img struct {
+		Data string `json:"data"`
+	}
+	err := c.call("Page.captureScreenshot", params, &img)
+	return img.Data, err
 }

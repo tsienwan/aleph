@@ -70,6 +70,34 @@ func testPost() publisher.Post {
 	return publisher.Post{Platform: "xiaohongshu", Title: "散步", Account: "青山", Caption: "河边的春天", Media: []publisher.Media{{Type: "image/png", Size: 12}}}
 }
 
+func TestBrowserLoginInputGuard(t *testing.T) {
+	h := newHarness(t)
+	const path = "/api/v1/publisher/browser"
+	cmd := publisher.Command{Platform: "xiaohongshu", Action: "fill",
+		Fill: &publisher.LoginFill{Kind: "phone", ID: strings.Repeat("a", 32), Digits: "01234567890"}}
+	body, _ := json.Marshal(cmd)
+	check := func(rec *httptest.ResponseRecorder, status int, code string) {
+		t.Helper()
+		if rec.Code != status || !strings.Contains(rec.Body.String(), code) || strings.Contains(rec.Body.String(), cmd.Fill.Digits) {
+			t.Fatalf("应拒绝登录输入且不返回原文，收到状态码 %d", rec.Code)
+		}
+	}
+	// 当前测试服务没有浏览器，只有通过权限和输入检查才能到达连接阶段。
+	check(h.do("POST", path, string(body)), 503, "browser_offline")
+	check(h.do("POST", path, strings.Replace(string(body), "phone", "password", 1)), 400, "bad_publication")
+	h.au.mu.Lock()
+	clear(h.au.stepUp)
+	h.au.mu.Unlock()
+	check(h.do("POST", path, string(body)), 403, "need_verify")
+
+	// 即使是本人操作的投稿正在等待平台额外验证，也不能中途填入另一套登录资料。
+	c := &chat{o: Options{Store: h.st, BrowserSocket: filepath.Join(h.dir, "unused")},
+		publications: map[string]*publication{"work": {mode: "vps", phase: "verify", post: testPost()}}}
+	rec := httptest.NewRecorder()
+	c.browserControl(rec, httptest.NewRequest("POST", path, bytes.NewReader(body)))
+	check(rec, 409, "publish_busy")
+}
+
 func TestPublicationApprovalAndLock(t *testing.T) {
 	h := newPublicationTest(t)
 	for _, bad := range []map[string]any{

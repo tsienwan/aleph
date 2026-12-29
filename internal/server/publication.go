@@ -83,7 +83,7 @@ func (c *chat) browserControl(w http.ResponseWriter, r *http.Request) {
 	c.draftMu.Lock()
 	for _, j := range c.publications {
 		if j.mode == "vps" && j.post.Platform == cmd.Platform &&
-			(cmd.Action == "open" || cmd.Action == "forget" || j.slot != cmd.Profile || j.owner != sessionFor(r.Context()) ||
+			(cmd.Action == "open" || cmd.Action == "forget" || cmd.Action == "fill" || j.slot != cmd.Profile || j.owner != sessionFor(r.Context()) ||
 				(cmd.Action == "touch" && j.phase != "verify")) {
 			c.draftMu.Unlock()
 			publicationBusy(w)
