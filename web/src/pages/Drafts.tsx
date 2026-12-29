@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronRight, CircleCheck, FilePenLine, LoaderCircle, Send, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { get, send } from "../api";
 import { CopyButton } from "../components/Markdown";
 import { Empty } from "../components/ui";
@@ -9,9 +9,10 @@ import { PlatformPicker } from "./drafts/PlatformPicker";
 import { PageBack } from "../components/Back";
 import { Sheet, ask, toast } from "../components/Sheet";
 import { ago, t } from "../i18n";
+import { ProjectList, ResumeProduction, type ProjectHead } from "./drafts/ResumeProduction";
 import Production from "./drafts/Production";
 
-// 发布草稿页：列表和编辑。草稿由 Agent 写、你来改；点“确认发布”之后，Aleph 才把这一版原样交回给写它的 Agent，
+// 创作中心：列表和编辑。草稿由 Agent 写、你来改；点“确认发布”之后，Aleph 才把这一版原样交回给写它的 Agent，
 // 由它用自己的工具发布。Aleph 自己不碰任何平台的账号。
 
 function statusName(s: DraftStatus): string {
@@ -20,26 +21,40 @@ function statusName(s: DraftStatus): string {
 
 export default function Drafts() {
   const { id } = useParams();
-  if (id === "make") return <Production />;
-  return id ? <Editor id={id} /> : <DraftList />;
+  const [params] = useSearchParams();
+  const project = params.get("project");
+  const key = useLocation().key;
+  if (id === "make") return project ? <ResumeProduction id={project} key={key} /> : <Production />;
+  return id ? <Editor key={key} id={id} /> : <DraftList />;
 }
 
 function DraftList() {
+  const [projects, setProjects] = useState<ProjectHead[]>([]);
   const [list, setList] = useState<Draft[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    get<{ drafts: Draft[] }>("/drafts").then(
-      (d) => setList(d.drafts),
+    get<{ drafts: Draft[]; projects?: ProjectHead[] }>("/drafts").then(
+      (d) => { setProjects(d.projects ?? []); setList(d.drafts); },
       (e: Error) => setError(e.message),
     );
   }, []);
 
-  const groups = (["draft", "confirmed", "published"] as DraftStatus[]).map((s) => ({ s, items: (list ?? []).filter((d) => d.status === s) }));
+  // 按共用设计归组。即使一版已经发布，仍和同批待确认的版本放在一起。
+  const batches = new Map<string, Draft[]>();
+  for (const d of list ?? []) {
+    if (!d.group) continue;
+    const items = batches.get(d.group) ?? [];
+    items.push(d);
+    batches.set(d.group, items);
+  }
+  const groups = (["draft", "confirmed", "published"] as DraftStatus[]).map(s => ({
+    s, items: (list ?? []).filter(d => !d.group && d.status === s),
+  }));
   return (
     <div className="page drafts">
       <PageBack />
       <header className="page-head">
-        <h1>{t("发布草稿")}</h1>
+        <h1>{t("创作中心")}</h1>
         <Link className="btn btn-primary btn-sm" to="/drafts/make"><FilePenLine size={16} aria-hidden />{t("分工制作")}</Link>
       </header>
       <p className="page-lead">{t("Agent 写好的待发布内容。在这里改好、确认之后，才会交回给 Agent，由它用自己的工具发布。")}</p>
@@ -48,40 +63,49 @@ function DraftList() {
           {error}
         </p>
       )}
-      {list && list.length === 0 && (
+      <ProjectList items={projects} />
+      {list && list.length === 0 && !projects.length && (
         <Empty
           icon={FilePenLine}
           to="/agent"
-          title={t("还没有草稿")}
-          hint={t("在 Agent 对话的输入框下面选“草稿”和平台，Agent 写好的内容会显示成草稿卡片，点“存为草稿”就会出现在这里。")}
+          title={t("还没有保存的作品")}
+          hint={t("告诉智能体要为哪个平台创作，保存的内容会出现在这里。")}
           action={t("去 Agent")}
         />
       )}
-      {groups
-        .filter((g) => g.items.length > 0)
-        .map((g) => (
-          <section key={g.s} className="drafts-group">
-            <h2 className="set-label">
-              {statusName(g.s)} <span>{g.items.length}</span>
-            </h2>
-            <ul className="set-group drafts-list">
-              {g.items.map((d) => (
-                <li key={d.id}>
-                  <Link to={`/drafts/${encodeURIComponent(d.id)}`} className="draft-row">
-                    <span className={`draft-plat draft-${platformClass(d.platform)}`}>{platformName(d.platform)}</span>
-                    <span className="draft-row-text">
-                      <strong className="ellipsis">{d.title || firstLine(d.body)}</strong>
-                      <small className="ellipsis">{d.title ? firstLine(d.body) : ""}</small>
-                    </span>
-                    <span className="draft-row-time">{ago(d.updated)}</span>
-                    <ChevronRight size={18} className="set-chev" aria-hidden />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+      {[...batches].map(([group, items]) => (
+        <section key={group} className="drafts-group">
+          <h2 className="set-label">{t("多平台创作")} <span>{items.length}</span></h2>
+          <SavedItems items={items} grouped />
+        </section>
+      ))}
+      {groups.filter(g => g.items.length > 0).map(g => (
+        <section key={g.s} className="drafts-group">
+          <h2 className="set-label">{statusName(g.s)} <span>{g.items.length}</span></h2>
+          <SavedItems items={g.items} />
+        </section>
+      ))}
     </div>
+  );
+}
+
+function SavedItems({ items, grouped }: { items: Draft[]; grouped?: boolean }) {
+  return (
+    <ul className="set-group drafts-list">
+      {items.map((d) => (
+        <li key={d.id}>
+          <Link to={`/drafts/${encodeURIComponent(d.id)}`} className="draft-row">
+            <span className={`draft-plat draft-${platformClass(d.platform)}`}>{platformName(d.platform)}</span>
+            <span className="draft-row-text">
+              <strong className="ellipsis">{d.title || firstLine(d.body)}</strong>
+              <small className="ellipsis">{grouped ? statusName(d.status) : d.title ? firstLine(d.body) : ""}</small>
+            </span>
+            <span className="draft-row-time">{ago(d.updated)}</span>
+            <ChevronRight size={18} className="set-chev" aria-hidden />
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -123,6 +147,7 @@ function Editor({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [link, setLink] = useState("");
+  const [conflict, setConflict] = useState(false);
 
   const load = (d: Draft) => {
     setDraft(d);
@@ -156,14 +181,22 @@ function Editor({ id }: { id: string }) {
   const limit = platformLimits(form.platform);
   const set = (p: Partial<Form>) => setForm({ ...form, ...p });
 
+  const report = (e: unknown) => {
+    if ((e as {code?: string}).code === "draft_changed") {
+      setAsking(false);
+      setConflict(true);
+    }
+    toast.error((e as Error).message);
+  };
+
   const save = async (): Promise<Draft | null> => {
     setBusy("save");
     try {
-      const r = await send<{ draft: Draft }>("PUT", `/drafts/${encodeURIComponent(id)}`, content);
+      const r = await send<{ draft: Draft }>("PUT", `/drafts/${encodeURIComponent(id)}`, { ...content, ver: draft.ver });
       load(r.draft);
       return r.draft;
     } catch (e) {
-      toast.error((e as Error).message);
+      report(e);
       return null;
     } finally {
       setBusy(null);
@@ -179,7 +212,7 @@ function Editor({ id }: { id: string }) {
       setAsking(false);
       navigate(`/agent?c=${encodeURIComponent(r.chat)}`);
     } catch (e) {
-      toast.error((e as Error).message);
+      report(e);
       setBusy(null);
     }
   };
@@ -187,22 +220,22 @@ function Editor({ id }: { id: string }) {
   const markDone = async () => {
     setBusy("done");
     try {
-      const r = await send<{ draft: Draft }>("POST", `/drafts/${encodeURIComponent(id)}/published`, { link: link.trim() });
+      const r = await send<{ draft: Draft }>("POST", `/drafts/${encodeURIComponent(id)}/published`, { link: link.trim(), ver: draft.ver });
       load(r.draft);
     } catch (e) {
-      toast.error((e as Error).message);
+      report(e);
     }
     setBusy(null);
   };
 
   const remove = async () => {
-    if (!(await ask(t("删掉这份草稿？"), t("删除"), { danger: true }))) return;
+    if (!(await ask(t("删掉这份作品？"), t("删除"), { danger: true }))) return;
     setBusy("delete");
     try {
-      await send("DELETE", `/drafts/${encodeURIComponent(id)}`);
+      await send("DELETE", `/drafts/${encodeURIComponent(id)}?ver=${encodeURIComponent(draft.ver)}`);
       navigate("/drafts", { replace: true });
     } catch (e) {
-      toast.error((e as Error).message);
+      report(e);
       setBusy(null);
     }
   };
@@ -211,10 +244,15 @@ function Editor({ id }: { id: string }) {
     <div className="page drafts drafts-edit">
       <PageBack />
       <header className="page-head">
-        <h1>{t("编辑草稿")}</h1>
+        <h1>{t("编辑作品")}</h1>
         <span className={`draft-status draft-status-${draft.status}`}>{statusName(draft.status)}</span>
       </header>
 
+      {conflict && <div className="draft-banner" role="alert">
+        <p>{t("作品已在别处更新。打开最新版本会替换未保存的修改。")}
+          <Link className="link" to={"/drafts/" + encodeURIComponent(id)}>{t("打开最新版本")}</Link>
+        </p>
+      </div>}
       {draft.status === "confirmed" && (
         <div className="draft-banner">
           <p>
@@ -252,7 +290,10 @@ function Editor({ id }: { id: string }) {
         }}
       >
         <fieldset disabled={locked} className="draft-fields">
-          <PlatformPicker value={form.platform} onChange={platform => set({ platform })} />
+          {draft.group ? <div className="draft-group-target">
+            <span className={"draft-plat draft-" + platformClass(form.platform)}>{platformName(form.platform)}</span>
+            <span>{t("本次修改和确认仅对这个平台生效。")}</span>
+          </div> : <PlatformPicker value={form.platform} onChange={platform => set({ platform })} />}
           <label className="draft-field">
             <span className="draft-label">
               {t("标题")}
@@ -290,7 +331,7 @@ function Editor({ id }: { id: string }) {
           )}
           <CopyButton text={plainText(content)} label={t("复制文案")} className="btn btn-soft" />
           <span className="draft-bar-gap" />
-          <button type="button" className="icon-btn" disabled={busy !== null} onClick={remove} aria-label={t("删掉这份草稿")} title={t("删掉这份草稿")}>
+          <button type="button" className="icon-btn" disabled={busy !== null} onClick={remove} aria-label={t("删掉这份作品")} title={t("删掉这份作品")}>
             <Trash2 size={18} aria-hidden />
           </button>
         </div>
@@ -312,7 +353,7 @@ function ConfirmSheet({ platform, dirty, again, busy, onConfirm, onClose }: { pl
       {again && (
         <p className="sheet-warn">
           <TriangleAlert size={17} strokeWidth={1.9} aria-hidden />
-          <span>{t("这份草稿已经交给 Agent 一次了。先到平台上看看有没有发出去，免得发重。")}</span>
+          <span>{t("这份作品已经交给智能体一次了。请先到平台上检查，以免重复发布。")}</span>
         </p>
       )}
       <p className="ask-text">{t("确认之后，Aleph 会把这一版原样发给写它的 Agent，由它用自己的工具发布。发出去之后要撤回，得你自己到平台上删。")}</p>

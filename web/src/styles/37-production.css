@@ -26,6 +26,8 @@
   letter-spacing: 0;
 }
 .make-heading span { font-variant-numeric: tabular-nums; }
+.make-team-tip { margin: 0 4px 8px; color: var(--dim); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.make-inline .make-team-tip { margin-bottom: 0; }
 .make-team .make-step + .make-step { border-top: 1px solid var(--line); }
 .make-step .mpick-row { width: 100%; max-width: none; }
 .make-step .mpick-what { max-width: 52%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
@@ -124,3 +126,172 @@
   .make-result .draft-acts .pill-btn { padding-inline: 20px; min-width: 124px; }
   .make-result .draft-all { margin-left: auto; }
 }
+
+/* 单聊内的分工卡沿用对话宽度。分配、进度和成稿共用一张卡。 */
+.make-inline {
+  display: grid;
+  width: min(100%, 560px);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  padding: 14px;
+  background: var(--said);
+  border-radius: 20px;
+  gap: 10px;
+}
+.make-title, .make-title strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.make-title { justify-content: space-between; min-height: 32px; flex-wrap: wrap; }
+.make-title strong { font-size: 16px; font-weight: 650; }
+.make-inline :is(.make-heading, .make-actions, .make-auto, .set-foot, .make-source) { margin: 0; }
+.make-inline .make-heading { padding-inline: 3px; }
+.make-inline .make-start { padding: 0; }
+.make-inline .make-start .draft-field { padding: 0 12px 12px; }
+.make-inline .set-foot { font-size: 13px; line-height: 1.5; }
+.make-inline .make-team, .make-inline .make-auto, .make-inline .make-start { background: var(--card); }
+.make-inline .make-links { min-width: 0; }
+@media (min-width: 760px) {
+  .make-inline { padding: 18px; gap: 12px; }
+}
+
+.make-inline .make-team[hidden] { display: none; }
+.make-title .draft-platform { width: max-content; max-width: 54%; }
+.make-title .mpick-row .mpick-what, .make-title .mpick-row .mpick-btn > svg:first-child { display: none; }
+.make-title .mpick-btn {
+  background: var(--field);
+  padding-inline: 12px 9px;
+  font-size: 14px;
+  min-height: 40px;
+  border-radius: 20px;
+}
+.make-title .mpick-btn .ellipsis { max-width: none; color: var(--text); }
+.make-inline .make-team, .make-inline .make-auto { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.make-inline .make-step :is(.mpick-btn, summary) { font-size: 14px; }
+.make-inline .make-auto .set-row { padding-block: 8px; }
+.make-inline .make-actions { margin: 0; }
+.make-toggle {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  gap: 8px;
+  color: var(--dim);
+  padding: 0 6px;
+  font-size: 14px;
+}
+.make-toggle span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.make-toggle[aria-expanded=true] .make-arrow { transform: rotate(90deg); }
+
+/* 同一份素材先共用两步，之后切换平台查看各自的要求、改编和成稿。 */
+.make-select { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.make-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.make-options button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 62px;
+  padding: 10px 12px;
+  text-align: start;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: var(--r-sm);
+  background: var(--chip);
+  overflow-wrap: anywhere;
+}
+.make-options small { display: block; font-size: 13px; margin-top: 3px; font-weight: 450; color: var(--dim); }
+.make-options svg { flex: none; color: var(--dim); }
+.make-options [aria-pressed=true] { background: var(--acc-soft); }
+.make-options [aria-pressed=true] svg { color: var(--acc-text); }
+.make-select .link, .make-version-note .link { display: inline-flex; gap: 5px; align-items: center; min-height: 40px; }
+.make-select .link { justify-self: start; }
+.make-select .set-note { margin: 0; }
+.make-notes { width: 100%; resize: vertical; min-height: 110px; padding: 12px; border-radius: var(--r-sm); }
+.make-versions { margin: 12px 0 8px; min-width: 0; }
+.make-inline .make-versions { margin: 0; }
+.make-version-list { display: flex; gap: 6px; flex-wrap: wrap; }
+.make-version-list button {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 22px;
+  padding: 7px 13px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 550;
+  background: var(--chip);
+}
+.make-version-list button[aria-pressed=true] {
+  color: var(--acc-text);
+  background: var(--acc-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill) 35%, transparent);
+}
+.make-version-list small { flex: none; font-variant-numeric: tabular-nums; }
+.make-version-note { display: flex; gap: 8px; align-items: center; padding-inline: 2px; font-size: 13px; color: var(--dim); }
+.make-version-note span { min-width: 0; flex: 1; }
+.make-version-note .link { justify-content: end; flex: none; }
+.make-team.make-multi > .make-step:nth-child(3) { border-top: 4px solid var(--line); }
+.make-result[hidden] { display: none; }
+@media (max-width: 360px) {
+  .make-options button { font-size: 14px; padding-inline: 8px; gap: 6px; }
+}
+
+.make-roles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 0 10px 0 14px;
+  background: var(--card);
+  border-radius: var(--r-sm);
+  text-align: start;
+  font-size: 14px;
+}
+.make-roles > span { display: flex; align-items: center; gap: 8px; min-height: 46px; overflow-wrap: anywhere; padding-block: 8px; }
+.make-roles > span + span { border-top: 1px solid var(--line); }
+.make-roles > svg { grid-area: 1 / 2 / 3 / 3; margin-inline-start: 6px; }
+.make-roles svg { color: var(--dim); flex: none; }
+.make-roles strong { margin-inline-start: auto; max-width: 44%; text-align: end; font-weight: 500; color: var(--dim); }
+
+.draft-group-target {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--dim);
+}
+.draft-row .draft-plat, .draft-group-target .draft-plat {
+  max-width: 35%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.make-projects { margin: 22px 0; }
+.make-projects > button { margin-top: 4px; min-height: 40px; }
+.make-projects .draft-row > svg { flex: none; color: var(--dim); }
+.make-materials .link { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; min-height: 40px; }
+.make-quotes { display: grid; gap: 6px; }
+.make-quotes button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  border-radius: var(--r-sm);
+  background: var(--chip);
+}
+.make-quotes span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.make-quotes svg { flex: none; color: var(--dim); }
+.make-quotes button[aria-pressed=true] { background: var(--acc-soft); }
+.make-quotes button[aria-pressed=true] svg { color: var(--acc-text); }
+.make-images { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.make-images button { position: relative; border-radius: var(--r-sm); overflow: hidden; aspect-ratio: 1; }
+.make-images img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.make-images svg { position: absolute; top: 4px; inset-inline-end: 4px; padding: 2px; color: var(--text); background: var(--card); border-radius: 50%; }
+.make-images [aria-pressed=true] { outline: 2px solid var(--acc-text); }

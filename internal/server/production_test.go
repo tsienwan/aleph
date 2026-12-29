@@ -40,6 +40,9 @@ func newProduction(t *testing.T) productionFixture {
 	m.HandleFunc("POST /api/v1/chats/runs/{id}/approval", c.approve)
 	m.HandleFunc("POST /api/v1/chats/runs/{id}/stop", c.stop)
 	m.HandleFunc("POST /api/v1/drafts/{id}/confirm", c.confirmDraft)
+	m.HandleFunc("POST /api/v1/drafts", c.createDraft)
+	m.HandleFunc("GET /api/v1/drafts", c.listDrafts)
+	m.HandleFunc("PUT /api/v1/drafts/{id}", c.updateDraft)
 	return productionFixture{c, m}
 }
 
@@ -531,5 +534,237 @@ func TestProductionNoFallback(t *testing.T) {
 	swapped.Store(true)
 	if w := f.call("production/turns", in); w.Code != 409 || sent.Load() != 0 || len(f.c.o.Chats.List()) != 0 {
 		t.Fatal("目录核对中切换的服务接到了原消息，或访问了其他资源实例")
+	}
+}
+
+func TestProductionVersions(t *testing.T) {
+	f := newProduction(t)
+	inbox := make(chan string, 16)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/plugins/aleph-link/targets":
+			w.WriteHeader(404)
+		case "/v1/runs":
+			var x struct{ Input json.RawMessage }
+			json.NewDecoder(r.Body).Decode(&x)
+			inbox <- string(x.Input)
+			fmt.Fprint(w, `{"run_id":"unit"}`)
+		case "/v1/runs/unit/events":
+			// 两边实际输出刻意设成相同，确保身份核对不只靠文字比对。
+			fmt.Fprint(w, "data: {\"event\":\"run.completed\",\"output\":\"内容\"}\n\n")
+		default:
+			t.Error("不应请求其他接口")
+		}
+	}))
+	defer srv.Close()
+	if err := f.c.o.Store.SetHermes(store.Hermes{URL: srv.URL, Key: rand.Text()}); err != nil {
+		t.Fatal(err)
+	}
+	base := productionInput(f.agents(t)[0].ID)
+	base.Stage = "concept"
+	pic, err := f.c.att.save("art.png", "image/png", []byte(rand.Text()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong, err := f.c.att.save("story.txt", "text/plain", []byte(rand.Text()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.Images = []string{pic.ID}
+	base.Platforms = []string{"xiaohongshu", "douyin"}
+	for _, edit := range []func(*productionTurn){
+		func(x *productionTurn) { x.Platforms = []string{"douyin", "douyin"}; x.Platform = "douyin" },
+		func(x *productionTurn) { x.Platforms = []string{"xiaohongshu", "other"} },
+		func(x *productionTurn) { x.Platforms = []string{"xiaohongshu", "post:<script>"} },
+		func(x *productionTurn) { x.Notes = "只能给单个平台" },
+		func(x *productionTurn) { x.Stage = "plan" },
+		func(x *productionTurn) { x.Platform = "douyin" },
+		func(x *productionTurn) { x.Images = []string{"missing"} },
+		func(x *productionTurn) { x.Images = []string{wrong.ID} },
+		func(x *productionTurn) { x.Images = []string{pic.ID, pic.ID} },
+	} {
+		x := base
+		edit(&x)
+		if w := f.call("production/turns", x); w.Code != 400 {
+			t.Fatal("错误的分工请求", w.Code)
+		}
+	}
+	run := func(in productionTurn) (productionTurn, string) {
+		t.Helper()
+		ack := f.send(t, in)
+		f.wait(t, in, ack, "completed")
+		if again := f.send(t, in); again != ack {
+			t.Fatal("重复提交新建了对话")
+		}
+		in.ID = randomID("m_")
+		in.Inputs = append(append([]string{}, in.Inputs...), "内容")
+		in.Sources = append(append([]string{}, in.Sources...), ack.Chat)
+		text := <-inbox
+		if strings.Contains(text, "data:image/png;base64,") != (in.Stage == "concept") || strings.Contains(text, pic.ID) {
+			t.Fatal("参考图只应在第一步内联，不能把图片编号给助手")
+		}
+		in.Images = nil
+		return in, text
+	}
+	design, text := run(base)
+	if !strings.Contains(text, "小红书、抖音") || !strings.Contains(text, "素材编号") {
+		t.Fatal("未生成统一策划")
+	}
+	design.Stage = "design"
+	unexpected := design
+	unexpected.Images = base.Images
+	if w := f.call("production/turns", unexpected); w.Code != 400 {
+		t.Fatal("后续步骤不应再接收参考图")
+	}
+	shared, text := run(design)
+	if !strings.Contains(text, "裁切") {
+		t.Fatal("缺少通用设计")
+	}
+	var first string
+	var staleReview productionTurn
+	var saved []store.Draft
+	for i, p := range shared.Platforms {
+		in := shared
+		in.Platform, in.ID = p, randomID("m_")
+		in.Notes = []string{"专用图文要求", "专用口播要求"}[i]
+		for _, stage := range editionStages[2:] {
+			in.Stage = stage
+			if stage == "review" {
+				if i == 0 {
+					first = in.Sources[2]
+					staleReview = in
+				} else {
+					conflict := in
+					conflict.Sources = append([]string{}, in.Sources...)
+					conflict.Sources[2] = first
+					w := f.call("production/turns", conflict)
+					if w.Code != 409 || !strings.Contains(w.Body.String(), "production_material") {
+						t.Fatal("跨平台前序被接收", w.Code)
+					}
+				}
+			}
+			if stage == "final" {
+				conflict := in
+				conflict.Inputs = append([]string{}, in.Inputs...)
+				conflict.Inputs[0] = "另一个版本"
+				if w := f.call("production/turns", conflict); w.Code != 409 {
+					t.Fatal("调包的素材被转交", w.Code)
+				}
+			}
+			in, text = run(in)
+			if !strings.Contains(text, in.Notes) || strings.Contains(text, []string{"专用口播要求", "专用图文要求"}[i]) ||
+				strings.Contains(text, "\x60\x60\x60draft") != (stage == "final") {
+				t.Fatal("本版要求或成稿边界不正确")
+			}
+			if stage == "final" {
+				row := draftIn{Chat: in.Sources[4], Body: "相同的文案", Platform: p}
+				var result struct{ Draft store.Draft }
+				w := f.call("drafts", row)
+				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Draft.Group != shared.Sources[1] || result.Draft.Status != "draft" {
+					t.Fatal("成稿未按设计归组或已越过确认", w.Code)
+				}
+				saved = append(saved, result.Draft)
+				row.Platform = "tiktok"
+				if w = f.call("drafts", row); w.Code != 409 {
+					t.Fatal("成稿能换到其他平台")
+				}
+			}
+		}
+	}
+	if len(saved) != 2 || saved[0].ID == saved[1].ID || saved[0].Chat == saved[1].Chat {
+		t.Fatal("不同平台的成稿被覆盖")
+	}
+	update := func(platform, ver, text string) int {
+		b, _ := json.Marshal(draftIn{Platform: platform, Ver: ver, Body: text})
+		w := httptest.NewRecorder()
+		f.mux.ServeHTTP(w, httptest.NewRequest("PUT", "/api/v1/drafts/"+saved[0].ID, bytes.NewReader(b)))
+		return w.Code
+	}
+	if update(saved[1].Platform, saved[0].Ver, "改目标") != 409 || update(saved[0].Platform, saved[0].Ver, "只修改本版") != 200 || update(saved[0].Platform, saved[0].Ver, "迟到的覆盖") != 409 {
+		t.Fatal("平台或编辑版本核对错误")
+	}
+	if other, ok := f.c.o.Drafts.Get(saved[1].ID); !ok || other.Body != "相同的文案" || other.Status != "draft" {
+		t.Fatal("改动串到了另一版")
+	}
+	var list struct{ Projects []productionHead }
+	if w := f.call("drafts", nil); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Projects) != 1 || list.Projects[0].ID != shared.Sources[0] {
+		t.Fatal("创作中心未识别同一组对话")
+	}
+	root := "production/projects/" + shared.Sources[0]
+	var rec struct {
+		Shared   []resumedStep
+		Assigned []string
+		Teams    map[string][]string
+		Versions map[string][]resumedStep
+		Notes    map[string]string
+		Images   []store.Attachment
+	}
+	if w := f.call(root, nil); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &rec) != nil || len(rec.Shared) != 2 || len(rec.Images) != 1 || rec.Images[0].ID != pic.ID {
+		t.Fatal("恢复丢了共用设计或参考图")
+	}
+	if len(rec.Assigned) != 2 || rec.Assigned[0] != base.Agent || rec.Assigned[1] != base.Agent {
+		t.Fatal("共用分工恢复错误")
+	}
+	for i, key := range shared.Platforms {
+		list := rec.Versions[key]
+		if len(rec.Teams[key]) != 3 || rec.Teams[key][0] != base.Agent || rec.Teams[key][2] != base.Agent {
+			t.Fatal("分版助手恢复错误")
+		}
+		if len(list) != 3 || list[2].Saved != saved[i].ID || list[2].Chat != saved[i].Chat || rec.Notes[key] != []string{"专用图文要求", "专用口播要求"}[i] {
+			t.Fatal("恢复版本使用了其他平台的内容")
+		}
+	}
+	if w := f.call("production/projects/"+shared.Sources[1], nil); w.Code != 404 {
+		t.Fatal("不能从中途起新项目")
+	}
+	// 重做一版刷新后，之前保存的作品还在，但该版重做前的审核和成稿不能接回来。
+	fresh := shared
+	fresh.Stage = "adapt"
+	fresh.Notes = "新封面"
+	fresh.ID = randomID("m_")
+	deny := func(in productionTurn, code string) {
+		t.Helper()
+		in.ID = randomID("m_")
+		if w := f.call("production/turns", in); w.Code != 409 || !strings.Contains(w.Body.String(), code) {
+			t.Fatalf("旧窗口或并行交接未拦住：%d %s", w.Code, w.Body)
+		}
+	}
+	deny(fresh, "production_material")
+	fresh.Replaces = first
+	f.c.mu.Lock()
+	f.c.deleting[saved[0].Chat] = true
+	f.c.mu.Unlock()
+	deny(fresh, "chat_running")
+	f.c.mu.Lock()
+	delete(f.c.deleting, saved[0].Chat)
+	f.c.mu.Unlock()
+	// 上一次提交的墙钟比现在快一天。恢复仍应选择这次重做。
+	prev, _ := f.c.o.Chats.Get(first)
+	prev.ProductionStep.Started = time.Now().Add(24 * time.Hour).UnixNano()
+	if err := f.c.o.Chats.Put(prev); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := run(fresh)
+	again, _ := f.c.o.Chats.Get(result.Sources[2])
+	if again.ProductionStep.Started <= prev.ProductionStep.Started {
+		t.Fatal("重做顺序跟随系统时间回退")
+	}
+	deny(fresh, "production_material")
+	staleReview.Replaces = rec.Versions[fresh.Platform][1].Chat
+	deny(staleReview, "production_material")
+	if w := f.call(root, nil); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &rec) != nil || len(rec.Teams[fresh.Platform]) != 3 || rec.Teams[fresh.Platform][0] != base.Agent || rec.Teams[fresh.Platform][1] != "" || len(rec.Versions[fresh.Platform]) != 1 || rec.Versions[fresh.Platform][0].Chat != result.Sources[2] || len(rec.Versions["douyin"]) != 3 {
+		t.Fatal("恢复错误复用了重做前的下游结果")
+	}
+	// 共用设计重做后，旧窗口不能用上一个设计继续任何平台。
+	design.Stage, design.Replaces, design.ID = "design", shared.Sources[1], randomID("m_")
+	newDesign, _ := run(design)
+	result.Stage, result.Replaces = "review", ""
+	deny(result, "production_material")
+	rec.Versions = nil
+	if w := f.call(root, nil); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &rec) != nil || len(rec.Shared) != 2 || rec.Shared[1].Chat != newDesign.Sources[1] || len(rec.Versions) != 0 {
+		t.Fatal("重做共用设计后恢复了旧平台结果")
+	}
+	if len(inbox) != 0 {
+		t.Fatal("重放触发重复执行")
 	}
 }

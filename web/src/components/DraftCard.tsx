@@ -7,9 +7,9 @@ import { toast } from "./Sheet";
 import { t } from "../i18n";
 import { CopyButton } from "./Markdown";
 
-// DraftCard 是回答里的一张草稿卡片：Agent 写好的待发布内容。点“存为草稿”存进草稿页，在那里改好、确认之后才交回给 Agent 发布。
-export function DraftCard({ draft, chat, live }: { draft: DraftContent; chat: string | null; live: boolean }) {
-  const [saved, setSaved] = useState<Draft | null>(null);
+// DraftCard 是回答里的一张草稿卡片：Agent 写好的待发布内容。点“保存成稿”存进创作中心，在那里改好、确认之后才交回给 Agent 发布。
+export function DraftCard({ draft, chat, live, savedId }: { savedId?: string; draft: DraftContent; chat: string | null; live: boolean }) {
+  const [saved, setSaved] = useState(savedId ?? "");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const long = draft.body.length > 240 || draft.body.split("\n").length > 8;
@@ -19,7 +19,7 @@ export function DraftCard({ draft, chat, live }: { draft: DraftContent; chat: st
     setBusy(true);
     try {
       const r = await send<{ draft: Draft }>("POST", "/drafts", { chat, ...draft });
-      setSaved(r.draft);
+      setSaved(r.draft.id);
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -27,10 +27,10 @@ export function DraftCard({ draft, chat, live }: { draft: DraftContent; chat: st
   };
 
   return (
-    <section className={`draft-card draft-${platformClass(draft.platform)}`} aria-label={t("发布草稿")}>
+    <section className={`draft-card draft-${platformClass(draft.platform)}`} aria-label={t("创作中心")}>
       <header className="draft-head">
         <span className="draft-plat">{platformName(draft.platform)}</span>
-        <span className="draft-kind">{t("草稿 · 还没发布")}</span>
+        <span className="draft-kind">{t("待确认")}</span>
       </header>
       {draft.title && <h4 className="draft-title">{draft.title}</h4>}
       {draft.body && <p className={open || !long ? "draft-body" : "draft-body draft-clamp"}>{draft.body}</p>}
@@ -61,18 +61,18 @@ export function DraftCard({ draft, chat, live }: { draft: DraftContent; chat: st
       )}
       <footer className="draft-acts">
         {saved ? (
-          <Link to={`/drafts/${encodeURIComponent(saved.id)}`} className="pill-btn pill-main">
-            <FilePenLine size={16} aria-hidden /> {t("打开草稿")}
+          <Link to={`/drafts/${encodeURIComponent(saved)}`} className="pill-btn pill-main">
+            <FilePenLine size={16} aria-hidden /> {t("查看成稿")}
           </Link>
         ) : (
           <button type="button" className="pill-btn pill-main" disabled={live || busy || !chat} onClick={save} title={live ? t("等 Agent 写完再存") : undefined}>
-            {busy ? <LoaderCircle size={16} className="spin" aria-hidden /> : <FilePenLine size={16} aria-hidden />} {t("存为草稿")}
+            {busy ? <LoaderCircle size={16} className="spin" aria-hidden /> : <FilePenLine size={16} aria-hidden />} {t("保存成稿")}
           </button>
         )}
         <CopyButton text={plainText(draft)} label={t("复制文案")} className="pill-btn pill-soft" />
         {saved && (
           <Link to="/drafts" className="draft-all">
-            {t("全部草稿")} <ArrowUpRight size={14} aria-hidden />
+            {t("创作中心")} <ArrowUpRight size={14} aria-hidden />
           </Link>
         )}
       </footer>

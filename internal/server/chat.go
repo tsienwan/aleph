@@ -257,6 +257,7 @@ type chat struct {
 	leadNote func(*store.Bot) string
 	o        Options
 	att      *attachments
+	draftMu  sync.Mutex // 保存、编辑和确认作品要串行，读完请求再锁；先于 mu
 	mu       sync.Mutex
 	runs     map[string]*run   // 按 Aleph 的回答编号
 	busy     map[string]string // 正在回答的会话和它的回答编号

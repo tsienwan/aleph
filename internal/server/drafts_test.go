@@ -75,18 +75,19 @@ func TestDrafts(t *testing.T) {
 		t.Fatalf("没有的对话应该被拒绝：%d", rec.Code)
 	}
 
-	// 改：内容指纹跟着变，拿旧指纹确认不行
+	// 改动会更新版本号，旧窗口不能确认新内容。
 	id := a.Draft.ID
 	old := a.Draft.Ver
 	var edited struct{ Draft store.Draft }
-	json.Unmarshal(h.do("PUT", "/api/v1/drafts/"+id, strings.Replace(card, "正文", "改过的正文", 1)).Body.Bytes(), &edited)
+	withVersion := func(body, ver string) string { return `{"ver":"` + ver + `",` + body[1:] }
+	json.Unmarshal(h.do("PUT", "/api/v1/drafts/"+id, withVersion(strings.Replace(card, "正文", "改过的正文", 1), old)).Body.Bytes(), &edited)
 	if edited.Draft.Body != "改过的正文" || edited.Draft.Ver == old {
 		t.Fatalf("改草稿不对：%+v", edited.Draft)
 	}
 	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+old+`"}`); rec.Code != http.StatusConflict {
-		t.Fatalf("拿旧指纹确认应该被拒绝：%d", rec.Code)
+		t.Fatalf("拿旧版本确认应该被拒绝：%d", rec.Code)
 	}
-	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", `{}`); rec.Code != http.StatusConflict {
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", `{"ver":"`+edited.Draft.Ver+`"}`); rec.Code != http.StatusConflict {
 		t.Fatalf("没确认就标记已发布应该被拒绝：%d", rec.Code)
 	}
 
@@ -112,11 +113,19 @@ func TestDrafts(t *testing.T) {
 	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`"}`); rec.Code != http.StatusConflict {
 		t.Fatalf("确认过的不能再确认：%d", rec.Code)
 	}
-	// 那一轮没做成时，在页面上看过提醒再确认一次：指纹照样要对上，发回去的还是同一份
-	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+old+`","again":true}`); rec.Code != http.StatusConflict {
-		t.Fatalf("再确认时旧指纹也不行：%d", rec.Code)
+	// 确认只改状态，旧窗口也不能覆盖、标记或删除这一版。
+	if conf.Draft.Ver == edited.Draft.Ver ||
+		h.do("PUT", "/api/v1/drafts/"+id, withVersion(card, edited.Draft.Ver)).Code != http.StatusConflict ||
+		h.do("POST", "/api/v1/drafts/"+id+"/published", `{"ver":"`+edited.Draft.Ver+`"}`).Code != http.StatusConflict ||
+		h.do("DELETE", "/api/v1/drafts/"+id+"?ver="+edited.Draft.Ver, "").Code != http.StatusConflict {
+		t.Fatal("旧窗口影响了已确认的作品")
 	}
-	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`","again":true}`); rec.Code != http.StatusOK {
+	// 那一轮没做成时，在页面上看过提醒再确认一次，版本也必须对上。
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`","again":true}`); rec.Code != http.StatusConflict {
+		t.Fatalf("再确认时旧版本也不行：%d", rec.Code)
+	}
+	rec = h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+conf.Draft.Ver+`","again":true}`)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("再确认一次失败：%d %s", rec.Code, rec.Body)
 	}
 	waitIdle(t, h, sent.Chat)
@@ -127,20 +136,26 @@ func TestDrafts(t *testing.T) {
 		t.Fatalf("再确认发回去的应该和上次一样：%s", third)
 	}
 
+	last := conf.Draft.Ver
+	if json.Unmarshal(rec.Body.Bytes(), &conf) != nil || conf.Draft.Ver == last ||
+		h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+last+`","again":true}`).Code != http.StatusConflict {
+		t.Fatal("重复确认应更新版本并拒绝旧确认")
+	}
 	// 标记已发布：链接只认网址；发好的不能再改
-	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", `{"link":"javascript:x"}`); rec.Code != http.StatusBadRequest {
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", withVersion(`{"link":"javascript:x"}`, conf.Draft.Ver)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("不是网址的链接应该被拒绝：%d", rec.Code)
 	}
-	if rec := h.do("POST", "/api/v1/drafts/"+id+"/published", `{"link":"https://example.com/note/1"}`); rec.Code != http.StatusOK {
+	rec = h.do("POST", "/api/v1/drafts/"+id+"/published", withVersion(`{"link":"https://example.com/note/1"}`, conf.Draft.Ver))
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &conf) != nil {
 		t.Fatalf("标记已发布失败：%d %s", rec.Code, rec.Body)
 	}
-	if rec := h.do("PUT", "/api/v1/drafts/"+id, card); rec.Code != http.StatusConflict {
+	if rec := h.do("PUT", "/api/v1/drafts/"+id, withVersion(card, conf.Draft.Ver)); rec.Code != http.StatusConflict {
 		t.Fatalf("发好的不能再改：%d", rec.Code)
 	}
-	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+edited.Draft.Ver+`","again":true}`); rec.Code != http.StatusConflict {
+	if rec := h.do("POST", "/api/v1/drafts/"+id+"/confirm", `{"ver":"`+conf.Draft.Ver+`","again":true}`); rec.Code != http.StatusConflict {
 		t.Fatalf("发好的不能再确认：%d", rec.Code)
 	}
-	if rec := h.do("DELETE", "/api/v1/drafts/"+id, ""); rec.Code != http.StatusNoContent {
+	if rec := h.do("DELETE", "/api/v1/drafts/"+id+"?ver="+conf.Draft.Ver, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("删除失败：%d", rec.Code)
 	}
 	var list struct{ Drafts []store.Draft }

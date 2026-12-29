@@ -15,15 +15,20 @@ export function platformClass(p: Platform) {
   return PLATFORMS.some(x => x === p) ? p : "other";
 }
 
+export function platformsOf(value: string) {
+  const s = value.toLowerCase();
+  const matches: Exclude<BuiltinPlatform, "other">[] = [];
+  if (/小红书|小紅書|샤오홍슈|\b(xiaohongshu|rednote|xhs)\b/.test(s)) matches.push("xiaohongshu");
+  if (/抖音|더우인|\bdouyin\b/.test(s)) matches.push("douyin");
+  if (/哔哩哔哩|嗶哩嗶哩|b站|\bbilibili\b/.test(s)) matches.push("bilibili");
+  if (/\btik[ -]?tok\b/.test(s)) matches.push("tiktok");
+  return matches;
+}
+
+// 解析已有成稿时必须唯一匹配。多平台的创作请求在分工页分别产出成稿。
 export function platformOf(value: string): Platform {
   const label = value.trim();
   if (isCustomPlatform(label)) return label;
-  const s = label.toLowerCase();
-  // 同一行出现多个平台时不猜投放目标。
-  const matches: BuiltinPlatform[] = [];
-  if (/小红书|小紅書|\b(xiaohongshu|rednote|xhs)\b/.test(s)) matches.push("xiaohongshu");
-  if (/抖音|\bdouyin\b/.test(s)) matches.push("douyin");
-  if (/哔哩哔哩|嗶哩嗶哩|b站|\bbilibili\b/.test(s)) matches.push("bilibili");
-  if (/\btik[ -]?tok\b/.test(s)) matches.push("tiktok");
+  const matches = platformsOf(label);
   return matches.length === 1 ? matches[0] : "other";
 }

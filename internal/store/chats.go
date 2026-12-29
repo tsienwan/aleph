@@ -42,6 +42,15 @@ var chatMigrations = []func(raw map[string]any){
 			delete(ch, "production_request")
 		}
 	},
+	// 3 → 4：只为本机确认过的多平台成稿记录共用设计。旧对话不能据标题推断同组。
+	func(raw map[string]any) {
+		chats, _ := raw["chats"].([]any)
+		for _, row := range chats {
+			ch, _ := row.(map[string]any)
+			delete(ch, "production_group")
+			delete(ch, "production_step")
+		}
+	},
 }
 
 var chatVersion = len(chatMigrations) + 1
@@ -111,23 +120,44 @@ type Made struct {
 	State string      `json:"state,omitempty"` // 没取来的原因：gone 不在了，big 太大，failed 没取成，denied 是不能取的地方；空的是还没取
 }
 
+// ProductionStep 只记录本步骤的上游和首次提交的需求。恢复时从实际对话核对每份回答。
+type ProductionStep struct {
+	Root     string `json:"root"`
+	Parent   string `json:"parent,omitempty"`
+	Stage    string `json:"stage"`
+	Platform string `json:"platform,omitempty"`
+	Channels string `json:"channels,omitempty"` // 只有首步记录平台列表和需求
+	Brief    string `json:"brief,omitempty"`
+	Notes    string `json:"notes,omitempty"`
+	Started  int64  `json:"started"` // 同秒内的重做也须选中最后一次，不跟随后续对话更新
+}
+
+func (ch *Chat) cloneStep() {
+	if ch.ProductionStep != nil {
+		step := *ch.ProductionStep
+		ch.ProductionStep = &step
+	}
+}
+
 // Chat 是一个会话。Session 是 Agent 那边的会话编号，发消息时带上它，Agent 就记得前面说过什么。
 type Chat struct {
-	ID                string    `json:"id"`
-	Agent             string    `json:"agent"`         // 哪个 Agent：hermes、openclaw 或 codex
-	Bot               *Bot      `json:"bot,omitempty"` // 和 Hermes 里的哪个智能体聊；没有就是 Hermes 自己
-	Session           string    `json:"session"`
-	Title             string    `json:"title"`
-	TitleBy           string    `json:"title_by,omitempty"` // 标题是谁起的：空是取的第一条消息，auto 是 Agent 起的，user 是你改的
-	Created           int64     `json:"created"`
-	Updated           int64     `json:"updated"`
-	Model             Pick      `json:"model"` // 这个会话最近一次用的模型和思考强度
-	Messages          []Message `json:"messages"`
-	Queue             []Queued  `json:"queue,omitempty"`              // 排着队、还没发的
-	Remote            string    `json:"remote,omitempty"`             // Hermes 那边正在答的是哪一轮，知道它怎么结束的才清掉
-	HermesTarget      string    `json:"hermes_target,omitempty"`      // 直连的地址、智能体和会话编号的摘要，防止切换实例后删错
-	ProductionTarget  string    `json:"production_target,omitempty"`  // 制作会话在本机核实的原助手
-	ProductionRequest string    `json:"production_request,omitempty"` // 首条消息可能被截短，去重须核对完整输入
+	ID                string          `json:"id"`
+	Agent             string          `json:"agent"`         // 哪个 Agent：hermes、openclaw 或 codex
+	Bot               *Bot            `json:"bot,omitempty"` // 和 Hermes 里的哪个智能体聊；没有就是 Hermes 自己
+	Session           string          `json:"session"`
+	Title             string          `json:"title"`
+	TitleBy           string          `json:"title_by,omitempty"` // 标题是谁起的：空是取的第一条消息，auto 是 Agent 起的，user 是你改的
+	Created           int64           `json:"created"`
+	Updated           int64           `json:"updated"`
+	Model             Pick            `json:"model"` // 这个会话最近一次用的模型和思考强度
+	Messages          []Message       `json:"messages"`
+	Queue             []Queued        `json:"queue,omitempty"`             // 排着队、还没发的
+	Remote            string          `json:"remote,omitempty"`            // Hermes 那边正在答的是哪一轮，知道它怎么结束的才清掉
+	HermesTarget      string          `json:"hermes_target,omitempty"`     // 直连的地址、智能体和会话编号的摘要，防止切换实例后删错
+	ProductionTarget  string          `json:"production_target,omitempty"` // 制作会话在本机核实的原助手
+	ProductionStep    *ProductionStep `json:"production_step,omitempty"`
+	ProductionGroup   string          `json:"production_group,omitempty"`   // 一次共用设计的对话号，用来归组同批成稿
+	ProductionRequest string          `json:"production_request,omitempty"` // 首条消息可能被截短，去重须核对完整输入
 }
 
 // 备份只保留需要核实原助手的标记，恢复后不能把旧对话当作普通对话继续发。
@@ -135,7 +165,8 @@ func (ch *Chat) forgetProduction() {
 	if ch.ProductionTarget != "" {
 		ch.ProductionTarget = "unverified"
 	}
-	ch.ProductionRequest = ""
+	ch.ProductionRequest, ch.ProductionGroup = "", ""
+	ch.ProductionStep = nil
 }
 
 // ClearContactRefs 只在页面、备份的副本上去掉本机的自动引用凭据。
@@ -219,6 +250,7 @@ func OpenChats(dir string) (*Chats, error) {
 }
 
 func cloneChat(ch Chat) Chat {
+	ch.cloneStep()
 	ch.Messages = slices.Clone(ch.Messages)
 	for i := range ch.Messages {
 		ch.Messages[i].Tools = slices.Clone(ch.Messages[i].Tools)
@@ -239,6 +271,7 @@ func (c *Chats) List() []Chat {
 	out := make([]Chat, 0, len(c.f.Chats))
 	for _, ch := range c.f.Chats {
 		ch.Messages = nil
+		ch.cloneStep()
 		out = append(out, ch)
 	}
 	return out
@@ -436,7 +469,7 @@ func (c *Chats) deleteChat(id string, want *Chat) error {
 			continue
 		}
 		if want != nil && (x.Agent != want.Agent || x.Bot.ID() != want.Bot.ID() || x.Session != want.Session ||
-			x.ProductionTarget != want.ProductionTarget || x.ProductionRequest != want.ProductionRequest ||
+			x.ProductionTarget != want.ProductionTarget || x.ProductionRequest != want.ProductionRequest || x.ProductionGroup != want.ProductionGroup ||
 			x.HermesTarget != want.HermesTarget || x.Created != want.Created || x.Updated != want.Updated) {
 			return ErrNoChat
 		}

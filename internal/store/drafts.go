@@ -15,15 +15,25 @@ import (
 const MaxDrafts = 200 // 最多留多少份草稿，多了先丢最早的已发布的，再丢最早的
 
 // draftMigrations 和设置的 migrations 一样：只在末尾追加。
-var draftMigrations = []func(raw map[string]any){}
+var draftMigrations = []func(raw map[string]any){
+	// 1 → 2：旧作品各自独立，不按标题或平台自动归组。
+	func(raw map[string]any) {
+		drafts, _ := raw["drafts"].([]any)
+		for _, row := range drafts {
+			d, _ := row.(map[string]any)
+			delete(d, "group")
+		}
+	},
+}
 
 var draftVersion = len(draftMigrations) + 1
 
 // Draft 是一份发布草稿。Status 是 draft（还在改）、confirmed（你确认过、已交给 Agent 发布）或 published（发好了）。
 type Draft struct {
 	ID        string   `json:"id"`
-	Chat      string   `json:"chat"`     // 从哪个对话来的，确认之后交回给这个对话
-	Platform  string   `json:"platform"` // 内置平台标识，或 post:名称、video:名称
+	Chat      string   `json:"chat"`            // 从哪个对话来的，确认之后交回给这个对话
+	Group     string   `json:"group,omitempty"` // 多平台共用设计，单个平台的作品为空
+	Platform  string   `json:"platform"`        // 内置平台标识，或 post:名称、video:名称
 	Title     string   `json:"title"`
 	Body      string   `json:"body"`
 	Tags      []string `json:"tags"`
@@ -31,7 +41,7 @@ type Draft struct {
 	Status    string   `json:"status"`
 	Link      string   `json:"link,omitempty"` // 发好之后的链接
 	Sum       string   `json:"sum"`            // 存下时的内容指纹：同一张卡片点两次只存一份
-	Ver       string   `json:"ver"`            // 现在的内容指纹：确认发布时核对，确认的必须是页面上看到的那一版
+	Ver       string   `json:"ver"`            // 变更版本：保存、确认和标记发布后都会更新
 	Created   int64    `json:"created"`
 	Updated   int64    `json:"updated"`
 	Confirmed int64    `json:"confirmed,omitempty"`

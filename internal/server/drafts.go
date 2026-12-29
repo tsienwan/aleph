@@ -79,7 +79,7 @@ func draftGuide(platform string) string {
 	var b strings.Builder
 	info, _ := platformInfo(platform)
 	b.WriteString("（Aleph 的说明：这条要写成待发布的内容，平台是「" + info.name + "」。" + info.guide)
-	b.WriteString("请把成稿放进一个 draft 代码块，格式见下面。Aleph 会把它显示成草稿卡片，我确认之后会再发消息让你发布；" +
+	b.WriteString("请把成稿放进一个 draft 代码块，格式见下面。Aleph 会把它显示成可保存的作品卡片，我确认之后会再发消息让你发布，" +
 		"在那之前不要发布，也不要用别的办法发出去。图片只写能直接打开的网址，一行一个，没有就不写这一行。\n")
 	b.WriteString("平台字段请原样保留。\n```draft\n平台: " + platformHeader(platform) + "\n标题: 标题\n标签: #标签一 #标签二\n图片: https://example.com/1.jpg\n---\n正文\n```）")
 	return b.String()
@@ -116,6 +116,7 @@ func publishText(d store.Draft) string {
 
 // draftIn 是页面送来的草稿内容。
 type draftIn struct {
+	Ver      string   `json:"ver,omitempty"`
 	Chat     string   `json:"chat"`
 	Platform string   `json:"platform"`
 	Title    string   `json:"title"`
@@ -198,7 +199,7 @@ func (c *chat) listDrafts(w http.ResponseWriter, r *http.Request) {
 	if c.drafts(w) == nil {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"drafts": c.o.Drafts.List()})
+	writeJSON(w, http.StatusOK, map[string]any{"drafts": c.o.Drafts.List(), "projects": c.projects()})
 }
 
 func (c *chat) draftOf(w http.ResponseWriter, r *http.Request) (store.Draft, bool) {
@@ -208,6 +209,17 @@ func (c *chat) draftOf(w http.ResponseWriter, r *http.Request) (store.Draft, boo
 	d, ok := c.o.Drafts.Get(r.PathValue("id"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "draft_not_found", "没有这份草稿。")
+	}
+	return d, ok
+}
+
+// 由 draftMu 串行保护从核对版本到落盘的全过程。即使正文没变，
+// 确认发布或重新保存也要换版本，不能让旧窗口撤回确认或重复交给助手。
+func (c *chat) draftToChange(w http.ResponseWriter, r *http.Request, ver string) (store.Draft, bool) {
+	d, ok := c.draftOf(w, r)
+	if ok && (ver == "" || ver != d.Ver) {
+		writeErr(w, http.StatusConflict, "draft_changed", "作品已在别处更新，请刷新后再操作。")
+		return store.Draft{}, false
 	}
 	return d, ok
 }
@@ -224,8 +236,15 @@ func (c *chat) createDraft(w http.ResponseWriter, r *http.Request) {
 	if c.drafts(w) == nil || !readJSON(w, r, &in) || !in.clean(w) {
 		return
 	}
-	if _, ok := c.o.Chats.Get(in.Chat); !ok {
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	ch, ok := c.o.Chats.Get(in.Chat)
+	if !ok {
 		writeErr(w, http.StatusNotFound, "chat_not_found", "没有这个会话。")
+		return
+	}
+	if ch.ProductionGroup != "" && (len(ch.Messages) == 0 || ch.Messages[0].Draft != in.Platform) {
+		writeErr(w, http.StatusConflict, "bad_platform", "请保留这份成稿的目标平台。")
 		return
 	}
 	sum := in.sum()
@@ -234,8 +253,8 @@ func (c *chat) createDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().Unix()
-	d := store.Draft{ID: randomID("d_"), Chat: in.Chat, Platform: in.Platform, Title: in.Title, Body: in.Body, Tags: in.Tags, Images: in.Images,
-		Status: "draft", Sum: sum, Ver: sum, Created: now, Updated: now}
+	d := store.Draft{ID: randomID("d_"), Chat: in.Chat, Group: ch.ProductionGroup, Platform: in.Platform, Title: in.Title, Body: in.Body, Tags: in.Tags, Images: in.Images,
+		Status: "draft", Sum: sum, Ver: randomID("v_"), Created: now, Updated: now}
 	if err := c.o.Drafts.Put(d); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
@@ -245,20 +264,26 @@ func (c *chat) createDraft(w http.ResponseWriter, r *http.Request) {
 
 // updateDraft 改草稿。已经发好的不能再改；确认过、还没发好的改了就退回成草稿，要重新确认。
 func (c *chat) updateDraft(w http.ResponseWriter, r *http.Request) {
-	d, ok := c.draftOf(w, r)
-	if !ok {
-		return
-	}
 	var in draftIn
 	if !readJSON(w, r, &in) || !in.clean(w) {
+		return
+	}
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d, ok := c.draftToChange(w, r, in.Ver)
+	if !ok {
 		return
 	}
 	if d.Status == "published" {
 		writeErr(w, http.StatusConflict, "draft_published", "已经发布了，不能再改。")
 		return
 	}
+	if d.Group != "" && d.Platform != in.Platform {
+		writeErr(w, http.StatusConflict, "bad_platform", "请保留这份成稿的目标平台。")
+		return
+	}
 	d.Platform, d.Title, d.Body, d.Tags, d.Images = in.Platform, in.Title, in.Body, in.Tags, in.Images
-	d.Status, d.Confirmed, d.Updated, d.Ver = "draft", 0, time.Now().Unix(), in.sum()
+	d.Status, d.Confirmed, d.Updated, d.Ver = "draft", 0, time.Now().Unix(), randomID("v_")
 	if err := c.o.Drafts.Put(d); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
@@ -267,13 +292,9 @@ func (c *chat) updateDraft(w http.ResponseWriter, r *http.Request) {
 }
 
 // confirmDraft 是你确认发布：把草稿原样发回给原来那个对话里的 Agent，让它发布。
-// 页面送来的 ver 必须和草稿现在的内容指纹一致，免得确认的是另一个页面上改之前的样子。
+// 页面送来的 ver 必须和作品当前的版本一致，免得确认的是另一个页面上改之前的样子。
 // 已经交给 Agent 一次的，要带着 again 才再发：那一轮中途断了时用；没刷新的旧页面不会带，不会重发。
 func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
-	d, ok := c.draftOf(w, r)
-	if !ok {
-		return
-	}
 	var in struct {
 		Ver   string `json:"ver"`
 		Again bool   `json:"again"`
@@ -281,12 +302,14 @@ func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if d.Status != "draft" && !(d.Status == "confirmed" && in.Again) {
-		writeErr(w, http.StatusConflict, "draft_not_editable", "这份草稿已经确认过了。")
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d, ok := c.draftToChange(w, r, in.Ver)
+	if !ok {
 		return
 	}
-	if in.Ver != d.Ver {
-		writeErr(w, http.StatusConflict, "draft_changed", "草稿在别处改过了，刷新看过之后再确认。")
+	if d.Status != "draft" && !(d.Status == "confirmed" && in.Again) {
+		writeErr(w, http.StatusConflict, "draft_not_editable", "这份草稿已经确认过了。")
 		return
 	}
 	c.mu.Lock()
@@ -322,7 +345,7 @@ func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d.Status, d.Confirmed, d.Updated = "confirmed", now, now
+	d.Status, d.Confirmed, d.Updated, d.Ver = "confirmed", now, now, randomID("v_")
 	if err := c.o.Drafts.Put(d); err != nil {
 		// 已经交给 Agent 了，记不下状态也照样返回，页面上能看到对话
 		writeJSON(w, http.StatusOK, map[string]any{"draft": d, "chat": ch.ID, "run": runID, "warn": "状态没存下：" + err.Error()})
@@ -333,14 +356,17 @@ func (c *chat) confirmDraft(w http.ResponseWriter, r *http.Request) {
 
 // publishedDraft 是你把草稿标记为已发布，可以带上发好之后的链接。
 func (c *chat) publishedDraft(w http.ResponseWriter, r *http.Request) {
-	d, ok := c.draftOf(w, r)
-	if !ok {
-		return
-	}
 	var in struct {
 		Link string `json:"link"`
+		Ver  string `json:"ver"`
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d, ok := c.draftToChange(w, r, in.Ver)
+	if !ok {
 		return
 	}
 	in.Link = strings.TrimSpace(in.Link)
@@ -355,7 +381,7 @@ func (c *chat) publishedDraft(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "draft_not_confirmed", "还没确认发布。")
 		return
 	}
-	d.Status, d.Link, d.Updated = "published", in.Link, time.Now().Unix()
+	d.Status, d.Link, d.Updated, d.Ver = "published", in.Link, time.Now().Unix(), randomID("v_")
 	if err := c.o.Drafts.Put(d); err != nil {
 		writeErr(w, http.StatusInternalServerError, "save_failed", "保存失败："+err.Error())
 		return
@@ -364,10 +390,13 @@ func (c *chat) publishedDraft(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *chat) deleteDraft(w http.ResponseWriter, r *http.Request) {
-	if c.drafts(w) == nil {
+	c.draftMu.Lock()
+	defer c.draftMu.Unlock()
+	d, ok := c.draftToChange(w, r, r.URL.Query().Get("ver"))
+	if !ok {
 		return
 	}
-	if err := c.o.Drafts.Delete(r.PathValue("id")); err != nil {
+	if err := c.o.Drafts.Delete(d.ID); err != nil {
 		if errors.Is(err, store.ErrNoDraft) {
 			writeErr(w, http.StatusNotFound, "draft_not_found", "没有这份草稿。")
 			return

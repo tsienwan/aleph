@@ -24,6 +24,7 @@ export interface DraftContent {
 export interface Draft extends DraftContent {
   id: string;
   chat: string;
+  group?: string;
   status: DraftStatus;
   link?: string;
   ver: string;

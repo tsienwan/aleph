@@ -92,7 +92,7 @@ export function useQuick(q: string, on = true): QuickGroup[] {
       page("files", t("文件"), Folder, "/files"),
       page("agent", "Agent", MessageSquare, "/agent"),
       ...(shown ? [page("hosts", t("主机"), Server, "/hosts")] : []),
-      page("drafts", t("草稿"), FilePenLine, "/drafts"),
+      page("drafts", t("创作中心"), FilePenLine, "/drafts"),
       { key: "theme", label: light ? t("换成深色外观") : t("换成浅色外观"), icon: light ? Moon : Sun, run: () => (setTheme(light ? "dark" : "light"), setFlips((n) => n + 1)) },
       ...shownSections(shown).map((s) => ({ key: `set-${s.id}`, label: s.label(), sub: [t("设置"), s.group(shown)].filter(Boolean).join(" · "), hint: s.lead?.(), has: s.has?.(allowed), icon: s.icon, run: go(`/settings/${s.id}`) })),
     ];
