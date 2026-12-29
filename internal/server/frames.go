@@ -129,5 +129,19 @@ func (a *lb) frameCover(ctx context.Context, c *lumibox.Client, dir string, targ
 	} else if _, ext := splitExt(target.Name); !videoExt[ext] {
 		return "", errNoCover
 	}
-	return a.rx.frame(ctx, c, file, jobID(fmt.Sprintf("frame\x00%s\x00%s\x00%d\x00%d", c.URL(), file, e.Size, e.Mtime)))
+	cfg := a.o.Store.Lumibox()
+	id := jobID(fmt.Sprintf("frame\x00%s\x00%s\x00%d\x00%d", cfg.Connection, file, e.Size, e.Mtime))
+	p, err := a.rx.frame(ctx, c, file, id)
+	if err != nil {
+		return "", err
+	}
+	a.linkMu.Lock()
+	defer a.linkMu.Unlock()
+	if !a.currentConnection(c, cfg.Connection) || a.removedMedia(dir, target.Name, "") || a.removedMedia(path.Dir(file), path.Base(file), "") {
+		return "", errNoCover
+	}
+	if _, err := os.Stat(a.rx.ownerPath(id)); err != nil {
+		a.rx.recordOwner(id, cfg.Connection, file)
+	}
+	return p, nil
 }

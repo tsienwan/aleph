@@ -124,6 +124,7 @@ type lb struct {
 	delivering  sync.Map // 正在等回话的请求，暂时不能按掉线处理
 	o           Options
 	linkMu      sync.Mutex // 切换连接与按原连接写回改名、下载结果互斥。列目录、等任务时不持有。
+	removals    mediaRemovals
 	folders     folderAccess
 	cache       ttlCache
 	slots       chan struct{}
@@ -153,6 +154,7 @@ type lb struct {
 	acted       sync.Map // 演示时点过取消、重试、不要了的任务，编号 → 现在的样子
 
 	onWatch  func(kind, key, title, part string, pos, total float64, whole bool) // 小葵陪着看的时候记一笔
+	onRemove func([]memory.Moved) error                                          // 只清理观看记录，不删除个人对话
 	onRename func([]memory.Moved) error                                          // 作品改名以后，小葵的记忆跟着换
 }
 
@@ -160,6 +162,9 @@ func newLB(o Options) *lb {
 	a := &lb{o: o, slots: make(chan struct{}, upstreamN), previews: make(chan struct{}, previewN),
 		bookReads: make(chan struct{}, 2), backdrops: make(chan struct{}, 2), wideQueue: make(chan struct{}, 32),
 		woken: make(chan struct{}, 1), rx: newRemuxer(o.Remux), art: &coverStore{}, pics: &pictures{infos: o.Infos, slots: make(chan struct{}, imageSlots)}}
+	if o.loops != nil {
+		a.removals.lists = make(chan mediaListing, 8)
+	}
 	if o.Store != nil {
 		a.art = newCoverStore(filepath.Join(o.Store.Dir(), "covers"))
 		var err error

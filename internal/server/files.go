@@ -81,6 +81,7 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	started := time.Now()
 	l, err := list()
 	switch {
 	case err != nil && asked == "": // 令牌能进的目录可能在 Lumibox 里改过了
@@ -100,7 +101,7 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 	}
 	a.linkMu.Lock()
 	current := a.o.Store.Lumibox()
-	if cfg.Connection != current.Connection {
+	if cfg.Connection != current.Connection || started.Before(a.removals.last) {
 		a.linkMu.Unlock()
 		handFail(w, errDownloadStale)
 		return
@@ -111,6 +112,7 @@ func (a *lb) files(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	a.observeMedia(cfg, dir, l.Items, started)
 	a.cache.put("list\x00"+cfg.URL+"\x00"+dir, l, listTTL)
 	a.linkMu.Unlock()
 	idle := 0
@@ -438,7 +440,7 @@ func (a *lb) rename(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }
 
-// remove 删除文件或目录。
+// remove 只在网盘确认删除成功、连接仍一致时清理对应记录。
 func (a *lb) remove(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path string `json:"path"`
@@ -467,6 +469,10 @@ func (a *lb) remove(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	a.cache.reset()
+	a.linkMu.Lock()
+	if a.currentConnection(c, connection) {
+		a.forgetMedia(a.o.Store.Lumibox(), store.MediaPaths{p: true})
+	}
+	a.linkMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

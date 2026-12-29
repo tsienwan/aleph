@@ -199,10 +199,10 @@ func (a *lb) visibleMedia(ctx context.Context, cfg store.Lumibox, file string) b
 	return root == "" || a.folders.check(folderKey{sessionFor(ctx), cfg.Connection, root}, idle, false)
 }
 
-// 调用者持有 linkMu，已取得的旧页面不能在锁定后写回进度和标记。
+// 调用者持有 linkMu，已取得的旧页面不能在锁定或删除后写回进度和标记。
 func (a *lb) staleMedia(ctx context.Context, dir, name, part string) bool {
 	cfg := a.o.Store.Lumibox()
-	return !a.visibleMedia(ctx, cfg, path.Join(dir, name)) || !a.visibleMedia(ctx, cfg, store.MediaPart(dir, name, part))
+	return !a.visibleMedia(ctx, cfg, path.Join(dir, name)) || !a.visibleMedia(ctx, cfg, store.MediaPart(dir, name, part)) || a.removedMedia(dir, name, part)
 }
 
 // 摘要可能来自磁盘（收藏、足迹、旧书签等）。刚重启时即使还没人打开过文件页，
@@ -291,6 +291,7 @@ func (a *lb) readListing(ctx context.Context, c *lumibox.Client, dir string) (lu
 		return empty, err
 	}
 	defer a.release()
+	started := time.Now()
 	l, err := c.Dir(ctx, dir)
 	if err != nil {
 		return empty, err
@@ -298,13 +299,14 @@ func (a *lb) readListing(ctx context.Context, c *lumibox.Client, dir string) (lu
 	a.linkMu.Lock()
 	defer a.linkMu.Unlock()
 	current := a.o.Store.Lumibox()
-	if !c.Matches(current.URL, current.Token) || current.Connection != cfg.Connection {
+	if !c.Matches(current.URL, current.Token) || current.Connection != cfg.Connection || started.Before(a.removals.last) {
 		return empty, errNotFound
 	}
 	if err = a.checkListing(ctx, current, dir, l, false); err != nil {
 		return empty, err
 	}
 	a.cache.put(key, l, listTTL)
+	a.observeMedia(current, dir, l.Items, started)
 	return l, nil
 }
 

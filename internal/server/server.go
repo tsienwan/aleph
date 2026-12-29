@@ -158,6 +158,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/inbox", ib.handle)
 	api.HandleFunc("POST /api/v1/inbox/read", ib.read)
 	o.loop(a.followLoop)
+	o.loop(a.removalLoop)
 	o.loop(a.renameLoop)
 	o.loop(a.tidyLoop)
 	o.loop(a.infoLoop)
@@ -356,7 +357,7 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 	api.HandleFunc("GET /api/v1/weather/places", sky.places)
 	api.HandleFunc("PUT /api/v1/settings/weather", sky.set)
 	if su.book != nil {
-		a.onWatch, a.onRename = su.book.Watch, su.book.Renamed
+		a.onWatch, a.onRename, a.onRemove = su.book.Watch, su.book.Renamed, su.book.Removed
 	}
 	if su.book != nil {
 		rc := &recall{o.Store, su.book}
