@@ -61,10 +61,14 @@ func TestBackupRestore(t *testing.T) {
 		t.Fatal("备份里不能有明文")
 	}
 
-	// 换一台全新的服务器恢复：登录方式保持新机器自己的
-	b := newHarness(t)
+	// 恢复目标使用不同的密码，才能发现备份误覆盖了新机器登录信息的情况。
+	b := newBare(t)
+	setupWithPassword(b, testPassword+"-target")
 	verifyNow(b)
 	auth := b.st.Get().Auth
+	if auth.Password == a.st.Get().Auth.Password {
+		t.Fatal("两台测试服务器需要不同的密码哈希")
+	}
 	if rec := b.postForm("/api/v1/backup/inspect", map[string]string{"password": "wrong password!"}, file); rec.Code != http.StatusForbidden {
 		t.Fatalf("口令不对应该说清楚：%d %s", rec.Code, rec.Body)
 	}

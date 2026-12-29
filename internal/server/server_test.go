@@ -181,14 +181,42 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// login 做首次设置并登录。
+// 普通业务测试只需要已登录的服务。相同测试密码的哈希在进程内算一次，
+// 每个服务仍单独生成动态码密钥，通过真实的设置完成接口创建会话。
+// 登录流程和需要独立密码哈希的测试使用 setupWithPassword。
+var testPasswordHash = sync.OnceValue(func() string { return auth.HashPassword(testPassword) })
+
 func login(h *harness) {
 	h.t.Helper()
-	rec := h.do("POST", "/api/v1/auth/setup/begin", `{"code":"`+h.au.setupCode+`","password":"`+testPassword+`"}`)
+	p := &pendingSetup{password: testPasswordHash(), secret: auth.NewTOTPSecret(), expires: time.Now().Add(15 * time.Minute)}
+	h.au.mu.Lock()
+	if h.au.setupCode == "" || h.au.pending != nil {
+		h.au.mu.Unlock()
+		h.t.Fatal("测试服务已经开始或完成首次设置")
+	}
+	h.au.pending = p
+	h.au.mu.Unlock()
+	finishSetup(h, p.secret)
+}
+
+func setupWithPassword(h *harness, password string) {
+	h.t.Helper()
+	body, err := json.Marshal(map[string]string{"code": h.au.setupCode, "password": password})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	begin := h.do("POST", "/api/v1/auth/setup/begin", string(body))
 	var out struct{ Secret string }
-	json.Unmarshal(rec.Body.Bytes(), &out)
-	h.setupOTP = auth.TOTPCode(out.Secret, auth.TOTPStep(time.Now()))
-	rec = h.do("POST", "/api/v1/auth/setup/finish", `{"code":"`+h.setupOTP+`"}`)
+	if begin.Code != http.StatusOK || json.Unmarshal(begin.Body.Bytes(), &out) != nil || out.Secret == "" {
+		h.t.Fatalf("首次设置没有返回动态码密钥，状态码 %d", begin.Code)
+	}
+	finishSetup(h, out.Secret)
+}
+
+func finishSetup(h *harness, secret string) {
+	h.t.Helper()
+	h.setupOTP = auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
+	rec := h.do("POST", "/api/v1/auth/setup/finish", `{"code":"`+h.setupOTP+`"}`)
 	if rec.Code != http.StatusOK || len(rec.Result().Cookies()) != 1 {
 		h.t.Fatalf("首次设置失败：%d %s", rec.Code, rec.Body)
 	}
@@ -205,6 +233,20 @@ func (h *harness) do(method, target, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.h.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestHarnessSessionsIsolated(t *testing.T) {
+	a, b := newHarness(t), newHarness(t)
+	x, y := a.st.Get().Auth, b.st.Get().Auth
+	if x.TOTPSecret == y.TOTPSecret || x.UserHandle == y.UserHandle || a.cookie.Value == b.cookie.Value {
+		t.Fatal("不同测试服务不应共享动态码密钥、用户标识或会话")
+	}
+	if b.as(a.cookie, "GET", "/api/v1/settings").Code != http.StatusUnauthorized {
+		t.Fatal("一个测试服务的会话不能用于另一个服务")
+	}
+	if b.do("GET", "/api/v1/settings", "").Code != http.StatusOK {
+		t.Fatal("测试服务应能识别自己的会话")
+	}
 }
 
 func TestLogin(t *testing.T) {
@@ -225,7 +267,7 @@ func TestLogin(t *testing.T) {
 		t.Fatalf("太短的密码应该被拒绝：%s", rec.Body)
 	}
 
-	h = newHarness(t)
+	setupWithPassword(h, testPassword)
 	if strings.Contains(h.cookie.String(), "Secure") || !h.cookie.HttpOnly || h.cookie.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("会话 Cookie 的属性不对：%s", h.cookie)
 	}
