@@ -7,6 +7,7 @@ const AGAIN = 400; // 刚看过一个，紧接着看旁边的就不用等
 let box: HTMLDivElement | null = null;
 let cur: Element | null = null;
 let text = "";
+let restoreTitle = false;
 let timer = 0;
 let hidAt = 0;
 let shown = false;
@@ -21,7 +22,8 @@ function redundant(el: Element): boolean {
 }
 
 function show() {
-  if (!cur?.isConnected || !text || redundant(cur)) return;
+  if (!cur?.isConnected || !text || redundant(cur)) return hide();
+  if (!cur.contains(document.elementFromPoint(mouse.x, mouse.y))) return leave();
   if (!box) {
     box = document.createElement("div");
     box.className = "tip";
@@ -59,7 +61,7 @@ const watch = new MutationObserver(() => {
 function leave() {
   hide();
   watch.disconnect();
-  if (cur?.getAttribute("title") === "" && text) cur.setAttribute("title", text);
+  if (restoreTitle && cur?.getAttribute("title") === "" && text) cur.setAttribute("title", text);
   cur = null;
   text = "";
 }
@@ -67,17 +69,25 @@ function leave() {
 function enter(el: Element) {
   cur = el;
   const own = el.getAttribute("title");
-  text = own ?? el.getAttribute("data-tip") ?? "";
+  restoreTitle = !!own;
+  text = own || el.getAttribute("data-tip") || "";
   if (own) {
     el.setAttribute("title", "");
     watch.observe(el, { attributes: true, attributeFilter: ["title"] });
   }
-  at = el.getBoundingClientRect();
-  timer = window.setTimeout(show, Date.now() - hidAt < AGAIN ? 60 : WAIT);
+  at = null;
 }
 
 export function initTips() {
-  addEventListener("pointermove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; }, { passive: true, capture: true });
+  // 新页面在静止的鼠标下渲染也会触发 pointerover，等鼠标真正移到控件上再计时。
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || !cur) return;
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    if (at) return;
+    at = cur.getBoundingClientRect();
+    timer = window.setTimeout(show, Date.now() - hidAt < AGAIN ? 60 : WAIT);
+  }, { passive: true, capture: true });
   addEventListener("pointerover", (e) => {
     if (e.pointerType !== "mouse" || !(e.target instanceof Element)) return;
     const el = e.target.closest("[title],[data-tip]");
