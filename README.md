@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.31.1** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.32.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -113,13 +113,17 @@ In **Credentials → Book sources**, add up to 32 independent connections. For O
 
 Choose **Website** to sign in and get a file in your browser. For a trusted site with a compatible HTML search form, **Website search** supports public access, a login and password, or a session cookie. If the session expires, sign in on the original site and update the cookie. Complete browser verification there.
 
-Open **Search books and comics** from **Comics**, **Novels** or the **Skill library**. Select your shelf and the sources to query, compare editions and page through each source separately. Browse OPDS categories even when search is unavailable.
+Open **Search books and comics** from **Comics**, **Novels** or the **Skill library**. Select your shelf and the sources to query, compare editions and page through each source separately. Browse OPDS categories even when search is unavailable. Switch between search, import and sources in the same window without losing your place.
 
-When you ask for a book or comic in a one-on-one chat, Aleph checks the title or ISBN against your request and shows results from the sources selected in this browser. You still confirm the edition and destination before downloading. Switch between search, import and sources in the same window without losing your place.
+In one-on-one chats, Aleph recognizes explicit text-only book searches locally. It looks up the title or ISBN in the sources selected in this browser without sending the request to the assistant. Shelf-only searches skip external sources. If you name a source, Aleph queries only matching, selected sources that support search. Search cards appear only in this page’s current topic and disappear when you refresh or switch topics.
 
-Confirm the edition you may download and the filename. Aleph checks same-origin HTTPS files up to 512 MiB without following redirects. Collect a local file within 3 minutes or queue a save to a writable Lumibox folder. Import authorized files from your device, drive or a source’s optional inbox. Aleph checks for duplicates and leaves existing files untouched. The `ebook-library` skill helps compare editions without receiving credentials.
+Ordinary messages still go to the assistant. Select **Find books** on an assistant’s book card to run a search. Opening chat history doesn’t trigger a search.
+
+Before downloading, confirm the edition you’re authorized to download, the filename and the destination. Aleph checks same-origin HTTPS files up to 512 MiB without following redirects. Collect a local file within 3 minutes or queue a save to a writable Lumibox folder. Import authorized files from your device, drive or a source’s optional inbox. Aleph checks for duplicates and leaves existing files untouched. The `ebook-library` skill helps compare editions without receiving credentials.
 
 [Book sources · Desktop](docs/images/en/book-account.png) · [Book sources · Phone](docs/images/en/book-account-phone.png) · [Catalog · Desktop](docs/images/en/book-search.png) · [Catalog · Phone](docs/images/en/book-search-phone.png) · [Import · Desktop](docs/images/en/book-import.png) · [Import · Phone](docs/images/en/book-import-phone.png)
+
+When you jump to a page in vertical scrolling mode, the comic reader shows that page first, then preloads nearby pages one at a time. Aleph tries to shorten titles while keeping part, volume and chapter numbers. Tap the pencil at the top of the reader or **Edit title** on the details page to change the display title or restore automatic naming. Your file, bookmarks and reading progress stay unchanged.
 
 Save unencrypted AZW3 and MOBI files as they are. Put comics in your comics folder and text editions in your novels folder. Aleph loads comic pages on demand, so your drive must support range requests. Each comic can have up to 4,096 pages of 32 MiB each. The reader supports UTF-8 text stored uncompressed or compressed with PalmDOC or HUFF/CDIC. Books may fail to open if the decompressed text exceeds 16 MiB, excluding images, or if the compression dictionary is invalid. Hybrid MOBI/KF8 editions are unsupported.
 
@@ -127,7 +131,7 @@ Save unencrypted AZW3 and MOBI files as they are. Put comics in your comics fold
 
 In **Create a skill**, write the instructions manually or describe your goal. In a one-on-one chat, you can also type `/skill` and tap the sparkles button to open the form. Choose **Add to chat**, check the draft and send it yourself. Choose **Preview skill** to review or edit the proposal before saving. **Use skill** starts a new chat draft.
 
-Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and book source secrets locally. Settings backups exclude them and restores preserve local copies. Format 40 of `config.json` keeps your OPDS connection. Disabling hosts hides skills that require Hostower.
+Save, edit or remove up to 32 custom text skills. Aleph encrypts those skills, up to 50 custom credentials and book source secrets locally. Settings backups exclude them and restores preserve local copies. Format 41 of `config.json` keeps existing OPDS connections and stores custom comic titles by file path on your drive. Disabling hosts hides skills that require Hostower.
 
 **Hermes skills**
 

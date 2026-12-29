@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.31.1** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.32.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -113,13 +113,17 @@ Unter **Zugangsdaten → Buchquellen** kannst du bis zu 32 Verbindungen getrennt
 
 Wähle **Website**, um dich im Browser anzumelden und eine Datei zu beziehen. Bei einer vertrauenswürdigen Website mit passendem HTML-Suchformular unterstützt die **Webformularsuche** den öffentlichen Zugriff, die Anmeldung mit Benutzername und Passwort oder ein Anmelde-Cookie. Melde dich nach Ablauf der Sitzung auf der Website an und aktualisiere das Cookie. Schließe Browserprüfungen dort ab.
 
-Öffne **Bücher und Comics suchen** unter **Comics**, **Romane** oder **Fähigkeiten**. Wähle dein Regal und die gewünschten Quellen aus. Vergleiche Ausgaben und blättere in jeder Quelle einzeln. Auch OPDS-Kataloge ohne Suche kannst du nach Kategorien durchsuchen.
+Öffne **Bücher und Comics suchen** unter **Comics**, **Romane** oder **Fähigkeiten**. Wähle dein Regal und die gewünschten Quellen aus. Vergleiche Ausgaben und blättere in jeder Quelle einzeln. Auch OPDS-Kataloge ohne Suche kannst du nach Kategorien durchsuchen. Beim Wechsel zwischen Suche, Import und Quellen im selben Fenster bleibt die aktuelle Ergebnisseite erhalten.
 
-Wenn du in einem Einzelchat nach einem Buch oder Comic fragst, gleicht Aleph Titel oder ISBN mit deiner Anfrage ab und zeigt automatisch die Treffer der in diesem Browser ausgewählten Quellen an. Vor dem Download bestätigst du Ausgabe und Speicherort. Beim Wechsel zwischen Suche, Import und Quellen im selben Fenster bleibt die aktuelle Ergebnisseite erhalten.
+Im Einzelchat erkennt Aleph eindeutige Buchsuchen in reinen Textnachrichten lokal. Die Anfrage geht direkt an die Quellen, die du in diesem Browser ausgewählt hast. Gesucht wird nach Titel oder ISBN. Der Assistent erhält die Anfrage nicht. Du kannst die Suche auf dein Regal beschränken. Nennst du eine Quelle, durchsucht Aleph nur passende, ausgewählte Quellen mit Suchfunktion. Suchkarten erscheinen nur im aktuellen Thema dieser Seite. Beim Neuladen oder Themenwechsel verschwinden sie.
 
-Bestätige Ausgabe und Dateinamen für einen erlaubten Download. Aleph prüft HTTPS-Dateien desselben Ursprungs bis 512 MiB und folgt keinen Weiterleitungen. Rufe eine bereitgestellte Datei innerhalb von 3 Minuten ab oder stelle das Speichern in einem beschreibbaren Lumibox-Ordner in die Warteschlange. Erlaubte Dateien lassen sich vom Gerät, Laufwerk oder aus dem optionalen Eingangsordner einer Quelle importieren. Aleph prüft auf Duplikate und überschreibt keine Dateien. `ebook-library` hilft beim Versionsvergleich und erhält keine Zugangsdaten.
+Normale Nachrichten gehen weiterhin an den Assistenten. Auf einer Buchkarte des Assistenten startest du die Suche mit **Buchsuche**. Das Öffnen des Chatverlaufs löst keine Suche aus.
+
+Bestätige vor dem Download die Ausgabe, die du herunterladen darfst, den Dateinamen und den Speicherort. Aleph prüft HTTPS-Dateien desselben Ursprungs bis 512 MiB und folgt keinen Weiterleitungen. Rufe eine bereitgestellte Datei innerhalb von 3 Minuten ab oder stelle das Speichern in einem beschreibbaren Lumibox-Ordner in die Warteschlange. Erlaubte Dateien lassen sich vom Gerät, Laufwerk oder aus dem optionalen Eingangsordner einer Quelle importieren. Aleph prüft auf Duplikate und überschreibt keine Dateien. `ebook-library` hilft beim Versionsvergleich und erhält keine Zugangsdaten.
 
 [Buchquellen · Desktop](docs/images/en/book-account.png) · [Buchquellen · Smartphone](docs/images/en/book-account-phone.png) · [Katalog · Desktop](docs/images/en/book-search.png) · [Katalog · Smartphone](docs/images/en/book-search-phone.png) · [Import · Desktop](docs/images/en/book-import.png) · [Import · Smartphone](docs/images/en/book-import-phone.png)
+
+Beim vertikalen Scrollen zeigt der Comic-Reader nach einem Sprung zuerst die gewählte Seite an. Dann lädt er benachbarte Seiten einzeln vor. Aleph kürzt Titel nach Möglichkeit und behält Teil-, Band- und Kapitelnummern bei. Über den Stift oben im Reader oder **Buchtitel ändern** auf der Detailseite kannst du den angezeigten Titel ändern oder die automatische Erkennung wiederherstellen. Datei, Lesezeichen und Lesefortschritt bleiben unverändert.
 
 Speichere unverschlüsselte AZW3- und MOBI-Dateien im Originalformat. Lege Comics im Comic-Ordner und Textausgaben im Romanordner ab. Aleph lädt Comicseiten bei Bedarf. Dafür muss dein Speicher das Lesen von Bytebereichen unterstützen. Pro Comic sind bis zu 4.096 Seiten mit jeweils höchstens 32 MiB möglich. Der Reader liest UTF-8-Text ohne Komprimierung oder mit PalmDOC- oder HUFF/CDIC-Komprimierung. Bücher lassen sich unter Umständen nicht öffnen, wenn der entpackte Text ohne Bilder größer als 16 MiB ist oder das Komprimierungswörterbuch fehlerhaft ist. MOBI/KF8-Hybridausgaben werden nicht unterstützt.
 
@@ -127,7 +131,7 @@ Speichere unverschlüsselte AZW3- und MOBI-Dateien im Originalformat. Lege Comic
 
 Unter **Fähigkeit erstellen** kannst du die Anleitung selbst schreiben oder beschreiben, was du brauchst. Im Einzelchat öffnest du das Formular auch mit `/skill` und einem Tipp auf das Sternchensymbol. Wähle **In Chat einfügen**, prüfe den Entwurf und sende ihn selbst ab. Unter **Vorschau der Fähigkeit** kannst du den Vorschlag vor dem Speichern prüfen und bearbeiten. **Fähigkeit nutzen** fügt die Anleitung als Entwurf in einen neuen Chat ein.
 
-Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten und die Zugangsdaten der Buchquellen lokal. Sicherungen der Einstellungen schließen diese Daten aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Das Upgrade auf Format 40 von `config.json` behält die OPDS-Verbindung bei. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
+Du kannst bis zu 32 eigene Fähigkeiten als Text speichern, bearbeiten und löschen. Aleph verschlüsselt sie, bis zu 50 eigene Zugangsdaten und die Zugangsdaten der Buchquellen lokal. Sicherungen der Einstellungen schließen diese Daten aus. Bei der Wiederherstellung bleiben die lokalen Daten erhalten. Format 41 von `config.json` behält bestehende OPDS-Verbindungen bei und speichert eigene Comictitel nach dem Pfad auf deinem Laufwerk. Wenn du Hosts deaktivierst, blendet Aleph die Fähigkeiten aus, die Hostower benötigen.
 
 **Fähigkeiten für Hermes**
 

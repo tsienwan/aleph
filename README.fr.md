@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.31.1** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.32.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -113,13 +113,17 @@ Dans **Identifiants → Sources de livres**, ajoutez jusqu’à 32 connexions in
 
 Choisissez **Site web** pour vous connecter et obtenir un fichier dans le navigateur. Pour un site de confiance doté d’un formulaire HTML compatible, **Recherche sur le site** accepte l’accès public, un identifiant et un mot de passe ou un cookie de session. À l’expiration de la session, reconnectez-vous sur le site et actualisez le cookie. Effectuez aussi les vérifications du navigateur sur ce site.
 
-Ouvrez **Rechercher des livres et des BD** dans **BD**, **Romans** ou la **Bibliothèque de compétences**. Sélectionnez votre bibliothèque et les sources à interroger. Comparez les éditions et parcourez chaque source séparément. Les catalogues OPDS sans fonction de recherche restent consultables par catégorie.
+Ouvrez **Rechercher des livres et des BD** dans **BD**, **Romans** ou la **Bibliothèque de compétences**. Sélectionnez votre bibliothèque et les sources à interroger. Comparez les éditions et parcourez chaque source séparément. Les catalogues OPDS sans fonction de recherche restent consultables par catégorie. Les onglets de recherche, d’importation et de gestion des sources conservent votre page de résultats dans la même fenêtre.
 
-Dans une conversation individuelle, demandez un livre ou une BD. Aleph vérifie le titre ou l’ISBN dans votre demande et affiche automatiquement les résultats des sources choisies dans ce navigateur. Vous confirmez l’édition et la destination avant le téléchargement. Les onglets de recherche, d’importation et de gestion des sources conservent votre page de résultats dans la même fenêtre.
+Dans une conversation individuelle, Aleph reconnaît localement les demandes explicites de recherche de livres en texte seul. Il interroge les sources sélectionnées dans ce navigateur par titre ou ISBN, sans transmettre la demande à l’assistant. Vous pouvez limiter la recherche à votre bibliothèque. Si vous nommez une source, seules les sources correspondantes, sélectionnées et consultables sont interrogées. Les fiches de recherche restent dans le sujet en cours sur cette page. Elles disparaissent si vous actualisez la page ou changez de sujet.
 
-Confirmez l’édition que vous pouvez télécharger et son nom de fichier. Aleph vérifie les fichiers HTTPS de même origine de 512 Mio maximum et ne suit pas les redirections. Récupérez le fichier prêt dans les 3 minutes ou ajoutez sa sauvegarde dans un dossier Lumibox accessible en écriture à la file d’attente. Importez vos fichiers autorisés depuis votre appareil, votre espace de stockage ou le dossier de réception de chaque source. Aleph vérifie les doublons et préserve les fichiers existants. `ebook-library` aide à comparer les éditions sans recevoir vos identifiants.
+Les messages ordinaires parviennent toujours à l’assistant. Sur une fiche bibliographique créée par l’assistant, cliquez sur **Rechercher** pour lancer la recherche. Ouvrir l’historique ne déclenche aucune recherche.
+
+Avant le téléchargement, confirmez l’édition que vous êtes autorisé à télécharger, le nom du fichier et sa destination. Aleph vérifie les fichiers HTTPS de même origine de 512 Mio maximum et ne suit pas les redirections. Récupérez le fichier prêt dans les 3 minutes ou ajoutez sa sauvegarde dans un dossier Lumibox accessible en écriture à la file d’attente. Importez vos fichiers autorisés depuis votre appareil, votre espace de stockage ou le dossier de réception de chaque source. Aleph vérifie les doublons et préserve les fichiers existants. `ebook-library` aide à comparer les éditions sans recevoir vos identifiants.
 
 [Sources de livres · Ordinateur](docs/images/en/book-account.png) · [Sources de livres · Téléphone](docs/images/en/book-account-phone.png) · [Catalogue · Ordinateur](docs/images/en/book-search.png) · [Catalogue · Téléphone](docs/images/en/book-search-phone.png) · [Importation · Ordinateur](docs/images/en/book-import.png) · [Importation · Téléphone](docs/images/en/book-import-phone.png)
+
+En défilement vertical, le lecteur de BD affiche d’abord la page demandée, puis précharge les pages voisines une à une. Aleph essaie de raccourcir les titres en gardant les numéros de partie, de tome et de chapitre. Touchez le crayon en haut du lecteur ou **Modifier le titre** sur la page de détails pour changer le titre affiché ou rétablir la détection automatique. Le fichier, les marque-pages et votre progression restent intacts.
 
 Conservez les fichiers AZW3 et MOBI non chiffrés tels quels. Placez les BD dans le dossier des BD et les livres de texte dans celui des romans. Aleph charge les pages de BD à la demande. Le stockage doit donc permettre la lecture par plages d’octets. Chaque album peut contenir jusqu’à 4 096 pages de 32 Mio maximum chacune. Le lecteur accepte le texte UTF-8 brut ou compressé avec PalmDOC ou HUFF/CDIC. L’ouverture peut échouer si le texte décompressé dépasse 16 Mio hors images ou si le dictionnaire de compression est invalide. Les éditions hybrides MOBI/KF8 ne sont pas prises en charge.
 
@@ -127,7 +131,7 @@ Conservez les fichiers AZW3 et MOBI non chiffrés tels quels. Placez les BD dans
 
 Dans **Créer une compétence**, rédigez les instructions ou décrivez vos besoins. Dans une discussion individuelle, vous pouvez aussi saisir `/skill` et toucher l’icône en forme d’étoiles. Sélectionnez **Insérer dans la discussion**, vérifiez le brouillon et envoyez-le vous-même. Sélectionnez **Aperçu de la compétence** pour vérifier ou modifier la proposition avant de l’enregistrer. **Utiliser la compétence** prépare un brouillon dans une nouvelle discussion.
 
-Enregistrez, modifiez ou supprimez jusqu’à 32 compétences textuelles personnalisées. Aleph chiffre localement ces compétences, jusqu’à 50 identifiants personnalisés et les identifiants des sources de livres. Les sauvegardes des paramètres les excluent et la restauration conserve les données locales. Le passage au format 40 de `config.json` préserve la connexion OPDS. La désactivation des hôtes masque les compétences qui nécessitent Hostower.
+Enregistrez, modifiez ou supprimez jusqu’à 32 compétences textuelles personnalisées. Aleph chiffre localement ces compétences, jusqu’à 50 identifiants personnalisés et les identifiants des sources de livres. Les sauvegardes des paramètres les excluent et la restauration conserve les données locales. Le format 41 de `config.json` conserve les connexions OPDS et associe chaque titre de BD personnalisé à son chemin dans l’espace de stockage. La désactivation des hôtes masque les compétences qui nécessitent Hostower.
 
 **Compétences pour Hermes**
 

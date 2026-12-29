@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.32.0
+
+- **Book searches in chat.** Aleph handles explicit text-only requests directly in the current one-on-one conversation. It searches selected sources and keeps shelf-only requests local. Downloads still require confirmation. Refreshing the page does not repeat a search.
+- **Comic reader.** Chapter jumps load the requested page first and prefetch nearby pages one at a time. Aleph retries transient drive errors and keeps your last reading position if the new page fails to load.
+- **Titles and covers.** Shorter comic titles retain part and volume numbers. Edit the display title or restore automatic naming without renaming the file. Comics and novels now use portrait covers throughout. Fixed a stray title tooltip in the top left corner after navigation.
+- **Large book imports.** Uploads and downloads use the Aleph data volume for temporary storage to avoid small container temp limits. Leave enough free space on that volume for transfers.
+- **Upgrade.** The configuration format changes from 40 to 41. Back up the complete data volume and original key before updating. See the [guide](docs/guide.md) for rollback instructions.
+
 ## v0.31.1
 
 - **Book searches in chat.** Ask for a book or comic in a one-on-one chat. Once Aleph matches the assistant’s title or ISBN to your message, it searches the sources selected in this browser and displays results in the conversation. Reopening a chat does not repeat the search. Downloads still require confirmation.
