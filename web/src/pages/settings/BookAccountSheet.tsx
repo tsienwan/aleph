@@ -4,7 +4,7 @@ import { send, useGet } from "../../api";
 import { Sheet, toast } from "../../components/Sheet";
 import { SkillLogo } from "../../components/SkillLogo";
 import { k, t, tError } from "../../i18n";
-import { bookSourceOrigin, bookWebsiteLink, settingsLink } from "../../bookAddress";
+import { bookSourceOrigin, bookWebsiteLink, canImportBookInstead, settingsLink } from "../../bookAddress";
 import { selectSource, useBookScope } from "./bookScope";
 import { BookImport } from "./BookImport";
 import { BookSearch, type BookBrowserProps } from "./BookSearch";
@@ -127,11 +127,13 @@ function ProviderList({ pick }: { pick: (provider: Provider) => void }) {
   })}</div>;
 }
 
-function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onStale }: {
+function SourceSheet({ source, provider: initial, renew, onChange, onInbox, onClose, onStale }: {
   source?: BookSource; provider: Provider; onChange: (value: BookConnection) => void;
   renew?: boolean;
   onInbox: (id: string) => void; onClose: () => void; onStale: () => void;
 }) {
+  const [provider, setProvider] = useState(initial);
+  const [alternative, setAlternative] = useState(false);
   const info = providers[provider];
   const inScope = useBookScope();
   const [include, setInclude] = useState(() => source ? !!renew && inScope(source) : provider === "opds");
@@ -162,6 +164,7 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
     const ctl = new AbortController();
     pending.current = ctl;
     setBusy(true);
+    setAlternative(false);
     setError(null);
     try {
       const body = { source_id: source?.id, revision: source?.revision ?? "" };
@@ -189,6 +192,7 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
         return onStale();
       }
       setError(e.message);
+      setAlternative(form && !source && canImportBookInstead(e.code));
     } finally {
       pending.current = null;
       setPassword("");
@@ -205,7 +209,7 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
     {editing || !source ? <form ref={config} className="set-form book-config" autoComplete="off" onSubmit={e => { e.preventDefault(); void run("save"); }}>
       {!renew && <>
         <label className="field"><span>{t("名称")}</span>
-          <input required maxLength={60} value={name} disabled={busy} placeholder={web ? "Z-Library" : t(info.name)} onChange={e => setName(e.target.value)} />
+          <input required maxLength={60} value={name} disabled={busy} placeholder={t(info.name)} onChange={e => setName(e.target.value)} />
         </label>
         {(web || opds || form) && <label className="field">
           <span>{web || form ? t("网址") : t("图书服务地址")}</span>
@@ -273,6 +277,15 @@ function SourceSheet({ source, provider, renew, onChange, onInbox, onClose, onSt
         <Switch label={t("加入搜索范围")} on={include} disabled={busy} onChange={setInclude} />
       </div></div>}
       <ErrorLine error={error} />
+      {alternative && error && link && <button type="button" className="link" disabled={busy} onClick={() => {
+        setUser("");
+        setPassword("");
+        setMode("public");
+        setInclude(false);
+        setError(null);
+        setAlternative(false);
+        setProvider("website");
+      }}>{t("改用网页来源")}</button>}
       <FormActions busy={busy} disabled={incomplete} busyLabel={web ? t("正在保存…") : t("正在检查…")} label={web ? t("保存") : t("验证并保存")}
         onCancel={!busy ? onClose : undefined} />
     </form> : <>

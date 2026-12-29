@@ -31,7 +31,7 @@ export default function BookHandoff({ hash, onClose }: { hash: string; onClose: 
     void request.current.then(file => { if (active) setPending({ file }); });
     return () => { active = false; };
   }, [hash]);
-  if (book) return <BookBrowser query={searchTerms(book)} volume={book.volume} language={book.language} kind={book.kind} onClose={onClose}/>;
+  if (book) return <BookBrowser query={searchTerms(book)} volume={book.volume} format={book.format} language={book.language} kind={book.kind} onClose={onClose}/>;
   if (!pending) return null;
   return <BookImport file={pending.file} onClose={onClose}/>;
 }

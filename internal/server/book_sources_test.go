@@ -152,7 +152,7 @@ func TestWebFormCookieChangesAreAtomic(t *testing.T) {
 	for err, code := range map[error]string{
 		bookcatalog.ErrWebChallenge: "book_form_challenge", bookcatalog.ErrWebLogin: "book_form_login",
 		bookcatalog.ErrWebForm: "book_form", bookcatalog.ErrWebDownload: "book_form_download",
-		bookcatalog.ErrWebRedirect: "book_form_redirect", bookcatalog.ErrWebForbidden: "book_form_forbidden",
+		bookcatalog.ErrWebRedirect: "book_form_redirect", bookcatalog.ErrWebLoop: "book_form_loop", bookcatalog.ErrWebForbidden: "book_form_forbidden",
 		bookcatalog.ErrWebIdentity: "book_form_identity", bookcatalog.ErrWebLoginForm: "book_form_signin",
 		bookcatalog.ErrWebRequired: "book_form_required",
 	} {

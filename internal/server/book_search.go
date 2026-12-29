@@ -89,6 +89,8 @@ func writeCatalogError(w http.ResponseWriter, err error) {
 		writeErr(w, 422, "book_form_login", "请到原站登录并更新凭据。")
 	case errors.Is(err, bookcatalog.ErrWebIdentity):
 		writeErr(w, 422, "book_form_identity", "网页中没有可识别的登录标志，无法确认登录。可改用网页来源。")
+	case errors.Is(err, bookcatalog.ErrWebLoop):
+		writeErr(w, 422, "book_form_loop", "网站要求跳回当前页面，无法确认登录状态。请在浏览器打开原站，获取文件后导入。")
 	case errors.Is(err, bookcatalog.ErrWebRedirect):
 		writeErr(w, 422, "book_form_redirect", "网站要求跳转，Aleph 已停止访问。请核对浏览器最终打开的首页地址。")
 	case errors.Is(err, bookcatalog.ErrWebForbidden):

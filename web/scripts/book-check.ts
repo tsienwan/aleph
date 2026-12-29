@@ -71,6 +71,10 @@ for (const question of ["我想知道如何搜索漫画《云海航记》", "搜
   assert.equal(directBook(question), undefined, question);
 }
 const shelf = { id: "shelf", kind: "opds", name: "我的书架", enabled: true, search: true };
+assert.equal(directBook("帮我找《云海航记》第41至48卷，中文漫画，优先 azw3")?.book.format, "AZW3");
+assert.equal(directBook("查漫画《云海航记》卷41~卷48")?.book.volume, "41-48");
+assert.equal(directBook("搜索云海航记漫画 优先AZW3格式")?.book.title, "云海航记");
+assert.equal(directBook("搜漫画《PDF图鉴》")?.book.format, undefined);
 const source = { id: "a", name: "Z-Library", enabled: true, kind: "webform", search: true };
 const others = [{ ...source, id: "b", name: "北馆" }, { ...source, id: "c", name: "Z-Library 备用" },
   { ...source, id: "d", enabled: false }, { ...source, id: "e", kind: "website" }];
@@ -87,7 +91,7 @@ assert.equal(requestedTerms("帮我找《云海航记》第41卷", { title: "云
 assert.equal(requestedTerms("找林溪的《云海航记》", { title: "云海航记", author: "林溪" }), "云海航记 林溪");
 assert.equal(requestedTerms("ISBN 0-12345678-9", { title: "未提及", isbn: "0123456789" }), "0123456789");
 assert.equal(requestedTerms("搜索漫画《云海航记》", { title: "其他对话里的书名" }), undefined);
-for (const extra of [{ source: "1" },{ dir: "/" },{ download: true },{ kind: "audio" },
+for (const extra of [{ source: "1" },{ dir: "/" },{ download: true },{ kind: "audio" },{ format: "exe" },
   { title: "https://example.com" },{ author: "Cookie: a=b" },{ title: " " },{ volume: "go" },{ isbn: "123" }]) {
   assert.equal(parseBookIntent(JSON.stringify({ ...book, ...extra })), undefined);
 }
@@ -102,6 +106,12 @@ const groups = groupEditions(rows, "zh", volumes("41-48"));
 assert.equal(groups.length, 1);
 assert.equal(groups[0].rows.length, 2);
 assert.equal(volumeText(missing(volumes("41-48")!, groups[0].owned)), "41, 43, 47–48");
+
+const alternatives = ["EPUB", "azw3", "PDF"].map((format, index) => ({
+  ...rows[1], book: { ...rows[1].book, format, id: String(index) },
+}));
+const ranked = groupEditions([...alternatives, rows[0]], "zh", volumes("41-48"), "AZW3");
+assert.deepEqual(ranked[0].rows.map(row => row.book.format), [undefined, "azw3", "EPUB", "PDF"]);
 
 // 系统分享的附件只可取一次，退出或过期后都不能再读。
 const origin = "https://aleph.example.com";

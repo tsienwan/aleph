@@ -130,6 +130,41 @@ func (book checkedBook) existing(st store.State, listing lumibox.Listing) (lumib
 	return known, false
 }
 
+// 来源下载与手动导入共用卷次识别。保存名仍用确认过的值，已有的手动标签不重算。
+func (book *checkedBook) recognizeDownload(libs store.Libraries) {
+	if book.kind != "" {
+		return
+	}
+	_, ext := splitExt(book.name)
+	book.kind = "novel"
+	if libs.Has("comic", book.dir) || comicExt[ext] && !novelExt[ext] {
+		book.kind = "comic"
+	}
+	var detected string
+	if ext == "azw3" || ext == "mobi" {
+		p := describeImport(book.name, &bookDraft{file: book.file, size: book.size, format: ext})
+		if !libs.Has("novel", book.dir) && p.Kind == "comic" {
+			book.kind = "comic"
+		}
+		if p.Kind == "comic" && book.kind == "comic" {
+			detected = p.Volume
+		}
+	}
+	title, volume := importLabels(book.name, book.kind)
+	if book.volume == "" {
+		if detected != "" {
+			volume = detected
+		}
+		if volume == "" && book.title != "" {
+			_, volume = importLabels(book.title+"."+ext, book.kind)
+		}
+		book.volume = volume
+	}
+	if book.title == "" || book.kind == "comic" && title != "" {
+		book.title = title
+	}
+}
+
 // 同一网盘的同名文件或同一目录的相同内容一次只允许一个提交。其他文件和阅读请求不受影响。
 var bookCommits sync.Map
 
@@ -141,6 +176,7 @@ func (a *lb) saveCheckedBook(ctx context.Context, w http.ResponseWriter, c *lumi
 		importExpired(w)
 		return zero, false
 	}
+	book.recognizeDownload(st.Lumibox.Libraries)
 	if book.digest == "" {
 		var err error
 		book.digest, err = digestBook(io.NewSectionReader(book.file, 0, book.size), book.size)
@@ -241,20 +277,6 @@ func (a *lb) saveCheckedBook(ctx context.Context, w http.ResponseWriter, c *lumi
 		return zero, false
 	}
 
-	if book.kind == "" {
-		_, ext := splitExt(book.name)
-		book.kind = "novel"
-		if st.Lumibox.Libraries.Has("comic", book.dir) || comicExt[ext] && !novelExt[ext] {
-			book.kind = "comic"
-		}
-		title, volume := importLabels(book.name, book.kind)
-		if book.title == "" {
-			book.title = title
-		}
-		if book.volume == "" {
-			book.volume = volume
-		}
-	}
 	f := store.ImportedBook{
 		Drive: book.drive, Source: book.source, Revision: book.revision, Path: file,
 		Title: book.title, Volume: book.volume, Kind: book.kind,

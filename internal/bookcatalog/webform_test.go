@@ -229,6 +229,8 @@ func TestWebFormTargetAndChallenge(t *testing.T) {
 		{"拒绝多个搜索入口", webSearchBox + strings.Replace(webSearchBox, "/find", "/other", 1), false, 200, ErrWebForm},
 		{"拒绝未提交账号就声称登录", webSearchBox + webExit, true, 200, ErrWebLoginForm},
 		{"拒绝转向站外", "", false, 302, ErrWebRedirect},
+		{"首页要求回到自身", "", false, 307, ErrWebLoop},
+		{"参数变化不视为同页", "", false, 307, ErrWebRedirect},
 		{"访问次数上限", "", false, 429, ErrLimit},
 		{"免登录访问需要凭据", "", false, 401, ErrWebRequired},
 		{"只有登录入口", `<a href="/login">登录</a>`, false, 200, ErrWebRequired},
@@ -242,6 +244,13 @@ func TestWebFormTargetAndChallenge(t *testing.T) {
 				w.Header().Set("Content-Type", "text/html")
 				if tc.code == 302 {
 					w.Header().Set("Location", other.URL+"/next")
+				}
+				if tc.code == 307 {
+					target := r.URL.RequestURI()
+					if tc.want != ErrWebLoop {
+						target += "?page=2"
+					}
+					w.Header().Set("Location", target)
 				}
 				if tc.code == 403 && tc.want == ErrWebChallenge {
 					w.Header().Set("Cf-Mitigated", "challenge")

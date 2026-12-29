@@ -1,6 +1,9 @@
 // 法语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "error.book_form_loop": "Le site renvoie à la même page. Aleph ne peut pas vérifier la connexion. Ouvrez le site dans votre navigateur, récupérez le fichier et importez-le ici.",
+  "在原站获取": "Obtenir sur le site",
+  "改用网页来源": "Utiliser le site web",
   "下载原文件": "Télécharger l’original",
   "离线阅读": "Lire hors ligne",
   "离线观看": "Regarder hors ligne",

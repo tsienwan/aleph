@@ -44,3 +44,10 @@ export function settingsLink(raw: string) {
   const path = new URL(raw.trim()).pathname;
   return path === "/" || path === "/opds" || path === "/opds/" ? origin : origin + path;
 }
+
+export function canImportBookInstead(code?: string) {
+  return canRenewBookCookie(code) || !!code && [
+    "book_form", "book_form_identity", "book_form_challenge", "book_form_forbidden", "book_form_loop",
+    "book_form_redirect", "book_form_download", "book_form_response", "book_form_missing", "book_form_connect",
+  ].includes(code);
+}

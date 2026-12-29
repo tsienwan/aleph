@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 	"sync"
@@ -385,5 +386,28 @@ func TestBookImportVolumeHints(t *testing.T) {
 		if !strings.HasPrefix(title, "星海") || volume != want {
 			t.Errorf("%s 识别为 %s %s", name, title, volume)
 		}
+	}
+}
+
+func TestDownloadedBookLabels(t *testing.T) {
+	libs := store.Libraries{Comic: []string{"/漫画"}}
+	f, err := os.CreateTemp(t.TempDir(), "volume")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	data, _, _ := kindleFixture(t, 8)
+	if _, err := f.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	book := checkedBook{file: f, size: int64(len(data)), name: "星海.azw3", dir: "/漫画", title: "星海（第6部：卷41~卷48）"}
+	book.recognizeDownload(libs)
+	if book.name != "星海.azw3" || book.kind != "comic" || book.title != "星海" || book.volume != "Vol.41-48" {
+		t.Fatalf("下载后书名或卷次识别错误 %q %q %q", book.title, book.volume, book.kind)
+	}
+	book.title, book.volume = "我的书", "上下册"
+	book.recognizeDownload(libs)
+	if book.title != "我的书" || book.volume != "上下册" {
+		t.Fatal("不应更改手动标签")
 	}
 }

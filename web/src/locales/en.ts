@@ -1,6 +1,9 @@
 // 英文词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
+  "error.book_form_loop": "The site redirects to the same page. Aleph couldn’t verify sign-in. Open the site in your browser, get the file and import it here.",
+  "在原站获取": "Get from website",
+  "改用网页来源": "Use website instead",
   "下载原文件": "Download original",
   "离线阅读": "Read offline",
   "离线观看": "Watch offline",

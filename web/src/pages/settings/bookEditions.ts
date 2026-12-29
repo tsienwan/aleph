@@ -99,7 +99,7 @@ function languageMatches(raw: string, wanted: string, names?: Intl.DisplayNames)
   return false;
 }
 
-export function groupEditions(rows: Found[], language: string, requested: Volumes | null) {
+export function groupEditions(rows: Found[], language: string, requested: Volumes | null, preferred = "") {
   const works = new Map<string, Work>();
   const authors = new Map<string, Set<string>>();
   const indexed = rows.map(row => {
@@ -139,7 +139,18 @@ export function groupEditions(rows: Found[], language: string, requested: Volume
     if (b.author) work.author = b.author;
     work.rows.push(row);
   }
-  for (const work of works.values()) work.owned = merge(work.owned);
+  // 偏好只影响同一作品的展示顺序，保留备选版本，不会替用户确认下载。
+  function rank({ book }: Found) {
+    if (book.shelf) return 0;
+    const range = requested && volumes(book.title, true);
+    const exact = range && range.start === requested?.start && range.end === requested.end;
+    const match = preferred && book.format?.toUpperCase() === preferred.toUpperCase();
+    return (exact ? 1 : 3) + (match ? 0 : 1);
+  }
+  for (const work of works.values()) {
+    work.owned = merge(work.owned);
+    if (preferred || requested) work.rows.sort((a, b) => rank(a) - rank(b));
+  }
   return [...works.values()];
 }
 

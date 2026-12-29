@@ -7,6 +7,7 @@ export interface BookIntent {
   isbn?: string;
   language?: string;
   volume?: string;
+  format?: string;
   kind?: "comic" | "novel";
 }
 
@@ -15,7 +16,7 @@ export function parseBookIntent(json: string): BookIntent | undefined {
   let item: BookIntent;
   try { item = JSON.parse(json); } catch { return; }
   if (!item || typeof item !== "object" || Array.isArray(item)) return;
-  const fields = new Map([["title", 160], ["author", 80], ["isbn", 24], ["language", 32], ["volume", 32], ["kind", 5]]);
+  const fields = new Map([["title", 160], ["author", 80], ["isbn", 24], ["language", 32], ["volume", 32], ["kind", 5], ["format", 4]]);
   for (const [key, value] of Object.entries(item)) {
     const max = fields.get(key);
     if (!max || typeof value !== "string" || [...value].length > max ||
@@ -24,6 +25,10 @@ export function parseBookIntent(json: string): BookIntent | undefined {
   if (!item.title?.trim() || (item.kind !== undefined && item.kind !== "novel" && item.kind !== "comic")) return;
   if (item.isbn && !/^(?:\d{9}[\dXx]|\d{13})$/.test(item.isbn.replace(/[ -]/g, ""))) return;
   if (item.volume && !/^[\d０-９第卷部巻至册冊话話~～\s–—.-]+$/u.test(item.volume)) return;
+  if (item.format !== undefined) {
+    if (!/^(?:azw3|epub|mobi|cbz|pdf|txt|zip)$/i.test(item.format)) return;
+    item.format = item.format.toUpperCase();
+  }
   return item;
 }
 
@@ -60,6 +65,12 @@ const noRemote = /(?:不要|不用|无需|無需|不必|不需要|不|别|別|�
 const generic = /^(?:aleph|图书馆|圖書館|已选来源|已選來源|图书来源|圖書來源|[网網]上?|在线|在線|互联网|互聯網)$/iu;
 const command = /^(?:(?:在|去|从|從|用|通过|透過)\s*([\p{L}\p{N} ._-]{1,60}?)\s*(?:上|里|裡|中)?\s*(?:请|請)?(?:帮我|幫我)?\s*)?(?:查找|搜索|检索|搜尋|檢索|找找|搜搜|查查|找|搜|查(?!看|阅|閱|证|證|核|改|删)|下载|下載|(?:please\s+)?(?:find|search(?: for)?|look up|download)\b)\s*(?:一[下搜找查])?\s*[:：]?\s*/iu;
 function heading(text: string) {
+  // 只解析包含明确查找动词和书名的请求，保留书名原文，不把完整句子交给来源。
+  const example = /^漫画「([^「」\n]+)」第(\d+)巻を検索して[。！]?$/u.exec(text)
+    ?? /^만화 《([^《》\n]+)》 (\d+)권을 찾아줘[.!]?$/u.exec(text)
+    ?? /^Cherche le manga «\s*([^«»\n]+?)\s*» tome (\d+)[.!]?$/iu.exec(text)
+    ?? /^Suche den Manga „([^„“\n]+)“ Band (\d+)[.!]?$/iu.exec(text);
+  if (example) return { body: "漫画《" + example[1] + "》第" + example[2] + "卷", source: undefined };
   const start = text.replace(/^(?:请|請|麻烦|麻煩|帮我|幫我|给我|給我|我想|我要|我想要|可以|能不能|能否|你|再|先|直接|帮忙|幫忙|仅|僅|只|[，,\s])+/u, "");
   const short = /^(?:我的\s*)?(?:z[- ]?lib(?:rary)?|图书馆|圖書館|书库|書庫|书架|書架|本地)\s*(?:上|里|裡)?/iu.test(start);
   const line = short ? "在" + start : start;
@@ -110,6 +121,8 @@ const comic = /漫画|漫畫|绘本|繪本|\b(?:comics?|manga|cbz)\b/iu;
 const novel = /小说|小說|\bnovels?\b/iu;
 const bookType = /图书|圖書|电子书|電子書|书籍|書籍|本[书書]|\b(?:books?|isbn|azw3|epub|mobi)\b/iu;
 const range = /第?\s*(\d{1,5})(?:\s*[卷冊册巻]?\s*[-–—~至到]\s*第?\s*(\d{1,5}))?\s*[卷冊册巻]/u;
+const prefixRange = /(?:[卷巻]|\bvol(?:ume)?s?\.?)\s*(\d{1,5})(?:\s*[-–—~至到]\s*[卷巻]?\s*(\d{1,5}))?(?!\d)/iu;
+const formatHint = /(?:优先|優先|首选|首選|最好是?|格式为?|格式為?)?\s*\b(azw3|epub|mobi|cbz|pdf|txt|zip)\b\s*(?:格式|版本?)?/iu;
 const languages = /中文|简体|繁体|简中|繁中|英文|英语|日文|日语|韩文|韩语|\b(?:chinese|english|japanese|korean)\b/iu;
 const otherMedia = /电影|電影|影视|影視|动画|動畫|电视剧|電視劇|动漫|動漫|预告|影评|改编|\b(?:movie|anime)\b/iu;
 const settingQuestion = /权限|教程|接口|配置|设置|用法|登录|账号|账户|安装|连接|报错|失败|问题|功能|支持吗|\b(?:how|why|settings|configure)\b/iu;
@@ -119,7 +132,7 @@ const discussion = /读后感|写一|书评|剧情|简介|作者是谁|的作者
 function plainTitle(body: string) {
   const first = body.split(/[，,。；;！？!?]/u, 1)[0]
     .replace(/^(?:在|从)?\s*(?:(?:我的|aleph\s*的?)?\s*(?:书架|書架|书库|書庫)|z[- ]?lib(?:rary)?|open[ -]?library|google[ -]?books)\s*(?:上|里|裡|中)?\s*(?:的|有没有|搜索|检索|找|查)?/iu, "");
-  let name = first.replace(range, "").trim();
+  let name = first.replace(prefixRange, "").replace(range, "").replace(formatHint, " ").trim();
   const prefix = /^(?:一[部本套]|的|中文|简体|繁体|简中|繁中|英文|日文|韩文|漫画|漫畫|图书|圖書|电子书|電子書|小说|小說|绘本|繪本|书籍|書籍|\b(?:the|books?|comics?|manga|novels?)\b)\s*/iu;
   const suffix = /\s*(?:的|资源|全集|合集|全套|中文版|中文|漫画|漫畫|图书|圖書|电子书|電子書|小说|小說|绘本|繪本|书籍|書籍|\b(?:books?|comics?|manga|novels?)\b)$/iu;
   let before;
@@ -143,19 +156,20 @@ export function directBook(text: string, name?: string, template = false): BookL
   if (otherMedia.test(rest) || settingQuestion.test(rest) || discussion.test(rest)) return;
   const scope = bookTarget(text);
   const kind = comic.test(rest) ? "comic" : novel.test(rest) ? "novel" : undefined;
-  const vol = range.exec(rest);
+  const vol = prefixRange.exec(rest) ?? range.exec(rest);
+  const format = formatHint.exec(rest)?.[1];
   const volume = vol && Number(vol[1]) > 0 && (!vol[2] || Number(vol[2]) >= Number(vol[1])) ? vol.slice(1).filter(Boolean).join("-") : undefined;
   const isbn = /\bisbn(?:-1[03])?\s*[:：]?\s*((?:\d[ -]?){12}\d|(?:\d[ -]?){9}[\dX])(?!\d)/iu.exec(body)?.[1];
   if ((vol && !volume) || (/\bisbn\b/iu.test(rest) && !isbn)) return;
   if (!template && !kind && !volume && !isbn && !bookType.test(rest) && !providers.test(head?.source ?? "") && !(scope.shelfOnly && (label || head?.source))) return;
   // 已明确选择找书，允许直接粘贴含冒号、介词的外文书名，保留原有冠词。
-  const literal = template && !head && !scope.sourceName && !scope.shelfOnly && !kind && !vol &&
+  const literal = template && !head && !scope.sourceName && !scope.shelfOnly && !kind && !vol && !format &&
     /^[\p{Script=Latin}\p{N}][\p{Script=Latin}\p{N} :'’–-]+$/u.test(body);
   const title = label ? label[1] || label[2] || label[3] : isbn || (literal ? body : plainTitle(body));
   if (!title?.trim()) return;
   const lang = languages.exec(rest)?.[0];
   const language = !lang ? undefined : /英|english/i.test(lang) ? "en" : /日|japanese/i.test(lang) ? "ja" : /韩|korean/i.test(lang) ? "ko" : "zh";
-  const book = parseBookIntent(JSON.stringify({ title, isbn, kind, language, volume }));
+  const book = parseBookIntent(JSON.stringify({ title, isbn, kind, language, volume, format }));
   if (!book || !requestedTerms(text, book)) return;
   return { book, ...scope };
 }

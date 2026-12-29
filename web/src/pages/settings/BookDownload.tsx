@@ -1,7 +1,7 @@
 import { Check, ChevronRight, Download, FolderOpen, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { send } from "../../api";
-import { bookWebsiteLink, canRenewBookCookie } from "../../bookAddress";
+import { bookWebsiteLink, canImportBookInstead, canRenewBookCookie } from "../../bookAddress";
 import { comicTitle } from "../../comicTitle";
 import { DirPicker } from "../../components/DirPicker";
 import { Sheet } from "../../components/Sheet";
@@ -13,10 +13,10 @@ export interface BookReceipt { name: string; file: string; size: number; id: str
 interface Props {
   selected: Found; kind?: "comic" | "novel"; owned: Volumes[];
   done?: BookReceipt; onReady: (receipt: BookReceipt) => void;
-  onClose: () => void; onTaken: () => void; onQueued: (id: string) => void; onRenew: () => void;
+  onClose: () => void; onTaken: () => void; onQueued: (id: string) => void; onRenew: () => void; onWebsite: () => void;
 }
 
-export function BookDownload({ selected, kind, owned, done, onReady, onClose, onTaken, onQueued, onRenew }: Props) {
+export function BookDownload({ selected, kind, owned, done, onReady, onClose, onTaken, onQueued, onRenew, onWebsite }: Props) {
   const { source, results, book } = selected;
   // Kindle 文件可以是漫画或文字书。没有明确格式时优先用当前书架。
   const library = /^(CBZ|CBR|ZIP)$/.test(book.format) ? "comic" : /^(TXT|EPUB)$/.test(book.format) ? "novel" : kind;
@@ -92,6 +92,8 @@ export function BookDownload({ selected, kind, owned, done, onReady, onClose, on
       {/^(FB2|DJVU|CBR)$/.test(book.format) && <p className="set-note">{t("可以保存原文件，Aleph 暂不支持直接阅读这种格式。")}</p>}
       <p className="set-note">{t("请确认有权下载此版本。下载可能消耗网站额度，同名文件不会覆盖。")}</p>
       <ErrorLine error={error?.message ?? null} />
+      {canImportBookInstead(error?.code) && source.kind === "webform" && bookWebsiteLink(source.url) &&
+        <button className="link" type="button" onClick={onWebsite}>{t("在原站获取")}</button>}
       {canRenewBookCookie(error?.code) && source.kind === "webform" && bookWebsiteLink(source.url) && <div className="bs-toolbar">
         <a className="link" href={bookWebsiteLink(source.url)} target="_blank" rel="noopener noreferrer">{t("前往原站登录")}</a>
         <button className="link" onClick={onRenew}>{t("更新 Cookie")}</button>

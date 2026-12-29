@@ -1,7 +1,7 @@
 import { ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Download, FolderOpen, Globe, Library, LoaderCircle, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { bookWebsiteLink, canRenewBookCookie } from "../../bookAddress";
+import { bookWebsiteLink, canImportBookInstead, canRenewBookCookie } from "../../bookAddress";
 import { bookSources } from "../../bookIntent";
 import { Cover, detailPath, playPath, tone } from "../../components/Cover";
 import { Sheet, toast } from "../../components/Sheet";
@@ -16,7 +16,7 @@ import { ErrorLine } from "./parts";
 
 export interface BookBrowserProps {
   onClose: () => void; kind?: "comic" | "novel"; onSaved?: () => void;
-  inline?: boolean; shelfOnly?: boolean; sourceName?: string; query?: string; language?: string; volume?: string;
+  inline?: boolean; shelfOnly?: boolean; sourceName?: string; query?: string; language?: string; volume?: string; format?: string;
 }
 interface Props extends BookBrowserProps {
   sources: BookSource[]; shelfRev: number; onSettings: () => void; onImport: (id: string) => void;
@@ -35,7 +35,7 @@ function Website({ source, text, onClose, onImport }: {
         catch { toast.error(t("复制失败，请允许访问剪贴板后重试。")); }
       }}>{t("复制")}</button>
     </div>}
-    <p className="set-note">{t("登录信息只留在浏览器里，Aleph 不读取密码或 Cookie。")}</p>
+    {source.kind === "website" && <p className="set-note">{t("登录信息只留在浏览器里，Aleph 不读取密码或 Cookie。")}</p>}
     <div className="sheet-actions">
       <button className="btn btn-soft" onClick={onImport}>{t("导入文件")}</button>
       {href && <a className="btn btn-primary" target="_blank" rel="noopener noreferrer" href={href}>
@@ -99,6 +99,7 @@ function EditionRow({ row, title, onPick, onClose, ready }: {
 export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, onSaved, kind, updated, renew, inline, ...seed }: Props) {
   const [query, setQuery] = useState(seed.query ?? "");
   const [language, setLanguage] = useState(seed.language ?? "");
+  const [format, setFormat] = useState(seed.format ?? "");
   const [volume, setVolume] = useState(seed.volume ?? "");
   const [scope, setScope] = useState(false);
   const [website, setWebsite] = useState<BookSource>();
@@ -130,8 +131,13 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
   const works = groupEditions(current.flatMap(({ source, pages }) => {
     const results = pages.at(-1)?.rows;
     return results?.items?.map(book => ({ source, book, results })) ?? [];
-  }), language, wanted);
+  }), language, wanted, format);
   const rangeLabel = wanted ? volumeText([wanted]) : volume;
+  function withSource(id: string, revision: string, open: (source: BookSource) => void) {
+    const source = enabled.find(s => s.id === id && s.revision === revision && s.kind === "webform");
+    if (source) open(source);
+    else toast.error(tError("book_changed", "图书连接已更改，请重新打开设置。"));
+  }
   const jump = () => list.current?.scrollTo({ top: 0 });
   function submit() {
     const text = query.trim();
@@ -193,7 +199,7 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
         <BookOpen size={20} aria-hidden />
         <div><strong><bdi>{submitted || seed.query}</bdi></strong>
           <small title={current.map(b => b.source.name).join(t("、"))}>
-            {[language, rangeLabel, seed.shelfOnly ? shelf.name : named || (current.length > 0 && t("{n} 个来源", { n: current.length }))].filter(Boolean).join(" · ")}
+            {[language, format, rangeLabel, seed.shelfOnly ? shelf.name : named || (current.length > 0 && t("{n} 个来源", { n: current.length }))].filter(Boolean).join(" · ")}
           </small>
         </div>
         <button className="btn btn-soft btn-sm" aria-haspopup="dialog" onClick={() => setScope(true)}>
@@ -216,13 +222,11 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
         </div>
       </>}
       <div className="bs-results" ref={list}>
-        {(!inline || job) && <BookJobs refresh={job} onSaved={onSaved} onRenew={(id, revision) => {
-          const source = enabled.find(s => s.id === id && s.revision === revision && s.kind === "webform");
-          if (source) renew(source);
-          else toast.error(tError("book_changed", "图书连接已更改，请重新打开设置。"));
-        }} />}
-        {!inline && (language.trim() || volume.trim()) && <button className="link bs-active" onClick={() => { setLanguage(""); setVolume(""); }}>
-          {[language, rangeLabel].filter(Boolean).join(" · ")} · {t("清除")}
+        {(!inline || job) && <BookJobs refresh={job} onSaved={onSaved}
+          onRenew={(id, revision) => withSource(id, revision, renew)}
+          onWebsite={(id, revision) => withSource(id, revision, setWebsite)} />}
+        {!inline && (language.trim() || format || volume.trim()) && <button className="link bs-active" onClick={() => { setLanguage(""); setFormat(""); setVolume(""); }}>
+          {[language, format, rangeLabel].filter(Boolean).join(" · ")} · {t("清除")}
         </button>}
         <div className="bs-hints" aria-live="polite">
           {restored && <div><strong>{restored.name}</strong>
@@ -233,6 +237,8 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
             {busy ? <span><LoaderCircle className="spin" size={15} aria-hidden />{t("正在读取…")}</span> : <>
               <ErrorLine error={error?.message || null} />
               {retry && <button className="link" onClick={() => request(source, retry)}>{t("重试")}</button>}
+              {source.kind === "webform" && canImportBookInstead(error?.code) && bookWebsiteLink(source.url) &&
+                <button className="link" aria-haspopup="dialog" onClick={() => setWebsite(source)}>{t("在原站获取")}</button>}
               {source.kind === "webform" && canRenewBookCookie(error?.code) && bookWebsiteLink(source.url) ? <>
                 <a className="link" href={bookWebsiteLink(source.url)} target="_blank" rel="noopener noreferrer">{t("前往原站登录")}</a>
                 <button className="link" onClick={() => renew(source)}>{t("更新 Cookie")}</button>
@@ -318,10 +324,11 @@ export function BookSearch({ sources, shelfRev, onSettings, onImport, onClose, o
         if (inline) submit();
       }}>{inline ? t("搜索") : t("完成")}</button></div>
     </Sheet>}
-    {website && <Website source={website} text={[query.trim(), rangeLabel, language].filter(Boolean).join(" ")} onClose={() => setWebsite(undefined)}
+    {website && <Website source={website} text={[query.trim(), rangeLabel, language, format].filter(Boolean).join(" ")} onClose={() => setWebsite(undefined)}
       onImport={() => { onImport(website.id); setWebsite(undefined); }} />}
     {selected && <BookDownload kind={kind} selected={selected.row} owned={selected.work.owned}
       done={prepared.get(selected.row.book.id)}
+      onWebsite={() => { setWebsite(selected.row.source); setSelected(undefined); }}
       onReady={receipt => {
         const expires = Date.now() + 180_000;
         setPrepared(prev => new Map(prev).set(selected.row.book.id, { ...receipt, expires }));

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check, Clock3, LoaderCircle, TriangleAlert } from "lucide-react";
 import { get } from "../../api";
-import { canRenewBookCookie } from "../../bookAddress";
+import { canImportBookInstead, canRenewBookCookie } from "../../bookAddress";
 import { humanSize } from "../../files";
 import { t, tError } from "../../i18n";
 import { ErrorLine } from "./parts";
@@ -18,7 +18,7 @@ interface Job {
   reused?: boolean;
 }
 
-export function BookJobs({ refresh, onSaved, onRenew }: { onRenew?: (id:string, revision:string) => void; refresh?: string; onSaved?: () => void }) {
+export function BookJobs({ refresh, onSaved, onRenew, onWebsite }: { onWebsite?: (id: string, revision: string) => void; onRenew?: (id:string, revision:string) => void; refresh?: string; onSaved?: () => void }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState("");
   const [again, setAgain] = useState(0);
@@ -60,6 +60,8 @@ export function BookJobs({ refresh, onSaved, onRenew }: { onRenew?: (id:string, 
           j.state === "done" ? j.reused ? t("已复用相同文件") : t("已保存") :
             j.state === "waiting" ? t("排队中") : j.total > 0 && j.bytes >= j.total ? t("正在校验并保存…") :
               [humanSize(j.bytes), j.total > 0 && humanSize(j.total)].filter(Boolean).join(" / ")}</small>
+          {onWebsite && canImportBookInstead(j.code) &&
+            <button className="link" type="button" onClick={() => onWebsite(j.source_id, j.revision)}>{t("在原站获取")}</button>}
           {onRenew && canRenewBookCookie(j.code) &&
             <button className="link" type="button" onClick={() => onRenew(j.source_id, j.revision)}>{t("更新 Cookie")}</button>}
         </div>

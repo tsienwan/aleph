@@ -1,6 +1,9 @@
 // 德语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "error.book_form_loop": "Die Website leitet auf dieselbe Seite um. Aleph kann die Anmeldung nicht prüfen. Öffne die Website im Browser, lade die Datei herunter und importiere sie hier.",
+  "在原站获取": "Auf der Website abrufen",
+  "改用网页来源": "Zur Website wechseln",
   "下载原文件": "Original laden",
   "离线阅读": "Offline lesen",
   "离线观看": "Offline ansehen",

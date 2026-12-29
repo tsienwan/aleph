@@ -23,6 +23,7 @@ var (
 	ErrWebLogin     = errors.New("请到原站登录并更新凭据")
 	ErrWebIdentity  = errors.New("网页中没有可识别的登录标志")
 	ErrWebRedirect  = errors.New("网站要求跳转")
+	ErrWebLoop      = errors.New("网站要求返回同一页")
 	ErrWebForbidden = errors.New("网站拒绝访问")
 	ErrWebConnect   = errors.New("无法连接网站")
 	ErrWebMissing   = errors.New("网站未找到请求的页面或文件")
@@ -202,6 +203,12 @@ func (s *formSite) request(ctx context.Context, u *url.URL, post url.Values) (*h
 		err = ErrWebMissing
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		err = ErrWebRedirect
+		// 首页自跳转也可能来自网站的访问验证，不能据此判定凭据失效，也不重放请求。
+		if post == nil && len(resp.Header.Values("Location")) == 1 {
+			if to, e := s.webLink(u, resp.Header.Get("Location")); e == nil && to.RequestURI() == u.RequestURI() {
+				err = ErrWebLoop
+			}
+		}
 	case resp.StatusCode != 200:
 		err = ErrWebResponse
 	}
