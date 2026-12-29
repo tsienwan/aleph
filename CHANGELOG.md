@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.3
+
+- **Xiaohongshu SMS sign-in.** Tap the phone number or SMS code field in the VPS browser to use your device keyboard. Tap **Fill in** to enter the digits on the page. You still control sending the code and signing in. The screen stays visible while you type, and Aleph never resends an entry after a disconnect.
+- **Sharper sign-in panel.** The enlarged form and QR code use a lossless image at twice the resolution when available. You can still switch to the full page.
+- **Upgrade both services.** Update Aleph and the VPS browser together. On Hostower, update Hostower first, then update Aleph under **Apps → Installed**.
+
 ## v0.35.2
 
 - **Xiaohongshu QR sign-in.** The VPS browser uses a private graphical display to fix a redirect to an error page when switching from SMS to QR sign-in. Aleph enlarges the sign-in panel on phones and lets you switch back to the full view.
