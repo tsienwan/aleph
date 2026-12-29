@@ -398,37 +398,37 @@ func TestKindleIndexEviction(t *testing.T) {
 	}
 }
 
-// 模拟 224 MiB 的 1200 页漫画。只构造记录表、正文、首图和跳转页，其他区域连读都不允许。
+// 模拟两本大漫画。只构造记录表、正文、首图和跳转页，其他区域连读都不允许。
 func TestKindleSparseLargeComic(t *testing.T) {
-	const (
-		size        = 224 << 20
-		count       = 1200
-		window      = 64 << 10
-		textRecords = 14
-		records     = 1 + textRecords + count
-		first       = 80 + 8*records
-		page        = 1137
-		query       = "?kind=comic&dir=/漫画&name=星海.azw3"
-	)
+	checkSparseLargeComic(t, 224<<20, 1200, 14, 1137)
+	checkSparseLargeComic(t, 268<<20+512<<10, 1639, 13, 227)
+}
+
+func checkSparseLargeComic(t *testing.T, size int64, count, textRecords, page int) {
+	t.Helper()
+	const window = 64 << 10
+	const query = "?kind=comic&dir=/漫画&name=星海.azw3"
+	records := 1 + textRecords + count
+	first := 80 + 8*records
 	data, jpg, _ := kindleFixture(t, 8)
 	head := make([]byte, window)
 	copy(head, data[:78])
 	h := head[first : first+280]
 	copy(h, data[112:112+len(h)])
 	be := binary.BigEndian
-	be.PutUint16(head[76:], records)
+	be.PutUint16(head[76:], uint16(records))
 	putOffset := func(i int, off int64) { be.PutUint32(head[78+i*8:], uint32(off)) }
-	putOffset(0, first)
+	putOffset(0, int64(first))
 	be.PutUint32(h[4:], uint32(window-first-len(h)))
-	be.PutUint16(h[8:], textRecords)
-	be.PutUint32(h[108:], 1+textRecords)
+	be.PutUint16(h[8:], uint16(textRecords))
+	be.PutUint32(h[108:], uint32(1+textRecords))
 	for i := range textRecords {
 		putOffset(1+i, int64(first+len(h)+i*4096))
 	}
-	offset := func(i int64) int64 { return window + i*(size-window)/count }
+	offset := func(i int) int64 { return window + int64(i)*(size-window)/int64(count) }
 	var text strings.Builder
 	for i := range count {
-		putOffset(1+textRecords+i, offset(int64(i)))
+		putOffset(1+textRecords+i, offset(i))
 		fmt.Fprintf(&text, "<img recindex=%d>", i+1)
 	}
 	copy(head[first+len(h):], text.String()+strings.Repeat(" ", window-first-len(h)-text.Len()))

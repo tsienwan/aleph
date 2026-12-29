@@ -18,6 +18,7 @@ import (
 var (
 	errKindle      = errors.New("无法读取这本 Kindle 书。文件可能损坏或格式暂不支持。")
 	errKindleRange = errors.New("网盘没有返回所需的文件片段。请重新打开书籍，若仍失败，请检查网盘是否支持分段读取。")
+	errKindleShort = fmt.Errorf("片段传输中断：%w", errKindleRange)
 )
 
 func writeKindleError(w http.ResponseWriter, err error) bool {
@@ -61,6 +62,8 @@ type kindleBuild struct {
 	cancel  context.CancelFunc
 	waiters int
 	index   *kindleIndex
+	data    []byte
+	mime    string
 	err     error
 }
 
@@ -205,7 +208,7 @@ func (r *kindleReader) readRange(buf []byte, off int64) error {
 		r.f.etag = tag
 	}
 	if _, err = io.ReadFull(res.Body, buf); err != nil {
-		return errKindleRange
+		return errKindleShort
 	}
 	return nil
 }
@@ -219,20 +222,48 @@ func (a *lb) indexKindle(ctx context.Context, t target, full string) (*kindleInd
 }
 
 func (a *lb) indexKindleFile(ctx context.Context, t target, f kindleFile) (*kindleIndex, error) {
+	b, err := a.sharedKindle(ctx, t, f, nil)
+	if err != nil {
+		return nil, err
+	}
+	return b.index, nil
+}
+
+func (a *lb) kindlePage(ctx context.Context, t target, idx *kindleIndex, n int) ([]byte, string, error) {
+	p := idx.pages[n]
+	if p.Size <= 0 || p.Size > 32<<20 {
+		return nil, "", errKindle
+	}
+	b, err := a.sharedKindle(ctx, t, idx.kindleFile, &p)
+	if err != nil {
+		return nil, "", err
+	}
+	return b.data, b.mime, nil
+}
+
+// 预读、翻页和封面可能同时请求同一页。只合并进行中的相同读取，不缓存图片。
+// 每个等待者单独检查授权；最后一人取消时立即摘掉任务，之后的同页请求可以独立重试。
+func (a *lb) sharedKindle(ctx context.Context, t target, f kindleFile, page *kindle.Page) (*kindleBuild, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if !f.current(a, t) {
 		return nil, errNotFound
 	}
-	// 按连接、完整路径、文件大小与修改时间合并。检查缓存和登记任务要在同一把锁内。
+	key := f.version
+	if page != nil {
+		key = fmt.Sprintf("%s:%d:%d:%s", f.version, page.Offset, page.Size, f.etag)
+	}
+	// 检查索引缓存和登记任务要在同一把锁内。
 	builds := &a.bookBuilds
 	builds.mu.Lock()
-	if v, ok := a.bookIndexes.get(f.version); ok {
-		builds.mu.Unlock()
-		return v.(*kindleIndex), nil
+	if page == nil {
+		if v, ok := a.bookIndexes.get(key); ok {
+			builds.mu.Unlock()
+			return &kindleBuild{index: v.(*kindleIndex)}, nil
+		}
 	}
-	b := builds.m[f.version]
+	b := builds.m[key]
 	if b == nil {
 		if builds.m == nil {
 			builds.m = map[string]*kindleBuild{}
@@ -240,8 +271,8 @@ func (a *lb) indexKindleFile(ctx context.Context, t target, f kindleFile) (*kind
 		// 首个请求可能只是短暂显示的封面。共用任务由 readKindle 限时，最后一人离开时提前取消。
 		work, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		b = &kindleBuild{done: make(chan struct{}), cancel: cancel}
-		builds.m[f.version] = b
-		go a.buildKindleIndex(work, t, f, b)
+		builds.m[key] = b
+		go a.runKindle(work, t, f, key, page, b)
 	}
 	b.waiters++
 	builds.mu.Unlock()
@@ -250,9 +281,9 @@ func (a *lb) indexKindleFile(ctx context.Context, t target, f kindleFile) (*kind
 	case <-ctx.Done():
 		builds.mu.Lock()
 		b.waiters--
-		last := b.waiters == 0 && builds.m[f.version] == b
+		last := b.waiters == 0 && builds.m[key] == b
 		if last {
-			delete(builds.m, f.version)
+			delete(builds.m, key)
 			b.cancel()
 		}
 		builds.mu.Unlock()
@@ -267,33 +298,42 @@ func (a *lb) indexKindleFile(ctx context.Context, t target, f kindleFile) (*kind
 		if !f.current(a, t) {
 			return nil, errNotFound
 		}
-		return b.index, b.err
+		return b, b.err
 	}
 }
 
-func (a *lb) buildKindleIndex(ctx context.Context, t target, f kindleFile, b *kindleBuild) {
+func (a *lb) runKindle(ctx context.Context, t target, f kindleFile, key string, page *kindle.Page, b *kindleBuild) {
 	defer b.cancel()
-	var pages []kindle.Page
-	var chapters []kindle.Chapter
-	err := a.readKindle(ctx, t, &f, func(r *kindleReader) error {
-		var err error
-		pages, chapters, err = kindle.Comic(r, f.size)
-		return err
+	b.err = a.readKindle(ctx, t, &f, func(r *kindleReader) error {
+		if page != nil {
+			b.data = make([]byte, page.Size)
+			if err := r.readPage(b.data, page.Offset); err != nil {
+				return err
+			}
+			if b.mime = imageType(b.data); b.mime == "" {
+				return errKindle
+			}
+			return nil
+		}
+		pages, chapters, err := kindle.Comic(r, f.size)
+		if err != nil {
+			return err
+		}
+		if len(pages) == 0 {
+			return errKindle
+		}
+		b.index = &kindleIndex{kindleFile: f, pages: pages, chapters: chapters}
+		return nil
 	})
-	if err == nil && len(pages) == 0 {
-		err = errKindle
-	}
 	builds := &a.bookBuilds
 	builds.mu.Lock()
 	defer builds.mu.Unlock()
 	defer close(b.done)
-	if builds.m[f.version] != b {
+	if builds.m[key] != b {
 		return // 所有请求均已取消，不能覆盖新任务的索引
 	}
-	delete(builds.m, f.version)
-	b.err = err
-	if err == nil {
-		b.index = &kindleIndex{kindleFile: f, pages: pages, chapters: chapters}
+	delete(builds.m, key)
+	if b.err == nil && b.index != nil {
 		ttl := pagesTTL
 		if f.mtime == 0 && f.etag == "" {
 			ttl = listTTL
@@ -302,24 +342,22 @@ func (a *lb) buildKindleIndex(ctx context.Context, t target, f kindleFile, b *ki
 	}
 }
 
-func (a *lb) kindlePage(ctx context.Context, t target, b *kindleIndex, n int) ([]byte, string, error) {
-	p := b.pages[n]
-	if p.Size <= 0 || p.Size > 32<<20 {
-		return nil, "", errKindle
+// 仅传输中断和临时网关错误可重读一次。不能拼接两次响应，不能放宽版本、范围或授权检查。
+func (r *kindleReader) readPage(buf []byte, off int64) error {
+	err := r.readRange(buf, off)
+	if err == nil || r.ctx.Err() != nil || err == errKindle || err == errKindleRange {
+		return err
 	}
-	f := b.kindleFile // 缓存只读，各页并发获取时不修改共享的 ETag
-	var data []byte
-	err := a.readKindle(ctx, t, &f, func(r *kindleReader) error {
-		data = make([]byte, p.Size)
-		return r.readRange(data, p.Offset)
-	})
-	if err != nil {
-		return nil, "", err
+	var le *lumibox.Error
+	if errors.As(err, &le) && le.Status != http.StatusBadGateway && le.Status != http.StatusServiceUnavailable && le.Status != http.StatusGatewayTimeout {
+		return err
 	}
-	if mime := imageType(data); mime != "" {
-		return data, mime, nil
+	select {
+	case <-r.ctx.Done():
+		return r.ctx.Err()
+	case <-time.After(100 * time.Millisecond):
+		return r.readRange(buf, off)
 	}
-	return nil, "", errKindle
 }
 
 // 只在书架请求封面且没有现成封面时取漫画第一页。封面仅存在 Aleph 的缩略图缓存中。

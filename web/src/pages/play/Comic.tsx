@@ -1,35 +1,12 @@
 import { LoaderCircle, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useGet } from "../../api";
 import { useMedia } from "../../components/ui";
 import { t } from "../../i18n";
+import { pageAt, pageOffsets, pageWindow } from "./comicWindow";
 import { Notice, Opening } from "./parts";
 import type { ComicChapter, ReaderCtl, ViewProps } from "./parts";
-
-// useVisible 报告竖着排的一串元素里，现在读到的是第几个（看的是屏幕上方的那一条）。
-function useVisible(
-  selector: string,
-  ready: boolean,
-  onChange: (n: number) => void,
-  version: unknown = 0, // 元素换了（PDF 的占位换成画好的页）时变一下，重新挂观察
-) {
-  const cb = useRef(onChange);
-  cb.current = onChange;
-  useEffect(() => {
-    if (!ready) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries)
-          if (e.isIntersecting)
-            cb.current(Number((e.target as HTMLElement).dataset.n));
-      },
-      { rootMargin: "-30% 0px -69% 0px" },
-    );
-    document.querySelectorAll(selector).forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [selector, ready, version]);
-}
 
 // pairUp 把页拼成并排显示的两页一组：封面可以单独一页；本身就是横着的跨页图片（wide）单独一组，不和别的页拼。
 function pairUp(count: number, cover: boolean, wide: Record<number, boolean>): number[][] {
@@ -175,7 +152,11 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
   const mode = prefs.comicMode;
   const paged = mode !== "scroll";
   const [current, setCurrent] = useState(Math.max(0, Math.round(resume) - 1));
-  const [loaded, setLoaded] = useState<Record<number, boolean>>({});
+  const [ratios, setRatios] = useState<Record<number, number>>({});
+  const [decoded, setDecoded] = useState<number[]>([]);
+  const [retried, setRetried] = useState<Record<number, boolean>>({});
+  const strip = useRef<HTMLDivElement>(null);
+  const target = useRef<number | null>(null);
   const [failed, setFailed] = useState<Record<number, boolean>>({});
   const currentImg = useRef<HTMLImageElement>(null);
   const otherImg = useRef<HTMLImageElement>(null);
@@ -193,11 +174,13 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
   const groups = two ? pairUp(count, prefs.comicCover, wide) : null;
   const shown = current >= count ? null : groups ? (groups.find((g) => g.includes(current)) ?? [current]) : [current];
 
-  const scrollTo = (n: number) => document.querySelector(`.comic-page[data-n="${n}"]`)?.scrollIntoView();
   const go = (pos: number) => {
     const n = Math.min(count - 1, Math.max(0, Math.round(pos) - 1));
     setCurrent(n);
-    if (!paged) scrollTo(n);
+    if (!paged) {
+      target.current = n;
+      if (n === page) align(n);
+    }
   };
   ctl.current = {
     here: () => (count > 0 ? { pos: page + 1, total: count, note: "" } : null),
@@ -211,12 +194,64 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
     ctl.current.chapterAt = (pos) => chapters[chapterIndex(pos)]?.title ?? null;
   }
 
-  // 竖着滚动时回到上次读到的那一页；从左右翻换回竖着滚动时，也停在正在看的那一页。
-  useEffect(() => {
-    if (count > 0 && !paged && pageRef.current > 0) scrollTo(pageRef.current);
+  // 以书页宽度为单位累计高度。只挂载正在看的几张图片，跨卷跳转不用请求中间的页。
+  const offsets = useMemo(() => pageOffsets(paged ? 0 : count, ratios, source.ratio), [count, paged, ratios, source.ratio]);
+  useLayoutEffect(() => {
+    if (decoded.some(n => n < page - 1 || n > page + 3 || n >= count || paged))
+      setDecoded(paged ? [] : decoded.filter(n => n >= page - 1 && n <= page + 3 && n < count));
+  }, [decoded, page, count, paged]);
+  function align(n: number) {
+    strip.current?.querySelector<HTMLElement>('[data-n="' + n + '"]')?.scrollIntoView({ behavior: "instant" });
+    target.current = null;
+  }
+  useLayoutEffect(() => {
+    if (count && !paged) target.current = pageRef.current;
   }, [count, paged]);
-  useVisible(".comic-page", count > 0 && !paged, setCurrent, paged ? "" :
-    Array.from({ length: count }, (_, n) => (failed[n] ? 2 : src(n) ? 1 : 0)).join(""));
+  // 目录关闭、目标页和占位高度都提交到 DOM 后再定位。上一页的真实宽高比变了也要稳住当前页。
+  const previous = useRef(offsets);
+  useLayoutEffect(() => {
+    const el = strip.current;
+    const before = previous.current;
+    previous.current = offsets;
+    if (!el || page < 0) return;
+    if (target.current !== null) align(target.current);
+    else if (page === count - 1 && before[count] !== offsets[count]) {
+      // 最后一页的占位图可能比屏幕短，出图后再让页尾提示避开底部工具栏。
+      align(page);
+    } else if (before[page] !== undefined && before[page] !== offsets[page]) {
+      (el.closest(".preview-pdf") ?? window).scrollBy(0, (offsets[page] - before[page]) * el.clientWidth);
+    }
+  }, [page, count, offsets]);
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el || !count) return;
+    const root = el.closest(".preview-pdf") ?? window;
+    let frame = 0;
+    let width = el.clientWidth;
+    const locate = () => {
+      frame = 0;
+      const box = el.getBoundingClientRect();
+      if (!box.width || target.current !== null) return;
+      // 横竖屏切换后，旧的像素偏移可能相差上百页，先按原页码对齐。
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        align(pageRef.current);
+        return;
+      }
+      const y = root instanceof Element ? root.getBoundingClientRect().top + root.clientHeight * .3 : innerHeight * .3;
+      const bottom = root instanceof Element ? root.getBoundingClientRect().bottom : innerHeight;
+      const n = box.bottom <= bottom + 1 ? count - 1 : pageAt(previous.current, (y - box.top) / box.width);
+      if (pageRef.current !== n) setCurrent(n);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(locate); };
+    root.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      root.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      cancelAnimationFrame(frame);
+    };
+  }, [count, paged]);
 
   // 只记真正显示过的页。预读、加载中或失败的图片都不能推进进度。
   // 快速翻页合并写入，退出和切到后台时立即保存最后一次成功显示的位置。
@@ -227,7 +262,19 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
     save?.();
   }, []);
   const currentSrc = page >= 0 && !failed[page] ? src(page) : undefined;
-  const other = shown?.find((n) => n !== page);
+  const other = paged ? shown?.find((n) => n !== page) : undefined;
+  // 预读失败不抢带宽。翻到这一页时自动补一次，再失败才交给读者重试。
+  const retryFirst = failed[page] && !retried[page];
+  const retryOther = other !== undefined && failed[other] && !retried[other];
+  useEffect(() => {
+    if (!retryFirst && !retryOther) return;
+    const timer = window.setTimeout(() => {
+      const again = retryFirst ? page : other!;
+      setRetried(m => ({ ...m, [again]: true }));
+      setFailed(m => ({ ...m, [again]: false }));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [page, other, retryFirst, retryOther]);
   const otherSrc = other !== undefined && !failed[other] ? src(other) : undefined;
   useLayoutEffect(() => {
     const img = currentImg.current;
@@ -302,18 +349,22 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
     source.want(near.filter((n) => n >= 0 && n < count));
     // 仅保留当前窗口的预读任务。重新排版和图片加载引发的渲染不能重复请求同一页。
     const next = new Map<string, HTMLImageElement>();
-    if (paged) for (let n = current + 1; n <= current + (two ? 4 : 2) && n < count; n++) {
+    if (paged && ratios[page] && !failed[page]) for (let n = current + 1; n <= current + (two ? 4 : 2) && n < count; n++) {
       const url = src(n);
       if (!url || shown?.includes(n)) continue;
       const img = prefetched.current.get(url) ?? new Image();
       if (!img.src) {
+        img.fetchPriority = "low";
         img.onload = () => noteWide(n, img);
         img.src = url;
       }
       next.set(url, img);
     }
     for (const [url, img] of prefetched.current) {
-      if (!next.has(url)) img.onload = null;
+      if (!next.has(url)) {
+        img.onload = null;
+        if (!img.complete && !shown?.some(n => src(n) === url)) img.removeAttribute("src");
+      }
     }
     prefetched.current = next;
   }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -340,12 +391,19 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
   if (data && count === 0)
     return <Notice>{t("这里面没有能显示的图片。")}</Notice>;
   if (count === 0) return <Opening />;
+  const noteSize = (n: number, img: HTMLImageElement) => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const ratio = img.naturalWidth / img.naturalHeight;
+    setRatios(m => m[n] === ratio ? m : { ...m, [n]: ratio });
+    if (!paged) setDecoded(old => old.includes(n) ? old : [...old, n]);
+    noteWide(n, img);
+  };
   const retryPage = (n: number) => (
-    <div key={n} data-n={n} className={`${paged ? "comic-sheet" : "comic-page"} comic-retry`}>
+    <div key={n} data-n={n} style={paged ? undefined : { aspectRatio: ratios[n] || source.ratio }} className={`${paged ? "comic-sheet" : "comic-page"} comic-retry`}>
       <span>{t("第 {n} 页", { n: n + 1 })}</span>
-      <button type="button" className="btn" onClick={() => setFailed((m) => ({ ...m, [n]: false }))}>
+      {(n === page && retryFirst) || (n === other && retryOther) ? <LoaderCircle className="spin" size={20} aria-hidden /> : <button type="button" className="btn" onClick={() => setFailed((m) => ({ ...m, [n]: false }))}>
         <RotateCw size={16} aria-hidden />{t("重试")}
-      </button>
+      </button>}
     </div>
   );
   const end = (
@@ -384,7 +442,7 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
                   alt={t("第 {n} 页", { n: n + 1 })}
                   decoding="async"
                   draggable={false}
-                  onLoad={(e) => noteWide(n, e.currentTarget)}
+                  fetchPriority="high" onLoad={(e) => noteSize(n, e.currentTarget)}
                   onError={() => setFailed((m) => ({ ...m, [n]: true }))}
                 />
               ) : (
@@ -400,26 +458,37 @@ function ComicPages({ resume, onProgress, onNext, prefs, ctl, source }: ViewProp
         {pill}
       </div>
     );
+  // 目录和续读只先取目标页，确认出图后再取前一页、后三页。
+  const visible = pageWindow(page, count, decoded, failed);
+  const start = Math.min(...visible);
+  const stop = Math.max(...visible) + 1;
   return (
-    <div className="comic">
-      {Array.from({ length: count }, (_, n) =>
-        failed[n] ? retryPage(n) : src(n) ? (
+    <div className="comic" ref={strip}>
+      <div aria-hidden style={{ paddingTop: offsets[start] * 100 + "%" }} />
+      {Array.from({ length: stop - start }, (_, i) => {
+        const n = start + i;
+        const url = visible.has(n) ? src(n) : undefined;
+        const style = { aspectRatio: ratios[n] || source.ratio };
+        return failed[n] ? retryPage(n) : url ? (
           <img
             key={n}
             ref={n === page ? currentImg : undefined}
             data-n={n}
-            className={loaded[n] ? "comic-page loaded" : "comic-page"}
-            src={src(n)}
+            className={ratios[n] ? "comic-page loaded" : "comic-page"}
+            style={style}
+            src={url}
             alt={t("第 {n} 页", { n: n + 1 })}
-            loading="lazy"
+            fetchPriority={n === page ? "high" : "low"}
             decoding="async"
-            onLoad={() => setLoaded((m) => ({ ...m, [n]: true }))}
+            onLoad={(e) => noteSize(n, e.currentTarget)}
             onError={() => setFailed((m) => ({ ...m, [n]: true }))}
           />
         ) : (
-          <div key={n} data-n={n} className="comic-page comic-wait" style={{ aspectRatio: source.ratio }} role="img" aria-label={t("第 {n} 页", { n: n + 1 })} />
-        ),
-      )}
+          <div key={n} data-n={n} className="comic-page comic-wait" style={style} role="img" aria-label={t("第 {n} 页", { n: n + 1 })} />
+        );
+      })}
+      <div aria-hidden style={{ paddingTop: (offsets[count] - offsets[stop]) * 100 + "%" }} />
+      {!decoded.includes(page) && !failed[page] && <span className="comic-loading"><LoaderCircle size={22} className="spin" aria-hidden /></span>}
       {end}
       {pill}
     </div>

@@ -205,6 +205,15 @@ a.hero {
 .comic {
   max-width: 900px;
   margin: 0 auto;
+  overflow-anchor: none; /* 阅读器按已测页高保持当前位置，避免浏览器再次补偿 */
+}
+
+.comic-loading {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  color: var(--dim);
+  pointer-events: none;
 }
 
 .comic-page {
@@ -217,14 +226,13 @@ a.hero {
 }
 
 .comic-page.loaded {
-  aspect-ratio: auto;
   background: none;
 }
 
 .play-end {
   display: grid;
   place-items: center;
-  padding: 32px 16px calc(var(--safe-b) + 72px);
+  padding: 32px 16px calc(var(--safe-b, 0px) + 72px);
   color: var(--dim);
   font-size: 14px;
 }
@@ -438,6 +446,11 @@ a.hero {
   justify-items: center;
   gap: 12px;
   width: 100%;
+}
+
+.comic-page.comic-retry {
+  align-content: start;
+  padding-top: min(24dvh, 15%);
 }
 
 .comic-paged .play-end {
