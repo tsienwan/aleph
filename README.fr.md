@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.34.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.35.0** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -61,6 +61,10 @@ Dans le mini-lecteur, cliquez sur la barre de progression ou faites glisser le c
 
 Faites un clic droit ou un appui long sur un fichier ou un dossier. Au clavier, utilisez Maj+F10. Le menu est le même en grille et en liste. Les options de renommage et de suppression apparaissent uniquement dans les dossiers accessibles en écriture. [Voir le menu sur téléphone](docs/images/en/files-phone.png)
 
+Confirmez votre identité dans **Réglages → Général → Afficher les dossiers masqués** pour les voir à leur emplacement habituel. Ils disparaissent à la désactivation ou après cinq minutes d’inactivité. Déverrouillez chaque coffre séparément.
+
+Dossiers masqués · [Mobile](docs/images/en/hidden-phone.png) · [Ordinateur](docs/images/en/hidden.png)
+
 ![Menu contextuel d’un fichier dans la grille](docs/images/en/files.png)
 
 **Choisir un personnage**
@@ -103,9 +107,15 @@ Dans une conversation individuelle, demandez une publication RedNote et un scrip
 
 Une plateforme suit cinq étapes, de la conception au texte final. Pour 2 à 8 plateformes, le sujet et la direction visuelle sont communs, puis chaque version est adaptée, relue et finalisée séparément. **Citer les messages précédents** permet de choisir textes et images. Seul le premier agent reçoit les images. Indiquez le format, la durée et le style dans **Consignes**. Chaque étape produit du texte dans une nouvelle conversation. Vous pouvez attribuer les trois dernières étapes à des agents différents selon la plateforme.
 
-La transmission automatique s’arrête en quittant la page. Reprenez les étapes envoyées d’un projet multiplateforme dans l’espace de création. Les modifications non envoyées sont perdues. Utilisez **Enregistrer** et **Voir la création** pour modifier chaque version. Confirmez chaque publication séparément. L’agent doit avoir les outils et les autorisations nécessaires.
+La transmission automatique s’arrête en quittant la page. Reprenez les étapes envoyées d’un projet multiplateforme dans l’espace de création. Les modifications non envoyées sont perdues. Utilisez **Enregistrer** et **Voir la création** pour modifier chaque version. Confirmez chaque publication séparément.
+
+Dans **Réglages → Identifiants → Comptes de publication**, ajoutez plusieurs comptes par plateforme et précisez leurs thèmes. Pour Xiaohongshu et Douyin, utilisez le [navigateur VPS](docker-compose.browser.yml) facultatif ou l’extension Chrome locale. Dans **Préparer la publication**, vérifiez le compte connecté, le texte et les médias, puis confirmez une fois. Effectuez les vérifications demandées par la plateforme. En l’absence de réponse claire, consultez la page de création avant tout nouvel essai. Sur Bilibili et TikTok, la publication est manuelle.
+
+Agrandissez les médias sélectionnés et archivez les ressources communes, les références et les versions de chaque compte dans un dossier Lumibox accessible en écriture. L’archivage ne déclenche aucune publication.
 
 Projet multiplateforme · [Mobile](docs/images/en/production-phone.png) · [Ordinateur](docs/images/en/production.png)
+
+Publication · [Mobile](docs/images/en/publish-phone.png) · [Ordinateur](docs/images/en/publish.png)
 
 **Identifiants et compétences personnalisées**
 
@@ -242,7 +252,7 @@ Les passkeys, l’installation sur l’écran d’accueil, les copies hors ligne
 | --- | --- |
 | `-public-url` | Adresse publique, par exemple `https://aleph.example.com` |
 | `-alt-urls` | Autres adresses qui ouvrent aussi Aleph, séparées par des espaces ou des virgules, 10 au maximum. Par exemple `https://cn.aleph.example.com`, relayée par une machine plus rapide. Chacune doit être en https et être un sous-domaine de l'adresse publique. Les passkeys fonctionnent sur toutes ; la connexion se fait séparément sur chacune. |
-| `-remux-cache-gb` | Cache des conversions terminées sans spectateur actif (5 Gio par défaut). Les fichiers actifs peuvent dépasser ce seuil. 0 désactive la conversion |
+| `-remux-cache-gb` | Cache des conversions terminées sans spectateur actif (5 Gio par défaut). Les fichiers actifs peuvent dépasser ce seuil. 0 désactive la conversion. Réglez la limite dans **Réglages → Général → Cache du serveur**. |
 | `-no-hosts` | Exclut totalement les hôtes : ni interrupteur, ni onglet, ni réglages, et Aleph refuse de se connecter à Hostower. Pour un Aleph installé pour quelqu'un qui ne gère pas de serveurs. |
 | `-reset-login` | Efface le mot de passe, l'authentification, les passkeys et les appareils qui reçoivent les notifications, puis relance la configuration |
 | `ALEPH_KEY` | Variable d'environnement : la phrase secrète qui chiffre les jetons. À définir pour un usage réel ; sinon la clé reste dans le dossier de données. |

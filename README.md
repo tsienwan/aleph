@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.34.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.35.0** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -61,6 +61,10 @@ Click or drag the progress bar in the mini player to seek. The buttons beside Pl
 
 Right-click a file or folder, or press and hold on a touchscreen. The same menu works in list and grid views. With a keyboard, press Shift+F10. Rename and delete are available only in writable folders. [View the touch menu on a phone](docs/images/en/files-phone.png)
 
+Verify your identity under **Settings → General → Show hidden folders** to see hidden folders in place. They disappear again when you switch it off or after five minutes of inactivity. Unlock each vault separately.
+
+Hidden folders · [Mobile](docs/images/en/hidden-phone.png) · [Desktop](docs/images/en/hidden.png)
+
 ![File actions in grid view](docs/images/en/files.png)
 
 **Choose a companion**
@@ -103,9 +107,15 @@ In a one-on-one chat, ask for a Xiaohongshu post and a Douyin script using the s
 
 A single platform has five steps from planning to review and final copy. For 2–8 platforms, plan the topic and visual direction once, then adapt, review and finish each version separately. **Use previous messages** lets you pick text and pictures. Only the first agent gets the images. Set aspect ratio, length and style in **Version notes**. Each step opens a new chat and produces text. Assign different agents to the last three steps on each platform.
 
-Leaving pauses automatic handoff. Resume submitted steps of a multi-platform project in Creator studio. Unsubmitted edits are lost. Use **Save work** and **View work** to edit each version. Confirm each publication separately. The agent needs the right tools and permissions to publish.
+Leaving pauses automatic handoff. Resume submitted steps of a multi-platform project in Creator studio. Unsubmitted edits are lost. Use **Save work** and **View work** to edit each version. Confirm each publication separately.
+
+In **Settings → Credentials → Publishing accounts**, add multiple accounts per platform and label their topics. For Xiaohongshu and Douyin, use the optional [VPS browser](docker-compose.browser.yml) or the local Chrome extension. Choose **Prepare to publish**, check the signed-in account, text and media, then confirm once. Complete platform verification if prompted. Check the creator page before retrying an uncertain submission. Bilibili and TikTok use manual publishing.
+
+Preview selected media and archive shared assets, references and account-specific versions in a writable Lumibox folder. Archiving never publishes a post.
 
 Multi-platform project · [Mobile](docs/images/en/production-phone.png) · [Desktop](docs/images/en/production.png)
+
+Publishing panel · [Mobile](docs/images/en/publish-phone.png) · [Desktop](docs/images/en/publish.png)
 
 **Credentials and custom skills**
 
@@ -242,7 +252,7 @@ Passkeys, installation on the home screen, offline copies, push notifications an
 | --- | --- |
 | `-public-url` | Public address, for example `https://aleph.example.com` |
 | `-alt-urls` | Other addresses that also open Aleph, separated by spaces or commas, up to 10. For example `https://cn.aleph.example.com`, relayed through a faster machine. Each must use https and be a subdomain of the public address. Passkeys work on all of them; you sign in on each one separately. |
-| `-remux-cache-gb` | Cache for finished conversions with no active viewers (default 5 GiB). Active files can exceed this limit. Set to 0 to disable conversion |
+| `-remux-cache-gb` | Cache for finished conversions with no active viewers (default 5 GiB). Active files can exceed this limit. Set to 0 to disable conversion. Adjust the idle limit in **Settings → General → Server cache**. |
 | `-no-hosts` | Rules out hosts entirely: no switch, tab or settings for them, and Aleph refuses to connect to Hostower. For an Aleph you set up for someone who doesn't manage servers. |
 | `-reset-login` | Clears the password, authenticator, passkeys and the devices that get notifications, then starts setup again |
 | `ALEPH_KEY` | Environment variable: the passphrase that encrypts tokens on disk. Set it for real use; otherwise the key sits in the data directory. |

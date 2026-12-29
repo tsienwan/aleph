@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.34.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.35.0** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -61,6 +61,10 @@ Klicke oder ziehe auf der Zeitleiste im Miniplayer, um zu einer Stelle zu spring
 
 Klicke mit der rechten Maustaste auf eine Datei oder einen Ordner oder halte den Eintrag auf dem Touchscreen gedrückt. Auf der Tastatur drückst du Umschalt+F10. In der Raster- und der Listenansicht erscheint dasselbe Menü. Umbenennen und Löschen stehen nur in Ordnern mit Schreibzugriff zur Verfügung. [Menü auf dem Smartphone ansehen](docs/images/en/files-phone.png)
 
+Bestätige deine Identität unter **Einstellungen → Allgemein → Versteckte Ordner anzeigen**. Die Ordner erscheinen an ihrem ursprünglichen Ort. Beim Ausschalten oder nach fünf Minuten Inaktivität werden sie wieder ausgeblendet. Entsperre jeden Tresor separat.
+
+Versteckte Ordner · [Mobil](docs/images/en/hidden-phone.png) · [Desktop](docs/images/en/hidden.png)
+
 ![Kontextmenü einer Datei in der Rasteransicht](docs/images/en/files.png)
 
 **Figur auswählen**
@@ -103,9 +107,15 @@ Bitte im Einzelchat um einen RedNote-Beitrag und ein Douyin-Skript mit denselben
 
 Eine Plattform durchläuft fünf Schritte von der Planung bis zum fertigen Text. Für 2 bis 8 Plattformen werden Thema und Gestaltung einmal erarbeitet. Jede Fassung wird separat angepasst, geprüft und fertiggestellt. Mit **Vorherige Nachrichten zitieren** wählst du Text und Bilder aus. Nur der erste Agent erhält die Bilder. Lege Format, Länge und Stil unter **Vorgaben** fest. Jeder Schritt erstellt Text in einem neuen Chat. Für die letzten drei Schritte kannst du pro Plattform eigene Assistenten auswählen.
 
-Wenn du die Seite verlässt, pausiert die automatische Übergabe. Im Kreativstudio kannst du plattformübergreifende Projekte ab den übermittelten Schritten fortsetzen. Ungesendete Änderungen gehen verloren. Bearbeite jede Version über **Beitrag speichern** und **Beitrag ansehen**. Bestätige die Veröffentlichung für jede Plattform einzeln. Der Agent benötigt dafür die passenden Werkzeuge und Berechtigungen.
+Wenn du die Seite verlässt, pausiert die automatische Übergabe. Im Kreativstudio kannst du plattformübergreifende Projekte ab den übermittelten Schritten fortsetzen. Ungesendete Änderungen gehen verloren. Bearbeite jede Version über **Beitrag speichern** und **Beitrag ansehen**. Bestätige die Veröffentlichung für jede Plattform einzeln.
+
+Unter **Einstellungen → Zugangsdaten → Konten zum Veröffentlichen** lassen sich pro Plattform mehrere Konten mit eigenem Thema anlegen. Für Xiaohongshu und Douyin stehen der optionale [VPS-Browser](docker-compose.browser.yml) und die lokale Chrome-Erweiterung zur Wahl. Unter **Veröffentlichung vorbereiten** das angemeldete Konto, den Text und die Medien prüfen und einmal bestätigen. Zusätzliche Prüfungen der Plattform selbst abschließen. Fehlt die Bestätigung, vor einem neuen Versuch die Beiträge auf der Plattform prüfen. Auf Bilibili und TikTok erfolgt die Veröffentlichung manuell.
+
+Ausgewählte Medien lassen sich vergrößern. Gemeinsame Medien, Referenzen und kontospezifische Fassungen können in einem beschreibbaren Lumibox-Ordner archiviert werden. Die Archivierung löst keine Veröffentlichung aus.
 
 Plattformübergreifendes Projekt · [Mobil](docs/images/en/production-phone.png) · [Desktop](docs/images/en/production.png)
+
+Veröffentlichung · [Mobil](docs/images/en/publish-phone.png) · [Desktop](docs/images/en/publish.png)
 
 **Zugangsdaten und eigene Fähigkeiten**
 
@@ -242,7 +252,7 @@ Passkeys, die Installation auf dem Startbildschirm, Offline-Kopien, Push-Mitteil
 | --- | --- |
 | `-public-url` | Öffentliche Adresse, zum Beispiel `https://aleph.example.com` |
 | `-alt-urls` | Weitere Adressen, unter denen sich Aleph öffnen lässt, durch Leerzeichen oder Kommas getrennt, höchstens 10. Zum Beispiel `https://cn.aleph.example.com`, weitergeleitet über einen schnelleren Rechner. Jede muss https verwenden und eine Subdomain der öffentlichen Adresse sein. Passkeys funktionieren auf allen; angemeldet wird auf jeder einzeln. |
-| `-remux-cache-gb` | Cache für fertige, ungenutzte Videos (Standard 5 GiB). Aktive Dateien können das Limit überschreiten. 0 deaktiviert die Umwandlung |
+| `-remux-cache-gb` | Cache für fertige, ungenutzte Videos (Standard 5 GiB). Aktive Dateien können das Limit überschreiten. 0 deaktiviert die Umwandlung. Das Limit lässt sich unter **Einstellungen → Allgemein → Servercache** anpassen. |
 | `-no-hosts` | Schließt Hosts ganz aus: kein Schalter, kein Tab, keine Einstellungen, und Aleph verbindet sich nicht mit Hostower. Für ein Aleph, das du für jemanden einrichtest, der keine Server verwaltet. |
 | `-reset-login` | Löscht Passwort, Authenticator, Passkeys und die Geräte, die Benachrichtigungen erhalten, und beginnt die Einrichtung neu |
 | `ALEPH_KEY` | Umgebungsvariable: die Passphrase, mit der Tokens verschlüsselt werden. Im echten Betrieb setzen, sonst liegt der Schlüssel im Datenverzeichnis. |

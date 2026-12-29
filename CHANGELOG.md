@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.0
+
+- **Publishing accounts.** Add several accounts per platform with distinct names and editorial directions. Apply a direction to a shared brief or a single platform, then choose the destination account at publication time. Platform icons ship with Aleph.
+- **Creator pages.** Review the signed-in account, caption and media once to submit to Xiaohongshu or Douyin through an optional VPS browser or a local Chrome extension. Additional verification pauses the process. Check the creator page before retrying a post that has no receipt. Bilibili and TikTok support manual posting. Automated flows were tested against simulated creator pages and may need adjustments when sites change.
+- **Media previews and archives.** Choose local files, chat attachments or Lumibox files. Enlarge images and preview videos. Separately confirm archiving to a folder in Lumibox, with shared assets and platform versions grouped by project. Existing files are preserved.
+- **Hidden folders.** Verify your identity in Settings → General to show hidden folders on the current device. Turn the switch off to hide them again. They also disappear after five minutes of inactivity. Encrypted vaults still require a separate unlock.
+- **Video cache.** Adjust the idle conversion cache in Settings → General or restore the startup limit. The default is 5 GiB. Active playback and conversion files use additional space.
+- **Upgrading.** Back up the whole data directory and keep the original key. Settings move to format 44 and saved posts to format 3. To roll back, restore the full pre-upgrade backup with the same key.
+
 ## v0.34.0
 
 - **One brief, several platforms.** Plan the topic and visual direction once, then adapt, review and finalize each of 2–8 versions separately. Choose earlier messages or pictures, assign agents and set requirements for each version, and resume submitted steps in Creator studio. A conflict warning helps prevent overwriting newer changes made in another tab. Review and confirm each publication separately. Publishing still requires an agent with the right tools and permissions.
