@@ -9,7 +9,6 @@
 .talk-topic,
 .btn-soft,
 .pill-btn.pill-soft:not(.pill-on),
-.detail-tools .pill-btn.pill-soft:not(.pill-on),
 .glass,
 .play-name,
 .stepper .icon-btn,
@@ -120,8 +119,7 @@
 
 @media (hover: hover) {
   :is(.round, .talk-topic, .btn-soft, .preview-nav, .stepper .icon-btn, .dispatch-head > .icon-btn, .draft-bar .copy-btn, .draft-acts .copy-btn, .topbar > .ib, .fp-nav .icon-btn, .page-head > .icon-btn, .draft-bar > .icon-btn, .uploads-head .icon-btn, .play-bar > .icon-btn, .page-back, .nb-dice, .starter, .auth-lang, .auth-theme, .detail-format:not([aria-current])):not(:disabled):hover,
-  .pill-btn.pill-soft:not(.pill-on, :disabled):hover,
-  .detail-tools .pill-btn.pill-soft:not(.pill-on, :disabled):hover {
+  .pill-btn.pill-soft:not(.pill-on, :disabled):hover {
     background: var(--glass-on);
   }
 }

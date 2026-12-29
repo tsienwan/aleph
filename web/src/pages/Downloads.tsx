@@ -153,9 +153,10 @@ function SavedList() {
               <Link className="file-text" to={detailPath({ kind: s.kind, id: s.name, dir: s.dir })}>
                 <strong className="ellipsis">{s.title}</strong>
                 <span className={s.state === "failed" ? "upload-error ellipsis" : "ellipsis"}>
+                  {s.state === "saving" && s.kind === "comic" && s.total > 0 && t("{done} / {total} 页", { done: s.done, total: s.total }) + " · "}
                   {s.state === "failed" ? t("没存完：{error}", { error: s.error ?? "" }) : humanSize(s.bytes)}
                 </span>
-                {s.state === "saving" && <progress value={frac} max={1} aria-label={t("保存进度")} />}
+                {s.state === "saving" && <progress value={s.total > 0 && (s.kind === "comic" || s.parts > 1) ? frac : undefined} max={1} aria-label={t("保存进度")} />}
               </Link>
               <Pill ok={s.state === "done"}>{s.state === "done" ? t("已存好") : s.state === "saving" ? t("正在存") : t("失败")}</Pill>
               <button type="button" className="lib-remove" aria-label={t("从本机删掉")} title={t("从本机删掉")} onClick={() => remove(s.key)}>

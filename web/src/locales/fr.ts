@@ -1,6 +1,14 @@
 // 法语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "下载原文件": "Télécharger l’original",
+  "离线阅读": "Lire hors ligne",
+  "离线观看": "Regarder hors ligne",
+  "只移除此浏览器里的离线副本，原文件会保留。": "Seule la copie hors ligne de ce navigateur sera supprimée. Le fichier original sera conservé.",
+  "将内容保存在此浏览器中，断网时可在 Aleph 打开。退出登录会清除离线副本。": "Enregistrez le contenu dans ce navigateur pour l’ouvrir dans Aleph hors ligne. Les copies hors ligne sont supprimées à la déconnexion.",
+  "移除离线副本": "Supprimer la copie hors ligne",
+  "{done} / {total} 页": "{done} / {total} pages",
+  "离线可用": "Disponible hors ligne",
   "备份目录已隐藏。恢复显示或另选目录后继续。": "Le dossier de sauvegarde est masqué. Affichez-le ou choisissez-en un autre pour reprendre.",
   "创作中心": "Espace de création",
   "动态码无效或已用过，请等新的动态码。": "Code invalide ou déjà utilisé. Attendez le prochain code.",
@@ -1069,11 +1077,7 @@ const dict: Record<string, string> = {
   "正在保存…": "Enregistrement…",
   "改回 Lumibox 里的封面和简介": "Revenir à la jaquette et au résumé de Lumibox",
   "停止并删掉已存的部分": "Arrêter et supprimer ce qui a été enregistré",
-  "正在存 {pct}%": "Enregistrement {pct} %",
-  "从本机删掉 · {size}": "Supprimer de cet appareil · {size}",
-  "已存到本机": "Enregistré sur cet appareil",
   "没存完，再试一次": "Non terminé, réessayez",
-  "存到本机": "Enregistrer sur l'appareil",
   "存在这台设备上": "Sur cet appareil",
   "已用 {used}，还能存约 {free}": "{used} utilisés, environ {free} disponibles",
   "没存完：{error}": "Non terminé : {error}",

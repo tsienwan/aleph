@@ -88,6 +88,7 @@ const cache = {
   delete: async (key: Request) => pages.delete(new URL(key.url).pathname),
 };
 let online: Response | null = null;
+let boot: Response | null = null;
 const html = (path: string) => new Response('<script type="module" src="' + path + '"></script><link rel="stylesheet" href="' + css + '"><div id="root"></div>', {
   headers: { "Content-Type": "text/html; charset=utf-8" },
 });
@@ -99,6 +100,7 @@ runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"
     if (req === "/assets.json") assert.equal(init?.cache, "no-store");
     else if ((req as Request).mode === "navigate") assert.equal(init, undefined);
     if (req === "/assets.json") return Response.json(files);
+    if (req === "/api/v1/boot" && boot) return boot.clone();
     if (!online) throw new Error("断网");
     return online.clone();
   },
@@ -129,6 +131,14 @@ for (const path of ["remux", "subtitles", "inbox", "offline", "chats"]) {
 }
 for (const path of ["item", "cover", "stream", "text", "pages", "page"]) {
   assert.equal(await run("fetch", "/api/v1/" + path), "ok");
+}
+for (const kind of ["novel", "video"]) {
+  const item = "/api/v1/item?kind=" + kind + "&dir=%2F&name=test";
+  pages.set(item, new Response("离线详情"));
+  online = new Response("需要验证", {status: 403});
+  assert.equal(await run("fetch", item), "需要验证");
+  online = null;
+  assert.equal(await run("fetch", item), "离线详情");
 }
 online = new Response("登录页", { headers: { "Content-Type": "text/html" } });
 const video = "/api/v1/stream?kind=video&dir=%2F&name=one%20two&part=03";
@@ -178,4 +188,28 @@ await run("fetch", "/hosts");
 assert.ok(!pages.has(js) && pages.has(next));
 online = null;
 assert.equal(await run("fetch", "/files"), await html(next).text());
+async function prepare(entry: string) {
+  const jobs: Promise<unknown>[] = [];
+  let result: boolean | undefined;
+  handlers.get("message")!({
+    data: { type: "prepare-offline", entry }, source: { type: "window", url: origin + "/" },
+    ports: [{ postMessage(ok: boolean) { result = ok; } }],
+    waitUntil(job: Promise<unknown>) { jobs.push(job); },
+  });
+  await Promise.all(jobs);
+  return result;
+}
+// 首次进站时 worker 尚未接管页面，主动保存需要准备一套能在断网后独立启动的文件。
+pages.delete("/index.html");
+online = html(next);
+boot = Response.json({ authed: false });
+assert.equal(await prepare(next), false);
+assert.ok(!pages.has("/index.html"));
+boot = Response.json({ authed: true });
+assert.equal(await prepare(js), false);
+assert.equal(await prepare("/api/v1/boot"), false);
+assert.equal(await prepare(next), true);
+online = boot = null;
+assert.equal(await run("fetch", "/files"), await html(next).text());
+assert.equal(await run("fetch", "/api/v1/boot"), JSON.stringify({ authed: true }));
 console.log("前端恢复、版本核对和离线缓存检查通过");

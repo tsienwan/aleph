@@ -42,6 +42,7 @@
 }
 
 .detail-text {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -56,6 +57,7 @@
 }
 
 .detail-text h1 {
+  overflow-wrap: anywhere;
   margin-top: 2px;
   font-size: 26px;
   line-height: 34px;
@@ -71,12 +73,125 @@
 }
 
 .detail-acts {
-  justify-content: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 392px);
+  gap: 12px;
+  margin-top: 20px;
 }
 
-.detail-where {
+.detail-acts .pill-main {
+  justify-content: center;
+  height: auto;
+  padding-block: 10px;
+  border-radius: 999px;
+  min-height: 44px;
+  width: 100%;
+  font-size: 15px;
+  line-height: 20px;
+  white-space: normal;
+  text-align: center;
+}
+
+.detail-tools {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.detail-tool {
+  display: flex;
+  min-width: 0;
+  min-height: 60px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 9px 2px;
+  border-radius: 14px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  transition: background 0.15s var(--ease);
+}
+
+.detail-tool > svg {
+  flex: none;
+}
+
+.detail-tool:active,
+.detail-tool.open {
+  background: var(--chip-2);
+}
+
+@media (hover: hover) {
+  .detail-tool:not(:disabled):hover,
+  .original-row:hover {
+    background: var(--chip);
+  }
+}
+
+.detail-fav[aria-pressed="true"] > svg {
+  color: var(--star);
+}
+
+.detail-done[aria-pressed="true"] > svg {
+  color: var(--ok);
+}
+
+.detail-where,
+.detail-offline {
+  margin-top: 8px;
   color: var(--dim);
   font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.detail-offline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-offline button {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  color: var(--acc-text);
+}
+
+.original-list {
+  overflow: auto;
+  min-height: 0;
+}
+
+.original-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.original-row svg {
+  flex-shrink: 0;
+  color: var(--acc-text);
+}
+
+.original-row + .original-row {
+  border-top: 1px solid var(--line);
 }
 
 @media (min-width: 600px) {
@@ -99,7 +214,7 @@
 
   .detail-poster {
     flex: none;
-    width: 200px;
+    width: clamp(148px, 23vw, 200px);
   }
 
   .detail-text {
@@ -112,11 +227,55 @@
   }
 
   .detail-acts {
-    justify-content: flex-start;
+    align-items: flex-start;
+  }
+
+  .detail-acts .pill-main {
+    width: auto;
+    min-width: 144px;
   }
 
   .page-detail .eplist {
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+}
+
+@media (min-width: 920px) {
+  .detail-hero {
+    align-items: center;
+    gap: 36px;
+  }
+
+  .detail-acts {
+    flex-direction: row;
+    align-items: center;
+    width: min(100%, 560px);
+    gap: 24px;
+    margin-top: 24px;
+  }
+
+  .detail-acts .pill-main {
+    flex: none;
+    max-width: 40%;
+    min-height: 48px;
+  }
+
+  .detail-tools {
+    position: relative;
+    padding-left: 16px;
+  }
+
+  .detail-acts .pill-main + .detail-tools::before {
+    position: absolute;
+    content: "";
+    width: 1px;
+    height: 32px;
+    top: calc(50% - 16px);
+    background: var(--line-2);
+  }
+
+  .detail-tool {
+    font-size: 13px;
   }
 }
 /* ================= 播放器手势的提示 ================= */

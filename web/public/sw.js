@@ -67,11 +67,12 @@ async function fromSaved(req, url) {
     }
   }
   if (!hit) return null;
-  // 下载时的漫画详情含有当时的进度。联网时读取当前页码，断网才用保存的详情。
-  if (url.pathname === "/api/v1/item" && url.searchParams.get("kind") === "comic") {
+  // 联网时先核对当前权限和进度。任何明确的拒绝都不得回退到存下的详情。
+  if (url.pathname === "/api/v1/item") {
     try {
       return await fetch(req);
-    } catch {
+    } catch (err) {
+      if (req.signal?.aborted) throw err;
       return new Response(hit.body, { headers: { "Content-Type": "application/json", "X-Aleph-Offline": "1" } });
     }
   }
@@ -253,8 +254,43 @@ self.addEventListener("fetch", (e) => {
   }
 });
 
+// 第一次打开时，首页和启动信息可能早于 worker 接管。用户主动离线保存时补齐
+// 这次构建的页面脚本（含按需加载的阅读器），全部成功后才替换上次能打开的首页。
+let cleared = 0;
+async function prepareOffline(entry) {
+  if (!/^\/assets\/index-[\w-]+\.js$/.test(entry)) return false;
+  const at = cleared;
+  const options = { cache: "no-store", redirect: "error" };
+  const res = await fetch("/index.html", options);
+  if (!res.ok || !/^text\/html\b/i.test(res.headers.get("Content-Type") || "")) return false;
+  const html = await res.clone().text();
+  if (!html.includes('<div id="root">') || !html.includes('src="' + entry + '"')) return false;
+  const files = await (await fetch("/assets.json", options)).json();
+  if (!Array.isArray(files) || !files.includes(entry)) return false;
+  const paths = files.filter(p => typeof p === "string" && /^\/assets\/[\w.-]+\.(js|css)$/.test(p));
+  if (paths.length > 512) return false;
+  const required = [...html.matchAll(/\b(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g)].map(m => m[1]);
+  if (!required.every(path => paths.includes(path))) return false;
+  const cache = await caches.open(SHELL);
+  for (const path of paths) {
+    if (cleared !== at) return false;
+    if (validAsset(path, await cache.match(path))) continue;
+    const asset = await fetch(path, { redirect: "error" });
+    if (!validAsset(path, asset) || !(await keep(cache, path, asset))) return false;
+  }
+  const boot = await fetch("/api/v1/boot", options);
+  if (!boot.ok || !(await boot.clone().json()).authed || cleared !== at) return false;
+  if (!(await keep(cache, "/api/v1/boot", boot)) || cleared !== at) return false;
+  return keep(cache, "/index.html", res);
+}
+
 // 页面退出登录时发来 clear：删掉存下的启动信息和所有存到本机的内容。
 self.addEventListener("message", (e) => {
+  if (e.data?.type === "prepare-offline" && e.ports[0] && e.source?.type === "window" &&
+      new URL(e.source.url).origin === self.location.origin) {
+    e.waitUntil(prepareOffline(e.data.entry).catch(() => false).then(ok => e.ports[0].postMessage(ok)));
+    return;
+  }
   if (e.data?.type === "take-book" && e.ports[0] && e.source?.type === "window" &&
       new URL(e.source.url).origin === self.location.origin) {
     const book = shared.get(e.data.key);
@@ -262,6 +298,7 @@ self.addEventListener("message", (e) => {
     e.ports[0].postMessage(book && book.until > Date.now() ? book.file : null);
   }
   if (e.data === "clear") {
+    cleared++;
     shared.clear();
     e.waitUntil(Promise.all([caches.delete(SAVED), caches.open(SHELL).then((c) => c.delete("/api/v1/boot"))]));
   }

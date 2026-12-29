@@ -1,6 +1,14 @@
 // 德语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "下载原文件": "Original laden",
+  "离线阅读": "Offline lesen",
+  "离线观看": "Offline ansehen",
+  "只移除此浏览器里的离线副本，原文件会保留。": "Nur die Offline-Kopie in diesem Browser wird entfernt. Die Originaldatei bleibt erhalten.",
+  "将内容保存在此浏览器中，断网时可在 Aleph 打开。退出登录会清除离线副本。": "In diesem Browser speichern und ohne Internet in Aleph öffnen. Beim Abmelden werden die Offline-Kopien gelöscht.",
+  "移除离线副本": "Offline-Kopie entfernen",
+  "{done} / {total} 页": "{done} / {total} Seiten",
+  "离线可用": "Offline verfügbar",
   "备份目录已隐藏。恢复显示或另选目录后继续。": "Der Sicherungsordner ist ausgeblendet. Blende ihn ein oder wähle einen anderen Ordner, um fortzufahren.",
   "创作中心": "Kreativstudio",
   "动态码无效或已用过，请等新的动态码。": "Der Code ist ungültig oder bereits verwendet. Warte auf den nächsten Code.",
@@ -1069,11 +1077,7 @@ const dict: Record<string, string> = {
   "正在保存…": "Speichern …",
   "改回 Lumibox 里的封面和简介": "Zurück zu Cover und Beschreibung aus Lumibox",
   "停止并删掉已存的部分": "Stoppen und bereits Gespeichertes löschen",
-  "正在存 {pct}%": "Speichern {pct}%",
-  "从本机删掉 · {size}": "Von diesem Gerät entfernen · {size}",
-  "已存到本机": "Auf diesem Gerät gespeichert",
   "没存完，再试一次": "Nicht abgeschlossen, erneut versuchen",
-  "存到本机": "Auf Gerät speichern",
   "存在这台设备上": "Auf diesem Gerät",
   "已用 {used}，还能存约 {free}": "{used} belegt, noch ca. {free} frei",
   "没存完：{error}": "Nicht abgeschlossen: {error}",

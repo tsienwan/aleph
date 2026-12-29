@@ -178,11 +178,6 @@
 }
 
 
-/* ---------- 详情页的收藏、存到本机、换封面 ---------- */
-.detail-tools {
-  margin-top: 10px;
-}
-
 .pill-btn.pill-on {
   background: var(--acc-soft);
   color: var(--acc-fill);
@@ -813,17 +808,6 @@ div.rename-note > p {
 
 .detail-fact {
   display: inline-block;
-}
-
-/* 详情页的按钮看着矮一点，能点的有 44px */
-.detail-acts .pill-btn {
-  position: relative;
-}
-
-.detail-acts .pill-btn::before {
-  position: absolute;
-  inset: -4px;
-  content: "";
 }
 
 /* ---------- 点开一个人 ----------

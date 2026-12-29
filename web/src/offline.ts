@@ -23,8 +23,8 @@ export interface Saved {
   bytes: number;
   at: number;
   state: "saving" | "done" | "failed";
-  done: number; // 存好了几个文件
-  total: number; // 一共几个文件（漫画要先读到页数才知道）
+  done: number; // 漫画只计实际页数，其他作品只计正片和正文
+  total: number; // 漫画的页数由每一话的清单累加
   error?: string;
 }
 
@@ -44,14 +44,14 @@ function load(): Saved[] {
   }
 }
 
-function commit(next: Saved[]) {
+function commit(next: Saved[], persist = true) {
+  if (persist) localStorage.setItem(LIST, JSON.stringify(next));
   list = next;
-  localStorage.setItem(LIST, JSON.stringify(list));
   listeners.forEach((fn) => fn());
 }
 
-function patch(key: string, change: Partial<Saved>) {
-  commit(list.map((s) => (s.key === key ? { ...s, ...change } : s)));
+function patch(key: string, change: Partial<Saved>, persist = true) {
+  if (list.some(s => s.key === key)) commit(list.map((s) => (s.key === key ? { ...s, ...change } : s)), persist);
 }
 
 export function useSaved(): Saved[] {
@@ -91,6 +91,45 @@ async function put(cache: Cache, url: string, signal: AbortSignal, onBytes: (n: 
   return n;
 }
 
+// 只在清单中记每一话的地址。几千页长文件名的漫画不能把同一个路径写进 localStorage 几千遍。
+function comicPage(manifest: string, n: number, version: string) {
+  return manifest.replace("/pages?", "/page?") + `&n=${n}&v=${encodeURIComponent(version)}`;
+}
+
+async function discard(cache: Cache, urls: string[]) {
+  const keys = new Set(urls);
+  for (const url of urls) {
+    if (!url.startsWith("/api/v1/pages?")) continue;
+    const res = await cache.match(url);
+    const meta = await res?.json().catch(() => null);
+    if (!Number.isSafeInteger(meta?.count) || meta.count > 100000) continue;
+    for (let i = 0; i < meta.count; i++) keys.add(comicPage(url, i, meta.version ?? ""));
+  }
+  const paths = [...keys];
+  for (let i = 0; i < paths.length; i += 12) await Promise.all(paths.slice(i, i + 12).map(url => cache.delete(url)));
+}
+
+// 仅在主动离线保存时补齐启动需要的内容。普通下载始终交给浏览器，不触发预取。
+async function prepareOffline(signal: AbortSignal) {
+  const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/index-"]')?.src;
+  if (!entry) throw new Error("offline");
+  const channel = new MessageChannel();
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const fail = () => reject(timeout.reason ?? new Error("offline"));
+      timeout.addEventListener("abort", fail, { once: true });
+      channel.port1.onmessage = e => e.data === true ? resolve() : fail();
+      navigator.serviceWorker.ready.then(reg => {
+        if (timeout.aborted || !reg.active) return fail();
+        reg.active.postMessage({ type: "prepare-offline", entry: new URL(entry).pathname }, [channel.port2]);
+      }).catch(fail);
+    });
+  } finally {
+    channel.port1.close();
+  }
+}
+
 // save 把一部作品存到本机。已经在存的不会重复开始。
 export async function save(item: { kind: MediaKind; dir: string; name: string; title: string; cover: string; parts: Part[] }) {
   const key = savedKey(item.kind, item.dir, item.name);
@@ -114,33 +153,35 @@ export async function save(item: { kind: MediaKind; dir: string; name: string; t
     at: Date.now(),
     state: "saving",
     done: 0,
-    total: urls.length + item.parts.length,
+    total: item.kind === "comic" ? 0 : item.parts.length,
   };
-  commit([entry, ...list.filter((s) => s.key !== key)]);
   let bytes = 0;
+  let done = 0;
+  let total = entry.total;
   let lastTick = 0;
   const onBytes = (n: number) => {
     bytes += n;
-    if (Date.now() - lastTick > 500) {
+    if (Date.now() - lastTick > 400) {
       lastTick = Date.now();
-      patch(key, { bytes });
+      patch(key, { bytes, done, total }, false);
     }
   };
   try {
+    commit([entry, ...list.filter((s) => s.key !== key)]);
+    await prepareOffline(ctl.signal);
     const cache = await caches.open(CACHE);
-    const all = [...urls];
+    if (old) await discard(cache, old.urls);
+    const all = new Set(urls);
     const store = async (url: string, from = url) => {
-      if (!all.includes(url)) all.push(url);
-      patch(key, { urls: [...new Set([...entry.urls, ...all])] });
+      ctl.signal.throwIfAborted();
+      if (!all.has(url)) {
+        all.add(url);
+        patch(key, { urls: [...all] });
+      }
       await put(cache, url, ctl.signal, onBytes, from);
     };
     const canConvert = item.kind === "video" && !!(await get<Boot>("/boot").catch(() => null))?.remux;
-    let done = 0;
-    for (const url of urls) {
-      await store(url);
-      patch(key, { done: ++done, bytes });
-    }
-    let total = urls.length + item.parts.length;
+    for (const url of urls) await store(url);
     for (const p of item.parts) {
       const q = `${base}&part=${encodeURIComponent(p.id)}`;
       if (item.kind === "video") {
@@ -155,21 +196,30 @@ export async function save(item: { kind: MediaKind; dir: string; name: string; t
         await store(pagesUrl);
         const res = await cache.match(pagesUrl);
         const { count, version } = ((await res?.json()) ?? { count: 0 }) as { count: number; version?: string };
+        if (!Number.isSafeInteger(count) || count < 1 || count > 100000) throw new Error("pages");
         total += count;
-        patch(key, { total });
+        patch(key, { total, bytes }, false);
         for (let n = 0; n < count; n++) {
-          // 与阅读器使用同一个版本的页地址，既能命中离线副本，也避免保存途中混入新版本。
-          await store(`/api/v1/page?${q}&n=${n}&v=${encodeURIComponent(version ?? "")}`);
-          patch(key, { done: ++done, bytes });
+          // 与阅读器使用同一个版本的页地址。进度只在内存中更新，避免每页重写整份清单。
+          await put(cache, comicPage(pagesUrl, n, version ?? ""), ctl.signal, onBytes);
+          done++;
+          if (n === 0) patch(key, { done, bytes }, false);
         }
+        continue;
       }
-      patch(key, { done: ++done, bytes });
+      patch(key, { done: ++done, bytes }, false);
     }
-    patch(key, { state: "done", bytes, done: total, total, error: undefined });
+    patch(key, { state: "done", bytes, done, total, urls: [...all], error: undefined });
   } catch (err) {
-    const aborted = (err as Error).name === "AbortError";
+    const aborted = ctl.signal.aborted || (err as Error).name === "AbortError";
     if (aborted) await remove(key);
-    else patch(key, { state: "failed", bytes, error: (err as Error).message });
+    else {
+      const failure = { ...entry, state: "failed" as const, bytes, done, total, error: (err as Error).message };
+      const current = list.find(s => s.key === key);
+      if (current) failure.urls = current.urls;
+      const next = [failure, ...list.filter(s => s.key !== key)];
+      try { commit(next); } catch { commit(next, false); }
+    }
   } finally {
     running.delete(key);
   }
@@ -182,7 +232,7 @@ export async function remove(key: string) {
   commit(list.filter((x) => x.key !== key));
   if (!s) return;
   const cache = await caches.open(CACHE);
-  await Promise.all(s.urls.map((u) => cache.delete(u)));
+  await discard(cache, s.urls);
 }
 
 // clearAll 删掉所有存到本机的内容，退出登录时调用。

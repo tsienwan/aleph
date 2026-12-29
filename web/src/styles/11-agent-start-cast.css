@@ -72,38 +72,6 @@
   font-weight: 700;
 }
 
-.detail-tools .pill-btn.pill-soft {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text);
-  font-weight: 500;
-  transition: background 0.15s var(--ease), transform 0.15s var(--ease);
-}
-
-.detail-tools .pill-btn.pill-soft:hover {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-}
-
-.detail-tools .pill-btn.pill-soft > svg {
-  color: var(--dim);
-}
-
-.detail-tools .pill-btn.pill-fav > svg {
-  color: var(--star);
-}
-
-.detail-tools .pill-btn.pill-on {
-  color: var(--text);
-}
-
-.detail-tools .pill-btn.pill-on > svg {
-  color: var(--ok);
-}
-
-.detail-tools .pill-btn.pill-danger,
-.detail-tools .pill-btn.pill-danger > svg {
-  color: var(--red);
-}
-
 /* 还没联网查过资料时的一条提示 */
 .meta-prompt {
   display: flex;

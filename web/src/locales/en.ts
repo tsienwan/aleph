@@ -1,6 +1,14 @@
 // 英文词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
+  "下载原文件": "Download original",
+  "离线阅读": "Read offline",
+  "离线观看": "Watch offline",
+  "只移除此浏览器里的离线副本，原文件会保留。": "Only the offline copy in this browser will be removed. The original file will be kept.",
+  "将内容保存在此浏览器中，断网时可在 Aleph 打开。退出登录会清除离线副本。": "Save in this browser to open in Aleph without a connection. Signing out clears offline copies.",
+  "移除离线副本": "Remove offline copy",
+  "{done} / {total} 页": "{done} / {total} pages",
+  "离线可用": "Available offline",
   "备份目录已隐藏。恢复显示或另选目录后继续。": "The backup folder is hidden. Unhide it or choose another folder to resume.",
   "创作中心": "Creator studio",
   "动态码无效或已用过，请等新的动态码。": "This code is invalid or has already been used. Wait for the next code.",
@@ -1122,11 +1130,7 @@ const en: Record<string, string> = {
   "正在保存…": "Saving…",
   "改回 Lumibox 里的封面和简介": "Go back to the cover and description in Lumibox",
   "停止并删掉已存的部分": "Stop and delete what's been saved",
-  "正在存 {pct}%": "Saving {pct}%",
-  "从本机删掉 · {size}": "Remove from this device · {size}",
-  "已存到本机": "Saved on this device",
   "没存完，再试一次": "Didn't finish, try again",
-  "存到本机": "Save to device",
   "存在这台设备上": "On this device",
   "已用 {used}，还能存约 {free}": "{used} used, about {free} left",
   "没存完：{error}": "Didn't finish: {error}",

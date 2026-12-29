@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CircleCheck, ImageUp, PencilLine, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
+import { BookOpen, Play, Sparkles, Star, TriangleAlert } from "lucide-react";
 import { get, send, useGet } from "../api";
 import type { Item, ItemData, MediaKind } from "../api";
 import { PageBack } from "../components/Back";
@@ -12,7 +12,7 @@ import { MetaSheet, guessQuery } from "../components/MetaSheet";
 import { People } from "../components/People";
 import { RenameSheet, tell } from "../components/RenameSheet";
 import type { Renamed } from "../components/RenameSheet";
-import { SaveButton } from "../components/SaveButton";
+import { TitleActions } from "../components/TitleActions";
 import { Section } from "../components/ui";
 import { countryName, fullTitle, lasts, mains, onlyIn } from "../episodes";
 import { useCoverColor, useTint } from "../color";
@@ -203,41 +203,28 @@ export default function Title() {
               ))}
             </div>
           )}
-          {parts.length > 0 ? (
-            <div className="detail-acts">
-              <Link to={at(null)} className="pill-btn pill-main">
-                <Play size={16} fill="currentColor" strokeWidth={0} aria-hidden />
-                {done ? t("再看一遍") : saved ? t(resumeAction[k2]) : t(startAction[k2])}
-              </Link>
-              {saved && !done && parts.length > 1 && <span className="detail-where">{t("上次看到：{part}", { part: fullTitle(parts[savedIndex].title, info?.episodes[parts[savedIndex].id]) })}</span>}
-            </div>
-          ) : (
+          {!parts.length && (
             <p className="detail-meta">{t("此格式暂时打不开。漫画支持图片文件夹、CBZ、ZIP 和 PDF，小说支持 TXT、MD、EPUB 和 PDF。未加密的 AZW3 和 MOBI 也可以尝试打开。")}</p>
           )}
-          <div className="detail-acts detail-tools">
-            <button type="button" className={isFav ? "pill-btn pill-soft pill-fav" : "pill-btn pill-soft"} aria-pressed={isFav} onClick={toggleFav}>
-              <Star size={16} strokeWidth={1.9} fill={isFav ? "currentColor" : "none"} aria-hidden />
-              <span>{isFav ? t("已收藏") : t("收藏")}</span>
-            </button>
-            {parts.length > 0 && <SaveButton kind={k2} dir={data.dir} name={data.name} title={group ? title + " · " + range : data.title} cover={data.cover} parts={parts} />}
+          {saved && !done && parts.length > 1 && <p className="detail-where">{t("上次看到：{part}", { part: fullTitle(parts[savedIndex].title, info?.episodes[parts[savedIndex].id]) })}</p>}
+          <TitleActions
+            key={favKey}
+            data={data}
+            title={group ? title + " · " + range : title}
+            favorite={isFav}
+            onFavorite={toggleFav}
+            onDone={toggleDone}
+            moving={!!moving}
+            onRename={() => comic ? setEditTitle(true) : setRename(true)}
+            onMeta={() => setMeta(true)}
+          >
             {parts.length > 0 && (
-              <button type="button" className={done ? "pill-btn pill-soft pill-on" : "pill-btn pill-soft"} aria-pressed={done} onClick={toggleDone}>
-                <CircleCheck size={16} strokeWidth={1.9} aria-hidden />
-                <span>{done ? t("已看完") : t("标成看完")}</span>
-              </button>
+              <Link to={at(null)} className="pill-btn pill-main">
+                {k2 === "video" ? <Play size={17} fill="currentColor" strokeWidth={0} aria-hidden /> : <BookOpen size={18} strokeWidth={2} aria-hidden />}
+                {done ? t("再看一遍") : saved ? t(resumeAction[k2]) : t(startAction[k2])}
+              </Link>
             )}
-            <button type="button" className="pill-btn pill-soft" disabled={moving !== null} onClick={() => comic ? setEditTitle(true) : setRename(true)} aria-haspopup="dialog">
-              <PencilLine size={16} strokeWidth={1.9} aria-hidden />
-              <span>{moving ? t("正在改…") : comic ? t("修改书名") : t("改名")}</span>
-            </button>
-            {/* 没查过资料时，下面有一整块“联网查”，这里不再放一个一样的 */}
-            {info && (
-              <button type="button" className="pill-btn pill-soft" onClick={() => setMeta(true)} aria-haspopup="dialog">
-                <ImageUp size={16} strokeWidth={1.9} aria-hidden />
-                <span>{t("换封面和简介")}</span>
-              </button>
-            )}
-          </div>
+          </TitleActions>
         </div>
       </section>
       {group && group.files.length > 1 && (
