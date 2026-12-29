@@ -91,9 +91,19 @@ func TestEpubWholeFile(t *testing.T) {
 	}
 }
 
+// 单独检查密集标签后的正文仍能读到，不需要在总量测试里反复解析同一批标签。
+func TestEpubDenseMarkup(t *testing.T) {
+	chapter := []byte("<html><body>" + strings.Repeat("<i/>", 1<<18) + "章末</body></html>")
+	if got := htmlText(chapter); got != "章末" {
+		t.Fatal("大量空标签后的正文应该保留")
+	}
+}
+
 // TestEpubBomb：书脊把一个没有文字的大章节重复几千次，读到总量上限就停；页面关掉以后也不接着解。
 func TestEpubBomb(t *testing.T) {
-	empty := []byte("<html><body>" + strings.Repeat("<i/>", 1<<18) + "</body></html>")
+	// 用注释填满一章，仍然让真实解析器处理全部字节。章节恰好整除上限，能查出多读一章。
+	const head, tail = "<html><body><!--", "--></body></html>"
+	empty := []byte(head + strings.Repeat("x", (1<<20)-len(head)-len(tail)) + tail)
 	n := 0
 	read := func(inner string) ([]byte, error) {
 		switch inner {
@@ -113,8 +123,10 @@ func TestEpubBomb(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	epubText(context.Background(), read, 1<<20)
-	if most := maxEpubTotal/len(empty) + 1; n > most {
-		t.Fatalf("应该读到总量上限就停，读了 %d 章，最多 %d", n, most)
+	if _, err := epubText(context.Background(), read, 1<<20); !errors.Is(err, errBadEpub) {
+		t.Fatalf("全是空章节的书不应产生正文：%v", err)
+	}
+	if want := maxEpubTotal / len(empty); n != want {
+		t.Fatalf("应该读到总量上限就停，读了 %d 章，期望 %d", n, want)
 	}
 }
