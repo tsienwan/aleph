@@ -2716,6 +2716,8 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "목록, 온라인 서지 정보 및 웹사이트",
   "error.book_source": "출처 이름, 유형, 주소를 확인하세요.",
   "error.book_key": "Google Books API 키와 권한을 확인하세요.",
+  "error.book_storage_full": "Aleph 데이터 디렉터리에 여유 공간이 부족해 도서를 임시로 저장할 수 없습니다.",
+  "error.book_storage": "도서를 임시로 저장할 수 없습니다. Aleph 데이터 디렉터리의 쓰기 권한을 확인하세요.",
 };
 
 export default dict;

@@ -2716,6 +2716,8 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "Kataloge, Buchdaten und Websites",
   "error.book_source": "Prüfe Namen, Typ und Adresse der Quelle.",
   "error.book_key": "Prüfe den Google Books API-Schlüssel und seine Berechtigungen.",
+  "error.book_storage_full": "Im Datenverzeichnis von Aleph ist zu wenig Speicherplatz, um das Buch zwischenzuspeichern.",
+  "error.book_storage": "Das Buch konnte nicht zwischengespeichert werden. Prüfe die Schreibrechte für das Datenverzeichnis von Aleph.",
 };
 
 export default dict;

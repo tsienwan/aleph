@@ -27,14 +27,6 @@ type preparedBook struct {
 	expires                         time.Time
 }
 
-func discardBook(f *os.File) {
-	open, err := f.Stat()
-	f.Close()
-	if named, e := os.Lstat(f.Name()); err == nil && e == nil && os.SameFile(open, named) {
-		os.Remove(f.Name())
-	}
-}
-
 func (s *bookShelf) file(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	// 浏览器的链接预取和元数据检查不应消耗一次性的附件编号。
@@ -54,7 +46,7 @@ func (s *bookShelf) file(w http.ResponseWriter, r *http.Request) {
 	}
 	delete(s.ready, id)
 	s.mu.Unlock()
-	defer func() { discardBook(b.f); <-s.slots }()
+	defer func() { b.f.Close(); <-s.slots }()
 	if account, ok := s.a.o.Store.Get().BookSource(b.source); !ok || account.Disabled || account.Revision != b.revision {
 		bookChanged(w)
 		return
@@ -80,7 +72,7 @@ func (s *bookShelf) hold(f *os.File, c bookCandidate) string {
 		}
 		s.mu.Unlock()
 		if cleanup {
-			discardBook(f)
+			f.Close()
 			<-s.slots
 		}
 	})
@@ -205,19 +197,17 @@ func (s *bookShelf) saveBook(w http.ResponseWriter, parent context.Context, id, 
 	defer func() {
 		if !held {
 			if f != nil {
-				discardBook(f)
+				f.Close()
 			}
 			<-s.slots
 		}
 	}()
 	var err error
-	f, err = os.CreateTemp("", "aleph-book-*")
+	f, err = newBookTemp(s.a.o.Store.Dir())
 	if err != nil {
-		writeCatalogError(w, bookcatalog.ErrUnavailable)
+		writeBookStorageError(w, err)
 		return
 	}
-	// 在系统允许时立即解除目录项，异常退出也不用留下文件。其余系统关闭后再删除。
-	os.Remove(f.Name())
 	current := func() bool {
 		now := s.a.o.Store.Get()
 		_, active := s.a.o.Store.CheckSession(c.session, time.Now().Unix())
@@ -272,8 +262,13 @@ func (s *bookShelf) saveBook(w http.ResponseWriter, parent context.Context, id, 
 		return
 	}
 	progress := &progressBookReader{ctx: ctx, reader: body, total: expected}
-	n, err := io.Copy(f, io.LimitReader(progress, maxBookSize+1))
+	temp := &bookTempWriter{dst: f}
+	n, err := io.Copy(temp, io.LimitReader(progress, maxBookSize+1))
 	body.Close()
+	if temp.err != nil {
+		writeBookStorageError(w, temp.err)
+		return
+	}
 	if err != nil || expected >= 0 && n != expected || c.book.Bytes > 0 && c.book.Bytes != n {
 		writeCatalogError(w, bookcatalog.ErrUnavailable)
 		return

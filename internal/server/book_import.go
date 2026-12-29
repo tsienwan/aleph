@@ -197,7 +197,7 @@ func (b *bookImports) prepare(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		if !held {
 			if d.file != nil {
-				discardBook(d.file)
+				d.file.Close()
 			}
 			<-b.slots
 		}
@@ -250,15 +250,19 @@ func (b *bookImports) prepare(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 413, "book_feed_size", "单个文件最多 512 MiB。")
 		return
 	}
-	f, err := os.CreateTemp("", "aleph-book-import-*")
+	f, err := newBookTemp(b.a.o.Store.Dir())
 	if err != nil {
-		writeErr(w, 500, "save_failed", "无法暂存文件。")
+		writeBookStorageError(w, err)
 		return
 	}
 	d.file = f
-	os.Remove(f.Name())
 	hash := sha256.New()
-	d.size, err = io.Copy(io.MultiWriter(f, hash), io.LimitReader(body, maxBookSize+1))
+	temp := &bookTempWriter{dst: io.MultiWriter(f, hash)}
+	d.size, err = io.Copy(temp, io.LimitReader(body, maxBookSize+1))
+	if temp.err != nil {
+		writeBookStorageError(w, temp.err)
+		return
+	}
 	if d.size > maxBookSize {
 		writeErr(w, 413, "book_feed_size", "单个文件最多 512 MiB。")
 		return
@@ -319,7 +323,7 @@ func (b *bookImports) discardLocked(id string, d *bookDraft) {
 	}
 	delete(b.drafts, id)
 	d.timer.Stop()
-	discardBook(d.file)
+	d.file.Close()
 	<-b.slots
 }
 

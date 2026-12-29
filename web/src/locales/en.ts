@@ -2769,6 +2769,8 @@ const en: Record<string, string> = {
   "目录、在线书目和网页来源": "Catalogs, metadata and websites",
   "error.book_source": "Check the source name, type and URL.",
   "error.book_key": "Check your Google Books API key and permissions.",
+  "error.book_storage_full": "There isn’t enough space in the Aleph data directory to store the book temporarily.",
+  "error.book_storage": "Couldn’t store the book temporarily. Check write permissions for the Aleph data directory.",
 };
 
 export default en;

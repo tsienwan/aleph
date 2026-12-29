@@ -2716,6 +2716,8 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "カタログ・書誌・ウェブサイト",
   "error.book_source": "接続先の名前、種類、URL を確認してください。",
   "error.book_key": "Google Books の API キーと権限を確認してください。",
+  "error.book_storage_full": "Aleph のデータディレクトリの空き容量が足りないため、書籍を一時保存できません。",
+  "error.book_storage": "書籍を一時保存できません。Aleph のデータディレクトリへの書き込み権限を確認してください。",
 };
 
 export default dict;

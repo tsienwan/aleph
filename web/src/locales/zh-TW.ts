@@ -2716,6 +2716,8 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "目錄、線上書目和網頁來源",
   "error.book_source": "請檢查來源名稱、類型和網址。",
   "error.book_key": "請檢查 Google Books API 金鑰和權限。",
+  "error.book_storage_full": "Aleph 資料目錄的可用空間不足，無法暫存圖書。",
+  "error.book_storage": "無法暫存圖書，請檢查 Aleph 資料目錄的寫入權限。",
 };
 
 export default dict;

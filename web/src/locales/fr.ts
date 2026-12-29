@@ -2716,6 +2716,8 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "Catalogues, notices et sites web",
   "error.book_source": "Vérifiez le nom, le type et l’adresse de la source.",
   "error.book_key": "Vérifiez la clé API Google Books et ses autorisations.",
+  "error.book_storage_full": "L’espace libre dans le dossier de données d’Aleph est insuffisant pour y stocker temporairement le livre.",
+  "error.book_storage": "Impossible de stocker temporairement le livre. Vérifiez les droits d’écriture sur le dossier de données d’Aleph.",
 };
 
 export default dict;
