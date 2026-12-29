@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useGet } from "../api";
 import type { ItemData, MediaKind } from "../api";
+import { useCoverColor, useTint } from "../color";
 import { useReadPrefs } from "../components/Reader";
 import { ComicTitleSheet } from "../components/ComicTitleSheet";
 import { BookVolumes, useBookGroup, volumeLabel } from "../components/BookVolumes";
@@ -37,6 +38,9 @@ export default function Play() {
   const loose = kind === "file";
   const [revision, setRevision] = useState(0);
   const { data, error } = useGet<ItemData>(loose ? null : `/item?${base}`, revision);
+  // 顶栏和视频在不同层，共用外层的封面色。文件播放没有封面时沿用主题色。
+  const page = useRef<HTMLDivElement>(null);
+  useTint(page, useCoverColor(kind === "video" ? data?.cover : undefined));
   const editable = kind === "comic" && !!data?.title_revision;
   const group = useBookGroup(data, revision);
   const bookTitle = group ? group.current.title + " · " + volumeLabel(group.current) : data?.title ?? name;
@@ -115,7 +119,7 @@ export default function Play() {
   };
 
   return (
-    <div className={`play play-${loose ? "video" : kind}${comicToc === query ? " play-with-chapters" : ""}`}>
+    <div ref={page} className={`play play-${loose ? "video" : kind}${comicToc === query ? " play-with-chapters" : ""}`}>
       <header className="play-bar">
         <button type="button" className="icon-btn" onClick={back} aria-label={t("返回")} title={t("返回")}>
           <ChevronLeft size={24} strokeWidth={1.8} aria-hidden />

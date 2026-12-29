@@ -70,6 +70,45 @@ type stopAfterFlush struct {
 	stop context.CancelFunc
 }
 
+func TestLivePlaylistStart(t *testing.T) {
+	const source = "#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"x\",BYTERANGE=\"4@0\"\n" +
+		"#EXTINF:2,\n#EXT-X-BYTERANGE:3@4\n#EXTINF:2,\n#EXT-X-BYTERANGE:3@7\n" +
+		"#EXTINF:2,\n#EXT-X-BYTERANGE:3@10\n#EXTINF:2,\n#EXT-X-BYTERANGE:3@13\n"
+	r := newRemuxer(RemuxOptions{})
+	a := &lb{rx: r}
+	id := jobID("playlist")
+	for _, done := range []bool{false, true} {
+		text, _, duration, _ := liveManifest([]byte(source), 16, done)
+		j := &remuxJob{ID: id, State: "running", Start: 398, Ready: duration, live: &liveIndex{manifest: text}, valid: func() bool { return true }}
+		r.jobs[id] = j
+		for _, tc := range []struct{ query, start string }{
+			{"?at=1.25", "1.250000,PRECISE=YES"}, {"", "0"}, {"?at=0", "0"},
+			{"?at=2", "2.000000,PRECISE=YES"}, {"?at=7", "7.000000,PRECISE=YES"},
+			{"?at=399", ""}, {"?at=8", ""}, {"?at=-1", ""}, {"?at=NaN", ""}, {"?at=Inf", ""},
+			{"?at=1&at=2", ""}, {"?at=1%0A", ""}, {"?at=", ""},
+		} {
+			q := httptest.NewRequest("GET", "/"+tc.query, nil)
+			q.SetPathValue("id", id)
+			rec := httptest.NewRecorder()
+			a.livePlaylist(rec, q)
+			want := tc.start
+			if tc.query == "?at=7" && !done {
+				want = "0"
+			}
+			if want == "" {
+				if rec.Code != 416 || rec.Body.Len() != 0 {
+					t.Errorf("错误起点 %s 返回 %d", tc.query, rec.Code)
+				}
+				continue
+			}
+			expected := strings.Replace(text, "TIME-OFFSET=0\n", "TIME-OFFSET="+want+"\n", 1)
+			if rec.Code != 200 || rec.Body.String() != expected || j.live.manifest != text {
+				t.Errorf("起点 %s 未按请求隔离或误改了清单：%s", tc.query, rec.Body.String())
+			}
+		}
+	}
+}
+
 func (w stopAfterFlush) Flush() {
 	w.ResponseRecorder.Flush()
 	w.stop()
@@ -151,7 +190,9 @@ func TestLiveVideoRanges(t *testing.T) {
 func TestVideoSharedStop(t *testing.T) {
 	r := newRemuxer(RemuxOptions{})
 	r.o.Dir = t.TempDir()
-	r.slot <- struct{}{}
+	for range cap(r.probeSlot) {
+		r.probeSlot <- struct{}{}
+	}
 	src := videoSource{key: "same"}
 	valid := func() bool { return true }
 	attach := func(session string) remuxJob {

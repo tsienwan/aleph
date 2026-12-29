@@ -3,28 +3,39 @@ export function containsTime(ranges: TimeRanges, time: number) {
   return false;
 }
 
-// 原生 HLS 可以按分片定位。连续 MP4 在部分浏览器的 seekable 里只有零，
-// 即使转好了也会把 currentTime 悄悄改回开头。仅在这种情况下静音解码关键帧
-// 到目标之间的短片段，定位完成之前不显示画面、上报进度或改变记住的倍速。
+// 在目标位置拿到画面后才交还给播放器。预读时不显示画面、上报进度或改变记住的倍速。
 export function openLive(
   video: HTMLVideoElement, src: string, target: number, wantsPlay: () => boolean,
   ready: () => void, fail: () => void,
+  needTap?: (play: (() => void) | undefined) => void,
 ) {
   const ctl = new AbortController();
   const { signal } = ctl;
-  const hls = src.endsWith(".m3u8");
+  const hls = src.split("?")[0].endsWith(".m3u8");
   const muted = video.muted;
   const rate = video.defaultPlaybackRate;
   let preroll = false;
+  let requested = false;
+  let blocked = false;
   let timer = 0;
   let waitRange = 0;
   let timeout = 0;
   // 切换应用期间，系统可能挂起媒体加载。回到前台才开始计算等待时间。
   const deadline = () => {
     window.clearTimeout(timeout);
-    if (!document.hidden) timeout = window.setTimeout(() => finish(false), 20000);
+    if (!document.hidden && !blocked) timeout = window.setTimeout(() => finish(false), hls ? 6500 : 20000);
   };
-  document.addEventListener("visibilitychange", deadline, { signal });
+  document.addEventListener("visibilitychange", () => {
+    deadline();
+    if (document.hidden) {
+      window.clearTimeout(waitRange);
+      window.clearInterval(timer);
+    } else if (!blocked) {
+      if ((preroll || hls) && video.paused) prime();
+      if (preroll) resumePreroll();
+      else locate();
+    }
+  }, { signal });
   deadline();
   signal.addEventListener("abort", () => {
     window.clearTimeout(timeout);
@@ -44,8 +55,33 @@ export function openLive(
     ready();
     if (wantsPlay()) void video.play().catch(() => {});
   }
+  // 手机可能要求用户亲手点播放。暂停超时，点击时同步启动原来的流，保留定位目标。
+  function prime() {
+    void video.play().catch((error: Error) => {
+      if (signal.aborted || blocked || error.name === "AbortError") return;
+      if (error.name !== "NotAllowedError" || !needTap) return finish(false);
+      blocked = true;
+      window.clearTimeout(waitRange);
+      window.clearInterval(timer);
+      deadline();
+      needTap(() => {
+        if (signal.aborted || !blocked) return;
+        blocked = false;
+        needTap(undefined);
+        deadline();
+        prime();
+        if (preroll) resumePreroll();
+        else locate();
+      });
+    });
+  }
+  function resumePreroll() {
+    window.clearInterval(timer);
+    timer = window.setInterval(advance, 25);
+    advance();
+  }
   function advance() {
-    if (signal.aborted) return;
+    if (signal.aborted || blocked || document.hidden || video.seeking || video.readyState < 2) return;
     const left = target - video.currentTime;
     if (left <= 0.06) {
       if (left <= -0.6) return finish(false);
@@ -74,29 +110,35 @@ export function openLive(
       // 按媒体时钟检查，后台定时器变慢时仍由 timeupdate 驱动。
       timer = window.setInterval(advance, 25);
       video.addEventListener("timeupdate", advance, { signal });
-      void video.play().catch(() => finish(false));
+      if (video.paused) prime();
     }
     if (left < 0.25 && video.playbackRate !== rate) video.playbackRate = rate;
   }
-  // 原生 HLS 重连时，元数据常先于可定位范围到达。等清单覆盖断点再定位，
-  // 不把几分钟的差距当作需要从头解码的关键帧间隔。仍受上面的超时限制。
+  // 原生 HLS 可能先解出画面，稍后才公布可定位区间。跳转后有些手机也不再触发
+  // seeked。以实际媒体时钟和当前帧为准，不能只等某一个事件。
   function locate() {
-    if (signal.aborted) return;
-    if (Math.abs(target - video.currentTime) <= 0.06) return advance();
-    if (!containsTime(video.seekable, target)) {
-      if (!hls) return advance();
-      if (document.hidden) document.addEventListener("visibilitychange", locate, { once: true, signal });
-      else waitRange = window.setTimeout(locate, 150);
-      return;
+    window.clearTimeout(waitRange);
+    if (signal.aborted || blocked || document.hidden || preroll || !video.readyState) return;
+    const left = target - video.currentTime;
+    if (!video.seeking) {
+      if (left >= -0.6 && left <= 0.06) {
+        if (video.readyState >= 2) return advance();
+      } else if (!requested && containsTime(video.seekable, target)) {
+        requested = true;
+        try { video.currentTime = target; } catch { return finish(false); }
+      } else if (video.readyState >= 2 && (!hls || left > 0 && left <= 12)) {
+        // 仅解码关键帧到断点的短距离。远处的断点等待清单覆盖，避免从头播放。
+        return advance();
+      }
     }
-    video.addEventListener("seeked", advance, { once: true, signal });
-    video.currentTime = target;
+    waitRange = window.setTimeout(locate, 150);
   }
-  video.addEventListener(hls ? "loadedmetadata" : "loadeddata", locate, { once: true, signal });
+  if (hls) video.addEventListener("loadedmetadata", locate, { signal });
+  for (const event of ["loadeddata", "canplay", "seeked", "playing"]) video.addEventListener(event, locate, { signal });
   video.preload = "auto";
   if (hls) video.muted = true;
   if (video.getAttribute("src") === src) video.load();
   else video.src = src;
-  if (hls) void video.play().catch(() => {});
+  if (hls) prime();
   return () => ctl.abort();
 }

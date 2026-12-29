@@ -1,6 +1,13 @@
 // 法语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "保留 {size} 转换缓存，超大影片用完后清理": "cache de conversion de {size}, vidéos plus volumineuses supprimées après utilisation",
+  "最多同时转换 {n} 部，其中 {m} 部可重编码": "jusqu’à {n} conversions simultanées, dont {m} réencodages",
+  "error.video_space": "Conversion arrêtée par manque d’espace sur le serveur. Videz le cache ou lisez l’original.",
+  "已处理至 {time}": "Traitement effectué jusqu’à {time}",
+  "正在缓冲…": "Mise en mémoire tampon…",
+  "浏览器需要手动播放": "Appuyez sur Lecture pour démarrer",
+  "此设备需要等转换完成": "Cet appareil doit attendre la fin de la conversion",
   "{n} 个来源": "Sources · {n}",
   "加入搜索范围": "Inclure dans les recherches",
   "在此浏览器中，单聊找书时会自动搜索已选来源。下载前仍需确认。": "Dans ce navigateur, les demandes de livres en discussion individuelle lancent une recherche sur les sources sélectionnées. Les téléchargements nécessitent votre confirmation.",
@@ -439,7 +446,6 @@ const dict: Record<string, string> = {
   "{n} 个助手": "{n} agents",
   "能用": "Fonctionne",
   "版本 {version}": "version {version}",
-  "转换好的视频最多占 {size}": "les vidéos converties occupent jusqu'à {size}",
   "，": ", ",
   "。": ". ",
   "这些库目录在 Lumibox 里找不到了：{dirs}": "Ces dossiers de la médiathèque sont introuvables dans Lumibox : {dirs}",
@@ -1085,7 +1091,6 @@ const dict: Record<string, string> = {
   "转换失败：{error}": "Échec de la conversion : {error}",
   "保留原画": "Image d’origine",
   "重新编码": "Réencodage",
-  "可播放至 {time}": "Lecture possible jusqu’à {time}",
   "浏览器放不了这个视频。": "Le navigateur ne peut pas lire cette vidéo.",
   "浏览器放不了这个视频。mp4 和 webm 一般都能放；mkv、avi 这类格式要服务器上装了 ffmpeg 才能转换。": "Le navigateur ne peut pas lire cette vidéo. Les formats mp4 et webm passent généralement ; pour mkv, avi et similaires, ffmpeg doit être installé sur le serveur pour les convertir.",
   "没有声音或画面不对时，转成 mp4 再放": "S'il n'y a pas de son ou si l'image est incorrecte, convertissez en mp4 puis lisez",

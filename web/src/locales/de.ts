@@ -1,6 +1,13 @@
 // 德语词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 和 en.ts 条目一致；新增或修改文案时每种语言都要补上，npm run i18n 会检查。
 const dict: Record<string, string> = {
+  "保留 {size} 转换缓存，超大影片用完后清理": "{size} Konvertierungscache, größere Videos werden nach Gebrauch gelöscht",
+  "最多同时转换 {n} 部，其中 {m} 部可重编码": "bis zu {n} gleichzeitige Konvertierungen, davon {m} Neucodierungen",
+  "error.video_space": "Konvertierung wegen Speichermangels auf dem Server gestoppt. Leere den Cache oder spiele das Original ab.",
+  "已处理至 {time}": "Verarbeitet bis {time}",
+  "正在缓冲…": "Daten werden gepuffert…",
+  "浏览器需要手动播放": "Zum Starten auf Wiedergabe tippen",
+  "此设备需要等转换完成": "Auf diesem Gerät muss die Umwandlung erst abgeschlossen sein",
   "{n} 个来源": "Quellen · {n}",
   "加入搜索范围": "In die Suche einbeziehen",
   "在此浏览器中，单聊找书时会自动搜索已选来源。下载前仍需确认。": "Bei Buchanfragen im Einzelchat durchsucht dieser Browser automatisch die ausgewählten Quellen. Downloads müssen Sie weiterhin bestätigen.",
@@ -439,7 +446,6 @@ const dict: Record<string, string> = {
   "{n} 个助手": "{n} Agents",
   "能用": "Funktioniert",
   "版本 {version}": "Version {version}",
-  "转换好的视频最多占 {size}": "Konvertierte Videos belegen bis zu {size}",
   "，": ", ",
   "。": ". ",
   "这些库目录在 Lumibox 里找不到了：{dirs}": "Diese Bibliotheksordner fehlen in Lumibox: {dirs}",
@@ -1085,7 +1091,6 @@ const dict: Record<string, string> = {
   "转换失败：{error}": "Konvertierung fehlgeschlagen: {error}",
   "保留原画": "Originalqualität",
   "重新编码": "Neukodierung",
-  "可播放至 {time}": "Abspielbar bis {time}",
   "浏览器放不了这个视频。": "Der Browser kann dieses Video nicht abspielen.",
   "浏览器放不了这个视频。mp4 和 webm 一般都能放；mkv、avi 这类格式要服务器上装了 ffmpeg 才能转换。": "Der Browser kann dieses Video nicht abspielen. mp4 und webm funktionieren meist; Formate wie mkv oder avi lassen sich nur konvertieren, wenn ffmpeg auf dem Server installiert ist.",
   "没有声音或画面不对时，转成 mp4 再放": "Bei fehlendem Ton oder falschem Bild in mp4 konvertieren und diese abspielen",

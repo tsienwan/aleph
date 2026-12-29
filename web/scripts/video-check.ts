@@ -103,6 +103,8 @@ const visible = (show: boolean) => {
 let loads = 0;
 const video = Object.assign(new EventTarget(), {
   currentTime: 175, readyState: 2, paused: false, muted: false, playbackRate: 1.25, defaultPlaybackRate: 1.25,
+  seeking: false, videoWidth: 1280,
+  buffered: { length: 0, start: () => 0, end: () => 103 },
   seekable: { length: 0, start: () => 0, end: () => 930 },
   getAttribute: () => "live.m3u8", load() { loads++; },
   play() { video.paused = false; return Promise.resolve(); }, pause() { video.paused = true; },
@@ -157,6 +159,7 @@ assert.equal(timers.size, 0);
 
 // 原生 HLS 的第一份元数据还没有可定位区间，不能因此重做转码。
 let opened = 0, failed = 0, wantsPlay = true;
+video.readyState = 2;
 const locate = () => openLive(media, "live.m3u8", 175, () => wantsPlay, () => opened++, () => failed++);
 locate();
 video.dispatchEvent(new Event("loadedmetadata"));
@@ -179,10 +182,9 @@ video.seekable.length = 0;
 locate();
 video.dispatchEvent(new Event("loadedmetadata"));
 visible(false);
-tick(150);
 assert.equal(timers.size, 0); // 后台不轮询、不超时
 visible(true);
-tick(20000);
+tick(6500);
 assert.equal(failed, 1);
 assert.equal(timers.size, 0);
 const release = locate();
@@ -191,4 +193,88 @@ release();
 assert.equal(timers.size, 0);
 assert.equal(video.muted, false);
 assert.equal(failed, 1);
+
+// 断点 6:39，服务端从 6:38 的关键帧开始，已发布至 8:21。
+// 清单尚未报告可定位范围，但解码器已经读到了断点。不能继续等清单或重做转换。
+video.currentTime = 0;
+video.readyState = 1;
+video.buffered.length = 1;
+openLive(media, "live.m3u8?at=1", 1, () => true, () => opened++, () => failed++);
+video.dispatchEvent(new Event("loadedmetadata"));
+assert.equal(opened, 1); // 元数据和写入 currentTime 都不能代表画面已就绪
+video.readyState = 2;
+video.currentTime = 1.12;
+video.dispatchEvent(new Event("loadeddata"));
+assert.equal(opened, 2);
+assert.equal(failed, 1);
+assert.equal(video.muted, false);
+assert.equal(timers.size, 0);
+
+// 已缓存的长任务要用相对时间定位。即使漏发 seeked，也能凭实际帧恢复。
+video.currentTime = 0;
+video.buffered.length = 0;
+video.seekable.length = 1;
+openLive(media, "live.m3u8?at=399", 399, () => true, () => opened++, () => failed++);
+video.dispatchEvent(new Event("loadedmetadata"));
+assert.equal(video.currentTime, 399);
+video.seeking = true;
+tick(150);
+assert.equal(opened, 2);
+video.seeking = false;
+tick(150);
+assert.equal(opened, 3);
+assert.equal(timers.size, 0);
+
+// 只有已缓冲范围而不可跳转时，静音解出关键帧到断点之间的短片段。
+video.currentTime = 0;
+video.seekable.length = 0;
+video.buffered.length = 1;
+openLive(media, "live.m3u8?at=1", 1, () => true, () => opened++, () => failed++);
+video.dispatchEvent(new Event("loadeddata"));
+assert.equal(video.currentTime, 0);
+assert.equal(video.muted, true);
+visible(false);
+assert.equal(timers.size, 0);
+visible(true);
+video.currentTime = 1;
+tick(25);
+assert.equal(opened, 4);
+assert.equal(video.muted, false);
+assert.equal(video.playbackRate, 1.25);
+assert.equal(timers.size, 0);
+
+// 拒绝自动播放时不消耗超时预算；用户点播放即可继续使用同一个流。
+const play = video.play;
+let tap: (() => void) | undefined;
+video.play = () => Promise.reject(new DOMException("需要点击", "NotAllowedError"));
+video.currentTime = 0;
+video.readyState = 0;
+video.paused = true;
+const blocked = () => openLive(media, "live.m3u8", 1, () => true, () => opened++, () => failed++, retry => { tap = retry; });
+blocked();
+await Promise.resolve();
+assert.ok(tap);
+visible(false);
+visible(true);
+assert.equal(timers.size, 0);
+video.play = play;
+tap();
+assert.equal(tap, undefined);
+assert.equal(video.paused, false);
+video.readyState = 2;
+video.currentTime = 1;
+video.dispatchEvent(new Event("canplay"));
+assert.equal(opened, 5);
+assert.equal(failed, 1);
+assert.equal(timers.size, 0);
+
+// 切换片源时，迟来的自动播放拒绝不能覆盖新片源的状态。
+video.play = () => Promise.reject(new DOMException("需要点击", "NotAllowedError"));
+const stop = blocked();
+stop();
+await Promise.resolve();
+assert.equal(tap, undefined);
+assert.equal(failed, 1);
+assert.equal(timers.size, 0);
+video.play = play;
 console.log("✓ 视频编码、音轨、流式续播、切回前台、HLS 断点、.ts 文件识别与独立文件断点");

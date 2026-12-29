@@ -107,7 +107,8 @@ function detail(c: Check): string {
       break;
     case "ffmpeg":
       if (f.version) parts.push(t("版本 {version}", { version: String(f.version) }));
-      if (Number(f.limit) > 0) parts.push(t("转换好的视频最多占 {size}", { size: humanSize(Number(f.limit)) }));
+      if (Number(f.limit) > 0) parts.push(t("保留 {size} 转换缓存，超大影片用完后清理", { size: humanSize(Number(f.limit)) }));
+      if (Number(f.conversions) && Number(f.encoders)) parts.push(t("最多同时转换 {n} 部，其中 {m} 部可重编码", { n: Number(f.conversions), m: Number(f.encoders) }));
       break;
   }
   const text = parts.join(t("，"));

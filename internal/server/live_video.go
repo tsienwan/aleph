@@ -28,6 +28,15 @@ type liveIndex struct {
 	size     int64
 	updated  int64
 	expired  bool
+	playlist bool // 原生播放器会在拿到最终清单后继续按原来的偏移读分片。
+	streams  int  // 正在发送的连续 MP4，可能还在等慢速设备接收。
+}
+
+// 不再提供分片时连同关键帧索引一起释放，避免在完成缓存里保留整部片的定位表。
+func (l *liveIndex) expireLocked() {
+	l.expired = true
+	l.manifest = ""
+	l.points = nil
 }
 
 func (r *remuxer) converting(key string) (remuxJob, bool) {
@@ -51,17 +60,24 @@ func (a *lb) activeRemux(req *http.Request) (remuxJob, bool) {
 	return j, ok && j.valid != nil && j.valid()
 }
 
-func (r *remuxer) watchLive(ctx context.Context, j *remuxJob, manifest, tmp string) {
+// 返回 false 表示可用磁盘空间已不足，调用方应停止写入。
+func (r *remuxer) watchLive(ctx context.Context, j *remuxJob, manifest, tmp string) bool {
 	tick := time.NewTicker(350 * time.Millisecond)
 	defer tick.Stop()
+	check := time.NewTicker(2 * time.Second)
+	defer check.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return true
+		case <-check.C:
+			if !r.hasWorkingSpace() {
+				return false
+			}
 		case <-tick.C:
 			if !j.valid() {
 				j.cancel()
-				return
+				return true
 			}
 			r.refreshLive(j, manifest, tmp, false)
 		}
@@ -165,7 +181,23 @@ func (a *lb) liveJob(w http.ResponseWriter, req *http.Request) (remuxJob, bool) 
 		http.NotFound(w, req)
 		return remuxJob{}, false
 	}
+	a.rx.touch(j)
 	return j, true
+}
+
+// 两条播放路径共用片段内的相对时间，拒绝超出已发布范围、重复或非有限的值。
+func liveOffset(w http.ResponseWriter, req *http.Request, ready float64) (float64, bool) {
+	values, ok := req.URL.Query()["at"]
+	if !ok {
+		return 0, true
+	}
+	if len(values) == 1 {
+		if at, err := strconv.ParseFloat(values[0], 64); err == nil && at >= 0 && at < ready {
+			return at, true
+		}
+	}
+	w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+	return 0, false
 }
 
 func (a *lb) livePlaylist(w http.ResponseWriter, req *http.Request) {
@@ -173,14 +205,34 @@ func (a *lb) livePlaylist(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	j.live.mu.RLock()
+	at, ok := liveOffset(w, req, j.Ready)
+	if !ok {
+		return
+	}
+	j.live.mu.Lock()
 	text := j.live.manifest
-	j.live.mu.RUnlock()
+	j.live.playlist = true
+	j.live.mu.Unlock()
 	if text == "" {
 		http.NotFound(w, req)
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	// 告诉原生播放器从断点附近取分片，避免先从片头预读。未结束的清单在尾部
+	// 留出三个目标分片的余量。只改这次响应，不影响其他设备的起点或复制整份清单。
+	if at > 0 {
+		_, line, _ := strings.Cut(text, "#EXT-X-TARGETDURATION:")
+		value, _, _ := strings.Cut(line, "\n")
+		target, _ := strconv.Atoi(value)
+		if strings.HasSuffix(text, "#EXT-X-ENDLIST\n") || target > 0 && j.Ready-at >= 3*float64(target) {
+			if before, after, found := strings.Cut(text, "#EXT-X-START:TIME-OFFSET=0\n"); found {
+				io.WriteString(w, before)
+				fmt.Fprintf(w, "#EXT-X-START:TIME-OFFSET=%.6f,PRECISE=YES\n", at)
+				io.WriteString(w, after)
+				return
+			}
+		}
+	}
 	io.WriteString(w, text)
 }
 
@@ -244,14 +296,9 @@ func (a *lb) liveVideo(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	at := 0.0
-	if q := req.URL.Query(); q.Has("at") {
-		var err error
-		at, err = strconv.ParseFloat(q.Get("at"), 64)
-		if err != nil || !(at >= 0 && at < j.Ready) {
-			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-			return
-		}
+	at, ok := liveOffset(w, req, j.Ready)
+	if !ok {
+		return
 	}
 	if j.State == "done" {
 		a.remuxFile(w, req)
@@ -263,6 +310,14 @@ func (a *lb) liveVideo(w http.ResponseWriter, req *http.Request) {
 	if req.Method == "HEAD" {
 		return
 	}
+	j.live.mu.Lock()
+	j.live.streams++
+	j.live.mu.Unlock()
+	defer func() {
+		j.live.mu.Lock()
+		j.live.streams--
+		j.live.mu.Unlock()
+	}()
 	out := http.NewResponseController(w)
 	reader := liveReader{j, a.rx.path(&j)}
 	header, sent := j.live.seek(at)
@@ -291,6 +346,7 @@ func (a *lb) liveVideo(w http.ResponseWriter, req *http.Request) {
 			if err := out.Flush(); err != nil && err != http.ErrNotSupported {
 				return
 			}
+			a.rx.touch(j)
 		}
 		if now.State == "done" {
 			return

@@ -19,6 +19,7 @@ export interface Conversion extends RemuxJob {
   live?: boolean;
   forced?: boolean;
   resume?: number;
+  opening?: "buffering" | "gesture" | "finishing";
 }
 
 export const streamQuery = (n: Source) =>
@@ -66,7 +67,8 @@ export class PlaySource {
   private active?: AbortController;
   private foreground?: ReturnType<typeof watchForeground>;
   private releaseLive?: () => void;
-  private sequential = false;
+  private tapToPlay?: () => void;
+  private transport: "hls" | "mp4" | "exact" = "mp4";
   private current?: Source;
   private auto = false;
   private intent = true;
@@ -105,6 +107,7 @@ export class PlaySource {
     const job = this.job;
     const src = this.video.getAttribute("src");
     if (!src || this.preparing || !Number.isFinite(local)) return false;
+    if (this.loadFinishedFile(local, true)) return true;
     if (job?.live && !canStart(job.ready ?? 0, local)) return false;
     this.intent = true;
     this.resume = local + (job?.start ?? 0);
@@ -113,6 +116,25 @@ export class PlaySource {
     if (job?.live) this.openAt(job);
     else this.load(src, true);
     return true;
+  }
+
+  // 成片就绪时先让当前连接继续播放。只有缓冲外定位、断流或解码出错才换到成片。
+  private loadFinishedFile(local: number, play: boolean) {
+    const job = this.job;
+    if (job?.state !== "done" || !job.live) return false;
+    this.intent = play;
+    this.resume = local + (job.start ?? 0);
+    this.skippedIntro = false;
+    this.exact = true;
+    this.update({ ...job, live: false });
+    this.load(`/api/v1/remux/${job.id}/file`, play);
+    return true;
+  }
+
+  recoverEarlyEnd() {
+    const job = this.job;
+    return this.video.ended && !!job?.ready && this.video.currentTime + 2 < job.ready &&
+      this.loadFinishedFile(this.video.currentTime, true);
   }
 
   private load(src: string, play: boolean) {
@@ -240,7 +262,10 @@ export class PlaySource {
 
   adapt = () => this.convert(false);
   force = () => this.convert(true);
-  retry = () => this.convert(!!this.job?.forced, true, this.awaiting ? this.resume : this.video.currentTime ? this.position : this.job?.resume);
+  retry = () => {
+    if (this.tapToPlay) return this.tapToPlay();
+    this.convert(!!this.job?.forced, true, this.awaiting ? this.resume : this.video.currentTime ? this.position : this.job?.resume);
+  };
 
   // 连续点按时从最新的定位目标累加，换流期间不能使用已经清零的媒体时钟。
   skip = (seconds: number) => this.seek(this.position + seconds);
@@ -254,6 +279,10 @@ export class PlaySource {
     const target = Math.max(0, Math.min(time, duration - 0.1));
     const local = target - (job?.start ?? 0);
     if (!job || (local >= 0 && job.state === "done")) {
+      if (job?.live && (!containsTime(v.buffered, local) || !containsTime(v.seekable, local))) {
+        this.loadFinishedFile(local, !v.paused || v.ended);
+        return;
+      }
       v.currentTime = local;
       return;
     }
@@ -280,29 +309,51 @@ export class PlaySource {
     this.foreground?.reset();
     const v = this.video;
     const local = Math.max(0, this.resume - (job.start ?? 0));
-    const hls = !this.sequential && !!this.can("application/vnd.apple.mpegurl") &&
-      ("webkitSupportsPresentationMode" in v || "webkitEnterFullscreen" in v || !this.can("video/mp4"));
-    const path = hls ? "live.m3u8" : local > 0 ? "live.mp4?at=" + local : "live.mp4";
+    const path = (this.transport === "hls" ? "live.m3u8" : "live.mp4") + (local > 0 ? "?at=" + local : "");
     const signal = this.active!.signal;
     this.awaiting = true;
-    this.update({ ...job, live: false, resume: this.resume });
-    this.releaseLive?.();
+    this.clearLive();
+    this.update({ ...job, live: false, resume: this.resume, opening: "buffering" });
     v.pause();
     this.releaseLive = openLive(v, `/api/v1/remux/${job.id}/${path}`, local, () => this.intent, () => {
       if (signal.aborted || this.job?.state !== "running") return;
       this.awaiting = false;
       this.exact = false;
       this.resume = 0;
-      this.update({ ...this.job, live: true, resume: undefined });
+      this.update({ ...this.job, live: true, resume: undefined, opening: undefined });
     }, () => {
-      if (signal.aborted) return;
-      if (!this.sequential) this.convert(true, false, this.resume, true);
-      else {
-        // 已经是兼容编码，停止读取失败的流，完成后自动换到带索引的文件。
-        v.removeAttribute("src");
-        v.load();
-      }
+      if (!signal.aborted) this.liveFailed();
+    }, (play) => {
+      if (signal.aborted || !this.job?.opening) return;
+      this.tapToPlay = play;
+      this.update({ ...this.job, opening: play ? "gesture" : "buffering" });
     });
+  }
+
+  private clearLive() {
+    this.releaseLive?.();
+    this.releaseLive = undefined;
+    this.tapToPlay = undefined;
+  }
+
+  private liveFailed() {
+    const job = this.job;
+    if (job?.state !== "running") return;
+    this.remember();
+    if (this.transport === "hls") {
+      // 清单卡住时优先读同一任务的连续 MP4，保留已生成的分片和原来的断点。
+      this.transport = "mp4";
+      this.openAt(job);
+    } else if (this.transport === "mp4") {
+      this.convert(true, false, this.resume, true);
+    } else {
+      // 兼容流也无法起播，保留断点，等带索引的成片就绪。
+      this.awaiting = true;
+      this.clearLive();
+      this.update({ ...job, live: false, resume: this.resume, opening: "finishing" });
+      this.video.removeAttribute("src");
+      this.video.load();
+    }
   }
 
   private convert(force: boolean, opening = false, target?: number, sequential = false, seeking = false) {
@@ -321,12 +372,13 @@ export class PlaySource {
       this.exact = true;
     } else if (!opening) this.remember();
     const signal = this.replace();
-    this.sequential = sequential;
+    const hls = !!this.can("application/vnd.apple.mpegurl") &&
+      ("webkitSupportsPresentationMode" in v || "webkitEnterFullscreen" in v || !this.can("video/mp4"));
+    this.transport = sequential ? "exact" : hls ? "hls" : "mp4";
     const id = playID();
     let posted = false;
     signal.addEventListener("abort", () => {
-      this.releaseLive?.();
-      this.releaseLive = undefined;
+      this.clearLive();
       if (posted) stop("remux", id);
     }, { once: true });
     v.pause();
@@ -336,17 +388,18 @@ export class PlaySource {
     this.update({ id: "", state: "waiting", progress: 0, forced: force, resume: this.resume });
     const options = { play: id, force, codecs: playableMP4(this.can), start, exact: sequential };
     let streaming = false;
+    let continuing = false;
     const changed = (job: RemuxJob) => {
       if (job.state === "done") {
+        continuing = streaming && !this.awaiting && !v.error && !v.ended && v.readyState >= 2;
         if (streaming && !this.awaiting) {
           this.intent = !v.paused || v.ended;
-          this.remember();
+          if (!continuing) this.remember();
         }
-        this.releaseLive?.();
-        this.releaseLive = undefined;
+        this.clearLive();
         this.awaiting = false;
         this.onFailed(false);
-        this.update({ ...job, forced: force });
+        this.update({ ...job, forced: force, live: continuing });
         return;
       }
       if (!streaming && canStart(job.ready ?? 0, this.resume, job.start)) {
@@ -354,7 +407,8 @@ export class PlaySource {
         this.openAt({ ...job, forced: force });
         return;
       }
-      this.update({ ...job, forced: force, live: streaming && !this.awaiting, resume: this.resume });
+      this.update({ ...job, forced: force, live: streaming && !this.awaiting, resume: this.resume,
+        opening: this.awaiting ? this.job?.opening : undefined });
     };
     // 拖动只在松手时提交。锁屏连续点快进时，再合并短时间内的多次跨片定位。
     const request = async () => {
@@ -365,7 +419,7 @@ export class PlaySource {
     };
     request()
       .then((src) => {
-        if (!signal.aborted) this.load(src, this.intent);
+        if (!signal.aborted && !continuing) this.load(src, this.intent);
       })
       .catch((e: Error & { mode?: string; code?: string }) => {
         if (signal.aborted) return;
@@ -395,19 +449,11 @@ export class PlaySource {
   error = () => {
     const src = this.video.getAttribute("src");
     if (!src || !this.current || !this.video.error) return;
+    if (this.loadFinishedFile(this.video.currentTime, this.intent)) return;
     if (this.auto && !this.job && src?.startsWith("/api/v1/stream?")) {
       this.convert(false);
-    } else if (this.job?.state === "running" && !this.sequential) {
-      this.convert(true, false, this.awaiting ? this.resume : this.position, true);
-    } else if (this.job?.state === "running" && this.sequential) {
-      // 兼容流在浏览器里仍然失败，保留断点，等带索引的成片就绪。
-      this.remember();
-      this.awaiting = true;
-      this.releaseLive?.();
-      this.releaseLive = undefined;
-      this.video.removeAttribute("src");
-      this.video.load();
-      this.update({ ...this.job, live: false, resume: this.resume });
+    } else if (this.job?.state === "running") {
+      this.liveFailed();
     } else if (this.job?.state === "done" && this.job.mode !== "encode" && !this.job.forced) {
       this.convert(true, false, this.video.currentTime ? this.position : this.resume);
     } else this.onFailed(true);

@@ -2,14 +2,13 @@ import { ChevronDown, ChevronRight, CirclePlay, Download, LoaderCircle, MonitorP
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ItemData } from "../../api";
-import { useCoverColor, useTint } from "../../color";
 import { detailPath } from "../../components/Cover";
 import { Drop } from "../../components/Drop";
 import { useMedia } from "../../components/ui";
 import { provideScene, subtitlesBefore } from "../../companion/scene";
 import { Controls, Timeline } from "../../components/VideoControls";
-import { conversionStatus, playableUntil } from "../../conversionStatus";
-import { downloadURL, join } from "../../files";
+import { conversionStatus, convertedUntil } from "../../conversionStatus";
+import { downloadURL, mediaFile } from "../../files";
 import { beside, mains, numberOf } from "../../episodes";
 import { clock, usePendingSeekKeys } from "../../gestures";
 import { haptic } from "../../haptics";
@@ -39,8 +38,6 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
   const index = parts.findIndex((p) => p.id === part);
   const count = mains(parts).length;
   const slot = useSlot(true);
-  const page = useRef<HTMLDivElement>(null);
-  useTint(page, useCoverColor(data.cover));
   const ambient = useMedia("(min-width: 900px) and (prefers-reduced-motion: no-preference)");
 
   const play = (id: string) =>
@@ -83,7 +80,7 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
   const [held, setHeld] = useState(false);
   const lastSub = useRef(""); // 快捷键 C 关掉的那一条，再按一次打开它
   const prev = beside(parts, part, -1);
-  const file = part ? join(join(data.dir, data.name), part) : join(data.dir, data.name); // 原来的文件：转换过的也是下载原来的
+  const file = mediaFile(data.dir, data.name, part); // 原来的文件：转换过的也是下载原来的
   const setRate = (r: number) => {
     player.setRate(r);
     player.say(rateText(r));
@@ -100,7 +97,7 @@ export function Watch({ data, urlPart, loose = false }: { data: WatchData; urlPa
   const settings = timer ? `${t("播放设置")} · ${timer}` : t("播放设置");
 
   return (
-    <div className={multi ? "watch" : "watch watch-single"} ref={page}>
+    <div className={multi ? "watch" : "watch watch-single"}>
       {/* 环境光铺满整页。窄屏或减少动态效果时只用封面色，无需从视频取帧。 */}
       <div className="watch-glow" aria-hidden>
         {ambient && <Ambient video={player.video} cover={data.cover} />}
@@ -198,8 +195,8 @@ function PlaybackMode({ job, blocked, silent, timer }: {
   if (!player.canConvert && !timer) return null;
   const mode = !job ? t("原片") : job.mode === "copy" ? t("保留原画") : job.mode === "encode" || job.forced ? t("兼容播放") : t("自动适配");
   const label = t("播放方式");
-  const end = job && job.state === "running" && job.live ? playableUntil(job) : 0;
-  const resume = blocked && job?.resume && job.resume > 0.75 && job.state !== "failed" ? job.resume : 0;
+  const end = job && job.state === "running" && (job.live || job.opening) ? convertedUntil(job) : 0;
+  const resume = !end && blocked && job?.resume && job.resume > 0.75 && job.state !== "failed" ? job.resume : 0;
   const forcing = !!job?.forced && job.state !== "failed" && !player.failed;
   const adaptive = job && !job.forced && job.state !== "failed" && !player.failed;
   return (
@@ -218,7 +215,7 @@ function PlaybackMode({ job, blocked, silent, timer }: {
         </Drop>
       )}
       {silent && !blocked && <button type="button" className="watch-silent" onClick={player.convert}>{t("没有声音？转换后播放")}</button>}
-      {end > 0 && <span>{t("可播放至 {time}", { time: clock(Math.floor(end)) })}</span>}
+      {end > 0 && <span>{t("已处理至 {time}", { time: clock(Math.floor(end)) })}</span>}
       {resume > 0 && <span>{t("将从 {time} 继续播放", { time: clock(resume) })}</span>}
       {timer && <span>{timer}</span>}
     </div>
@@ -263,6 +260,7 @@ function PlaybackStatus({ job, failed, canConvert, restore, retry, seek }: {
 }) {
   // 浏览器已报解码失败时，后台转换可能仍在运行，优先提供重试。
   const busy = !failed && (job?.state === "waiting" || job?.state === "running");
+  const tap = busy && job?.opening === "gesture";
   const resume = job?.resume ?? 0;
   usePendingSeekKeys(busy, resume, job?.duration ?? 0, seek);
   const message = (job && (busy || job.state === "failed") ? conversionStatus(job) : null) ??
@@ -270,16 +268,22 @@ function PlaybackStatus({ job, failed, canConvert, restore, retry, seek }: {
   return (
     <div className="watch-status">
       <div role={busy ? "status" : "alert"} className="watch-status-body">
-        {busy ? <LoaderCircle size={24} strokeWidth={1.8} className="spin" aria-hidden /> : <TriangleAlert size={24} strokeWidth={1.8} aria-hidden />}
+        {!tap && (busy ? <LoaderCircle size={24} strokeWidth={1.8} className="spin" aria-hidden /> : <TriangleAlert size={24} strokeWidth={1.8} aria-hidden />)}
         <span>{message}</span>
       </div>
       {busy && !!job?.duration && (
         <div className="watch-status-timeline">
-          <Timeline at={resume} ahead={playableUntil(job)} duration={job.duration} onSeek={seek} />
+          <Timeline at={resume} ahead={convertedUntil(job)} duration={job.duration} onSeek={seek} />
         </div>
       )}
       {(job || canConvert) && (
         <div className="watch-status-actions">
+          {tap && (
+            <button type="button" className="watch-status-action watch-status-play" onClick={retry}>
+              <CirclePlay size={16} aria-hidden />
+              {t("播放")}
+            </button>
+          )}
           {!busy && canConvert && (
             <button type="button" className="watch-status-action" onClick={retry}>
               <RefreshCw size={16} strokeWidth={2} aria-hidden />

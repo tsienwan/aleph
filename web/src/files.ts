@@ -44,6 +44,13 @@ export function humanSize(n: number): string {
 export const dateOf = (mtime: number) => day(mtime < 1e11 ? mtime : mtime / 1000);
 
 export const join = (dir: string, name: string) => (dir === "/" ? `/${name}` : `${dir}/${name}`);
+// 和系列文件夹并排的文件用 ^ 标识，季目录里的文件保留相对路径。
+export function mediaFile(dir: string, name: string, part: string): string {
+  if (part.startsWith("^")) return join(dir, part.slice(1));
+  const base = join(dir, name);
+  return part ? join(base, part) : base;
+}
+
 export const filesLink = (p: string, open?: string) => `/files?path=${encodeURIComponent(p)}${open ? `&open=${encodeURIComponent(open)}` : ""}`;
 export const downloadURL = (p: string) => `/api/v1/files/download?path=${encodeURIComponent(p)}`;
 export const rawURL = (p: string) => `/api/v1/files/raw?path=${encodeURIComponent(p)}`;

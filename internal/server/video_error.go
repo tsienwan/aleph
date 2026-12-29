@@ -24,6 +24,7 @@ var (
 	videoNoTrack     = &videoError{"video_track", "文件中没有找到可播放的视频轨道。"}
 	videoConvert     = &videoError{"video_convert", "转换未完成，请尝试播放原片。"}
 	videoSave        = &videoError{"video_save", "无法保存转换结果，请检查服务器的可用空间。"}
+	videoSpace       = &videoError{"video_space", "服务器可用空间不足，已停止转换。请清理缓存或播放原片。"}
 	videoStopped     = &videoError{"video_stopped", "播放已停止。"}
 	videoLimit       = &videoError{"video_limit", "转换超时，请尝试播放原片。"}
 )

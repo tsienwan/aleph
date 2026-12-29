@@ -29,7 +29,7 @@ export interface RemuxJob {
   mode?: "copy" | "encode";
   start?: number; // 输出文件的零点在原片中的位置（秒）
   duration?: number; // 片源总时长（秒），未知时为 0
-  ready?: number; // 已经可以连续播放的秒数
+  ready?: number; // 服务端已写完的连续分片秒数，相对于 start
   error_code?: string;
   error?: string;
 }

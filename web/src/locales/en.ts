@@ -1,6 +1,13 @@
 // 英文词典：键是代码里的中文原文，error.<代码> 是后端错误代码对应的说明。
 // 新增或修改文案时要在这里补上；npm run i18n 会检查有没有漏。
 const en: Record<string, string> = {
+  "保留 {size} 转换缓存，超大影片用完后清理": "{size} conversion cache, larger videos removed after use",
+  "最多同时转换 {n} 部，其中 {m} 部可重编码": "up to {n} concurrent conversions, including {m} re-encodes",
+  "error.video_space": "Conversion stopped because the server is low on disk space. Clear the cache or play the original.",
+  "已处理至 {time}": "Processed up to {time}",
+  "正在缓冲…": "Buffering…",
+  "浏览器需要手动播放": "Tap Play to start",
+  "此设备需要等转换完成": "This device needs the conversion to finish",
   "{n} 个来源": "Sources · {n}",
   "加入搜索范围": "Include in searches",
   "在此浏览器中，单聊找书时会自动搜索已选来源。下载前仍需确认。": "In this browser, book requests in one-on-one chats automatically search selected sources. Downloads still require confirmation.",
@@ -449,7 +456,6 @@ const en: Record<string, string> = {
   "{n} 个助手": "{n} agents",
   "能用": "Working",
   "版本 {version}": "version {version}",
-  "转换好的视频最多占 {size}": "converted videos use up to {size}",
   "，": ", ",
   "。": ". ",
   "这些库目录在 Lumibox 里找不到了：{dirs}": "These library folders are missing in Lumibox: {dirs}",
@@ -1138,7 +1144,6 @@ const en: Record<string, string> = {
   "转换失败：{error}": "Conversion failed: {error}",
   "保留原画": "Original video",
   "重新编码": "Re-encoding",
-  "可播放至 {time}": "Playable up to {time}",
   "浏览器放不了这个视频。": "The browser can't play this video.",
   "浏览器放不了这个视频。mp4 和 webm 一般都能放；mkv、avi 这类格式要服务器上装了 ffmpeg 才能转换。": "The browser can't play this video. mp4 and webm usually work; mkv, avi and similar formats need ffmpeg on the server to be converted.",
   "没有声音或画面不对时，转成 mp4 再放": "If there's no sound or the picture is wrong, convert to mp4 and play that",

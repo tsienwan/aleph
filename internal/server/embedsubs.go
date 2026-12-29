@@ -100,41 +100,57 @@ func (r *remuxer) finishSubs(id string, subs []int, suffix string, ok bool) erro
 
 // subExtract 是一次取字幕。
 type subExtract struct {
-	State    string  `json:"state"` // running、done、failed
-	Progress float64 `json:"progress"`
-	Error    string  `json:"error,omitempty"`
-	told     bool    // 失败已经告诉过界面了，再来要就重取
+	State            string  `json:"state"` // running、done、failed
+	Progress         float64 `json:"progress"`
+	Error            string  `json:"error,omitempty"`
+	connection, file string
+	cancel           context.CancelFunc
+	told             bool // 失败已经告诉过界面了，再来要就重取
 }
 
 // extractSubs 开始把一个视频里的文字字幕全部取成 WebVTT，或者返回已经在取的那一次。同一个视频同时只取一次；
 // 失败了下次请求时重来。取的过程不跟着请求结束：看的人等不及关掉了，取好的字幕下次照样能用。
-func (r *remuxer) extractSubs(c *lumibox.Client, file, id string, info embedInfo) subExtract {
+func (r *remuxer) extractSubs(src videoSource, id string, info embedInfo) subExtract {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if j, ok := r.subJobs[id]; ok && (j.State != "failed" || !j.told) {
 		j.told = j.State == "failed"
 		return *j
 	}
-	j := &subExtract{State: "running"}
+	ctx, cancel := context.WithCancel(context.Background())
+	j := &subExtract{State: "running", file: src.file, connection: src.connection, cancel: cancel}
 	r.subJobs[id] = j
 	go func() {
-		err := r.runSubs(c, file, id, info, func(f float64) { r.mu.Lock(); j.Progress = f; r.mu.Unlock() })
+		defer cancel()
+		err := r.runSubs(ctx, src.c, src.file, id, info, func(f float64) { r.mu.Lock(); j.Progress = f; r.mu.Unlock() })
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		if ctx.Err() != nil {
+			for _, s := range info.Subs {
+				os.Remove(r.subPath(id, s.N))
+			}
+			delete(r.subJobs, id)
+			return
+		}
 		if err != nil {
 			// 工具错误可能包含本机票据和缓存路径，不传给播放器。
 			j.State, j.Error = "failed", "取不出视频里的字幕。"
 			return
 		}
+		r.recordOwner(id, src.connection, src.file)
 		delete(r.subJobs, id) // 文件已经在了，以后看文件
 	}()
 	return *j
 }
 
-func (r *remuxer) runSubs(c *lumibox.Client, file, id string, info embedInfo, progress func(float64)) error {
-	r.subSlot <- struct{}{}
+func (r *remuxer) runSubs(parent context.Context, c *lumibox.Client, file, id string, info embedInfo, progress func(float64)) error {
+	select {
+	case r.subSlot <- struct{}{}:
+	case <-parent.Done():
+		return parent.Err()
+	}
 	defer func() { <-r.subSlot }()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Hour)
 	defer cancel()
 	// 字幕是零零星星的，ffmpeg 按输出时间报的进度跳得很慢；整个文件要从头读到尾，按读了多少字节算更准
 	var read atomic.Int64
@@ -302,7 +318,7 @@ func (a *lb) embeddedSubtitleFile(w http.ResponseWriter, r *http.Request, id str
 			writeJSON(w, http.StatusAccepted, subExtract{State: "running", Progress: j.Progress})
 			return
 		}
-		j := a.rx.extractSubs(src.c, src.file, jid, info)
+		j := a.rx.extractSubs(src, jid, info)
 		if j.State == "failed" {
 			writeErr(w, http.StatusBadGateway, "extract_failed", j.Error)
 			return

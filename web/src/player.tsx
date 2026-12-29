@@ -14,7 +14,7 @@ import type { Conversion } from "./playSource";
 import { t } from "./i18n";
 import { netBack, netDown, suspect } from "./net";
 import { haptic } from "./haptics";
-import { decodeText } from "./files";
+import { decodeText, mediaFile } from "./files";
 import { parseSubtitle, pickSubtitle } from "./subs";
 import type { Cue, SubInfo } from "./subs";
 import { readSubtitles } from "./subtitleReader";
@@ -111,6 +111,18 @@ function setLate(next: Late) {
   } catch {
     // 本机存不下就算了
   }
+}
+
+// 删除源文件后不再从本机补报它的进度。手动下载到磁盘的副本不受影响。
+export function forgetFileProgress(full: string, playbackKey?: string) {
+  saveFilePosition(playbackKey,0,1);
+  const kept = late();
+  for (const [key,p] of Object.entries(kept)) {
+    if (typeof p?.dir !== "string" || typeof p.name !== "string") continue;
+    const file=mediaFile(p.dir,p.name,typeof p.part === "string"?p.part:"");
+    if (file===full || file.startsWith(full+"/")) delete kept[key];
+  }
+  setLate(kept);
 }
 
 // deliver 报一次进度，收到了就把本机记的那一份删掉（期间又记了新的就留着新的）。
@@ -551,6 +563,7 @@ export function PlayerProvider({ children, canConvert }: { children: ReactNode; 
     const onEnded = () => {
       const n = nowRef.current;
       if (!n || source.job && source.job.state !== "done") return; // 尚未完成时不要把当前片段的末尾算成整集结束
+      if (source.recoverEarlyEnd()) return;
       const last = whole(n);
       const stop = sleepRef.current === "end";
       if (last && !stop && !video.ended) return; // 最后一集的片尾照常放完
@@ -796,7 +809,7 @@ function useSwipeAway(ref: RefObject<HTMLElement | null>, active: boolean, onAwa
 
 // MiniPlayer：离开播放页后接着放的小窗。点画面或标题回到播放页；手机上在页签栏上面，电脑上在右下角。
 export function MiniPlayer() {
-  const { video, now, remux, tweak, close, seek, skip, failed } = usePlayer();
+  const { video, now, remux, tweak, close, seek, skip, failed, retry } = usePlayer();
   const navigate = useNavigate();
   const slot = useSlot(!!now);
   const box = useRef<HTMLDivElement>(null);
@@ -838,7 +851,11 @@ export function MiniPlayer() {
         <span>{status ?? part?.title ?? (duration ? `${clock(at)} / ${clock(duration)}` : t("正在播放"))}</span>
       </button>
       <SkipButton mini direction={-1} onSkip={step} disabled={!duration} />
-      {status && !remux?.live ? (
+      {remux?.opening === "gesture" ? (
+        <button type="button" className="ib" onClick={retry} aria-label={t("播放")} title={t("播放")}>
+          <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden />
+        </button>
+      ) : status && !remux?.live ? (
         <button type="button" className="ib" onClick={open} aria-label={status} title={status}>
           {converting ? <LoaderCircle size={22} className="spin" aria-hidden /> : <TriangleAlert size={22} aria-hidden />}
         </button>

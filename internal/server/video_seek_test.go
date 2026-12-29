@@ -36,7 +36,9 @@ func TestVideoSeekPolicy(t *testing.T) {
 func TestVideoSeekReuseAndStop(t *testing.T) {
 	r := newRemuxer(RemuxOptions{})
 	r.o.Dir = t.TempDir()
-	r.slot <- struct{}{} // 不实际执行，让任务留在排队阶段
+	for range cap(r.probeSlot) { // 不实际执行，让任务留在排队阶段
+		r.probeSlot <- struct{}{}
+	}
 	src := videoSource{key: "file", library: "/library"}
 	valid := func() bool { return true }
 	attach := func(id string, start float64, exact bool) remuxJob {

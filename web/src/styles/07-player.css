@@ -24,9 +24,18 @@
 
 /* ================= 播放页（视频）：播放器 + 环境光 + 简介 + 剧集 ================= */
 
-/* 手机顶栏吸顶后仍要挡住滚过去的字，往画面一侧稍稍加深。 */
+/* 顶栏、视频边缘和简介共用封面色。手机吸顶时保持不透明，挡住滚过去的文字。 */
+.play-video {
+  --watch-color: var(--tint, color-mix(in srgb, var(--acc-fill) 60%, var(--bg)));
+  --watch-edge: color-mix(in srgb, var(--watch-color) 32%, #000);
+  /* 在整页裁剪环境光，clip 不产生滚动容器，视频照常吸顶。 */
+  overflow-x: clip;
+}
+
 .play-video .play-bar {
-  background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 92%, #000));
+  background:
+    radial-gradient(ellipse 86% 68% at 26% 66%, color-mix(in srgb, var(--watch-color) 28%, transparent), transparent 50%),
+    linear-gradient(color-mix(in srgb, var(--watch-color) 12%, var(--bg)), color-mix(in srgb, var(--watch-color) 45%, var(--bg)) 64%, var(--watch-edge));
 }
 
 .play-video .play-bar::before {
@@ -34,15 +43,9 @@
 }
 
 .watch {
-  --watch-color: var(--tint, color-mix(in srgb, var(--acc-fill) 60%, var(--bg)));
   position: relative;
   isolation: isolate;
   padding: 0 0 calc(var(--safe-b) + 24px);
-}
-
-/* 环境光比页面宽，在整页上裁掉（不在播放器那一栏上裁，免得两边切出硬边）；clip 不产生滚动容器，吸顶的视频照常吸顶 */
-.play-video {
-  overflow-x: clip;
 }
 
 .watch-stage {
@@ -80,7 +83,6 @@
 
 /* 只在播放页柔化上沿和四角，让出底部中央的字幕。画中画和小窗拿走的仍是原画。 */
 .watch-stage:not(:is(:fullscreen, :-webkit-full-screen)) {
-  --watch-edge: color-mix(in srgb, var(--watch-color) 32%, #000);
   --watch-shade:
     linear-gradient(var(--watch-edge), transparent 10%),
     radial-gradient(ellipse 60% 100% at 50% 33%, transparent 80%, var(--watch-edge));
@@ -183,8 +185,13 @@
   line-height: 20px;
 }
 
+.watch-status-play {
+  background: #fff;
+  color: #111;
+}
+
 .watch-status-action:active {
-  background: rgb(255 255 255 / 24%);
+  opacity: 0.76;
 }
 
 @media (max-width: 419px), (max-height: 360px) {
@@ -241,14 +248,6 @@
   color: var(--dim);
   font-size: 13px;
   line-height: 20px;
-}
-
-.detail-acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
 }
 
 .watch-heading {

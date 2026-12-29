@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,7 +29,7 @@ import (
 // 浏览器放不了的视频（mkv 里的 AC3/DTS 音轨、avi、wmv 这类）由 ffmpeg 转成 mp4 再放。
 // 设备支持的编码优先只换封装，不兼容或手动强制转换时输出 H.264 和 AAC。
 // 先发布能播放的完整片段，转好的文件存在数据目录的 remux 文件夹里，
-// 总大小超过上限时先删最久没用过的。同一时间只转一个。
+// 总大小超过上限时先删最久没用过的。换封装和重编码共用总并发上限，重编码另受 CPU 限制。
 //
 // ffmpeg 读源文件时访问的是 Aleph 在 127.0.0.1 上临时开的一个地址（每次转换一个随机票据，转完就作废），
 // 由 Aleph 带着令牌去 Lumibox 取，所以令牌不会出现在 ffmpeg 的命令行里，ffmpeg 也能按需跳着读。
@@ -38,7 +37,7 @@ import (
 // RemuxOptions 是视频转换的设置。
 type RemuxOptions struct {
 	Dir      string // 转好的文件放在哪
-	MaxBytes int64  // 转好的文件最多占多少空间
+	MaxBytes int64  // 闲置时保留的转换缓存总量，不限制原片大小
 }
 
 type remuxJob struct {
@@ -59,7 +58,13 @@ type remuxJob struct {
 	live        *liveIndex
 	valid       func() bool
 	ctx         context.Context
+	finished    chan struct{} // 同一输出路径的新任务要等旧进程清完临时文件
 	viewers     int
+	lastSeen    time.Time
+	readers     int         // 正在读取成片的请求，包括离线保存
+	handoff     *time.Timer // 离线客户端从轮询完成到读取文件之间的保护期
+	trim        bool        // 清理时仍在使用，最后一次释放后复查
+	removed     bool        // 片源已删除，等已启动的进程退出后收尾。
 	keep        bool
 	cancel      context.CancelFunc
 	failedAt    time.Time // 失败的任务留一阵给页面看原因，过了 failedKeep 就从表里去掉
@@ -73,16 +78,19 @@ type remuxer struct {
 	ffmpeg  string
 	ffprobe string
 
-	probes    ttlCache
-	probing   map[string]*pendingProbe
-	probeSlot chan struct{}
-	viewers   streamControl
-	cacheMu   sync.RWMutex // 清理期间不重新认领即将删除的文件，不影响正在运行的任务
-	mu        sync.Mutex
-	jobs      map[string]*remuxJob
-	tickets   map[string]remuxSource
-	slot      chan struct{}
-	inURL     string // 给 ffmpeg 读源文件用的本机地址
+	probes         ttlCache
+	probing        map[string]*pendingProbe
+	probeSlot      chan struct{}
+	viewers        streamControl
+	cacheMu        sync.RWMutex // 清理期间不重新认领即将删除的文件，不影响正在运行的任务
+	mu             sync.Mutex
+	jobs           map[string]*remuxJob
+	tickets        map[string]remuxSource
+	slot           chan struct{}
+	encodeSlot     chan struct{}
+	indexSlot      chan struct{}
+	availableBytes func(string) (int64, bool)
+	inURL          string // 给 ffmpeg 读源文件用的本机地址
 
 	subJobs    map[string]*subExtract // 正在取（或取失败了）的内嵌字幕，按转换编号
 	subSlot    chan struct{}
@@ -102,7 +110,9 @@ type remuxSource struct {
 }
 
 func newRemuxer(o RemuxOptions) *remuxer {
-	r := &remuxer{o: o, probing: make(map[string]*pendingProbe), probeSlot: make(chan struct{}, 2), jobs: map[string]*remuxJob{}, tickets: map[string]remuxSource{}, slot: make(chan struct{}, 1),
+	r := &remuxer{o: o, probing: make(map[string]*pendingProbe), probeSlot: make(chan struct{}, 2), jobs: map[string]*remuxJob{}, tickets: map[string]remuxSource{},
+		slot: make(chan struct{}, maxConversions), encodeSlot: make(chan struct{}, encoderCount(runtime.GOMAXPROCS(0))),
+		indexSlot: make(chan struct{}, 1), availableBytes: freeSpace,
 		subJobs: map[string]*subExtract{}, subSlot: make(chan struct{}, 1), subWindows: make(chan struct{}, 2),
 		frameJobs: map[string]chan struct{}{}, frameSlot: make(chan struct{}, 2)}
 	if o.Dir == "" {
@@ -132,6 +142,8 @@ func newRemuxer(o RemuxOptions) *remuxer {
 			os.Remove(n)
 		}
 	}
+	// 调低额度后不用等用户播放下一部才清理旧缓存。
+	r.evict(0)
 	return r
 }
 
@@ -247,7 +259,7 @@ var ffInputLimits = []string{"-protocol_whitelist", "http,tcp", "-format_whiteli
 
 // 起点必须在已转换的范围内，或恰好等同于本次请求。离线及从头播放不会命中片段缓存。
 func (j *remuxJob) covers(src videoSource, policy string, start float64, exact bool) bool {
-	if j.key != src.key || j.library != src.library || j.policy != policy ||
+	if j.removed || j.key != src.key || j.library != src.library || j.policy != policy ||
 		j.Start > start || start == 0 && j.requested != 0 {
 		return false
 	}
@@ -274,10 +286,13 @@ func (r *remuxer) reusableLocked(j *remuxJob) bool {
 }
 
 func (r *remuxer) forgetLocked(j *remuxJob) {
+	if j.handoff != nil {
+		j.handoff.Stop()
+		j.handoff = nil
+	}
 	if j.live != nil {
 		j.live.mu.Lock()
-		j.live.expired = true
-		j.live.manifest = ""
+		j.live.expireLocked()
 		os.Remove(r.path(j) + ".part")
 		j.live.mu.Unlock()
 	}
@@ -316,7 +331,7 @@ func (r *remuxer) start(src videoSource, policy string, start float64, exact boo
 			j = other
 		}
 	}
-	// 上个观看者刚离开时，旧进程可能还在退出。新任务排在同一个转换槽后面，不能接到已取消的任务上。
+	// 上个观看者刚离开时，旧进程可能还在退出。不能接到已取消的任务上。
 	if j == nil {
 		if pending >= 16 {
 			return remuxJob{}, false
@@ -327,28 +342,28 @@ func (r *remuxer) start(src videoSource, policy string, start float64, exact boo
 		}
 		j = &remuxJob{ID: id, State: "waiting", videoSource: src, policy: policy, requested: start, Start: start, interactive: viewer != nil, valid: valid, live: &liveIndex{}}
 		j.ctx, j.cancel = context.WithCancel(context.Background())
-		go r.run(j.ctx, j)
+		j.finished = make(chan struct{})
+		previous := r.jobs[id]
+		go func() {
+			defer close(j.finished)
+			if previous != nil && previous.finished != nil {
+				<-previous.finished
+			}
+			r.run(j.ctx, j)
+			r.finishRemoved(j)
+		}()
 		r.jobs[id] = j
 	}
 	if j.State == "done" {
 		now := time.Now()
 		os.Chtimes(r.path(j), now, now)
-		if release != nil {
-			release()
-		}
-	} else if viewer == nil {
-		j.keep = true // 离线保存要等到整部转好。
+	}
+	if viewer != nil {
+		r.watchViewerLocked(j, viewer, release)
+	} else if j.State == "done" {
+		r.handoffLocked(j)
 	} else {
-		j.viewers++
-		context.AfterFunc(j.ctx, release)
-		context.AfterFunc(viewer, func() {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			j.viewers--
-			if j.viewers == 0 && !j.keep {
-				j.cancel()
-			}
-		})
+		j.keep = true // 离线保存要等到整部转好。
 	}
 	return *j, true
 }
@@ -357,7 +372,7 @@ func (r *remuxer) get(id string) (remuxJob, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok := r.jobs[id]
-	if !ok {
+	if !ok || j.removed {
 		return remuxJob{}, false
 	}
 	return *j, true
@@ -425,23 +440,14 @@ func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 		r.update(j, func(j *remuxJob) {
 			j.State, j.Error, j.ErrorCode, j.failedAt = "failed", issue.message, issue.code, time.Now()
 			j.live.mu.Lock()
-			j.live.manifest, j.live.expired = "", true
+			j.live.expireLocked()
 			j.live.mu.Unlock()
 			// 频繁拖动时无需在内存里保留所有已经主动取消的片段和播放清单。
-			if issue == videoStopped && j.viewers == 0 && !j.keep && r.jobs[j.ID] == j {
+			if !j.removed && issue == videoStopped && j.viewers == 0 && !j.keep && r.jobs[j.ID] == j {
 				delete(r.jobs, j.ID)
 			}
 		})
 	}
-	select {
-	case r.slot <- struct{}{}:
-	case <-ctx.Done():
-		fail(videoStopped)
-		return
-	}
-	defer func() { <-r.slot }()
-	r.update(j, func(j *remuxJob) { j.State = "running" })
-
 	if ctx.Err() != nil || !j.valid() {
 		fail(videoStopped)
 		return
@@ -483,13 +489,28 @@ func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 		fail(videoIssue(err))
 		return
 	}
+	release, ok := r.acquireConversion(ctx, mode)
+	if !ok {
+		fail(videoStopped)
+		return
+	}
+	defer release()
+	if ctx.Err() != nil || !j.valid() {
+		fail(videoStopped)
+		return
+	}
+	if !r.hasWorkingSpace() {
+		fail(videoSpace)
+		return
+	}
 	locating := j.requested > 0 && mode == "copy"
 	args = playbackArgs(args, j.requested, mode)
 	if j.interactive {
 		// 尤其是只转声音时，避免过快地预读网盘挤占其他页面的请求。
-		args = slices.Insert(args, slices.Index(args, "-i"), "-readrate", "6")
+		args = slices.Insert(args, slices.Index(args, "-i"), "-readrate", "3")
 	}
 	r.update(j, func(j *remuxJob) {
+		j.State = "running"
 		j.Mode, j.Duration, j.locating = mode, dur, locating
 	})
 	// 仅转换整片时才顺手取字幕，避免把片段里的局部时间轴写进全片字幕缓存。
@@ -504,12 +525,20 @@ func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 		}
 	}
 	subID := jobID(j.key)
-	args = append(args, r.subArgs(subID, subs, ".r.part")...)
+	// 同一片源按不同设备策略同时转换时，字幕也要有各自的临时文件。
+	subTemp := "." + j.ID + ".r.part"
+	args = append(args, r.subArgs(subID, subs, subTemp)...)
 	remaining := max(0, dur-j.requested)
 	limit := remuxDeadline(mode, remaining)
 	runCtx, stop := context.WithTimeout(ctx, limit)
-	watch := make(chan struct{})
-	go func() { defer close(watch); r.watchLive(runCtx, j, manifest, tmp) }()
+	watch := make(chan bool, 1)
+	go func() {
+		space := r.watchLive(runCtx, j, manifest, tmp)
+		if !space {
+			stop()
+		}
+		watch <- space
+	}()
 	var stamp frameStamp
 	err = runFFmpegOutput(runCtx, r.ffmpeg, args, func(line string) {
 		if locating {
@@ -527,13 +556,15 @@ func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 	})
 	timedOut := runCtx.Err() == context.DeadlineExceeded
 	stop()
-	<-watch
+	space := <-watch
 	if locating && err == nil {
 		err = videoConvert // 无法确定时间轴时交给播放器重试兼容编码
 	}
 	reason := videoConvert
 	if ctx.Err() != nil || !j.valid() {
 		reason, err = videoStopped, context.Canceled
+	} else if !space {
+		reason, err = videoSpace, videoSpace
 	} else if timedOut {
 		reason, err = videoLimit, context.DeadlineExceeded
 	} else if cause := issue.Load(); cause != nil {
@@ -546,7 +577,9 @@ func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 	} else if fallback != nil {
 		reason = fallback
 	}
-	r.finishSubs(subID, subs, ".r.part", err == nil) // 字幕没取成不影响视频
+	if r.finishSubs(subID, subs, subTemp, err == nil) == nil && len(subs) != 0 && err == nil {
+		r.recordOwner(subID, j.connection, j.file)
+	} // 字幕没取成不影响视频
 	if err != nil {
 		os.Remove(tmp)
 		fail(reason)
@@ -558,8 +591,19 @@ func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 		fail(videoSave)
 		return
 	}
-	r.update(j, func(j *remuxJob) { j.State, j.Progress = "done", 1 })
-	r.evict(filepath.Base(r.path(j)))
+	r.update(j, func(j *remuxJob) {
+		if j.removed {
+			return
+		}
+		if j.requested == 0 {
+			r.recordOwner(j.ID, j.connection, j.file)
+		}
+		j.State, j.Progress, j.lastSeen = "done", 1, time.Now()
+		if j.keep {
+			r.handoffLocked(j)
+		}
+	})
+	r.evict(0)
 }
 
 // 分片 MP4 没有全片索引，拖到片尾会让浏览器逐段发 Range。长片在本地流复制一次
@@ -567,9 +611,11 @@ func (r *remuxer) run(ctx context.Context, j *remuxJob) {
 func (r *remuxer) finalize(ctx context.Context, j *remuxJob, tmp string) error {
 	dst := r.path(j)
 	j.live.mu.RLock()
-	long := strings.Count(j.live.manifest, "#EXTINF:") > 12
+	// 原生 HLS 仍会按原清单分段取片，直接保留分片文件，避免同时占两份空间。
+	long := !j.live.playlist && strings.Count(j.live.manifest, "#EXTINF:") > 12
 	j.live.mu.RUnlock()
-	if long {
+	if long && r.canIndex(tmp) {
+		defer func() { <-r.indexSlot }()
 		indexed := dst + ".seek.part"
 		defer os.Remove(indexed)
 		work, stop := context.WithTimeout(ctx, 30*time.Minute)
@@ -577,19 +623,7 @@ func (r *remuxer) finalize(ctx context.Context, j *remuxJob, tmp string) error {
 		cmd := exec.CommandContext(work, r.ffmpeg, "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file",
 			"-f", "mov", "-i", tmp, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-f", "mp4", indexed)
 		if cmd.Run() == nil && ctx.Err() == nil && j.valid() && os.Rename(indexed, dst) == nil {
-			// 播放页收到完成状态会切换到带索引的文件。给在途的请求留出切换时间，
-			// 旧清单的字节范围不能指向重新排过的 MP4。
-			time.AfterFunc(30*time.Second, func() {
-				r.mu.Lock()
-				defer r.mu.Unlock()
-				if r.jobs[j.ID] == j {
-					j.live.mu.Lock()
-					j.live.expired = true
-					j.live.manifest = ""
-					os.Remove(tmp)
-					j.live.mu.Unlock()
-				}
-			})
+			r.releaseFragmentsLater(j, tmp)
 			return nil
 		}
 	}
@@ -599,6 +633,25 @@ func (r *remuxer) finalize(ctx context.Context, j *remuxJob, tmp string) error {
 	j.live.mu.Lock()
 	defer j.live.mu.Unlock()
 	return os.Rename(tmp, dst)
+}
+
+// 成片使用了新的字节偏移，旧连接必须读完原分片。换源、退出后也要回收临时副本。
+func (r *remuxer) releaseFragmentsLater(j *remuxJob, tmp string) {
+	time.AfterFunc(30*time.Second, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.jobs[j.ID] != j {
+			return
+		}
+		j.live.mu.Lock()
+		defer j.live.mu.Unlock()
+		if j.live.streams > 0 || j.live.playlist && j.viewers > 0 {
+			r.releaseFragmentsLater(j, tmp)
+			return
+		}
+		j.live.expireLocked()
+		os.Remove(tmp)
+	})
 }
 
 // remuxDeadline 是一次转换最多能跑多久，免得卡住的 ffmpeg 一直占着 CPU 和转换的位置。
@@ -628,43 +681,6 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 		l.n -= k
 	}
 	return len(p), nil
-}
-
-// evict 在转好的文件总大小超过上限时，从最久没用过的开始删，刚转好的那个不删。
-func (r *remuxer) evict(keep string) {
-	names, _ := filepath.Glob(filepath.Join(r.o.Dir, "*.mp4"))
-	type f struct {
-		path string
-		size int64
-		at   time.Time
-	}
-	var files []f
-	var total int64
-	for _, n := range names {
-		if st, err := os.Stat(n); err == nil {
-			files = append(files, f{n, st.Size(), st.ModTime()})
-			total += st.Size()
-		}
-	}
-	sort.Slice(files, func(i, k int) bool { return files[i].at.Before(files[k].at) })
-	for _, x := range files {
-		if total <= r.o.MaxBytes {
-			break
-		}
-		if filepath.Base(x.path) == keep {
-			continue
-		}
-		r.mu.Lock()
-		// 排序后刚被重新使用的文件留到下次清理。
-		if st, err := os.Lstat(x.path); err == nil && st.ModTime().Equal(x.at) && os.Remove(x.path) == nil {
-			total -= x.size
-			id, _, _ := strings.Cut(filepath.Base(x.path), ".")
-			if j := r.jobs[id]; j != nil && j.State == "done" {
-				r.forgetLocked(j)
-			}
-		}
-		r.mu.Unlock()
-	}
 }
 
 // ---------- 接口 ----------
@@ -761,6 +777,7 @@ func (a *lb) remuxStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "没有这个转换。")
 		return
 	}
+	a.rx.touch(j)
 	writeJSON(w, http.StatusOK, j)
 }
 
@@ -771,6 +788,12 @@ func (a *lb) remuxFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	done, ok := a.rx.beginRead(j)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	defer done()
 	f, err := os.Open(a.rx.path(&j))
 	if err != nil {
 		http.NotFound(w, r)

@@ -91,7 +91,7 @@ func main() {
 	data := flag.String("data", "data", "数据目录（保存连接设置）")
 	public := flag.String("public-url", "", "对外访问 Aleph 的地址，例如 https://aleph.example.com（反向代理上的地址）。不给时只能用本机回环地址访问")
 	alt := flag.String("alt-urls", "", "备用地址：也能打开 Aleph 的其他公开地址，空格或逗号分隔，必须是 -public-url 的子域名，例如 https://cn.aleph.example.com")
-	remuxGB := flag.Int("remux-cache-gb", 20, "浏览器放不了的视频由 ffmpeg 转成 mp4，转好的文件最多占多少 GB（0 表示不转换）")
+	remuxGB := flag.Int("remux-cache-gb", 5, "视频转换缓存保留额度（GiB，播放中可临时超出，0 表示不转换）")
 	noHosts := flag.Bool("no-hosts", false, "禁用主机：不能连接 Hostower，界面上也不出现主机的开关、页签和设置（给不管服务器的人单独装一个时用）")
 	reset := flag.Bool("reset-login", false, "清掉密码、动态码、Passkey、所有会话和收通知的设备，然后重新做首次设置（忘了密码或丢了验证器时用）")
 	searchOnly := flag.Bool("search-only", false, "仅为助手提供独立只读的资源搜索，不启动网页和网盘服务")
