@@ -2,6 +2,10 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.33.1
+
+- **Comics on phones.** In page-turning mode, portrait pages now sit midway between the title and the bottom controls so the toolbar stays clear of the page. In wide landscape views, the page counter and controls move to opposite sides to leave more height for reading.
+
 ## v0.33.0
 
 - **Bookshelf.** Comics and novels with matching titles and recognized volume or chapter numbers now share one card per work in the same folder. The details page shows what each file contains, its progress, and possible gaps or overlaps. Original files stay in place.
