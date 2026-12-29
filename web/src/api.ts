@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { t, tError } from "./i18n";
 import { itemData } from "./itemData";
+import { comicTitle } from "./comicTitle";
 import { forget, keep, last } from "./keep";
 import { suspect, useNetRev } from "./net";
 
@@ -38,6 +39,7 @@ export const authChanged = "aleph:auth-changed";
 
 // 媒体库里的一项。cover 为空（或图片加载失败）时界面按标题生成占位封面。
 export interface Item {
+  custom_title?: boolean;
   book_title?: string;
   book_volumes?: string[];
   id: string;
@@ -87,6 +89,8 @@ export interface HomeData {
 
 // 一项的详情：标题、各集（各话、各章）、上次看到哪里、封面和简介。
 export interface ItemData {
+  custom_title?: boolean;
+  title_revision?: string;
   kind: MediaKind;
   dir: string;
   name: string;
@@ -245,7 +249,24 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 204) return undefined as T;
-  if (method === "GET" && path.startsWith("/item?")) return itemData(await res.json(), res.headers.get("X-Aleph-Offline") === "1") as T;
+  if (method === "GET" && path.startsWith("/item?")) {
+    const data = itemData(await res.json(), res.headers.get("X-Aleph-Offline") === "1");
+    if (data.kind === "comic" && !data.custom_title && !data.info?.title) data.title = comicTitle(data.title);
+    return data as T;
+  }
+  // 在媒体数据进入界面时统一整理。文件页、路径、进度键和手动确认的标题都保留原样。
+  if (/^\/(?:media|home|jump|history|random)(?:\?|$)/.test(path)) {
+    const data = await res.json();
+    for (const list of [data.items, data.continue, data.added, data.favorites, data.works, data.item && [data.item]]) {
+      if (!Array.isArray(list)) continue;
+      for (const it of list as Item[]) {
+        if (it.kind === "comic" && !it.custom_title && it.id && it.title && (it.id === it.title || it.id.startsWith(it.title + "."))) {
+          it.title = comicTitle(it.title);
+        }
+      }
+    }
+    return data as T;
+  }
   return res.json() as Promise<T>;
 }
 

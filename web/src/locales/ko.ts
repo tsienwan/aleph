@@ -2716,8 +2716,13 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "목록, 온라인 서지 정보 및 웹사이트",
   "error.book_source": "출처 이름, 유형, 주소를 확인하세요.",
   "error.book_key": "Google Books API 키와 권한을 확인하세요.",
+  "修改书名": "책 제목 수정",
+  "只修改 Aleph 中的书名，网盘文件和阅读进度保持不变。": "Aleph에 표시되는 책 제목만 바뀝니다. Lumibox의 파일과 읽기 진행 상황은 그대로 유지됩니다.",
+  "修改网盘文件名": "Lumibox 파일 이름 변경",
   "error.book_storage_full": "Aleph 데이터 디렉터리에 여유 공간이 부족해 도서를 임시로 저장할 수 없습니다.",
   "error.book_storage": "도서를 임시로 저장할 수 없습니다. Aleph 데이터 디렉터리의 쓰기 권한을 확인하세요.",
+  "error.comic_title": "책 제목을 120자 이내로 한 줄에 입력하세요.",
+  "error.comic_title_limit": "직접 지정할 수 있는 책 제목 수가 한도에 도달했습니다. 일부 제목을 먼저 자동 인식으로 복원하세요.",
 };
 
 export default dict;

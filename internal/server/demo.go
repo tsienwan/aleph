@@ -5,19 +5,20 @@ package server
 
 // Item 是媒体库里的一项。Cover 为空时界面生成占位封面。
 type Item struct {
-	ID       string  `json:"id"`
-	Dir      string  `json:"dir"`  // 在哪个库目录里
-	Kind     string  `json:"kind"` // video | comic | novel
-	Title    string  `json:"title"`
-	Subtitle string  `json:"subtitle"`
-	Cover    string  `json:"cover"`
-	Backdrop string  `json:"backdrop,omitempty"` // 影视横图，没有时仍用 Cover
-	Progress float64 `json:"progress"`           // 0 到 1；0 表示还没开始
-	Added    int64   `json:"added,omitempty"`    // Lumibox 给的修改时间，只用来排“最近添加”
-	Folder   bool    `json:"folder,omitempty"`   // 在网盘中是文件夹
-	Multiple bool    `json:"multiple,omitempty"` // 已确认有多集或多部视频
-	Favorite bool    `json:"favorite,omitempty"`
-	Next     bool    `json:"next,omitempty"` // 上一集看完了，Subtitle 是接着要看的那一集
+	ID          string  `json:"id"`
+	Dir         string  `json:"dir"`  // 在哪个库目录里
+	Kind        string  `json:"kind"` // video | comic | novel
+	Title       string  `json:"title"`
+	CustomTitle bool    `json:"custom_title,omitempty"` // 漫画的手动书名，不再自动精简。
+	Subtitle    string  `json:"subtitle"`
+	Cover       string  `json:"cover"`
+	Backdrop    string  `json:"backdrop,omitempty"` // 影视横图，没有时仍用 Cover
+	Progress    float64 `json:"progress"`           // 0 到 1；0 表示还没开始
+	Added       int64   `json:"added,omitempty"`    // Lumibox 给的修改时间，只用来排“最近添加”
+	Folder      bool    `json:"folder,omitempty"`   // 在网盘中是文件夹
+	Multiple    bool    `json:"multiple,omitempty"` // 已确认有多集或多部视频
+	Favorite    bool    `json:"favorite,omitempty"`
+	Next        bool    `json:"next,omitempty"` // 上一集看完了，Subtitle 是接着要看的那一集
 	*BookLabels
 }
 

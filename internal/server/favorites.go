@@ -105,6 +105,11 @@ func (a *lb) favorites(n int) []Item {
 
 // decorate 给一项加上收藏标记，以及联网查来的标题和封面（有的话优先用）。
 func (a *lb) decorate(it *Item) {
+	if it.Kind == "comic" {
+		if name := a.o.Store.ComicTitle(it.Dir, it.ID); name != "" {
+			it.Title, it.CustomTitle = name, true
+		}
+	}
 	if it.Kind == "video" {
 		cfg := a.o.Store.Lumibox()
 		if cfg.Connection != "" && cfg.Libraries.Has(it.Kind, it.Dir) {
@@ -122,7 +127,7 @@ func (a *lb) decorate(it *Item) {
 	if it.Multiple && strings.HasPrefix(info.SourceID, "movie:") {
 		it.Multiple = false // 已匹配为单部电影，附带预告和花絮也不画成合集。
 	}
-	if info.Title != "" {
+	if info.Title != "" && !it.CustomTitle {
 		it.Title = info.Title
 	}
 	if info.CoverFile() != "" {

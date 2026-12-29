@@ -2,10 +2,11 @@ import { Check, ChevronRight, Download, FolderOpen, LoaderCircle } from "lucide-
 import { useEffect, useRef, useState } from "react";
 import { send } from "../../api";
 import { bookWebsiteLink } from "../../bookAddress";
+import { comicTitle } from "../../comicTitle";
 import { DirPicker } from "../../components/DirPicker";
 import { Sheet } from "../../components/Sheet";
 import { k, t, tError } from "../../i18n";
-import { type Found, missing, volumes, type Volumes, volumeText } from "./bookEditions";
+import { type Found, missing, validBookBase, volumes, type Volumes, volumeText } from "./bookEditions";
 import { ErrorLine, RadioCards } from "./parts";
 
 export interface BookReceipt { name: string; file: string; size: number; id: string }
@@ -28,11 +29,16 @@ export function BookDownload({ selected, kind, owned, done, onReady, onClose, on
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
   const suffix = book.name.match(/\.[a-z\d]+$/i)?.[0] ?? "";
-  const [base, setBase] = useState(suffix ? book.name.slice(0, -suffix.length) : book.name);
+  const original = suffix ? book.name.slice(0, -suffix.length) : book.name;
+  const [base, setBase] = useState(() => {
+    if (library !== "comic") return original;
+    // 后端建议的文件名可能已从中间截断，先从完整书目提取卷次。
+    const full = comicTitle(book.title);
+    return validBookBase(full) ? full : comicTitle(original);
+  });
   const range = volumes(book.title, true);
   const filename = base.trim().replace(/\s+/g, " ") + suffix;
-  const invalidName = !base.trim() || /^\.|\.$/.test(base.trim()) || /[\/\\:*?"<>|\p{C}]/u.test(filename) ||
-    new TextEncoder().encode(base.trim()).length > 220;
+  const invalidName = !validBookBase(base.trim());
   const gaps = range && missing(range, owned);
 
   useEffect(() => () => pending.current?.abort(), []);

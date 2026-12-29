@@ -5,6 +5,7 @@ import { get, send, useGet } from "../api";
 import type { Item, ItemData, MediaKind } from "../api";
 import { PageBack } from "../components/Back";
 import { Cover, detailPath, playPath } from "../components/Cover";
+import { ComicTitleSheet } from "../components/ComicTitleSheet";
 import { sourceName } from "../components/MetaPick";
 import { MetaSheet, guessQuery } from "../components/MetaSheet";
 import { People } from "../components/People";
@@ -41,6 +42,7 @@ export default function Title() {
   const [fav, setFav] = useState<{ key: string; on: boolean } | null>(null);
   const [meta, setMeta] = useState(false);
   const [rename, setRename] = useState(false);
+  const [editTitle, setEditTitle] = useState(false);
   const [moving, setMoving] = useState<string | null>(null); // 改得慢、还没改完的那一次
   const hero = useRef<HTMLElement>(null);
   useTint(hero, useCoverColor(data?.cover));
@@ -127,6 +129,7 @@ export default function Title() {
   const info = data.info;
   const count = mains(parts).length;
   const title = data.title;
+  const comic = k2 === "comic" && !!data.title_revision;
   const facts = [
     info?.year ?? "",
     info?.genres.slice(0, 3).join(" / ") ?? "",
@@ -165,7 +168,7 @@ export default function Title() {
           {info?.original && info.original !== title && <p className="detail-file">{info.original}</p>}
           {info?.tagline && <p className="detail-tagline">{info.tagline}</p>}
           {/* 整理过的文件夹就叫“片名 (年份)”“书名 (作者)”，不再写一遍 */}
-          {info && ![title, `${title} (${info.year})`, `${title} (${info.author})`].includes(data.file_title) && <p className="detail-file">{data.file_title}</p>}
+          {info && !comic && ![title, `${title} (${info.year})`, `${title} (${info.author})`].includes(data.file_title) && <p className="detail-file">{data.file_title}</p>}
           {(facts.length > 0 || !!data.info?.rating) && (
             <p className="detail-meta">
               {!!data.info?.rating && (
@@ -220,9 +223,9 @@ export default function Title() {
                 <span>{done ? t("已看完") : t("标成看完")}</span>
               </button>
             )}
-            <button type="button" className="pill-btn pill-soft" disabled={moving !== null} onClick={() => setRename(true)} aria-haspopup="dialog">
+            <button type="button" className="pill-btn pill-soft" disabled={moving !== null} onClick={() => comic ? setEditTitle(true) : setRename(true)} aria-haspopup="dialog">
               <PencilLine size={16} strokeWidth={1.9} aria-hidden />
-              <span>{moving ? t("正在改…") : t("改名")}</span>
+              <span>{moving ? t("正在改…") : comic ? t("修改书名") : t("改名")}</span>
             </button>
             {/* 没查过资料时，下面有一整块“联网查”，这里不再放一个一样的 */}
             {info && (
@@ -258,6 +261,9 @@ export default function Title() {
           <EpisodeList parts={parts} episodes={info?.episodes} current={mine ? player.now!.part : null} savedIndex={savedIndex} onPick={(id) => navigate(at(id))} />
         </Section>
       )}
+      {editTitle && comic && <ComicTitleSheet data={data} onClose={() => setEditTitle(false)}
+        onRenameFile={() => { setEditTitle(false); setRename(true); }}
+        onSaved={() => { setEditTitle(false); setRev(n => n + 1); }} />}
       {rename && (
         <RenameSheet
           data={data}

@@ -230,6 +230,13 @@ func (s *Store) Renamed(moves ...Move) error {
 	return s.Update(func(st *State) {
 		for _, m := range moves {
 			fix := renamer(m)
+			st.BookImports.renameFiles(st.Lumibox.Connection, m)
+			for key, title := range st.BookImports.ComicTitles {
+				if next, ok := m.under(key); ok {
+					delete(st.BookImports.ComicTitles, key)
+					st.BookImports.ComicTitles[next] = title
+				}
+			}
 			st.Progress = moved(st.Progress, func(p *Progress) bool { return fix(&p.Dir, &p.Name, &p.Part) },
 				func(p Progress) [4]string { return [4]string{p.Kind, p.Dir, p.Name, p.Part} })
 			st.Favorites = moved(st.Favorites, func(f *Favorite) bool { return f.Visible(st.Lumibox.Connection) && fix(&f.Dir, &f.Name, nil) },
@@ -254,6 +261,42 @@ func (s *Store) Renamed(moves ...Move) error {
 			}
 		}
 	})
+}
+
+// 同一文件可由多个来源分别确认。保留各自的卷次、版本和登记顺序，不把目标旧记录算到新书上。
+func (b *BookImports) renameFiles(drive string, m Move) {
+	if drive == "" || m.Old == m.New || len(b.Files) == 0 {
+		return
+	}
+	from, to := path.Join(m.Dir, m.Old), path.Join(m.Dir, m.New)
+	under := func(p, base string) bool {
+		tail, ok := strings.CutPrefix(p, base)
+		return ok && (tail == "" || tail[0] == '/')
+	}
+	// 后台改名任务在重启后可能再次核对。旧路径已没有记录时，不清除上次迁移的结果。
+	if !slices.ContainsFunc(b.Files, func(f ImportedBook) bool {
+		return f.Drive == drive && (under(f.Path, from) || under(f.Original, from))
+	}) {
+		return
+	}
+	b.Files = slices.DeleteFunc(b.Files, func(f ImportedBook) bool {
+		return f.Drive == drive && under(f.Path, to)
+	})
+	for i := range b.Files {
+		f := &b.Files[i]
+		if f.Drive != drive {
+			continue
+		}
+		if under(f.Path, from) {
+			f.Path = to + f.Path[len(from):]
+		}
+		// 收件箱也按原件路径和版本查重。原件被换掉时，只撤销这条线索，不删已入库的记录。
+		if under(f.Original, from) {
+			f.Original = to + f.Original[len(from):]
+		} else if under(f.Original, to) {
+			f.Original, f.Modified = "", 0
+		}
+	}
 }
 
 // moved 用 fix 把 list 里的每一条换到新名字上。换过去的位置上要是还留着早就删掉的那部的记录，去掉它，留现在这部的。

@@ -2,12 +2,14 @@ import { BookOpen, Check, ChevronLeft, ChevronRight, FolderOpen, Inbox, LoaderCi
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { authChanged, send, useGet } from "../../api";
+import { comicNameParts } from "../../comicTitle";
 import { DirPicker } from "../../components/DirPicker";
 import { Sheet } from "../../components/Sheet";
 import { SkillLogo } from "../../components/SkillLogo";
 import { filesLink, humanSize } from "../../files";
 import { k, t, tError } from "../../i18n";
 import { trackUpload } from "../../shellUpdate";
+import { importComicVolume } from "./bookEditions";
 import { BookInbox, DriveBooks, bookImportPath, extensions, type DriveConfig } from "./BookIntake";
 import { ErrorLine, RadioCards } from "./parts";
 
@@ -109,8 +111,9 @@ export function BookImport({ source = "", file, kind: preferred, inbox = false, 
       const local = !!p.path && config[category]?.includes(existing);
       setWork(p);
       setKind(category);
-      setTitle(p.title);
-      setVolume(p.volume || "");
+      const labels = category === "comic" ? comicNameParts(typeof input === "string" ? p.name : input.name) : null;
+      setTitle(labels?.volume ? labels.title : category === "comic" ? comicNameParts(p.title).title : p.title);
+      setVolume(labels ? importComicVolume(labels.volume, p.volume) : p.volume || "");
       setDir(local ? existing : config[category]?.[0] || "");
       setName(local ? p.path.split("/").pop() : undefined);
     } catch (e) {

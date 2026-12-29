@@ -322,12 +322,17 @@ func (a *lb) item(w http.ResponseWriter, r *http.Request) {
 	it := Item{ID: t.e.Name, Dir: t.dir, Kind: t.kind, Title: title,
 		Cover: "/api/v1/cover?" + url.Values{"kind": {t.kind}, "dir": {t.dir}, "name": {t.e.Name}, "v": {"0"}}.Encode()}
 	a.decorate(&it)
+	var revision string
+	if t.kind == "comic" && t.c.Matches(st.Lumibox.URL, st.Lumibox.Token) {
+		revision = comicTitleRevision(&st, t.dir, t.e.Name)
+	}
 	desc, from, info := a.infoView(t, list)
 	if desc == "" {
 		desc, from = a.description(r.Context(), t), ""
 	}
 	writeBig(w, r, map[string]any{
 		"kind": t.kind, "dir": t.dir, "name": t.e.Name, "title": it.Title, "file_title": title, "parts": list, "progress": prog, "finished": done, "tweak": tweakView(tweakOf(st, t.dir, t.e.Name)),
+		"custom_title": it.CustomTitle, "title_revision": revision,
 		"cover": it.Cover, "description": desc, "description_source": from, "info": info, "favorite": isFavorite(st, t.kind, t.dir, t.e.Name),
 		"added": t.e.Mtime, "size": t.e.Size, "is_dir": t.e.IsDir, "alts": a.altFormats(r.Context(), t),
 	})

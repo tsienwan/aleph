@@ -1,9 +1,10 @@
-import { BookCopy, Bookmark, ChevronLeft, Headphones, List as ListIcon, Search, Settings2 } from "lucide-react";
+import { BookCopy, Bookmark, ChevronLeft, Headphones, List as ListIcon, PencilLine, Search, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useGet } from "../api";
 import type { ItemData, MediaKind } from "../api";
 import { useReadPrefs } from "../components/Reader";
+import { ComicTitleSheet } from "../components/ComicTitleSheet";
 import { provideScene } from "../companion/scene";
 import { beside, mains, numberOf } from "../episodes";
 import { t } from "../i18n";
@@ -30,11 +31,13 @@ export default function Play() {
   const urlPart = params.get("part");
   const base = `kind=${encodeURIComponent(kind)}&dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`;
   const loose = kind === "file";
-  const { data, error } = useGet<ItemData>(loose ? null : `/item?${base}`);
+  const [revision, setRevision] = useState(0);
+  const { data, error } = useGet<ItemData>(loose ? null : `/item?${base}`, revision);
+  const editable = kind === "comic" && !!data?.title_revision;
   const [chosen, setChosen] = useState<string | null>(null);
   const [jump, setJump] = useState<{ part: string; pos: number } | null>(null); // 跳到别的章节里的书签
   const [prefs, setPrefs] = useReadPrefs();
-  const [sheet, setSheet] = useState<"prefs" | "bookmarks" | "toc" | "parts" | "find" | null>(null);
+  const [sheet, setSheet] = useState<"prefs" | "bookmarks" | "toc" | "parts" | "find" | "title" | null>(null);
   const [comicToc, setComicToc] = useState<string | null>(null);
   const [findText, setFindText] = useState("");
   const marks = useBookmarks(kind === "comic" || kind === "novel" ? base : null);
@@ -102,8 +105,12 @@ export default function Play() {
         </button>
         {/* 等读到作品再写：先写网址里的文件名，过一会儿又得换成标题、多出第几话。读不出来才写文件名 */}
         {View && (data || error) && (
-          <h1 className="play-name">
+          <h1 className={editable ? "play-name play-name-editable" : "play-name"}>
             <span className="play-title">{data?.title ?? name}</span>
+            {editable && <button className="play-name-edit" type="button" onClick={() => setSheet("title")}
+              title={t("修改书名")} aria-label={t("修改书名")} aria-haspopup="dialog">
+              <PencilLine size={14} aria-hidden />
+            </button>}
             {many && (
               <span className="play-at">
                 {count > 1 && (
@@ -163,6 +170,8 @@ export default function Play() {
           </div>
         </>
       )}
+      {sheet === "title" && editable && data && <ComicTitleSheet data={data} onClose={() => setSheet(null)}
+        onSaved={() => { setSheet(null); setRevision(v => v + 1); }} />}
       {sheet === "prefs" && (readKind === "comic" || readKind === "novel") && (
         <PrefsSheet kind={readKind} prefs={prefs} onChange={setPrefs} onClose={() => setSheet(null)} />
       )}

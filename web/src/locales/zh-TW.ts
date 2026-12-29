@@ -2716,8 +2716,13 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "目錄、線上書目和網頁來源",
   "error.book_source": "請檢查來源名稱、類型和網址。",
   "error.book_key": "請檢查 Google Books API 金鑰和權限。",
+  "修改书名": "修改書名",
+  "只修改 Aleph 中的书名，网盘文件和阅读进度保持不变。": "只修改 Aleph 中的書名，雲端硬碟上的檔案和閱讀進度保持不變。",
+  "修改网盘文件名": "修改雲端硬碟上的檔名",
   "error.book_storage_full": "Aleph 資料目錄的可用空間不足，無法暫存圖書。",
   "error.book_storage": "無法暫存圖書，請檢查 Aleph 資料目錄的寫入權限。",
+  "error.comic_title": "請輸入不超過 120 個字的單行書名。",
+  "error.comic_title_limit": "自訂書名已達上限，請先將部分書名恢復為自動識別。",
 };
 
 export default dict;

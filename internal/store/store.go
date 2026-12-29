@@ -225,6 +225,12 @@ var migrations = []func(raw map[string]any){
 	func(raw map[string]any) { delete(raw, "book_site") },
 	// 39 → 40：沿用已配置的目录及其加密账号，不从旧配置引入其他平台或目录权限。
 	migrateBookSources,
+	// 40 → 41：漫画显示名只能来自当前连接上的手动编辑。
+	func(raw map[string]any) {
+		if books, ok := raw["book_imports"].(map[string]any); ok {
+			delete(books, "comic_titles")
+		}
+	},
 }
 
 var formatVersion = len(migrations) + 1

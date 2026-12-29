@@ -2716,8 +2716,13 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "Catalogues, notices et sites web",
   "error.book_source": "Vérifiez le nom, le type et l’adresse de la source.",
   "error.book_key": "Vérifiez la clé API Google Books et ses autorisations.",
+  "修改书名": "Modifier le titre",
+  "只修改 Aleph 中的书名，网盘文件和阅读进度保持不变。": "Seul le titre dans Aleph change. Le fichier dans Lumibox et votre progression de lecture restent inchangés.",
+  "修改网盘文件名": "Renommer le fichier dans Lumibox",
   "error.book_storage_full": "L’espace libre dans le dossier de données d’Aleph est insuffisant pour y stocker temporairement le livre.",
   "error.book_storage": "Impossible de stocker temporairement le livre. Vérifiez les droits d’écriture sur le dossier de données d’Aleph.",
+  "error.comic_title": "Saisissez le titre sur une seule ligne, en 120 caractères maximum.",
+  "error.comic_title_limit": "La limite de titres personnalisés est atteinte. Rétablissez le mode automatique pour quelques titres.",
 };
 
 export default dict;

@@ -2716,8 +2716,13 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "Kataloge, Buchdaten und Websites",
   "error.book_source": "Prüfe Namen, Typ und Adresse der Quelle.",
   "error.book_key": "Prüfe den Google Books API-Schlüssel und seine Berechtigungen.",
+  "修改书名": "Buchtitel ändern",
+  "只修改 Aleph 中的书名，网盘文件和阅读进度保持不变。": "Nur der Titel in Aleph ändert sich. Die Datei in Lumibox und dein Lesefortschritt bleiben unverändert.",
+  "修改网盘文件名": "Datei in Lumibox umbenennen",
   "error.book_storage_full": "Im Datenverzeichnis von Aleph ist zu wenig Speicherplatz, um das Buch zwischenzuspeichern.",
   "error.book_storage": "Das Buch konnte nicht zwischengespeichert werden. Prüfe die Schreibrechte für das Datenverzeichnis von Aleph.",
+  "error.comic_title": "Gib den Buchtitel in einer Zeile mit höchstens 120 Zeichen ein.",
+  "error.comic_title_limit": "Die Höchstzahl eigener Buchtitel ist erreicht. Stelle einige Titel wieder auf automatische Erkennung um.",
 };
 
 export default dict;

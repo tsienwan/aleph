@@ -27,6 +27,30 @@ export function volumes(value: string, title = false): Volumes | null {
   return start > 0 && start <= end ? { start, end } : null;
 }
 
+// 卷号相同时沿用文件名的写法。正文目录校正了卷号时，仍保留独立的部号。
+export function importComicVolume(file: string, detected: string): string {
+  if (!file || !detected) return detected || file;
+  const named = volumes(file, true);
+  const actual = volumes(detected, true);
+  if (named && actual && named.start === actual.start && named.end === actual.end) return file;
+  const part = file.match(/^第\S+部(?=\s|$)/u)?.[0];
+  return part ? part + " " + detected : detected;
+}
+
+// 与后端 bookFileName 的字节上限一致，扩展名另算。
+export function validBookBase(base: string) {
+  return !!base && !/^\.|\.$/.test(base) && !/[\/\\:*?"<>|\p{C}]/u.test(base) &&
+    new TextEncoder().encode(base).length <= 220;
+}
+
+// “书名 (作者)”会由网盘改名预览拼回去，书名和作者不能重复带上同一个尾注。
+export function comicRenameFields(title: string, tail: string, saved: string) {
+  const author = tail && !/\.[a-z]{2,}\b|[卷巻册冊話话，,]|版$|^\d+$|^(?:vol(?:ume)?|ch(?:apter)?)\.?\s*\d/i.test(tail) ? tail : saved;
+  const end = " (" + author + ")";
+  if (author && title.endsWith(end)) title = title.slice(0, -end.length);
+  return { title, author };
+}
+
 function series(title: string) {
   const normalizedTitle = title.normalize("NFKC");
   const match = volume.exec(normalizedTitle);
@@ -108,7 +132,7 @@ export function groupEditions(rows: Found[], language: string, requested: Volume
     const work = works.get(key)!;
     if (b.shelf) {
       const explicit = (b.shelf.book_volumes ?? []).map(v => volumes(v)).filter(v => v !== null);
-      const fallback = range ?? volumes(b.shelf.title, true);
+      const fallback = range ?? volumes(b.shelf.title, true) ?? (b.shelf.custom_title ? volumes(b.shelf.id, true) : null);
       if (explicit.length) work.owned.push(...explicit);
       else if (fallback) work.owned.push(fallback);
     }

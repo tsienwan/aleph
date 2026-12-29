@@ -113,6 +113,75 @@ a.hero {
   word-break: break-all;
 }
 
+.play-name-editable {
+  position: relative;
+  max-width: min(100%, 38rem);
+  justify-self: center;
+  padding-inline: 16px 38px;
+}
+
+.play-name-editable .play-title {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.play-name-edit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  border-radius: inherit;
+  padding-inline-end: 14px;
+  cursor: pointer;
+  color: var(--dim);
+}
+
+.play-name-edit:is(:hover, :focus-visible) {
+  color: var(--text);
+}
+
+.comic-name-form .comic-auto {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-align: start;
+  background: var(--card);
+  color: var(--acc-text);
+}
+
+.comic-auto:disabled {
+  color: var(--dim);
+  opacity: 1;
+}
+
+.comic-auto svg {
+  flex: none;
+}
+
+.comic-auto span {
+  display: grid;
+  gap: 3px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.comic-auto bdi {
+  color: var(--text);
+}
+
+.comic-name-form .comic-file-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 36px;
+}
+
 .play-at {
   display: flex;
   gap: 6px;

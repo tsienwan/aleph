@@ -2716,8 +2716,13 @@ const dict: Record<string, string> = {
   "目录、在线书目和网页来源": "カタログ・書誌・ウェブサイト",
   "error.book_source": "接続先の名前、種類、URL を確認してください。",
   "error.book_key": "Google Books の API キーと権限を確認してください。",
+  "修改书名": "書名を変更",
+  "只修改 Aleph 中的书名，网盘文件和阅读进度保持不变。": "Aleph での書名だけを変更します。Lumibox 上のファイルと読書の進捗は変わりません。",
+  "修改网盘文件名": "Lumibox のファイル名を変更",
   "error.book_storage_full": "Aleph のデータディレクトリの空き容量が足りないため、書籍を一時保存できません。",
   "error.book_storage": "書籍を一時保存できません。Aleph のデータディレクトリへの書き込み権限を確認してください。",
+  "error.comic_title": "書名は 120 文字以内で、改行せずに入力してください。",
+  "error.comic_title_limit": "変更できる書名の上限に達しました。いくつかの書名を自動判別に戻してください。",
 };
 
 export default dict;

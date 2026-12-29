@@ -21,6 +21,7 @@ func TestBookImportVersions(t *testing.T) {
 	prog := Progress{Kind: "comic", Dir: "/书架", Name: "星海.azw3", Pos: 15, Total: 60}
 	if err := st.Update(func(s *State) {
 		s.RememberBook(f)
+		s.BookImports.ComicTitles = map[string]string{f.Path: "星海 · 旧版"}
 		s.Progress = []Progress{prog}
 		s.RememberBook(other)
 		s.BookImports.Inboxes = map[string]BookInbox{f.Source: {Drive: drive, Dir: "/收件箱"}}
@@ -28,6 +29,9 @@ func TestBookImportVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	detached := st.Get()
+	if len(detached.BookImports.ComicTitles) != 0 {
+		t.Fatal("换版沿用了旧版书名")
+	}
 	if len(detached.Progress) != 0 || len(detached.BookImports.Positions) != 1 {
 		t.Fatal("换版沿用了旧版页码")
 	}

@@ -5,6 +5,7 @@ import type { ItemData, MediaKind } from "../api";
 import { haptic } from "../haptics";
 import { t, tError } from "../i18n";
 import { findSaved } from "../offline";
+import { comicRenameFields } from "../pages/settings/bookEditions";
 import { usePlayer } from "../player";
 import { guessQuery } from "./MetaSheet";
 import { breakable } from "./SaveSheet";
@@ -37,6 +38,7 @@ function first(data: ItemData) {
   const file = data.file_title;
   const tail = /\s\(([^()]+)\)$/.exec(file)?.[1] ?? "";
   const dated = /^(19|20)\d\d$/.test(tail);
+  if (data.kind === "comic") return { ...comicRenameFields(data.title, tail, data.info?.author || ""), year: "" };
   return {
     title: data.info?.title || guessQuery(file),
     year: data.info?.year || (dated ? tail : (/[\s._(（[](?:19|20)\d\d(?=[\s._)）\]]|$)/.exec(file)?.[0].slice(1) ?? "")),
@@ -85,7 +87,8 @@ export function RenameSheet({ data, onDone, onClose }: { data: ItemData; onDone:
   // 刚打完字就按回车，也要先看到这次的预览，不能照着上一个名字提交。
   const current = preview?.input === input;
   const taken = current && preview.state === "exists";
-  const same = current && preview.state === "same" && title === data.title;
+  const same = current && preview.state === "same" && (title === data.title ||
+    (kind === "comic" && title + " (" + author + ")" === data.title));
   const disabled = busy || !title || !current || taken || same;
   const submit = async (e: FormEvent) => {
     e.preventDefault();

@@ -27,7 +27,7 @@ async function shelf(query: string, signal: AbortSignal): Promise<Results> {
       if (row.kind !== "comic" && row.kind !== "novel") continue;
       const text = normalized([row.book_title, ...(row.book_volumes ?? []), row.title, row.subtitle, row.id].join(" "));
       if (!terms.every(term => text.includes(term))) continue;
-      items.push({ id: "", title: row.book_title || row.title, shelf: row, name: row.id, author: "", language: "", size: "", year: "",
+      items.push({ id: "", title: row.custom_title ? row.title : row.book_title || row.title, shelf: row, name: row.id, author: "", language: "", size: "", year: "",
         format: row.folder ? "" : row.id.match(/\.([a-z\d]{2,5})$/i)?.[1].toUpperCase() ?? "" });
     }
   }

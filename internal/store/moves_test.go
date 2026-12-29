@@ -1,8 +1,10 @@
 package store
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -35,6 +37,85 @@ func TestRenamed(t *testing.T) {
 		if s.Progress[i] != want[i] {
 			t.Errorf("第 %d 条：%+v，应该是 %+v", i, s.Progress[i], want[i])
 		}
+	}
+}
+
+func TestRenamedImportedBook(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetLumibox(Lumibox{URL: "https://files.example.com", Token: NewID(),
+		Scopes: []string{"/书架"}, Libraries: Libraries{Comic: []string{"/书架"}}}); err != nil {
+		t.Fatal(err)
+	}
+	drive := st.Lumibox().Connection
+	const old = "/书架/星海.azw3"
+	const next = "/书架/星海 第1卷.azw3"
+	first := ImportedBook{Drive: drive, Source: NewID(), Revision: NewID(), Kind: "comic", Title: "星海", Volume: "第1卷",
+		Path: old, Digest: NewID(), Size: 122, Mtime: 17, Original: "/书架/收件箱/原件.azw3", Modified: 11}
+	second := first
+	second.Source, second.Revision, second.Original, second.Modified = NewID(), NewID(), old, 17
+	// 即使旧记录大小和修改时间相同，也不能让目标原来的卷次盖过改名后的两条来源记录。
+	stale := first
+	stale.Source, stale.Path, stale.Digest, stale.Volume = NewID(), next, NewID(), "第9卷"
+	other := first
+	other.Path, other.Original, other.Modified = "/书架/别册.azw3", next, 17
+	foreign := first
+	foreign.Drive, foreign.Original = NewID(), next
+	foreignTarget := stale
+	foreignTarget.Drive = foreign.Drive
+	box := BookInbox{Drive: drive, Revision: first.Revision, Dir: "/书架/收件箱"}
+	if err := st.Update(func(s *State) {
+		s.BookImports.Files = []ImportedBook{first, foreign, second, stale, other, foreignTarget}
+		s.BookImports.Inboxes = map[string]BookInbox{first.Source: box}
+		s.BookImports.ComicTitles = map[string]string{old: "星海 · 一"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	move := Move{"/书架", "星海.azw3", "星海 第1卷.azw3"}
+	if err := st.Renamed(move); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = Open(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Renamed(move); err != nil {
+		t.Fatal(err)
+	}
+	first.Path, second.Path, second.Original = next, next, next
+	other.Original, other.Modified = "", 0
+	want := []ImportedBook{first, foreign, second, other, foreignTarget}
+	got := st.Get()
+	if !slices.Equal(got.BookImports.Files, want) || st.ComicTitle("/书架", move.New) != "星海 · 一" {
+		t.Fatal("改名、重启或重复核对丢失卷次、来源或书名，或串用了别的网盘记录")
+	}
+	if !maps.Equal(got.BookImports.Inboxes, map[string]BookInbox{first.Source: box}) ||
+		!slices.Equal(got.Lumibox.Scopes, []string{"/书架"}) || got.Lumibox.Connection != drive {
+		t.Fatal("改名改变了网盘或收件箱授权")
+	}
+}
+
+func TestRenamedBookFolder(t *testing.T) {
+	drive := NewID()
+	first := ImportedBook{Drive: drive, Path: "/书架/星海/第一部/一.cbz", Volume: "1", Original: "/书架/星海/原件/一.cbz"}
+	second := ImportedBook{Drive: drive, Path: "/书架/星海/二.cbz", Volume: "2"}
+	prefix := ImportedBook{Drive: drive, Path: "/书架/星海来信/二.cbz", Volume: "3"}
+	stale := ImportedBook{Drive: drive, Path: "/书架/归航/旧.cbz", Volume: "4"}
+	b := BookImports{Files: []ImportedBook{first, second, prefix, stale}}
+	m := Move{"/书架", "星海", "归航"}
+	b.renameFiles("", m)
+	b.renameFiles(NewID(), m)
+	if !slices.Equal(b.Files, []ImportedBook{first, second, prefix, stale}) {
+		t.Fatal("没有当前网盘授权时迁移了文件记录")
+	}
+	b.renameFiles(drive, Move{"/书架/星海/第一部", "一.cbz", "01.cbz"})
+	b.renameFiles(drive, m)
+	first.Path, first.Original = "/书架/归航/第一部/01.cbz", "/书架/归航/原件/一.cbz"
+	second.Path = "/书架/归航/二.cbz"
+	if !slices.Equal(b.Files, []ImportedBook{first, second, prefix}) {
+		t.Fatal("文件夹改名没有正确迁移子目录、清除旧目标或保留同前缀的其他目录")
 	}
 }
 
