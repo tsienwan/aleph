@@ -205,19 +205,36 @@ func TestRemuxPreservesLiveUntilDelivered(t *testing.T) {
 		if err := os.WriteFile(tmp, []byte("segment"), 0600); err != nil {
 			t.Fatal(err)
 		}
+		// 每次回收检查都会另起定时回调。虚拟时间只推进时钟，读写仍和播放器用同一把锁。
+		check := func(expired bool) {
+			t.Helper()
+			time.Sleep(31 * time.Second)
+			synctest.Wait()
+			j.live.mu.RLock()
+			defer j.live.mu.RUnlock()
+			_, err := os.Stat(tmp)
+			if j.live.expired != expired || expired && !os.IsNotExist(err) || !expired && err != nil {
+				t.Fatalf("分片过期状态为 %t，期望 %t，检查文件结果 %v", j.live.expired, expired, err)
+			}
+		}
 		j.live.streams = 1
 		r.releaseFragmentsLater(j, tmp)
-		time.Sleep(31 * time.Second)
-		synctest.Wait()
-		if _, err := os.Stat(tmp); err != nil || j.live.expired {
-			t.Fatal("慢速播放仍在读分片时提前丢弃了旧文件")
-		}
+		check(false)
+
+		// 连续 MP4 已经读完，但同一份分片还有原生 HLS 播放器在用。
+		r.mu.Lock()
+		j.live.mu.Lock()
 		j.live.streams--
-		time.Sleep(31 * time.Second)
-		synctest.Wait()
-		if _, err := os.Stat(tmp); !os.IsNotExist(err) || !j.live.expired {
-			t.Fatal("读完后没有回收旧文件")
-		}
+		j.live.playlist = true
+		j.viewers = 1
+		j.live.mu.Unlock()
+		r.mu.Unlock()
+		check(false)
+
+		r.mu.Lock()
+		j.viewers = 0
+		r.mu.Unlock()
+		check(true)
 		if _, err := os.Stat(r.path(j)); err != nil {
 			t.Fatal("带索引的成片被误删")
 		}
