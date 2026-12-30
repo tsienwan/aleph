@@ -247,12 +247,27 @@ func (c *chrome) dialGesture(d *publisher.DialControl, t publisher.Touch) (publi
 
 func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, error) {
 	if cmd.Action == "open" {
-		err := c.call("Page.navigate", map[string]string{"url": publisher.Sites[cmd.Platform]}, nil)
+		// 关闭后重进同一个账号时保留尚未完成的核验，不让刷新作废刚收到的验证码。
+		if cmd.Platform == "douyin" && c.worldID != 0 && time.Since(c.verifyingSince) < 5*time.Minute {
+			probe := cmd
+			probe.Action = "probe"
+			if r, _, err := c.inspect(probe, dir); err == nil && r.State == "verify" {
+				return publisher.Reply{State: "loading"}, nil
+			}
+		}
+		c.verifyingSince = time.Time{}
+		err := c.call("Page.navigate", map[string]string{"url": publisher.AccountPage(cmd.Platform)}, nil)
 		return publisher.Reply{State: "loading"}, err
 	}
 	rep, loader, err := c.inspect(cmd, dir)
 	if err != nil {
 		return publisher.Reply{}, err
+	}
+	// 只在本人主动重连时允许重新加载过期的核验页。轮询不会刷新原站或延长这个时限。
+	if rep.State == "verify" && c.verifyingSince.IsZero() {
+		c.verifyingSince = time.Now()
+	} else if rep.State == "account" || rep.State == "login" {
+		c.verifyingSince = time.Time{}
 	}
 	if cmd.Action == "upload" && rep.State == "composer" {
 		err = c.call("Page.navigate", map[string]string{"url": publisher.Sites[cmd.Platform]}, nil)
@@ -290,11 +305,16 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 			return ""
 		}
 		size := p.W * viewW * p.H * viewH
+		scale := 2
+		// 宽核验卡片优先使用原尺寸的无损图，和双倍图沿用相同的像素上限。
+		if rep.State == "verify" && size > pixels {
+			scale, size = 1, size/4
+		}
 		if size > pixels {
 			return ""
 		}
 		pixels -= size
-		clip := map[string]any{"x": p.X * viewW, "y": p.Y * viewH, "width": p.W * viewW, "height": p.H * viewH, "scale": 2}
+		clip := map[string]any{"x": p.X * viewW, "y": p.Y * viewH, "width": p.W * viewW, "height": p.H * viewH, "scale": scale}
 		data, e := c.capture(map[string]any{"format": "png", "fromSurface": true, "clip": clip, "captureBeyondViewport": false})
 		if e != nil || len(data) >= remaining {
 			return ""
@@ -304,6 +324,12 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	}
 	if rep.State == "verify" {
 		rep.Detail = detail(rep.Challenge)
+		// 全屏嵌入页只截取可见画面的中央，避免放大有损压缩造成的二维码毛边。
+		if cmd.Platform == "douyin" && rep.Challenge == nil {
+			rep.CenterDetail = detail(&publisher.LoginPanel{
+				X: 0.5 - 128.0/viewW, Y: 0.5 - 128.0/viewH, W: 256.0 / viewW, H: 256.0 / viewH,
+			})
+		}
 	} else {
 		rep.Detail = detail(rep.Panel)
 		rep.QRDetail = detail(rep.QR)
@@ -315,12 +341,13 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	if id != loader || check.State != rep.State {
 		return publisher.Reply{}, errPage
 	}
-	if !sameField(rep.Phone, check.Phone) || !sameField(rep.SMS, check.SMS) || !sameDial(rep.Dial, check.Dial) {
+	if !sameField(rep.Phone, check.Phone) || !sameField(rep.SMS, check.SMS) || !sameDial(rep.Dial, check.Dial) ||
+		!sameField(rep.ChallengeSMS, check.ChallengeSMS) {
 		return publisher.Reply{}, errPage
 	}
 	// 页面排版尚未稳定时展示整张已核验的画面，以免手势落到错误的位置。
 	if !samePanel(rep.Challenge, check.Challenge) {
-		rep.Challenge, rep.Detail = nil, ""
+		rep.Challenge, rep.ChallengeSMS, rep.Detail, rep.CenterDetail = nil, nil, "", ""
 	}
 	if rep.Panel != nil && (check.Panel == nil || *check.Panel != *rep.Panel) {
 		rep.Panel = nil

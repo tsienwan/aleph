@@ -5,6 +5,14 @@ import (
 	"testing"
 )
 
+func TestAccountPage(t *testing.T) {
+	if AccountPage("douyin") != Origin("douyin")+"/creator-micro/home" ||
+		Sites["douyin"] != Origin("douyin")+"/creator-micro/content/upload" ||
+		AccountPage("xiaohongshu") != Sites["xiaohongshu"] || AccountPage("other") != "" {
+		t.Fatal("平台账号入口和实际投稿入口不应混用")
+	}
+}
+
 func TestLoginFillScope(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	phone := LoginFill{Kind: "phone", ID: id, Digits: "01234567890"}

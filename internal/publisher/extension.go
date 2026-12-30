@@ -25,8 +25,10 @@ func Extension(out io.Writer, site *url.URL) error {
 		base = site.Scheme + "://" + host
 	}
 	permissions := []string{}
+	accounts := make(map[string]string, len(Sites))
 	for id := range Sites {
 		permissions = append(permissions, Origin(id)+"/*")
+		accounts[id] = AccountPage(id)
 	}
 	slices.Sort(permissions)
 	manifest, err := json.MarshalIndent(map[string]any{
@@ -40,7 +42,7 @@ func Extension(out io.Writer, site *url.URL) error {
 	if err != nil {
 		return err
 	}
-	config, err := json.Marshal(map[string]any{"site": base, "sites": Sites, "ext": TypeExt})
+	config, err := json.Marshal(map[string]any{"site": base, "sites": Sites, "accounts": accounts, "ext": TypeExt})
 	if err != nil {
 		return err
 	}

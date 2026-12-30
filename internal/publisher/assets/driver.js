@@ -4,6 +4,7 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
   if (location.origin !== origin || window !== window.top) return { state: "unsupported" };
   const red = platform === "xiaohongshu";
   if (!red && platform !== "douyin") return { state: "unsupported" };
+  if (post && ["fill", "view", "touch"].includes(action)) return { state: "unsupported" };
   const all = (selector) => [...document.querySelectorAll(selector)];
   const visible = (el) => {
     const rect = el.getBoundingClientRect();
@@ -34,6 +35,56 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     /扫码验证|短信验证|安全验证|拖动滑块|完成验证|请进行验证/.test(label(el))));
   const rect = (b) => ({ x: b.left / innerWidth, y: b.top / innerHeight, w: b.width / innerWidth, h: b.height / innerHeight });
   const onScreen = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+  const freshID = () => crypto.randomUUID().replaceAll("-", "");
+  const box = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  // 区号按钮可能叠在手机号输入框的左侧，发送按钮也可能叠在验证码右侧。
+  // 只让本机键盘覆盖网页中能点到输入框的部分，两边仍交给网页处理。
+  const editable = (el, challenge) => {
+    if (!el || el.readOnly || disabled(el)) return null;
+    const b = el.getBoundingClientRect();
+    let center = b.left + b.width / 2;
+    const { frame, dx = 0, dy = 0, bounds } = challenge ?? {};
+    const y = b.top + b.height / 2;
+    const hit = (x) => el.ownerDocument.elementFromPoint(x, y) === el &&
+      (!frame || document.elementFromPoint(x + dx, y + dy) === frame);
+    // 窄核验框右半边有时被重发按钮盖住。左侧也须能点中同一个输入框。
+    if (!hit(center)) {
+      if (!challenge || !hit(b.left + b.width / 4)) return null;
+      center = b.left + b.width / 4;
+    }
+    const edge = (end) => {
+      // 外框有一圈边线，不能只检测最边上的一个像素。
+      const inner = end + Math.sign(center - end) * Math.min(12, b.width / 4);
+      if (hit(inner)) return end;
+      let inside = center;
+      end = inner;
+      while (Math.abs(inside - end) > 1) {
+        const mid = (inside + end) / 2;
+        if (hit(mid)) inside = mid;
+        else end = mid;
+      }
+      return inside;
+    };
+    const left = edge(b.left), right = edge(b.right);
+    const pad = red ? 0 : Math.max(0, (44 - b.height) / 2);
+    // 扩大触摸热区时不能越过核验卡片。输入框本身必须完全位于卡片内。
+    const top = Math.max(bounds?.top ?? 0, b.top + dy - pad);
+    const bottom = Math.min(bounds?.bottom ?? innerHeight, b.bottom + dy + pad);
+    return right - left >= 16 && bottom > top ? { el, box: rect(box(left + dx, top, right + dx, bottom)) } : null;
+  };
+  const sameSiteForm = (el) => !el.form ||
+    (URL.canParse(el.form.action, el.ownerDocument.baseURI) && new URL(el.form.action, el.ownerDocument.baseURI).origin === origin);
+  const fillDigits = (el, kind, result) => {
+    if (!/^[0-9]{1,15}$/.test(fill.digits) || (kind === "sms" && fill.digits.length > 8) ||
+        (el.maxLength > 0 && fill.digits.length > el.maxLength)) return result;
+    // 只替换当前输入框，绝不按回车、点击发送或代为登录。短信码在回传画面中用圆点遮住。
+    if (kind === "sms") el.style.setProperty("-webkit-text-security", "disc", "important");
+    const win = el.ownerDocument.defaultView;
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(el, fill.digits);
+    el.dispatchEvent(new win.Event("input", { bubbles: true }));
+    el.dispatchEvent(new win.Event("change", { bubbles: true }));
+    return { state: "filled" };
+  };
   let modes;
   const mode = (text) => {
     modes ??= shown("span, [role=tab]");
@@ -43,7 +94,6 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
   const loginView = () => {
     const result = { state: "login" };
     if (!["view", "fill", "touch"].includes(action)) return result;
-    const box = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
     // 抖音的扫码区和表单并排显示，样式类会变化。由登录方式标签向上找唯一的小表单。
     const douyinForm = () => {
       const password = mode("密码登录");
@@ -79,7 +129,7 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     // 限定登录组件内可直接点到的短信表单。密码、遮挡、重名、第三方表单和额外核验均不支持填入。
     const fields = [...panel.querySelectorAll("input")].filter((el) => {
       if (!["text", "tel", "number"].includes(el.type) || !visible(el)) return false;
-      if (el.form && (!URL.canParse(el.form.action, location.href) || new URL(el.form.action, location.href).origin !== origin)) return false;
+      if (!sameSiteForm(el)) return false;
       const b = el.getBoundingClientRect();
       return b.left >= r.left && b.top >= r.top && b.right <= r.right && b.bottom <= r.bottom;
     });
@@ -98,7 +148,6 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
         (red ? Math.abs(b.left - number.left) < 8 : b.right <= number.left && number.left - b.right <= 48) &&
         document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === el;
     }));
-    const freshID = () => crypto.randomUUID().replaceAll("-", "");
     let dial;
     if (trigger) {
       const b = trigger.getBoundingClientRect();
@@ -151,31 +200,6 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       }
     }
     if (action === "touch") return result;
-    // 区号按钮可能叠在手机号输入框的左侧，发送按钮也可能叠在验证码右侧。
-    // 只让本机键盘覆盖网页中能点到输入框的部分，两边仍交给网页处理。
-    const editable = (el) => {
-      if (!el || el.readOnly || disabled(el)) return null;
-      const b = el.getBoundingClientRect();
-      const center = b.left + b.width / 2;
-      const hit = (x) => document.elementFromPoint(x, b.top + b.height / 2) === el;
-      if (!hit(center)) return null;
-      const edge = (end) => {
-        // 外框有一圈边线，不能只检测最边上的一个像素。
-        const inner = end + Math.sign(center - end) * Math.min(12, b.width / 4);
-        if (hit(inner)) return end;
-        let inside = center;
-        end = inner;
-        while (Math.abs(inside - end) > 1) {
-          const mid = (inside + end) / 2;
-          if (hit(mid)) inside = mid;
-          else end = mid;
-        }
-        return inside;
-      };
-      const left = edge(b.left), right = edge(b.right);
-      const pad = red ? 0 : Math.max(0, (44 - b.height) / 2);
-      return right - left >= 16 ? { el, box: rect(box(left, b.top - pad, right, b.bottom + pad)) } : null;
-    };
     const targets = dial?.menu || result.dial?.search ? {} : { phone: editable(phone), sms: editable(sms) };
     if (action === "fill") {
       const kind = fill?.kind;
@@ -189,15 +213,8 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       }
       if (kind !== "phone" && kind !== "sms") return result;
       const el = targets[kind]?.el, old = previous?.[kind];
-      if (!el || !old || old.el !== el || old.id !== fill.id || previous.anchor !== phone ||
-          !/^[0-9]{1,15}$/.test(fill.digits) || (kind === "sms" && fill.digits.length > 8) ||
-          (el.maxLength > 0 && fill.digits.length > el.maxLength)) return result;
-      // 只替换当前输入框，绝不按回车、点击发送或代为登录。短信码在回传画面中用圆点遮住。
-      if (kind === "sms") el.style.setProperty("-webkit-text-security", "disc", "important");
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, fill.digits);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      return { state: "filled" };
+      if (!el || !old || old.el !== el || old.id !== fill.id || previous.anchor !== phone) return result;
+      return fillDigits(el, kind, result);
     }
     globalThis.alephLoginFields.anchor = phone;
     globalThis.alephLoginFields.dial = dial;
@@ -239,9 +256,75 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
   // 抖音扫码后可能保留原来的两栏，在前面另开身份核验。底层控件仍有尺寸，
   // 不能据此继续放大二维码，也不能拿核验窗口里的昵称当成登录账号。
   let floatingPanel;
+  // 短信二次核验独立于登录表单。只认遮住中央的原站弹层，嵌入页必须同源且未缩放。
+  // 掩码只在隔离世界内用于判断收件人是否变化，不把号码、网页原文或输入值带出页面。
+  const smsChallenge = (front) => {
+    const frame = front.matches("iframe") ? front : null;
+    const doc = frame ? frame.contentDocument : document;
+    if (!doc?.body || doc.location.origin !== origin) return;
+    const unsafe = 'article, [contenteditable], [class*="preview" i], [class*="comment" i]';
+    const inLayer = (el) => {
+      for (; el && el !== el.ownerDocument.documentElement; el = el.parentElement) {
+        if (el.matches(dialogSelector) || getComputedStyle(el).position === "fixed" || checks.includes(el)) return true;
+      }
+      return false;
+    };
+    let dx = 0, dy = 0;
+    if (frame) {
+      if (frame.closest(unsafe) || !inLayer(frame)) return;
+      const b = frame.getBoundingClientRect();
+      if (!onScreen(b) || Math.abs(b.width - frame.offsetWidth) > 1 || Math.abs(b.height - frame.offsetHeight) > 1) return;
+      const style = getComputedStyle(frame);
+      dx = b.left + frame.clientLeft + parseFloat(style.paddingLeft);
+      dy = b.top + frame.clientTop + parseFloat(style.paddingTop);
+      front = doc.elementFromPoint(innerWidth / 2 - dx, innerHeight / 2 - dy);
+      // 内容短于嵌入页时，中央留白命中 html；整个前景容器依然是当前嵌入页。
+      if (front === doc.documentElement) front = doc.body;
+    }
+    if (!front || front.closest(unsafe)) return;
+    let card, bounds, recipient;
+    for (let el = front; el && el !== doc.documentElement; el = el.parentElement) {
+      const b = frame && el === doc.body ? box(0, 0, doc.defaultView.innerWidth, doc.defaultView.innerHeight) : el.getBoundingClientRect();
+      if (b.width < 200 || b.height < 160 || b.width >= innerWidth * 0.8 || b.height >= innerHeight || !visible(el)) continue;
+      const text = label(el).replace(/\s+/g, " ");
+      if (text.length > 512 || !/短信验证/.test(text) ||
+          !/重新发送|重新获取|其他验证方式|\d+\s*(?:s|秒)(?:后重发)?/i.test(text)) continue;
+      // 保留分隔符，避免把下一行的重发倒计时拼到尾号上。
+      recipient = text.match(/(?:(?:验证码|短信)(?:已)?发送(?:至|到)|已向)\s*(?:手机号?)?\s*[：:]?\s*((?:\+?\d{1,4}[- ]?)?\d{1,4}[*＊•●·]{2,12}\d{2,4})(?!\d)/)?.[1];
+      if (!recipient || el.querySelector(unsafe + ", input[type=file], textarea, iframe")) continue;
+      card = el;
+      bounds = box(b.left + dx, b.top + dy, b.right + dx, b.bottom + dy);
+      break;
+    }
+    // 弹层必须包住整张卡片。不能因为内层某个按钮悬浮，就把普通内容当成核验。
+    if (!card || (!frame && !inLayer(card)) || !onScreen(bounds) || (frame && (bounds.left < dx || bounds.top < dy ||
+        bounds.right > dx + doc.defaultView.innerWidth || bounds.bottom > dy + doc.defaultView.innerHeight))) return;
+    const result = { state: "verify" };
+    if (action !== "view" && action !== "fill") return result;
+    if (action === "view") result.challenge = rect(bounds);
+    const el = unique([...card.querySelectorAll("input")].filter(visible));
+    if (!el || !["text", "tel", "number"].includes(el.type) || !sameSiteForm(el) ||
+        !/^(?:(?:请)?输入)?(?:[4-8]位)?(?:短信)?验证码$/.test(clean(el.placeholder))) return result;
+    const target = editable(el, { frame, dx, dy, bounds });
+    if (!target) return result;
+    const b = el.getBoundingClientRect();
+    if (b.left + dx < bounds.left || b.right + dx > bounds.right || b.top + dy < bounds.top || b.bottom + dy > bounds.bottom) return result;
+    const old = previous?.challenge;
+    const same = old?.el === el && old.card === card && old.recipient === recipient;
+    if (action === "fill") {
+      if (!same || fill?.kind !== "sms" || old.id !== fill.id) return result;
+      return fillDigits(el, "sms", result);
+    }
+    const id = same ? old.id : freshID();
+    globalThis.alephLoginFields.challenge = { el, card, recipient, id };
+    result.challenge_sms = { ...target.box, id };
+    return result;
+  };
   const douyinChallenge = () => {
     const front = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
     if (!front || front.closest(content) || (!login && front.closest("article"))) return;
+    const sms = smsChallenge(front);
+    if (sms) return sms;
     const scan = login && mode("扫码登录");
     const b = scan && scan.getBoundingClientRect();
     const cover = b && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
@@ -260,15 +343,20 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       if (el.querySelector('input[type=file], ' + content)) break;
       // 跨域嵌入页只看外框及它是否盖住登录区，不进入子页面读取资料。
       // 扫码标题可能在嵌入页外侧，此时遮住标题的是嵌入页所在的遮罩。
-      const overScan = blocked && layer && (el.contains(cover) || (el.matches("iframe") && cover.contains(el)));
+      const siblingMask = blocked && cover.matches('[class*="modal-mask"], [class*="overlay-mask"]') &&
+        cover.parentElement !== document.body && cover.parentElement?.contains(el);
+      const overScan = blocked && layer && (el.contains(cover) || (el.matches("iframe") && cover.contains(el)) || siblingMask);
       if (!checks.includes(el) && !overScan) {
         const text = label(el).replace(/\s+/g, "");
-        if (text.length > 512 || !/选择验证方式|身份验证|身份核验|风险验证|抖音验证|安全验证/.test(text)) continue;
+        if (text.length > 512 || !/选择验证方式|身份验证|身份核验|风险验证|抖音验证|安全验证|扫码验证|短信验证/.test(text)) continue;
         // 登录表单可能先于核验窗口卸载。此时只认前景弹层中成组的核验方式。
-        if (!login && !(layer && /短信验证/.test(text) && /抖音验证|风险验证|选择验证方式/.test(text))) continue;
+        if (!login && !(layer && (
+          (/短信验证/.test(text) && /抖音验证|风险验证|选择验证方式|验证码(?:已)?发送[到至]/.test(text)) ||
+          (/扫码验证/.test(text) && /扫一扫|二维码/.test(text) && el.querySelector("img, canvas, svg"))
+        ))) continue;
       }
       found = true;
-      if (fits) challenge = rect(bounds);
+      if (fits && !challenge && (layer || checks.includes(el))) challenge = rect(bounds);
     }
     if (found) return action === "view" && challenge ? { state: "verify", challenge } : { state: "verify" };
   };
@@ -291,19 +379,41 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       (!red && /^\/creator-micro\/content\/(publish-)?success(\/|$)/.test(location.pathname));
     return { state: success || successPage ? "success" : "waiting" };
   }
+  const validName = (s) => s && s.length <= 64 && !/[\r\n\u202a-\u202e\u2066-\u2069]|^(登录|账号|用户|创作服务平台|个人中心)$/.test(s);
+  const outsideContent = (el) => !floatingPanel?.contains(el) && !el.closest("main article, " + content + ", " + dialogSelector);
+  let account = "";
+  const home = !red && /^\/creator-micro\/home\/?$/.test(location.pathname) && shown("main.creator-home-redesign");
+  if (home?.length) {
+    // 新版首页的普通 name 类也用于作品、评论和推荐。只认首页头部中紧邻抖音号的当前账号，
+    // 不把抖音号带出页面。核验未结束或名片尚未加载时不回退到页面中其他昵称。
+    if (home.length !== 1 || dialogs.length || floatingPanel) return { state: "identity" };
+    const slot = (name) => ':is([class^="' + name + '-"], [class*=" ' + name + '-"])';
+    const names = [...home[0].querySelectorAll(slot("header") + " > " + slot("left") + " > " + slot("name"))]
+      .filter((el) => {
+        if (!visible(el) || !outsideContent(el) || !validName(label(el))) return false;
+        // 只接受同一张名片的两种排版，不跨栏去其他作者或推荐作品中寻找抖音号。
+        const left = el.parentElement;
+        const id = unique([left, left.parentElement].flatMap((row) =>
+          [...row.querySelectorAll(":scope > " + slot("unique_id"))].filter(visible)));
+        return id && /^抖音号[：:]\s*\S+$/.test(label(id));
+      });
+    if (names.length > 1) return { state: "ambiguous" };
+    if (names.length !== 1) return { state: document.readyState === "complete" ? "identity" : "loading" };
+    account = label(names[0]);
+  }
   const profile = [
     '.creator-header .user-name, .user-info .user-name, .user-info .name, .user-info .nickname, [class*="user-info"] [class*="name"], [class*="userInfo"] [class*="name"]',
     'header [class*="nickname"], [class*="header"] [class*="userName"], [class*="header"] [class*="user-name"], [class*="header"] [class*="nick-name"], [class*="account-info"] [class*="name"]',
     '.user-name, .user-nickname, .creator-name, .user_name, [class^="user-name-"], [class^="userName-"], [class^="nickname-"], [class^="nickName-"], [data-e2e=user-name]',
   ];
-  let account = "";
   for (const rule of profile) {
+    if (account) break;
     const candidates = Array.from(
       new Set(
         shown(rule)
-          .filter((el) => !floatingPanel?.contains(el) && !el.closest("main article, " + content + ", " + dialogSelector))
+          .filter(outsideContent)
           .map(label)
-          .filter((s) => s && s.length <= 64 && !/[\r\n\u202a-\u202e\u2066-\u2069]|^(登录|账号|用户|创作服务平台|个人中心)$/.test(s)),
+          .filter(validName),
       ),
     );
     if (candidates.length > 1) return { state: "ambiguous" };

@@ -3,16 +3,25 @@ import type { BrowserReply, DialControl, LoginField, LoginFill, LoginRect } from
 export type Touch = { x: number; y: number; to_x: number; to_y: number; dial?: string };
 
 // 取景只影响显示，坐标始终基于完整视口。异常、过扁或不完整的区域退回全图。
-export function loginPanel(panel: BrowserReply["panel"]) {
+export function loginPanel(panel: BrowserReply["panel"], verification = false) {
   if (!panel) return;
   const { x, y, w, h } = panel;
   if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w < 0.15 || h < 0.2 || x + w > 1 || y + h > 1) return;
   const ratio = (w * 1120) / (h * 800);
-  if (ratio < 0.65 || ratio > 1.4) return;
+  // 抖音的二次核验窗口约为 3:2，初次登录仍只裁切单栏。
+  if (ratio < 0.65 || ratio > (verification ? 1.8 : 1.4)) return;
   return {
-    box: { aspectRatio: String(ratio), maxWidth: `min(410px, ${ratio * 44}svh)` },
+    box: { aspectRatio: String(ratio), maxWidth: `min(${verification ? 492 : 410}px, ${ratio * 44}svh)` },
     image: { width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-100 * x) / w}%`, top: `${(-100 * y) / h}%` },
   };
+}
+
+// 有些核验页把二维码画在全屏嵌入页正中。只由本人选择放大，保留退回全景的入口。
+export function verificationCenter(panel?: LoginRect): LoginRect {
+  const { x, y, w, h } = panel ?? { x: 0, y: 0, w: 1, h: 1 };
+  const side = Math.min(256, w * 1120, h * 800);
+  const width = side / 1120, height = side / 800;
+  return { x: x + (w - width) / 2, y: y + (h - height) / 2, w: width, h: height };
 }
 
 function contained(panel: LoginRect | undefined, field: LoginRect) {
@@ -72,7 +81,7 @@ export function creatorMonitor(
   const lifetime = new AbortController();
   let timer = 0, checks = 0, failures = 0;
   let active: AbortController | undefined;
-  let hasFrame = false, interactive = false, writing = false;
+  let hasFrame = false, verifying = false, interactive = false, writing = false;
   let panel: BrowserReply["panel"];
   let fields: Pick<BrowserReply, "phone" | "sms" | "dial"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
@@ -102,7 +111,8 @@ export function creatorMonitor(
       if (r.state === "loading" || r.state === "identity" || outside || missingFrame) {
         interactive = false;
         if (++checks >= (outside ? 4 : 16)) {
-          const noImage = hasFrame || (remote && r.state !== "identity");
+          // 核验已结束但尚未读到账号时，应提示核对身份。登录窗口丢失则保留只读刷新入口。
+          const noImage = r.state === "identity" ? hasFrame && !verifying : hasFrame || remote;
           receive({ state: outside ? "outside" : noImage ? "unrecognized" : "identity" });
           return;
         }
@@ -113,14 +123,20 @@ export function creatorMonitor(
       }
       checks = 0;
       hasFrame = login && !!r.screen;
+      verifying = r.state === "verify";
       const region = r.state === "verify" ? r.challenge : r.panel;
-      panel = hasFrame && remote && loginPanel(region) ? region : undefined;
+      panel = hasFrame && remote && loginPanel(region, r.state === "verify") ? region : undefined;
       interactive = hasFrame;
       fields = {};
       const frame: BrowserReply = { state: r.state, screen: r.screen, panel };
       if (remote && r.state === "login" && r.keyboard) frame.keyboard = true;
       // 核验窗口只使用自己本帧的取景范围，不沿用下层登录区的二维码或输入热区。
       if (panel && r.detail) frame.detail = r.detail;
+      if (remote && r.state === "verify" && !region && r.center_detail) frame.center_detail = r.center_detail;
+      if (r.state === "verify" && panel) {
+        const sms = loginField(panel, r.challenge_sms);
+        if (sms) fields.sms = sms;
+      }
       if (r.state === "login" && panel) {
         if (loginPanel(r.qr)) {
           frame.qr = r.qr;

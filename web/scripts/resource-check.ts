@@ -671,7 +671,7 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
 
 // 登录画面和定时查看共用一个页面。故意让上一次查看比点击回得还慢。
 {
-  const { creatorMonitor, creatorTouch, loginPanel, loginField, dialHit, dialToggle, dialWheel, inMenu } = await import("../src/pages/drafts/creatorMonitor.ts");
+  const { creatorMonitor, creatorTouch, loginPanel, loginField, dialHit, dialToggle, dialWheel, inMenu, verificationCenter } = await import("../src/pages/drafts/creatorMonitor.ts");
   let scheduled: (() => void) | undefined;
   globalThis.window = {
     setTimeout(fn) { scheduled = fn; return 1; },
@@ -782,6 +782,43 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.deepEqual(states.at(-1), { state: "verify", screen: "check", panel: challenge, detail: "methods" });
   await tick().resolve({ state: "verify", challenge: { ...challenge, x: 1 }, screen: "all", detail: "old" });
   assert.deepEqual(states.at(-1), { state: "verify", screen: "all", panel: undefined });
+  // 宽核验窗口允许独立的验证码框；登录页的号码、验证码和二维码不能透过弹层。
+  const wide = { x: 208 / 1120, y: 160 / 800, w: 724 / 1120, h: 480 / 800 };
+  assert.equal(loginPanel(wide), undefined);
+  assert.ok(loginPanel(wide, true));
+  for (const region of [wide, undefined]) {
+    const zoom = verificationCenter(region);
+    assert.ok(loginPanel(zoom, true));
+    assert.ok(Math.abs(zoom.x + zoom.w / 2 - (region ? region.x + region.w / 2 : 0.5)) < 1e-6);
+    assert.ok(Math.abs(zoom.y + zoom.h / 2 - 0.5) < 1e-6);
+  }
+  const remoteCode = { x: 0.37, y: 0.39, w: 0.18, h: 0.055, id: "e".repeat(32) };
+  const challengeView = { state: "verify", challenge: wide, screen: "current", challenge_sms: remoteCode,
+    phone: remoteCode, sms: { ...remoteCode, id: "d".repeat(32) }, panel, qr: panel };
+  await tick().resolve(challengeView);
+  assert.deepEqual(states.at(-1), { state: "verify", screen: "current", panel: wide, sms: remoteCode });
+  assert.equal(await remote.fill({ kind: "sms", id: challengeView.sms.id, digits: "001234" }), false);
+  await tick().resolve({ ...challengeView, challenge_sms: { ...remoteCode, x: 0.9 } });
+  assert.equal(states.at(-1).sms, undefined);
+  assert.equal(await remote.fill({ kind: "sms", id: remoteCode.id, digits: "001234" }), false);
+  await tick().resolve({ ...challengeView, challenge: undefined, center_detail: "center" });
+  assert.deepEqual(states.at(-1), { state: "verify", screen: "current", panel: undefined, center_detail: "center" });
+  assert.equal(await remote.fill({ kind: "sms", id: remoteCode.id, digits: "001234" }), false);
+  await tick().resolve(challengeView);
+  const entering = remote.fill({ kind: "sms", id: remoteCode.id, digits: "001234" });
+  await requests.at(-1).resolve({ state: "filled" });
+  assert.equal(actions.at(-1), "probe");
+  await requests.at(-1).resolve(challengeView);
+  assert.equal(await entering, true);
+  remote.touch(point);
+  assert.deepEqual(states.at(-1), { state: "refreshing", panel: wide });
+  assert.ok(loginPanel(states.at(-1).panel, true));
+  await requests.at(-1).resolve({ state: "loading" });
+  for (let i = 0; i < 15; i++) await tick().resolve({ state: "identity" });
+  assert.deepEqual(states.at(-1), { state: "identity" });
+  assert.equal(scheduled, undefined);
+  remote.start("open");
+  await requests.at(-1).resolve({ state: "loading" });
   await tick().resolve({ state: "account", account: "云海游记" });
   assert.deepEqual(states.at(-1), { state: "account", account: "云海游记" });
   assert.equal(scheduled, undefined);

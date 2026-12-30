@@ -7,6 +7,58 @@ const script = readFileSync(new URL("./assets/bridge.js", import.meta.url), "utf
 const site = "https://example.com";
 const platform = "xiaohongshu";
 
+test("抖音扩展重连保留核验窗口，只有头像时另开创作者首页", async () => {
+  const script = readFileSync(new URL("./assets/worker.js", import.meta.url), "utf8");
+  const upload = site + "/creator-micro/content/upload";
+  const home = site + "/creator-micro/home";
+  for (const [url, state, reopen, discarded] of [
+    [upload, "login", false], [upload, "verify", false], [upload + "/", "identity", true],
+    [home + "/", "identity", false], [site + "/creator-micro/content/post", "identity", true],
+    [home, "verify", false], [home, "account", false], [home, "identity", true, true],
+  ]) {
+    const created = [], saved = [];
+    let now = 100;
+    const window = {};
+    window.top = window;
+    const world = {
+      URL, importScripts() {},
+      window, location: { origin: site }, Date: { now: () => now },
+      alephCreatorStep: () => ({ state }),
+      alephConfig: { site, sites: { douyin: upload }, accounts: { douyin: home } },
+      chrome: {
+        storage: { session: {
+          get: async () => ({ "7:douyin": 8 }),
+          set: async (data) => saved.push(data["7:douyin"]),
+        } },
+        tabs: {
+          get: async () => ({ url, discarded }),
+          create: async (args) => { created.push(args.url); return { id: 9 }; },
+          update: () => assert.fail("不可覆盖原标签页"),
+          onRemoved: { addListener() {} },
+        },
+        scripting: { executeScript: async ({ files, func, args }) => files ? [] : [{ result: func(...(args ?? [])) }] },
+        runtime: { onMessage: { addListener() {} } },
+      },
+    };
+    runInNewContext(script, world);
+    const act = (action) => world.operate({ platform: "douyin", action }, { tab: { id: 7 } });
+    const result = await act("open");
+    assert.equal(result.state, "loading");
+    assert.deepEqual(created, reopen ? [home] : []);
+    assert.deepEqual(saved, reopen ? [9] : []);
+    if (state === "verify") {
+      now += 299999;
+      assert.equal((await act("open")).state, "loading");
+      now += 1;
+      assert.equal((await act("probe")).state, "verify");
+      assert.deepEqual(created, []);
+      assert.equal((await act("open")).state, "loading");
+      assert.deepEqual(created, [home]);
+      assert.deepEqual(saved, [9]);
+    }
+  }
+});
+
 // 用虚拟时钟驱动实际消息桥，按顺序给出创作页的响应，所有请求止于本进程。
 async function run(steps) {
   const calls = [];

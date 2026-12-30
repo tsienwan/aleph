@@ -15,6 +15,8 @@ export interface BrowserReply {
   screen?: string;
   panel?: LoginRect;
   challenge?: LoginRect;
+  challenge_sms?: LoginField;
+  center_detail?: string;
   detail?: string;
   qr?: LoginRect;
   qr_detail?: string;

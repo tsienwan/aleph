@@ -25,6 +25,16 @@ var Sites = map[string]string{
 	"douyin":      "https://creator.douyin.com/creator-micro/content/upload",
 }
 
+// AccountPage 连接账号时先核对创作者名片，上传时仍回到固定投稿页重新核对账号。
+// 抖音新版投稿页可能只有头像，创作首页才同时显示昵称和抖音号。
+func AccountPage(platform string) string {
+	site := Sites[platform]
+	if base, ok := strings.CutSuffix(site, "/creator-micro/content/upload"); ok && platform == "douyin" {
+		return base + "/creator-micro/home"
+	}
+	return site
+}
+
 func Origin(platform string) string {
 	u, _ := url.Parse(Sites[platform])
 	if u == nil || u.Host == "" {
@@ -103,18 +113,21 @@ type Command struct {
 }
 
 type Reply struct {
-	State     string       `json:"state"`
-	Account   string       `json:"account,omitempty"`
-	Screen    string       `json:"screen,omitempty"`
-	Panel     *LoginPanel  `json:"panel,omitempty"`
-	Challenge *LoginPanel  `json:"challenge,omitempty"`
-	Detail    string       `json:"detail,omitempty"`
-	QR        *LoginPanel  `json:"qr,omitempty"`
-	QRDetail  string       `json:"qr_detail,omitempty"`
-	Keyboard  bool         `json:"keyboard,omitempty"`
-	Phone     *LoginField  `json:"phone,omitempty"`
-	SMS       *LoginField  `json:"sms,omitempty"`
-	Dial      *DialControl `json:"dial,omitempty"`
+	State     string      `json:"state"`
+	Account   string      `json:"account,omitempty"`
+	Screen    string      `json:"screen,omitempty"`
+	Panel     *LoginPanel `json:"panel,omitempty"`
+	Challenge *LoginPanel `json:"challenge,omitempty"`
+	// 核验码只能来自前景的短信核验窗口，不能沿用登录表单的标记。
+	ChallengeSMS *LoginField  `json:"challenge_sms,omitempty"`
+	CenterDetail string       `json:"center_detail,omitempty"`
+	Detail       string       `json:"detail,omitempty"`
+	QR           *LoginPanel  `json:"qr,omitempty"`
+	QRDetail     string       `json:"qr_detail,omitempty"`
+	Keyboard     bool         `json:"keyboard,omitempty"`
+	Phone        *LoginField  `json:"phone,omitempty"`
+	SMS          *LoginField  `json:"sms,omitempty"`
+	Dial         *DialControl `json:"dial,omitempty"`
 }
 
 // LoginPanel 只是画面内的显示范围。触摸坐标始终相对完整视口，调用方不能指定截图区域。

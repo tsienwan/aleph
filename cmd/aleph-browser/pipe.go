@@ -22,6 +22,7 @@ type chrome struct {
 	worldID                 int
 	seq                     int
 	last                    time.Time
+	verifyingSince          time.Time
 }
 
 type response struct {

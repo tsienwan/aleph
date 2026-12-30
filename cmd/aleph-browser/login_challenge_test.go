@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/base64"
+	"image/png"
+	"strings"
 	"testing"
 
 	"github.com/tsienwan/aleph/internal/publisher"
@@ -82,8 +85,12 @@ func TestChromiumDouyinVerificationFrame(t *testing.T) {
 	if r.State != "verify" || r.Screen == "" || r.Detail != "" || r.Panel != nil || r.Challenge != nil || r.QR != nil {
 		t.Fatal("无法定位内部卡片时应显示完整视口")
 	}
+	img, err := png.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(r.CenterDetail)))
+	if err != nil || img.Width != 512 || img.Height != 512 {
+		t.Fatal("全屏核验页应有可供本人放大的无损中央图")
+	}
 	f.assertJS("(mask.hidden=true,true)")
-	if again := f.view(); again.State != "login" || again.QR == nil || again.Challenge != nil || again.Phone == nil {
+	if again := f.view(); again.State != "login" || again.QR == nil || again.Challenge != nil || again.Phone == nil || again.CenterDetail != "" {
 		t.Fatal("取消核验后应恢复当前登录方式")
 	}
 }

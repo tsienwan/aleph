@@ -1,6 +1,6 @@
 // 本机扩展只认安装包绑定的 Aleph 标签页，不在第三方网页安装消息入口。
 importScripts("config.js");
-const { site, sites } = globalThis.alephConfig;
+const { site, sites, accounts } = globalThis.alephConfig;
 
 async function operate(msg, source) {
   const { platform, action } = msg;
@@ -11,7 +11,21 @@ async function operate(msg, source) {
   if (action === "open") {
     // 只复用由本标签页创建、且仍停留在同一官方创作站点的窗口。
     const tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
-    if (tab?.url?.startsWith(origin + "/") && !tab.pendingUrl) {
+    const openAccount = async () => {
+      const created = await chrome.tabs.create({ url: accounts[platform], active: false });
+      await chrome.storage.session.set({ [key]: created.id });
+    };
+    if (tab?.url?.startsWith(origin + "/") && !tab.pendingUrl && !tab.discarded) {
+      if (platform === "douyin") {
+        const { state } = await operate({ platform, action: "probe", reconnect: true }, source);
+        if (state === "verify" || state === "login") return { state: "loading" };
+        // 投稿页可能只有头像。另开首页核对，不覆盖用户已经在编辑的内容或过期的核验窗口。
+        const path = new URL(tab.url).pathname.replace(/\/+$/, "");
+        if (state === "expired" || (state === "identity" && path !== new URL(accounts[platform]).pathname)) {
+          await openAccount();
+          return { state: "loading" };
+        }
+      }
       const [probe] = await chrome.scripting
         .executeScript({
           target: { tabId, frameIds: [0] },
@@ -19,10 +33,9 @@ async function operate(msg, source) {
         })
         .catch(() => []);
       // 上次在上传后中断也会留下预览。再次连接时只重置本扩展已写入过的页面。
-      if (probe?.result || /\/success(?:[/?#]|$)/.test(tab.url)) await chrome.tabs.update(tabId, { url: sites[platform] });
+      if (probe?.result || /\/success(?:[/?#]|$)/.test(tab.url)) await chrome.tabs.update(tabId, { url: accounts[platform] });
     } else if (!tab?.pendingUrl?.startsWith(origin + "/")) {
-      const created = await chrome.tabs.create({ url: sites[platform], active: false });
-      await chrome.storage.session.set({ [key]: created.id });
+      await openAccount();
     }
     return { state: "loading" };
   }
@@ -55,6 +68,13 @@ async function operate(msg, source) {
         return { state: "closed" };
       }
       const state = globalThis.alephCreatorStep(action, req.platform, expected, post, job);
+      if (req.platform === "douyin" && action === "probe") {
+        // 计时只在此页面的隔离世界内有效。轮询不会重载，五分钟后主动重连才另开首页。
+        if (state.state === "verify") {
+          globalThis.alephVerifyAt ??= Date.now();
+          if (req.reconnect && Date.now() - globalThis.alephVerifyAt >= 300000) return { state: "expired" };
+        } else if (state.state === "account" || state.state === "login") delete globalThis.alephVerifyAt;
+      }
       if (action !== "upload" || !(state instanceof HTMLInputElement)) return state;
       if (!req.deliver) return { state: "input" };
       const staged = globalThis.alephFiles;

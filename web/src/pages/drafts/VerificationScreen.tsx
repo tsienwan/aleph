@@ -1,9 +1,9 @@
-import { LoaderCircle, Maximize2, Minimize2, QrCode, Smartphone } from "lucide-react";
+import { LoaderCircle, Maximize2, Minimize2, QrCode, Smartphone, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { t } from "../../i18n";
 import type { BrowserReply, LoginFill, LoginRect } from "../../publication";
-import { creatorTouch, dialHit, dialToggle, dialWheel, inMenu, loginPanel, type Touch } from "./creatorMonitor";
+import { creatorTouch, dialHit, dialToggle, dialWheel, inMenu, loginPanel, verificationCenter, type Touch } from "./creatorMonitor";
 
 type Field = Pick<LoginFill, "kind" | "id">;
 const label = (kind: Field["kind"]) => kind === "dial" ? t("搜索区号") : kind === "phone" ? t("手机号") : t("短信验证码");
@@ -11,6 +11,8 @@ const place = (r: LoginRect) => ({
   left: r.x * 100 + "%", top: r.y * 100 + "%", width: r.w * 100 + "%", height: r.h * 100 + "%",
 });
 const unit = (v: number) => Math.max(0, Math.min(0.9999, v));
+const digitsFor = (raw: string, kind: Field["kind"]) =>
+  raw.normalize("NFKC").replace(/\D/g, "").slice(0, kind === "dial" ? 4 : kind === "sms" ? 8 : 15);
 // 高清图、全景图和输入框共享同一个虚拟桌面，切换清晰度不会改变手势位置。
 function point(e: { clientX: number; clientY: number }, rect: DOMRect) {
   return { x: unit((e.clientX - rect.left) / rect.width), y: unit((e.clientY - rect.top) / rect.height) };
@@ -28,22 +30,42 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   } | null>(null);
   const busy = useRef(false);
   const desktop = useRef<HTMLDivElement>(null);
-  const [full, setFull] = useState(false);
+  const [fullFor, setFullFor] = useState<"login" | "verify" | null>(null);
   const [showQR, setShowQR] = useState(false);
+  const [zoom, setZoom] = useState(false);
   const [edit, setEdit] = useState<Field | null>(null);
   const [ready, setReady] = useState(false);
   const [writing, setWriting] = useState(false);
   const [failed, setFailed] = useState<"fill" | "dial" | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const qr = !full && showQR && !!reply.qr;
+  const login = reply.state === "login";
+  const refreshing = reply.state === "refreshing";
+  const full = fullFor && (refreshing || fullFor === reply.state);
+  const qr = login && !full && showQR && !!reply.qr;
   const region = qr ? reply.qr : reply.panel;
-  const crop = loginPanel(region);
-  const panel = full ? undefined : crop;
-  const detail = panel && (qr ? reply.qr_detail : reply.detail);
-  const dial = !qr && fill && !disabled && reply.screen ? reply.dial : undefined;
+  const verify = reply.state === "verify";
+  const crop = loginPanel(region, verify || refreshing);
+  const center = (verify || (refreshing && zoom)) && !reply.sms && (!region || region.w * 1120 > 300)
+    ? verificationCenter(region) : undefined;
+  const zoomPanel = center && loginPanel(center, true);
+  const canZoom = !!zoomPanel && !!reply.screen;
+  const enlarged = !!zoomPanel && zoom;
+  const panel = enlarged ? zoomPanel : full ? undefined : crop;
+  const detailRegion = region ?? center;
+  const detail = panel && (qr ? reply.qr_detail : region ? reply.detail : reply.center_detail);
+  const dial = login && !qr && fill && !disabled && reply.screen ? reply.dial : undefined;
   const open = !!(dial?.menu || dial?.search);
-  const canEdit = !qr && !!fill && !!(reply.phone || reply.sms || dial?.search) && !disabled && !!reply.screen;
-  const current = canEdit && edit && reply[edit.kind]?.id === edit.id && (edit.kind !== "dial" || dial?.search) ? edit : null;
+  const canEdit = !qr && !!fill && !!crop && !!(login ? reply.phone || reply.sms || dial?.search : verify && reply.sms)
+    && !disabled && !!reply.screen;
+  const current = canEdit && edit && (login || edit.kind === "sms") && reply[edit.kind]?.id === edit.id &&
+    (edit.kind !== "dial" || dial?.search) ? edit : null;
+  useEffect(() => {
+    if (!refreshing && !canZoom) setZoom(false);
+  }, [refreshing, canZoom]);
+  useEffect(() => {
+    if (!refreshing && !full) setFullFor(null);
+    if (verify) setShowQR(false);
+  }, [verify, refreshing, full]);
   // 同一帧内连续收到的滚轮、点按和回车也必须互斥，避免迟到的操作提前解锁。
   const write = async (kind: "fill" | "dial", send: () => Promise<boolean> | undefined) => {
     if (busy.current || disabled) return;
@@ -123,7 +145,8 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   const submit = async () => {
     const el = input.current;
     if (!el || !current || !fill || busy.current || disabled || !el.value) return;
-    const digits = el.value;
+    const digits = digitsFor(el.value, current.kind);
+    if (!digits) return;
     el.value = "";
     setEdit(null);
     await write("fill", () => fill({ ...current, digits }));
@@ -134,7 +157,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
         {reply.screen ? (
           <div ref={desktop} className="creator-desktop" style={panel?.image}>
             <img
-              style={detail && region ? place(region) : undefined}
+              style={detail && detailRegion ? place(detailRegion) : undefined}
               src={detail ? "data:image/png;base64," + detail : "data:image/jpeg;base64," + reply.screen}
               draggable={false}
               alt={t("创作页登录与验证画面")}
@@ -163,7 +186,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
               }}
             />
             {canEdit && !current && !writing && (["phone", "sms"] as const).map((kind) => {
-              const field = reply[kind];
+              const field = login || kind === "sms" ? reply[kind] : undefined;
               return field && (
                 <button key={field.id} type="button" className="creator-field" style={place(field)} aria-label={label(kind)}
                   onClick={() => select({ kind, id: field.id })} />
@@ -189,11 +212,11 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                   inputMode="numeric" autoComplete="off" enterKeyHint="done" dir="ltr"
                   onChange={(e) => {
                     const el = e.currentTarget;
-                    el.value = el.value.normalize("NFKC").replace(/\D/g, "").slice(0, current.kind === "dial" ? 4 : current.kind === "sms" ? 8 : 15);
+                    el.value = digitsFor(el.value, current.kind);
                     setReady(!!el.value);
                   }}
                   onKeyDown={(e) => {
-                    if (e.key !== "Enter" && e.key !== "Escape") return;
+                    if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
                     e.preventDefault();
                     e.stopPropagation();
                     if (e.key === "Enter") void submit();
@@ -215,7 +238,8 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
             : failed === "fill" && canEdit ? t("未确认填入，请核对登录画面。")
             : dial?.menu ? t("上下滑动选择区号。")
             : dial?.search ? t("未找到区号，请重新搜索。")
-            : reply.state === "verify" ? t("按平台提示完成验证，Aleph 会自动检查登录状态。")
+            : verify && canEdit ? t("填入短信验证码后，请在画面中点「验证」。")
+            : verify ? t("按平台提示完成验证，Aleph 会自动检查登录状态。")
             : qr ? t("登录二维码只供本人使用。")
             : canEdit ? t("点输入框填写数字。发送验证码和登录需自行点击。")
             : fill && reply.qr && reply.state === "login" ? t("请切换到验证码登录，或使用扫码登录。")
@@ -227,15 +251,26 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
           <button type="button" className="link creator-screen-action" disabled={!!current || writing}
             onClick={() => select({ kind: "dial", id: dial.id })}>{t("搜索区号")}</button>
         )}
-        {reply.qr && !open && !full && (
+        {login && reply.qr && !open && !full && (
           <button type="button" className="link creator-screen-action" disabled={!!current || writing || disabled}
             onClick={() => { setFailed(null); setShowQR(!qr); }}>
             {qr ? <Smartphone size={16} /> : <QrCode size={16} />}
             {qr ? t("手机登录") : t("扫码登录")}
           </button>
         )}
-        {crop && (
-          <button type="button" className="icon-btn" disabled={!!current || writing} onClick={() => setFull(!full)}
+        {verify && canEdit && reply.sms && (
+          <button type="button" className="link creator-screen-action" disabled={!!current || writing}
+            onClick={() => select({ kind: "sms", id: reply.sms!.id })}>{t("填入验证码")}</button>
+        )}
+        {canZoom && (
+          <button type="button" className="link creator-screen-action" disabled={writing || disabled}
+            onClick={() => setZoom(!enlarged)}>
+            {enlarged ? <ZoomOut size={16} /> : <ZoomIn size={16} />}
+            {enlarged ? t("还原画面") : t("放大中心")}
+          </button>
+        )}
+        {crop && !enlarged && (
+          <button type="button" className="icon-btn" disabled={!!current || writing} onClick={() => setFullFor(full ? null : verify ? "verify" : "login")}
             aria-label={!full ? t("查看完整画面") : reply.state === "verify" ? t("放大验证窗口") : t("放大登录框")}>
             {full ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
           </button>
