@@ -14,14 +14,20 @@ import (
 )
 
 type frameTree struct {
-	Tree struct {
-		Frame struct {
-			ID          string `json:"id"`
-			URL         string `json:"url"`
-			Loader      string `json:"loaderId"`
-			Unreachable string `json:"unreachableUrl"`
-		} `json:"frame"`
-	} `json:"frameTree"`
+	Tree frameBranch `json:"frameTree"`
+}
+
+type frameBranch struct {
+	Frame    frameInfo     `json:"frame"`
+	Children []frameBranch `json:"childFrames"`
+}
+
+type frameInfo struct {
+	ID          string `json:"id"`
+	URL         string `json:"url"`
+	Loader      string `json:"loaderId"`
+	Unreachable string `json:"unreachableUrl"`
+	Origin      string `json:"securityOrigin"`
 }
 
 var (
@@ -77,12 +83,19 @@ type evaluated struct {
 func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, string, error) {
 	empty := publisher.Reply{}
 	origin := publisher.Origin(cmd.Platform)
-	frame, loader, err := c.frame(origin)
+	var tree frameTree
+	if err := c.call("Page.getFrameTree", nil, &tree); err != nil {
+		return empty, "", err
+	}
+	top := tree.Tree.Frame
+	frame, loader := top.ID, top.Loader
+	err := checkFrame(origin, top.URL, top.Unreachable)
 	if err != nil {
 		return empty, "", err
 	}
 	// 同一份文档复用隔离世界。账号、素材和单次点击的校验标记不跨导航继承。
 	if c.worldID == 0 || c.worldFrame != frame || c.worldLoader != loader {
+		c.clearVerification()
 		if cmd.Action == "fill" {
 			return publisher.Reply{State: "field_changed"}, loader, nil
 		}
@@ -98,6 +111,10 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 		c.worldFrame, c.worldLoader, c.worldID = frame, loader, world.ID
 	}
 	if cmd.Action == "fill" {
+		if c.verification != nil {
+			reply, e := c.fillVerification(cmd, dir)
+			return reply, loader, e
+		}
 		// 数字作为参数交给刚才查看页面的隔离世界，不放进脚本源码、网址或日志。
 		var out evaluated
 		err = c.call("Runtime.callFunctionOn", map[string]any{
@@ -132,7 +149,16 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 		return empty, "", errPage
 	}
 	if !upload {
-		return out.Result.Value, loader, nil
+		reply := out.Result.Value
+		if cmd.Platform == "douyin" && cmd.Action == "view" && reply.State == "verify" && reply.ChallengeSMS == nil {
+			c.inspectVerification(tree.Tree, &reply)
+			if c.broken {
+				return empty, "", errBrowser
+			}
+		} else if cmd.Action != "probe" || reply.State != "verify" {
+			c.clearVerification()
+		}
+		return reply, loader, nil
 	}
 	if out.Result.ID == "" {
 		return empty, "", errPage
@@ -247,6 +273,7 @@ func (c *chrome) dialGesture(d *publisher.DialControl, t publisher.Touch) (publi
 
 func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, error) {
 	if cmd.Action == "open" {
+		c.clearVerification()
 		// 关闭后重进同一个账号时保留尚未完成的核验，不让刷新作废刚收到的验证码。
 		if cmd.Platform == "douyin" && c.worldID != 0 && time.Since(c.verifyingSince) < 5*time.Minute {
 			probe := cmd

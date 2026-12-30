@@ -143,9 +143,13 @@ export function creatorMonitor(
       // 核验窗口只使用自己本帧的取景范围，不沿用下层登录区的二维码或输入热区。
       if (panel && r.detail) frame.detail = r.detail;
       if (remote && r.state === "verify" && !region && r.center_detail) frame.center_detail = r.center_detail;
-      if (r.state === "verify" && panel) {
-        const sms = loginField(panel, r.challenge_sms);
+      if (remote && hasFrame && verifying) {
+        // 能否输入由浏览器核对的前景控件决定，和预览图能否裁切分开。
+        // 服务端给了窗口范围时仍须在窗口内，异常坐标不能退回全屏。
+        const viewport = { x: 0, y: 0, w: 1, h: 1 };
+        const sms = (!region || contained(viewport, region)) && loginField(region ?? viewport, r.challenge_sms);
         if (sms) fields.sms = sms;
+        else if (r.input_unavailable) frame.input_unavailable = true;
       }
       if (r.state === "login" && panel) {
         if (loginPanel(r.qr)) {
@@ -187,8 +191,9 @@ export function creatorMonitor(
     const fill = "kind" in input;
     if (fill) {
       if (fields[input.kind]?.id !== input.id || (input.kind === "dial" && !fields.dial?.search)) return false;
-    } else if (!input.dial || input.dial !== fields.dial?.id) return false;
-    // 保留当前画面，取消迟到的轮询。操作后只读一次最新页面，绝不重发数字或区号选择。
+    } else if (input.dial ? input.dial !== fields.dial?.id : !remote || !verifying) return false;
+    // 核验弹窗内的点击也只更新当前一帧，避免点一次输入区就整屏闪烁。
+    // 取消迟到的轮询。操作后只读一次最新页面，绝不重发点击或数字。
     writing = true;
     interactive = false;
     window.clearTimeout(timer);
@@ -196,10 +201,14 @@ export function creatorMonitor(
     active = new AbortController();
     const { signal } = active;
     let ok = false;
+    const verifyTap = !fill && verifying;
+    // 慢连接不应让已失效的二维码一直留在屏幕上。
+    if (verifyTap) timer = window.setTimeout(() => placeholder("refreshing"), 1500);
     try {
       ok = (await request(input, signal)).state === (fill ? "filled" : "loading");
     } catch {
       // 结果不明，由用户核对画面后决定是否重新输入。
+      if (verifyTap && !signal.aborted) placeholder("refreshing");
     } finally {
       writing = false;
     }
@@ -219,6 +228,7 @@ export function creatorMonitor(
       if (point.dial) return write(point);
       const dial = fields.dial;
       if (dial?.menu || dial?.search) return write(dialToggle(dial));
+      if (interactive && remote && verifying) return write(point);
       if (interactive) void run(point);
     },
     fill: write,

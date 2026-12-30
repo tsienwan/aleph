@@ -79,7 +79,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   const [edit, setEdit] = useState<Field | null>(null);
   const [ready, setReady] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [failed, setFailed] = useState<"fill" | "dial" | null>(null);
+  const [failed, setFailed] = useState<"fill" | "touch" | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const login = reply.state === "login";
   const refreshing = reply.state === "refreshing";
@@ -97,7 +97,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   const detail = panel && (qr ? reply.qr_detail : reply.detail);
   const dial = login && !qr && fill && !disabled && reply.screen ? reply.dial : undefined;
   const open = !!(dial?.menu || dial?.search);
-  const canEdit = !qr && !!fill && !!crop && !!(login ? reply.phone || reply.sms || dial?.search : verify && reply.sms)
+  const canEdit = !qr && !!fill && !!(login ? crop && (reply.phone || reply.sms || dial?.search) : verify && reply.sms)
     && !disabled && !!reply.screen;
   const current = canEdit && edit && (login || edit.kind === "sms") && reply[edit.kind]?.id === edit.id &&
     (edit.kind !== "dial" || dial?.search) ? edit : null;
@@ -108,8 +108,11 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
     if (!refreshing && !full) setFullFor(null);
     if (verify) setShowQR(false);
   }, [verify, refreshing, full]);
+  useEffect(() => {
+    setFailed(null);
+  }, [reply.state, enlarged, qr]);
   // 同一帧内连续收到的滚轮、点按和回车也必须互斥，避免迟到的操作提前解锁。
-  const write = async (kind: "fill" | "dial", send: () => Promise<boolean> | undefined) => {
+  const write = async (kind: "fill" | "touch", send: () => Promise<boolean> | undefined) => {
     if (busy.current || disabled) return;
     busy.current = true;
     start.current = null;
@@ -125,7 +128,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
     }
   };
   const gesture = (pos: Touch) => {
-    if (!current) void write("dial", () => touch(pos));
+    if (!current) void write("touch", () => touch(pos));
   };
   const menuID = !current && dial?.menu ? dial.id : undefined;
   const overMenu = useEffectEvent((p: { x: number; y: number }) => inMenu(dial?.menu, p));
@@ -278,11 +281,12 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
       <div className="creator-screen-tools">
         <p className="set-note" role="status">
           {writing && <LoaderCircle className="spin" size={14} aria-hidden />}
-          {failed === "dial" && dial ? t("请核对当前画面后重试。")
+          {enlarged ? t("拖动查看二维码，还原后可操作平台。")
+            : verify && fill && reply.input_unavailable ? t("无法核实验证码框，请在平台上选择其他验证方式。")
+            : failed === "touch" && (dial || verify) ? t("请核对当前画面后重试。")
             : failed === "fill" && canEdit ? t("未确认填入，请核对登录画面。")
             : dial?.menu ? t("上下滑动选择区号。")
             : dial?.search ? t("未找到区号，请重新搜索。")
-            : enlarged ? t("拖动查看二维码，还原后可操作平台。")
             : verify && canEdit ? t("填入短信验证码后，请在画面中点「验证」。")
             : verify ? t("按平台提示完成验证，Aleph 会自动检查登录状态。")
             : qr ? t("登录二维码只供本人使用。")

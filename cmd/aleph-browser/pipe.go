@@ -23,6 +23,8 @@ type chrome struct {
 	seq                     int
 	last                    time.Time
 	verifyingSince          time.Time
+	verification            *verificationFrame
+	broken                  bool
 }
 
 type response struct {
@@ -109,11 +111,11 @@ func (c *chrome) readLoop() {
 	}
 }
 
-func (c *chrome) send(method string, params any, deadline time.Time) error {
+func (c *chrome) send(session, method string, params any, deadline time.Time) error {
 	c.seq++
 	m := map[string]any{"id": c.seq, "method": method}
-	if c.session != "" && method != "Browser.close" {
-		m["sessionId"] = c.session
+	if session != "" && method != "Browser.close" {
+		m["sessionId"] = session
 	}
 	if params != nil {
 		m["params"] = params
@@ -130,8 +132,21 @@ func (c *chrome) send(method string, params any, deadline time.Time) error {
 }
 
 func (c *chrome) call(method string, params any, result any) error {
+	return c.callIn(c.session, method, params, result)
+}
+
+func (c *chrome) callIn(session, method string, params any, result any) (err error) {
+	// 操作由窗口串行执行。超时或断管后，释放临时对象和解绑子页不能再各等一次。
+	if c.broken {
+		return errBrowser
+	}
+	defer func() {
+		if err == errBrowser {
+			c.broken = true
+		}
+	}()
 	deadline := time.Now().Add(6 * time.Second)
-	if err := c.send(method, params, deadline); err != nil {
+	if err := c.send(session, method, params, deadline); err != nil {
 		return err
 	}
 	id := c.seq
@@ -146,7 +161,7 @@ func (c *chrome) call(method string, params any, result any) error {
 			// 只在明确返回固定创作页时处理当前标签的离开提示。不能替用户确认页面弹窗或平台核验。
 			// 不嵌套等待第二条命令，否则会把先到达的导航响应读掉。
 			if rep.ID == 0 && method == "Page.navigate" && rep.Session == c.session && rep.Method == "Page.javascriptDialogOpening" && rep.Params.Type == "beforeunload" {
-				if err := c.send("Page.handleJavaScriptDialog", map[string]bool{"accept": true}, deadline); err != nil {
+				if err := c.send(session, "Page.handleJavaScriptDialog", map[string]bool{"accept": true}, deadline); err != nil {
 					return err
 				}
 				continue
@@ -154,7 +169,7 @@ func (c *chrome) call(method string, params any, result any) error {
 			if rep.ID != id {
 				continue
 			}
-			if rep.Error != nil {
+			if rep.Session != session || rep.Error != nil {
 				return errPage
 			}
 			if result != nil {

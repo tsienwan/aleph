@@ -132,6 +132,7 @@ const dict: Record<string, string> = {
   "请完成平台验证": "Terminez la vérification",
   "按平台提示完成验证，Aleph 会自动检查登录状态。": "Suivez les étapes de vérification de la plateforme. Aleph vérifiera automatiquement votre connexion.",
   "填入短信验证码后，请在画面中点「验证」。": "Après avoir saisi le code reçu par SMS, touchez Vérifier dans la vue distante.",
+  "无法核实验证码框，请在平台上选择其他验证方式。": "Aleph ne peut pas confirmer le champ du code. Choisissez une autre méthode de vérification sur la plateforme.",
   "填入验证码": "Saisir le code",
   "还原画面": "Vue initiale",
   "放大中心": "Agrandir",

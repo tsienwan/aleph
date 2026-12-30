@@ -119,15 +119,17 @@ type Reply struct {
 	Panel     *LoginPanel `json:"panel,omitempty"`
 	Challenge *LoginPanel `json:"challenge,omitempty"`
 	// 核验码只能来自前景的短信核验窗口，不能沿用登录表单的标记。
-	ChallengeSMS *LoginField  `json:"challenge_sms,omitempty"`
-	CenterDetail string       `json:"center_detail,omitempty"`
-	Detail       string       `json:"detail,omitempty"`
-	QR           *LoginPanel  `json:"qr,omitempty"`
-	QRDetail     string       `json:"qr_detail,omitempty"`
-	Keyboard     bool         `json:"keyboard,omitempty"`
-	Phone        *LoginField  `json:"phone,omitempty"`
-	SMS          *LoginField  `json:"sms,omitempty"`
-	Dial         *DialControl `json:"dial,omitempty"`
+	ChallengeSMS *LoginField `json:"challenge_sms,omitempty"`
+	// 只描述是否能安全输入，不传出子页地址、账号或表单内容。
+	InputUnavailable bool         `json:"input_unavailable,omitempty"`
+	CenterDetail     string       `json:"center_detail,omitempty"`
+	Detail           string       `json:"detail,omitempty"`
+	QR               *LoginPanel  `json:"qr,omitempty"`
+	QRDetail         string       `json:"qr_detail,omitempty"`
+	Keyboard         bool         `json:"keyboard,omitempty"`
+	Phone            *LoginField  `json:"phone,omitempty"`
+	SMS              *LoginField  `json:"sms,omitempty"`
+	Dial             *DialControl `json:"dial,omitempty"`
 }
 
 // LoginPanel 只是画面内的显示范围。触摸坐标始终相对完整视口，调用方不能指定截图区域。
