@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.35.3** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.35.4** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -109,7 +109,7 @@ A single platform has five steps from planning to review and final copy. For 2�
 
 Leaving pauses automatic handoff. Resume submitted steps of a multi-platform project in Creator studio. Unsubmitted edits are lost. Use **Save work** and **View work** to edit each version. Confirm each publication separately.
 
-In **Settings → Credentials → Publishing accounts**, add multiple accounts per platform and label their topics. For Xiaohongshu and Douyin, use the optional [VPS browser](docker-compose.browser.yml) or the local Chrome extension. Choose **Prepare to publish**, check the signed-in account, text and media, then confirm once. Complete platform verification if prompted. Check the creator page before retrying an uncertain submission. Bilibili and TikTok use manual publishing.
+In **Settings → Credentials → Publishing accounts**, add multiple accounts per platform and label their topics. For Xiaohongshu and Douyin, use the optional [remote browser](docker-compose.browser.yml) or the local Chrome extension. Choose **Prepare to publish**, check the signed-in account, text and media, then confirm once. Complete platform verification if prompted. Check the creator page before retrying an uncertain submission. Bilibili and TikTok use manual publishing.
 
 Preview selected media and archive shared assets, references and account-specific versions in a writable Lumibox folder. Archiving never publishes a post.
 

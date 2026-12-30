@@ -2,6 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.4
+
+- **Xiaohongshu calling codes.** Tap the code next to your phone number, scroll or search by digits, then choose a region. Closing the list restores the phone number and SMS code fields.
+- **Douyin sign-in.** Switch between enlarged views of the QR code and phone form. Choose a calling code and use your device keyboard to enter your phone number and SMS code. You control sending the code and signing in. The remote browser blocks requests to open external apps so hidden system prompts no longer block taps.
+- **Remote browser.** The former VPS browser has a new name. Existing settings still work. Safari and mobile users can choose the remote browser without installing a Chrome extension.
+- **Upgrade both services.** Update Aleph and its remote browser together. On Hostower, update Hostower first, then update Aleph under **Apps → Installed**.
+
 ## v0.35.3
 
 - **Xiaohongshu SMS sign-in.** Tap the phone number or SMS code field in the VPS browser to use your device keyboard. Tap **Fill in** to enter the digits on the page. You still control sending the code and signing in. The screen stays visible while you type, and Aleph never resends an entry after a disconnect.

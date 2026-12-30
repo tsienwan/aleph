@@ -10,7 +10,7 @@ Aleph est la porte d'entrée des services que vous hébergez vous-même. Les mé
 
 Le nom est celui de la première lettre de l'alphabet hébreu, et celui de la nouvelle du même nom : un point d'où l'on voit tout.
 
-Version actuelle : **v0.35.3** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
+Version actuelle : **v0.35.4** (voir [CHANGELOG.md](CHANGELOG.md)). Aucun audit de sécurité externe n'a encore été réalisé.
 
 **Utiliser Aleph avec d’autres services**
 
@@ -109,7 +109,7 @@ Une plateforme suit cinq étapes, de la conception au texte final. Pour 2 à 8 p
 
 La transmission automatique s’arrête en quittant la page. Reprenez les étapes envoyées d’un projet multiplateforme dans l’espace de création. Les modifications non envoyées sont perdues. Utilisez **Enregistrer** et **Voir la création** pour modifier chaque version. Confirmez chaque publication séparément.
 
-Dans **Réglages → Identifiants → Comptes de publication**, ajoutez plusieurs comptes par plateforme et précisez leurs thèmes. Pour Xiaohongshu et Douyin, utilisez le [navigateur VPS](docker-compose.browser.yml) facultatif ou l’extension Chrome locale. Dans **Préparer la publication**, vérifiez le compte connecté, le texte et les médias, puis confirmez une fois. Effectuez les vérifications demandées par la plateforme. En l’absence de réponse claire, consultez la page de création avant tout nouvel essai. Sur Bilibili et TikTok, la publication est manuelle.
+Dans **Réglages → Identifiants → Comptes de publication**, ajoutez plusieurs comptes par plateforme et précisez leurs thèmes. Pour Xiaohongshu et Douyin, utilisez le [navigateur distant](docker-compose.browser.yml) facultatif ou l’extension Chrome locale. Dans **Préparer la publication**, vérifiez le compte connecté, le texte et les médias, puis confirmez une fois. Effectuez les vérifications demandées par la plateforme. En l’absence de réponse claire, consultez la page de création avant tout nouvel essai. Sur Bilibili et TikTok, la publication est manuelle.
 
 Agrandissez les médias sélectionnés et archivez les ressources communes, les références et les versions de chaque compte dans un dossier Lumibox accessible en écriture. L’archivage ne déclenche aucune publication.
 

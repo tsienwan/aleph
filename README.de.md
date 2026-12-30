@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.35.3** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.35.4** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -109,7 +109,7 @@ Eine Plattform durchläuft fünf Schritte von der Planung bis zum fertigen Text.
 
 Wenn du die Seite verlässt, pausiert die automatische Übergabe. Im Kreativstudio kannst du plattformübergreifende Projekte ab den übermittelten Schritten fortsetzen. Ungesendete Änderungen gehen verloren. Bearbeite jede Version über **Beitrag speichern** und **Beitrag ansehen**. Bestätige die Veröffentlichung für jede Plattform einzeln.
 
-Unter **Einstellungen → Zugangsdaten → Konten zum Veröffentlichen** lassen sich pro Plattform mehrere Konten mit eigenem Thema anlegen. Für Xiaohongshu und Douyin stehen der optionale [VPS-Browser](docker-compose.browser.yml) und die lokale Chrome-Erweiterung zur Wahl. Unter **Veröffentlichung vorbereiten** das angemeldete Konto, den Text und die Medien prüfen und einmal bestätigen. Zusätzliche Prüfungen der Plattform selbst abschließen. Fehlt die Bestätigung, vor einem neuen Versuch die Beiträge auf der Plattform prüfen. Auf Bilibili und TikTok erfolgt die Veröffentlichung manuell.
+Unter **Einstellungen → Zugangsdaten → Konten zum Veröffentlichen** lassen sich pro Plattform mehrere Konten mit eigenem Thema anlegen. Für Xiaohongshu und Douyin stehen der optionale [Remote-Browser](docker-compose.browser.yml) und die lokale Chrome-Erweiterung zur Wahl. Unter **Veröffentlichung vorbereiten** das angemeldete Konto, den Text und die Medien prüfen und einmal bestätigen. Zusätzliche Prüfungen der Plattform selbst abschließen. Fehlt die Bestätigung, vor einem neuen Versuch die Beiträge auf der Plattform prüfen. Auf Bilibili und TikTok erfolgt die Veröffentlichung manuell.
 
 Ausgewählte Medien lassen sich vergrößern. Gemeinsame Medien, Referenzen und kontospezifische Fassungen können in einem beschreibbaren Lumibox-Ordner archiviert werden. Die Archivierung löst keine Veröffentlichung aus.
 
