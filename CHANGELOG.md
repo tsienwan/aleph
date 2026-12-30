@@ -2,6 +2,11 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.6
+
+- **Douyin verification after scanning a QR code.** The remote browser now shows Douyin’s verification window instead of cropping it to the QR code underneath. When the window bounds are unclear, you see the full page. Complete the platform’s checks and Aleph will automatically look for the signed-in creator account for you to review and link.
+- **Updating.** Update Aleph and the remote browser together. For Hostower installations, upgrade Hostower first and then update Aleph under Apps → Installed. If you use local Chrome, download and reload the creator extension.
+
 ## v0.35.5
 
 - **Verify with a passkey.** When connecting a publishing account or changing sensitive settings, use a passkey registered in Aleph. You can still enter an authenticator code or a recovery code, even after dismissing the device prompt. Verification lasts five minutes in the current session. Folder unlocks and platform sign-in remain separate.
