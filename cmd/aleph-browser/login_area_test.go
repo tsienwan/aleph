@@ -315,8 +315,8 @@ func TestChromiumDouyinLogin(t *testing.T) {
 		t.Fatal("切到密码登录后不应接收旧输入")
 	}
 	password := f.view()
-	if password.QR == nil || password.Phone != nil || password.Dial != nil || password.SMS != nil {
-		t.Fatal("密码登录只能查看和切换")
+	if password.QR == nil || password.Phone != nil || password.Dial != nil || password.SMS != nil || password.SMSPhone == nil {
+		t.Fatal("密码登录只能查看和切换，不能填入密码表单")
 	}
 	f.assertJS("!secret.value && !actions")
 	f.assertJS("(bySMS.click(),document.querySelector('#qr').remove(),true)")
@@ -324,6 +324,105 @@ func TestChromiumDouyinLogin(t *testing.T) {
 	if unverified.Phone != nil || unverified.SMS != nil || unverified.Dial != nil {
 		t.Fatal("不得把没有扫码入口的普通表单当成创作平台的登录页")
 	}
+}
+
+func TestChromiumDouyinSwitchPhone(t *testing.T) {
+	f := openLogin(t, "douyin", loginColumnsPage+`
+<script>
+byPassword.click()
+let switches=0, edits=0, unsafe=0
+bySMS.onclick=()=>{
+  switches++
+  // 切换动画中验证码框先出现，手机号框稍后才可见。
+  setTimeout(()=>{
+    sms.hidden=send.hidden=false
+    secret.hidden=phone.hidden=true
+    setTimeout(()=>{phone.hidden=false},100)
+  },70)
+}
+document.oninput=e=>{
+  if(!secret.hidden||phone.hidden||e.target!==phone) unsafe++
+  edits++
+}
+</script>`)
+	entry := f.view().SMSPhone
+	if entry == nil || !sameField(entry, f.view().SMSPhone) {
+		t.Fatal("手机号入口应在轮询期间保持稳定")
+	}
+	do := func(kind string) string {
+		return f.do("fill", &publisher.LoginFill{Kind: kind, ID: entry.ID, Digits: "001234"}).State
+	}
+	if do("phone") != "field_changed" {
+		t.Fatal("不能向密码表单直接填手机号")
+	}
+	f.assertJS("!switches && !edits && !phone.value && !secret.value")
+	entry = f.view().SMSPhone
+	if entry == nil || do("sms_phone") != "filled" || do("sms_phone") != "field_changed" {
+		t.Fatal("应当只在成功切换到短信表单后填写一次号码")
+	}
+	f.assertJS("switches===1 && edits===1 && !unsafe && !actions && !secret.value && !sms.value && phone.value==='001234'")
+	r := f.view()
+	if r.Phone == nil || r.SMS == nil || r.Dial == nil || r.SMSPhone != nil {
+		t.Fatal("切换后应恢复普通短信登录")
+	}
+	f.assertJS("(byPassword.click(),true)")
+	entry = f.view().SMSPhone
+	if entry == nil {
+		t.Fatal("切换回来应提供新入口")
+	}
+	f.assertJS("(bySMS.replaceWith(bySMS.cloneNode(true)),true)")
+	if do("sms_phone") != "field_changed" {
+		t.Fatal("不可使用已更换标签的旧标记")
+	}
+	f.assertJS("!unsafe && !actions && switches===1 && edits===1")
+}
+
+func TestChromiumDouyinSwitchPhoneGuards(t *testing.T) {
+	f := openLogin(t, "douyin", loginColumnsPage+`
+<script>
+byPassword.click()
+let edits=0, switches=0
+document.oninput=()=>edits++
+const switchMode=()=>{switches++;sms.hidden=send.hidden=false;secret.hidden=true}
+bySMS.onclick=switchMode
+</script>`)
+	if f.view().SMSPhone == nil {
+		t.Fatal("缺少切换入口")
+	}
+	// 标签被挡住、表单有歧义或输入不可用时，不显示可输入热区。
+	for _, tc := range []struct{ setup, undo string }{
+		{"bySMS.setAttribute('aria-disabled','true')", "bySMS.removeAttribute('aria-disabled')"},
+		{"phone.readOnly=true", "phone.readOnly=false"},
+		{"secret.disabled=true", "secret.disabled=false"},
+		{"document.body.append(bySMS.cloneNode(true))", "document.body.lastChild.remove()"},
+		{"bySMS.parentNode.appendChild(document.createElement('div')).style.cssText='position:absolute;inset:0'", "bySMS.nextElementSibling.nextElementSibling.remove()"},
+		{"document.body.insertAdjacentHTML('beforeend','<form id=outside action=\"https://example.com/\"></form>'),phone.setAttribute('form','outside')", "phone.removeAttribute('form'),outside.remove()"},
+	} {
+		f.assertJS("(" + tc.setup + ",true)")
+		if r := f.view(); r.SMSPhone != nil || r.Phone != nil || r.SMS != nil {
+			t.Fatalf("不应允许填入：%s", tc.setup)
+		}
+		f.assertJS("(" + tc.undo + ",true)")
+	}
+	// 已经点过“切换并填入”也不能在超时、跳转或弹出其他窗口后继续填。
+	for _, change := range []string{
+		"switches++",
+		"switchMode();phone.readOnly=true",
+		"switchMode();location.hash='changed'",
+		"switchMode();document.body.insertAdjacentHTML('beforeend','<div role=dialog>安全验证</div>')",
+	} {
+		f.assertJS("(byPassword.click(),phone.readOnly=false,bySMS.onclick=()=>{" + change + "},true)")
+		entry := f.view().SMSPhone
+		if entry == nil {
+			t.Fatal("测试前缺少入口")
+		}
+		fill := &publisher.LoginFill{Kind: "sms_phone", ID: entry.ID, Digits: "00123"}
+		if f.do("fill", fill).State != "field_changed" || f.do("fill", fill).State != "field_changed" {
+			t.Fatalf("页面改变后应停止：%s", change)
+		}
+		f.assertJS("!edits && !actions && !secret.value && !sms.value && !phone.value")
+	}
+	f.assertJS("switches===4")
 }
 
 // 模拟创作页请求打开外部应用。原生确认框不会出现在截图里，却会拦截后续点击。

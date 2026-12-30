@@ -113,6 +113,8 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     return { state: "filled" };
   };
   let modes;
+  const phonePrompt = /^(?:请输入)?手机号(?:码)?$/;
+  const smsPrompt = /^(?:请输入)?(?:短信)?验证码$/;
   const mode = (text) => {
     modes ??= shown("span, [role=tab]");
     return unique(modes.filter((el) => label(el) === text));
@@ -151,8 +153,8 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       const qr = box(center - 130, r.top, center + 130, Math.min(r.bottom, p.top + 288));
       if (onScreen(qr) && qr.right < r.left) result.qr = rect(qr);
     }
-    // 切到密码登录时仍可查看和切回，绝不向密码表单提供输入能力。
-    if ([...panel.querySelectorAll('input[type=password]')].some(visible)) return result;
+    const passwords = [...panel.querySelectorAll('input[type=password]')].filter(visible);
+    if (passwords.length && red) return result;
     // 限定登录组件内可直接点到的短信表单。密码、遮挡、重名、第三方表单和额外核验均不支持填入。
     const fields = [...panel.querySelectorAll("input")].filter((el) => {
       if (!["text", "tel", "number"].includes(el.type) || !visible(el)) return false;
@@ -161,8 +163,31 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       return b.left >= r.left && b.top >= r.top && b.right <= r.right && b.bottom <= r.bottom;
     });
     const field = (rule) => unique(fields.filter((el) => rule.test(clean(el.placeholder))));
-    const phone = field(/^(?:请输入)?手机号(?:码)?$/);
-    const sms = field(/^(?:请输入)?(?:短信)?验证码$/);
+    const phone = field(phonePrompt);
+    const sms = field(smsPrompt);
+    // 密码表单永远不接收输入。只在确认是抖音的双栏登录页时，允许本人从
+    // 手机号框进入验证码登录。这个标记不能充当手机号或短信码的填写标记。
+    if (passwords.length) {
+      const password = unique(passwords);
+      const tab = mode("验证码登录");
+      if (action === "touch" || !result.qr || !password || !sameSiteForm(password) || !/^(?:请输入)?密码$/.test(clean(password.placeholder)) ||
+          !tab || disabled(tab) || tab.closest("button, a, label, [role=button]") || !panel.contains(tab) ||
+          !phone || phone.type !== "tel" || sms || phone.form !== password.form || dialogs.some((el) => !el.contains(panel))) return result;
+      const target = editable(phone);
+      const b = tab.getBoundingClientRect();
+      if (!target || !editable(password) || !onScreen(b) || b.bottom > phone.getBoundingClientRect().top ||
+          !tab.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) return result;
+      const old = previous?.sms_phone;
+      const same = old?.tab === tab && old.panel === panel && old.phone === phone && old.password === password;
+      if (action === "view") {
+        const id = same ? old.id : freshID();
+        globalThis.alephLoginFields.sms_phone = { tab, panel, phone, password, id };
+        result.sms_phone = { ...target.box, id };
+      } else if (fill?.kind === "sms_phone" && same && old.id === fill.id && /^[0-9]{1,15}$/.test(fill.digits)) {
+        return switchAndFillPhone(tab, panel, password);
+      }
+      return result;
+    }
     if (!phone || (!red && (phone.type !== "tel" || sms?.type !== "tel"))) return result;
     // 只识别紧挨手机号的区号控件。列表可能挂在页面根节点，并越过原登录框底边。
     const number = phone.getBoundingClientRect();
@@ -254,6 +279,33 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       result[kind] = { ...box, id };
     }
     return result;
+  };
+  // 只点击一次登录方式标签。等待原站切换完成后，重新走前景核验和短信
+  // 表单检查。任何弹窗、导航或超时都停止，不点击发送验证码或登录。
+  const switchAndFillPhone = async (tab, panel, password) => {
+    const changed = { state: "field_changed" };
+    const url = location.href;
+    const deadline = performance.now() + 1000;
+    tab.click();
+    // 等待期间仅看原面板内的表单变化，避免重复扫描整页和产生中间标记。
+    while (performance.now() < deadline) {
+      if (!tab.isConnected || !panel.contains(tab) || location.href !== url ||
+          shown(dialogSelector).some((el) => !el.contains(panel))) return changed;
+      // 切换时两个输入框可能分帧出现，等二者都可见再核验。
+      const inputs = [...panel.querySelectorAll('input[type=tel]')].filter(visible);
+      const ready = (rule) => inputs.some((el) => rule.test(clean(el.placeholder)));
+      if (!visible(password) && ready(phonePrompt) && ready(smsPrompt)) {
+        const view = globalThis.alephCreatorStep("view", platform, origin);
+        const targets = globalThis.alephLoginFields;
+        if (view.state !== "login" || !view.qr || !view.phone || !view.sms ||
+            !panel.contains(targets.phone.el) || !panel.contains(targets.sms.el)) return changed;
+        return globalThis.alephCreatorStep("fill", platform, origin, null, "", {
+          kind: "phone", id: view.phone.id, digits: fill.digits,
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return changed;
   };
   // 小红书可能在原地把手机表单换成扫码面板，提示用普通文本，扫码后还会移除码图。
   // 限定在登录组件内判断过期和确认提示。分享码、文稿和预览不能开放截图或点击。

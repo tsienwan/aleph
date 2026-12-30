@@ -1018,7 +1018,14 @@
 .creator-control .creator-forget { justify-self: start; min-height: 36px; }
 .creator-control .creator-ok { color: var(--ok); }
 .creator-help .link { margin-top: 8px; }
+/* 手机横屏时登录画面会缩窄。输入卡和画面叠在同一行，宽度不受截图裁切影响。 */
+.creator-screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 .creator-viewport {
+  grid-area: 1 / 1;
+  align-self: center;
   position: relative;
   overflow: clip;
   aspect-ratio: 1120 / 800;
@@ -1054,16 +1061,17 @@
   margin-inline-start: auto;
 }
 .creator-screen-action svg { flex: none; }
-.creator-input-wrap {
+.creator-viewport.creator-editing::after {
+  content: "";
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 12px;
   background: rgb(0 0 0 / 45%);
-  overflow: auto;
 }
 .creator-input {
+  grid-area: 1 / 1;
+  place-self: center;
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   width: min(100%, 300px);
@@ -1071,10 +1079,18 @@
   padding: 16px;
   border-radius: 18px;
   background: var(--pop);
+  box-shadow: var(--glass-rim), var(--glass-lift);
 }
 .creator-input .field { grid-column: 1 / -1; }
 .creator-input .field input { font-size: 16px; font-variant-numeric: tabular-nums; }
-.creator-input .btn { min-height: 42px; }
+.creator-input .btn {
+  min-height: 44px;
+  padding: 4px 8px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .creator-screen-tools .set-note svg { margin-inline-end: 6px; vertical-align: text-bottom; }
 .creator-screen-wait {
   display: grid;

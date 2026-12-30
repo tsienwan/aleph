@@ -85,16 +85,25 @@ func TestBrowserLoginInputGuard(t *testing.T) {
 	// 当前测试服务没有浏览器，只有通过权限和输入检查才能到达连接阶段。
 	check(h.do("POST", path, string(body)), 503, "browser_offline")
 	check(h.do("POST", path, strings.Replace(string(body), "phone", "password", 1)), 400, "bad_publication")
+	switchPhone := strings.Replace(string(body), `"phone"`, `"sms_phone"`, 1)
+	check(h.do("POST", path, switchPhone), 400, "bad_publication")
+	switchPhone = strings.Replace(switchPhone, "xiaohongshu", "douyin", 1)
+	check(h.do("POST", path, switchPhone), 503, "browser_offline")
 	h.au.mu.Lock()
 	clear(h.au.stepUp)
 	h.au.mu.Unlock()
 	check(h.do("POST", path, string(body)), 403, "need_verify")
+	check(h.do("POST", path, switchPhone), 403, "need_verify")
 
 	// 即使是本人操作的投稿正在等待平台额外验证，也不能中途填入另一套登录资料。
 	c := &chat{o: Options{Store: h.st, BrowserSocket: filepath.Join(h.dir, "unused")},
 		publications: map[string]*publication{"work": {mode: "vps", phase: "verify", post: testPost()}}}
 	rec := httptest.NewRecorder()
 	c.browserControl(rec, httptest.NewRequest("POST", path, bytes.NewReader(body)))
+	check(rec, 409, "publish_busy")
+	c.publications["work"].post.Platform = "douyin"
+	rec = httptest.NewRecorder()
+	c.browserControl(rec, httptest.NewRequest("POST", path, strings.NewReader(switchPhone)))
 	check(rec, 409, "publish_busy")
 	for _, platform := range []string{"xiaohongshu", "douyin"} {
 		c.publications["work"].post.Platform = platform

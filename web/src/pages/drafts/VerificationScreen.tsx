@@ -6,7 +6,11 @@ import type { BrowserReply, LoginFill, LoginRect } from "../../publication";
 import { creatorTouch, dialHit, dialToggle, dialWheel, inMenu, loginPanel, panVerification, verificationCenter, type Touch } from "./creatorMonitor";
 
 type Field = Pick<LoginFill, "kind" | "id">;
-const label = (kind: Field["kind"]) => kind === "dial" ? t("搜索区号") : kind === "phone" ? t("手机号") : t("短信验证码");
+const label = (kind: Field["kind"]) => {
+  if (kind === "sms_phone") return t("手机号（验证码登录）");
+  if (kind === "dial") return t("搜索区号");
+  return kind === "phone" ? t("手机号") : t("短信验证码");
+};
 const place = (r: LoginRect) => ({
   left: r.x * 100 + "%", top: r.y * 100 + "%", width: r.w * 100 + "%", height: r.h * 100 + "%",
 });
@@ -98,7 +102,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   const detail = panel && (qr ? reply.qr_detail : reply.detail);
   const dial = login && !qr && fill && !disabled && reply.screen ? reply.dial : undefined;
   const open = !!(dial?.menu || dial?.search);
-  const canEdit = !qr && !!fill && !!(login ? crop && (reply.phone || reply.sms || dial?.search) : verify && reply.sms)
+  const canEdit = !qr && !!fill && !!(login ? crop && (reply.phone || reply.sms_phone || reply.sms || dial?.search) : verify && reply.sms)
     && !disabled && !!reply.screen;
   const current = canEdit && edit && (login || edit.kind === "sms") && reply[edit.kind]?.id === edit.id &&
     (edit.kind !== "dial" || dial?.search) ? edit : null;
@@ -211,7 +215,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   };
   return (
     <div className="creator-screen">
-      <div className="creator-viewport" style={panel?.box} aria-busy={writing || !reply.screen}>
+      <div className={current ? "creator-viewport creator-editing" : "creator-viewport"} style={panel?.box} aria-busy={writing || !reply.screen}>
         {reply.screen && enlarged && center ? (
           <VerificationZoom key={JSON.stringify(region ?? null)} reply={reply} center={center} />
         ) : reply.screen ? (
@@ -245,7 +249,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                 void gesture(pos);
               }}
             />
-            {canEdit && !current && !writing && (["phone", "sms"] as const).map((kind) => {
+            {canEdit && !current && !writing && (["phone", "sms_phone", "sms"] as const).map((kind) => {
               const field = login || kind === "sms" ? reply[kind] : undefined;
               return field && (
                 <button key={field.id} type="button" className="creator-field" style={place(field)} aria-label={label(kind)}
@@ -263,34 +267,32 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
             {t("正在更新登录画面…")}
           </div>
         )}
-        {current && (
-          <div className="creator-input-wrap">
-            <div className="creator-input" role="group" aria-label={label(current.kind)}>
-              <label className="field">
-                <span>{label(current.kind)}</span>
-                <input ref={input} autoFocus type={current.kind === "sms" ? "password" : "tel"}
-                  inputMode="numeric" autoComplete="off" enterKeyHint="done" dir="ltr"
-                  onChange={(e) => {
-                    const el = e.currentTarget;
-                    el.value = digitsFor(el.value, current.kind);
-                    setReady(!!el.value);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (e.key === "Enter") void submit();
-                    else setEdit(null);
-                  }} />
-              </label>
-              <button type="button" className="btn btn-soft" onClick={() => setEdit(null)}>{t("取消")}</button>
-              <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => void submit()}>
-                {current.kind === "dial" ? t("搜索") : t("填入")}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
+      {current && (
+        <div className="creator-input" role="group" aria-label={label(current.kind)}>
+          <label className="field">
+            <span>{label(current.kind)}</span>
+            <input ref={input} autoFocus type={current.kind === "sms" ? "password" : "tel"}
+              inputMode="numeric" autoComplete="off" enterKeyHint="done" dir="ltr"
+              onChange={(e) => {
+                const el = e.currentTarget;
+                el.value = digitsFor(el.value, current.kind);
+                setReady(!!el.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.key === "Enter") void submit();
+                else setEdit(null);
+              }} />
+          </label>
+          <button type="button" className="btn btn-soft" onClick={() => setEdit(null)}>{t("取消")}</button>
+          <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => void submit()}>
+            {current.kind === "dial" ? t("搜索") : current.kind === "sms_phone" ? t("切换并填入") : t("填入")}
+          </button>
+        </div>
+      )}
       <div className="creator-screen-tools">
         <p className="set-note" role="status">
           {writing && <LoaderCircle className="spin" size={14} aria-hidden />}
@@ -304,6 +306,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
             : verify && canEdit ? t("填入短信验证码后，请在画面中点「验证」。")
             : verify ? t("按平台提示完成验证，Aleph 会自动检查登录状态。")
             : qr ? t("登录二维码只供本人使用。")
+            : canEdit && reply.sms_phone ? t("点手机号改用验证码登录。远程浏览器不接收密码。")
             : canEdit ? t("点输入框填写数字。发送验证码和登录需自行点击。")
             : fill && reply.qr && reply.state === "login" ? t("请切换到验证码登录，或使用扫码登录。")
             : fill && reply.state === "login" && !reply.keyboard

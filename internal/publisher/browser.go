@@ -129,6 +129,7 @@ type Reply struct {
 	QRDetail         string       `json:"qr_detail,omitempty"`
 	Keyboard         bool         `json:"keyboard,omitempty"`
 	Phone            *LoginField  `json:"phone,omitempty"`
+	SMSPhone         *LoginField  `json:"sms_phone,omitempty"` // 抖音只允许切换到验证码登录后再填手机号。
 	SMS              *LoginField  `json:"sms,omitempty"`
 	Dial             *DialControl `json:"dial,omitempty"`
 }
@@ -170,7 +171,7 @@ var loginDigits = regexp.MustCompile("^[0-9]{1,15}$")
 
 func (f LoginFill) Valid() bool {
 	return fieldID.MatchString(f.ID) && loginDigits.MatchString(f.Digits) &&
-		(f.Kind == "phone" || f.Kind == "sms" && len(f.Digits) <= 8 || f.Kind == "dial" && len(f.Digits) <= 4)
+		(f.Kind == "phone" || f.Kind == "sms_phone" || f.Kind == "sms" && len(f.Digits) <= 8 || f.Kind == "dial" && len(f.Digits) <= 4)
 }
 
 var jobName = regexp.MustCompile(`^send_[a-zA-Z0-9_-]{12,64}$`)
@@ -184,6 +185,7 @@ func (c Command) Valid() bool {
 	loginInput := c.Platform == "xiaohongshu" || c.Platform == "douyin"
 	if c.Action == "fill" || c.Fill != nil {
 		return c.Action == "fill" && loginInput && c.Fill != nil && c.Fill.Valid() &&
+			(c.Fill.Kind != "sms_phone" || c.Platform == "douyin") &&
 			c.Touch == nil && c.Post == nil && c.Job == ""
 	}
 	switch c.Action {

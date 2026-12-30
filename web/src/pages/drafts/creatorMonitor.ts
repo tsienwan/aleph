@@ -95,7 +95,7 @@ export function creatorMonitor(
   let hasFrame = false, verifying = false, interactive = false, writing = false;
   let focusPoint: Touch | undefined;
   let panel: BrowserReply["panel"];
-  let fields: Pick<BrowserReply, "phone" | "sms" | "dial"> = {};
+  let fields: Pick<BrowserReply, "phone" | "sms_phone" | "sms" | "dial"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
   const later = (ms: number) => {
     timer = window.setTimeout(() => void run("probe"), ms);
@@ -163,10 +163,16 @@ export function creatorMonitor(
           if (r.qr_detail) frame.qr_detail = r.qr_detail;
         }
         const dial = r.dial;
-        if (dial && loginField(panel, dial) && (!dial.menu || contained(panel, dial.menu))) {
+        if (!r.sms_phone && dial && loginField(panel, dial) && (!dial.menu || contained(panel, dial.menu))) {
           fields.dial = dial;
         }
-        if (!dial?.menu && !dial?.search) {
+        if (r.sms_phone) {
+          // 从密码页切换的入口和普通输入框互斥，不能混用两种表单的标记。
+          if (remote && r.keyboard && frame.qr && !dial && !r.phone && !r.sms) {
+            const field = loginField(panel, r.sms_phone);
+            if (field) fields.sms_phone = field;
+          }
+        } else if (!dial?.menu && !dial?.search) {
           for (const kind of ["phone", "sms"] as const) {
             const field = loginField(panel, r[kind]);
             if (field) fields[kind] = field;

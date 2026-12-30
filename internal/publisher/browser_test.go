@@ -63,3 +63,23 @@ func TestLoginDialCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestLoginSwitchPhoneScope(t *testing.T) {
+	cmd := Command{Action: "fill", Platform: "douyin", Fill: &LoginFill{Kind: "sms_phone", ID: strings.Repeat("a", 32), Digits: "00123"}}
+	if !cmd.Valid() {
+		t.Fatal("验证码登录入口应能接收手机号码")
+	}
+	for _, platform := range []string{"xiaohongshu", "bilibili", "tiktok", "other"} {
+		cmd.Platform = platform
+		if cmd.Valid() {
+			t.Fatal("其他平台不支持切换抖音登录方式")
+		}
+	}
+	cmd.Platform = "douyin"
+	for _, input := range []string{"", "+123", "text", "1234567890123456"} {
+		cmd.Fill.Digits = input
+		if cmd.Valid() {
+			t.Fatal("切换登录只能填手机号数字")
+		}
+	}
+}

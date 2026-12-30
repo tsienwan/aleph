@@ -120,6 +120,7 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 		var out evaluated
 		err = c.call("Runtime.callFunctionOn", map[string]any{
 			"executionContextId": c.worldID, "returnByValue": true,
+			"awaitPromise":        cmd.Fill.Kind == "sms_phone",
 			"functionDeclaration": "function(platform, origin, fill, tap) { return globalThis.alephCreatorStep('fill', platform, origin, null, '', fill, null, tap) }",
 			"arguments":           []map[string]any{{"value": cmd.Platform}, {"value": origin}, {"value": cmd.Fill}, {"value": c.verificationTap}},
 		}, &out)
@@ -385,7 +386,8 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	if id != loader || check.State != rep.State {
 		return publisher.Reply{}, errPage
 	}
-	if !sameField(rep.Phone, check.Phone) || !sameField(rep.SMS, check.SMS) || !sameDial(rep.Dial, check.Dial) ||
+	if !sameField(rep.Phone, check.Phone) || !sameField(rep.SMSPhone, check.SMSPhone) ||
+		!sameField(rep.SMS, check.SMS) || !sameDial(rep.Dial, check.Dial) ||
 		!sameField(rep.ChallengeSMS, check.ChallengeSMS) {
 		return publisher.Reply{}, errPage
 	}
@@ -396,10 +398,10 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	if rep.Panel != nil && (check.Panel == nil || *check.Panel != *rep.Panel) {
 		rep.Panel = nil
 		rep.Detail = ""
-		rep.Phone, rep.SMS, rep.Dial = nil, nil, nil
+		rep.Phone, rep.SMSPhone, rep.SMS, rep.Dial = nil, nil, nil, nil
 	}
 	if rep.Panel == nil || !samePanel(rep.QR, check.QR) {
-		rep.QR, rep.QRDetail = nil, ""
+		rep.QR, rep.QRDetail, rep.SMSPhone = nil, "", nil
 	}
 	rep.Screen = screen
 	rep.Keyboard = (cmd.Platform == "xiaohongshu" || cmd.Platform == "douyin") && rep.State == "login"

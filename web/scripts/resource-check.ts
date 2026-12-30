@@ -1007,6 +1007,31 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.equal(frames.at(-1).dial, undefined);
   assert.equal(frames.at(-1).qr, undefined);
   assert.equal(frames.at(-1).qr_detail, undefined);
+  // 密码页的手机入口必须和短信登录的字段标记隔离。切换期间不重发，不接受旧表单。
+  const smsPhone = { ...phone, id: "e".repeat(32) };
+  const switchPhone = { kind: "sms_phone", id: smsPhone.id, digits: number.digits };
+  const passwordPage = { state: "login", screen: "desktop", panel, keyboard: true, qr, sms_phone: smsPhone };
+  for (const patch of [{ keyboard: false }, { qr: undefined }, { dial: opened }, { phone }, { sms },
+    { sms_phone: { ...smsPhone, x: 0 } }, { state: "verify" }]) {
+    await tick().resolve({ ...passwordPage, ...patch });
+    assert.equal(frames.at(-1).sms_phone, undefined);
+    assert.equal(frames.at(-1).dial, undefined);
+    assert.equal(frames.at(-1).phone, undefined);
+    assert.equal(frames.at(-1).sms, undefined);
+    assert.equal(await controls.fill(switchPhone), false);
+  }
+  await tick().resolve(passwordPage);
+  assert.deepEqual(frames.at(-1), passwordPage);
+  assert.equal(await controls.fill({ ...number, id: smsPhone.id }), false);
+  const changeMode = controls.fill(switchPhone);
+  assert.equal(await controls.fill(switchPhone), false);
+  await requests.at(-1).resolve({ state: "filled" });
+  await requests.at(-1).resolve(sideBySide);
+  assert.ok(await changeMode);
+  assert.equal(await controls.fill(switchPhone), false);
+  assert.equal(steps.filter((s) => s.kind === "sms_phone").length, 1);
+  assert.equal(frames.at(-1).phone.id, phone.id);
+  assert.ok(!JSON.stringify(frames).includes(number.digits));
   controls.stop();
   console.log("✓ 登录填入、扫码切换、迟到画面、操作不重放和登录结束检查通过");
 }
