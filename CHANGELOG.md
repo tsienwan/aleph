@@ -4,7 +4,7 @@
 
 ## v0.35.7
 
-- **Douyin sign-in.** When Douyin requests another check after scanning, you can zoom in on the center of the verification screen. If Aleph recognizes the platform's SMS verification field, select **Enter code**, fill it in, then confirm on the platform. Unrecognized forms remain read-only for text input.
+- **Douyin sign-in.** When Douyin requests another check after scanning, you can zoom in and drag the view to see the entire QR code. If Aleph recognizes the platform's SMS verification field, select **Enter code**, fill it in, then confirm on the platform. Unrecognized forms remain read-only for text input.
 - **Linking a creator account.** Aleph checks the creator homepage for the account name and Douyin ID together. A nickname in the verification window or an avatar on the upload page cannot establish the account. Reconnecting within five minutes keeps the current verification step. If verification expires, reconnect after five minutes to reopen the creator homepage.
 - **Updating.** Update Aleph and the remote browser together. If Hostower manages your installation, upgrade Hostower first, then update Aleph under Apps → Installed. For local Chrome, download and reload the creator extension.
 

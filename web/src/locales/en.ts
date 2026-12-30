@@ -135,6 +135,7 @@ const en: Record<string, string> = {
   "填入验证码": "Enter code",
   "还原画面": "Reset view",
   "放大中心": "Zoom in",
+  "拖动查看二维码，还原后可操作平台。": "Drag to view the QR code. Reset the view to interact with the platform.",
   "放大验证窗口": "Zoom in on verification",
   "登录已清除": "Login cleared",
   "连接创作页": "Connect to creator page",

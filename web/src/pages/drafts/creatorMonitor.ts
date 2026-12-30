@@ -24,6 +24,16 @@ export function verificationCenter(panel?: LoginRect): LoginRect {
   return { x: x + (w - width) / 2, y: y + (h - height) / 2, w: width, h: height };
 }
 
+// 位移按完整画面的宽高归一化。已取景时只在卡片中移动，不能拖出空白。
+export function panVerification(view: LoginRect, panel: LoginRect | undefined, dx: number, dy: number): LoginRect {
+  const { x, y, w, h } = panel ?? { x: 0, y: 0, w: 1, h: 1 };
+  return {
+    ...view,
+    x: Math.max(x, Math.min(x + w - view.w, view.x + dx)),
+    y: Math.max(y, Math.min(y + h - view.h, view.y + dy)),
+  };
+}
+
 function contained(panel: LoginRect | undefined, field: LoginRect) {
   const { x, y, w, h } = field;
   return !!panel && [x, y, w, h].every(Number.isFinite) && w > 0 && h > 0 && x >= panel.x && y >= panel.y &&

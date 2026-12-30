@@ -135,6 +135,7 @@ const dict: Record<string, string> = {
   "填入验证码": "Code eingeben",
   "还原画面": "Zurücksetzen",
   "放大中心": "Vergrößern",
+  "拖动查看二维码，还原后可操作平台。": "Ziehe das Bild, um den QR-Code zu sehen. Setze die Ansicht zurück, um die Plattform zu bedienen.",
   "放大验证窗口": "Prüffenster vergrößern",
   "登录已清除": "Anmeldung gelöscht",
   "连接创作页": "Mit Creator-Seite verbinden",

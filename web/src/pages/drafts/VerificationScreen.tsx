@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { t } from "../../i18n";
 import type { BrowserReply, LoginFill, LoginRect } from "../../publication";
-import { creatorTouch, dialHit, dialToggle, dialWheel, inMenu, loginPanel, verificationCenter, type Touch } from "./creatorMonitor";
+import { creatorTouch, dialHit, dialToggle, dialWheel, inMenu, loginPanel, panVerification, verificationCenter, type Touch } from "./creatorMonitor";
 
 type Field = Pick<LoginFill, "kind" | "id">;
 const label = (kind: Field["kind"]) => kind === "dial" ? t("搜索区号") : kind === "phone" ? t("手机号") : t("短信验证码");
@@ -16,6 +16,49 @@ const digitsFor = (raw: string, kind: Field["kind"]) =>
 // 高清图、全景图和输入框共享同一个虚拟桌面，切换清晰度不会改变手势位置。
 function point(e: { clientX: number; clientY: number }, rect: DOMRect) {
   return { x: unit((e.clientX - rect.left) / rect.width), y: unit((e.clientY - rect.top) / rect.height) };
+}
+
+// 放大后只平移本地画面。和远端的点击、滑块手势分开，避免找二维码时误操作平台。
+function VerificationZoom({ reply, center }: { reply: BrowserReply; center: LoginRect }) {
+  const [view, setView] = useState(center);
+  const viewport = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; view: LoginRect } | null>(null);
+  const endDrag = (e: { pointerId: number }) => {
+    if (drag.current?.id === e.pointerId) drag.current = null;
+  };
+  useEffect(() => {
+    viewport.current?.focus({ preventScroll: true });
+  }, []);
+  const centered = view.x === center.x && view.y === center.y;
+  // 无损中央图只覆盖原始取景区。移出后改用全景图，不能把中央图贴到别的位置。
+  const detail = reply.panel ? reply.detail : centered && reply.center_detail;
+  return (
+    <div ref={viewport} className="creator-desktop creator-zoom" style={loginPanel(view, true)?.image}
+      role="group" aria-label={t("拖动查看二维码，还原后可操作平台。")} tabIndex={0}
+      onPointerDown={(e) => {
+        if (!e.isPrimary || e.button !== 0) return;
+        drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, view };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const from = drag.current;
+        if (from?.id !== e.pointerId) return;
+        const { width, height } = e.currentTarget.getBoundingClientRect();
+        if (width && height) setView(panVerification(from.view, reply.panel, (from.x - e.clientX) / width, (from.y - e.clientY) / height));
+      }}
+      onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}
+      onKeyDown={(e) => {
+        const dx = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        const dy = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+        if (!dx && !dy) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setView((current) => panVerification(current, reply.panel, dx * current.w / 4, dy * current.h / 4));
+      }}>
+      <img draggable={false} alt={t("创作页登录与验证画面")} style={detail ? place(reply.panel ?? center) : undefined}
+        src={detail ? "data:image/png;base64," + detail : "data:image/jpeg;base64," + reply.screen} />
+    </div>
+  );
 }
 
 export function VerificationScreen({ reply, touch, fill, disabled }: {
@@ -45,14 +88,13 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   const region = qr ? reply.qr : reply.panel;
   const verify = reply.state === "verify";
   const crop = loginPanel(region, verify || refreshing);
-  const center = (verify || (refreshing && zoom)) && !reply.sms && (!region || region.w * 1120 > 300)
+  const center = (verify || (refreshing && zoom)) && !reply.sms && (!region || (crop && region.w * 1120 > 300))
     ? verificationCenter(region) : undefined;
   const zoomPanel = center && loginPanel(center, true);
   const canZoom = !!zoomPanel && !!reply.screen;
   const enlarged = !!zoomPanel && zoom;
   const panel = enlarged ? zoomPanel : full ? undefined : crop;
-  const detailRegion = region ?? center;
-  const detail = panel && (qr ? reply.qr_detail : region ? reply.detail : reply.center_detail);
+  const detail = panel && (qr ? reply.qr_detail : reply.detail);
   const dial = login && !qr && fill && !disabled && reply.screen ? reply.dial : undefined;
   const open = !!(dial?.menu || dial?.search);
   const canEdit = !qr && !!fill && !!crop && !!(login ? reply.phone || reply.sms || dial?.search : verify && reply.sms)
@@ -154,10 +196,12 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   return (
     <div className="creator-screen">
       <div className="creator-viewport" style={panel?.box} aria-busy={writing || !reply.screen}>
-        {reply.screen ? (
+        {reply.screen && enlarged && center ? (
+          <VerificationZoom key={JSON.stringify(region ?? null)} reply={reply} center={center} />
+        ) : reply.screen ? (
           <div ref={desktop} className="creator-desktop" style={panel?.image}>
             <img
-              style={detail && detailRegion ? place(detailRegion) : undefined}
+              style={detail && region ? place(region) : undefined}
               src={detail ? "data:image/png;base64," + detail : "data:image/jpeg;base64," + reply.screen}
               draggable={false}
               alt={t("创作页登录与验证画面")}
@@ -238,6 +282,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
             : failed === "fill" && canEdit ? t("未确认填入，请核对登录画面。")
             : dial?.menu ? t("上下滑动选择区号。")
             : dial?.search ? t("未找到区号，请重新搜索。")
+            : enlarged ? t("拖动查看二维码，还原后可操作平台。")
             : verify && canEdit ? t("填入短信验证码后，请在画面中点「验证」。")
             : verify ? t("按平台提示完成验证，Aleph 会自动检查登录状态。")
             : qr ? t("登录二维码只供本人使用。")

@@ -671,7 +671,7 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
 
 // 登录画面和定时查看共用一个页面。故意让上一次查看比点击回得还慢。
 {
-  const { creatorMonitor, creatorTouch, loginPanel, loginField, dialHit, dialToggle, dialWheel, inMenu, verificationCenter } = await import("../src/pages/drafts/creatorMonitor.ts");
+  const { creatorMonitor, creatorTouch, loginPanel, loginField, dialHit, dialToggle, dialWheel, inMenu, verificationCenter, panVerification } = await import("../src/pages/drafts/creatorMonitor.ts");
   let scheduled: (() => void) | undefined;
   globalThis.window = {
     setTimeout(fn) { scheduled = fn; return 1; },
@@ -791,6 +791,14 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
     assert.ok(loginPanel(zoom, true));
     assert.ok(Math.abs(zoom.x + zoom.w / 2 - (region ? region.x + region.w / 2 : 0.5)) < 1e-6);
     assert.ok(Math.abs(zoom.y + zoom.h / 2 - 0.5) < 1e-6);
+    const first = panVerification(zoom, region, -4, -4);
+    assert.equal(first.x, region?.x ?? 0);
+    assert.equal(first.y, region?.y ?? 0);
+    const last = panVerification(first, region, 4, 4);
+    assert.ok(loginPanel(last, true));
+    assert.ok(Math.abs(last.x + last.w - (region ? region.x + region.w : 1)) < 1e-6);
+    assert.ok(Math.abs(last.y + last.h - (region ? region.y + region.h : 1)) < 1e-6);
+    assert.equal(panVerification(zoom, region, 0, -0.1).y, zoom.y - 0.1);
   }
   const remoteCode = { x: 0.37, y: 0.39, w: 0.18, h: 0.055, id: "e".repeat(32) };
   const challengeView = { state: "verify", challenge: wide, screen: "current", challenge_sms: remoteCode,
