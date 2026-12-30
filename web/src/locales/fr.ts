@@ -130,6 +130,8 @@ const dict: Record<string, string> = {
   "重新打开登录页": "Rouvrir la page de connexion",
   "请登录创作页": "Connectez-vous à l’espace de création",
   "请完成平台验证": "Terminez la vérification",
+  "按平台提示完成验证，Aleph 会自动检查登录状态。": "Suivez les étapes de vérification de la plateforme. Aleph vérifiera automatiquement votre connexion.",
+  "放大验证窗口": "Agrandir la fenêtre de vérification",
   "登录已清除": "Session effacée",
   "连接创作页": "Ouvrir l’espace de création",
   "创作页当前登录账号": "Compte actif sur la plateforme",

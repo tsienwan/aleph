@@ -130,6 +130,8 @@ const en: Record<string, string> = {
   "重新打开登录页": "Reopen sign-in page",
   "请登录创作页": "Sign in to the creator page",
   "请完成平台验证": "Complete verification on the platform",
+  "按平台提示完成验证，Aleph 会自动检查登录状态。": "Complete the platform’s verification steps. Aleph will check your sign-in status automatically.",
+  "放大验证窗口": "Zoom in on verification",
   "登录已清除": "Login cleared",
   "连接创作页": "Connect to creator page",
   "创作页当前登录账号": "Signed in on the creator page",

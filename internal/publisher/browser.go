@@ -103,17 +103,18 @@ type Command struct {
 }
 
 type Reply struct {
-	State    string       `json:"state"`
-	Account  string       `json:"account,omitempty"`
-	Screen   string       `json:"screen,omitempty"`
-	Panel    *LoginPanel  `json:"panel,omitempty"`
-	Detail   string       `json:"detail,omitempty"`
-	QR       *LoginPanel  `json:"qr,omitempty"`
-	QRDetail string       `json:"qr_detail,omitempty"`
-	Keyboard bool         `json:"keyboard,omitempty"`
-	Phone    *LoginField  `json:"phone,omitempty"`
-	SMS      *LoginField  `json:"sms,omitempty"`
-	Dial     *DialControl `json:"dial,omitempty"`
+	State     string       `json:"state"`
+	Account   string       `json:"account,omitempty"`
+	Screen    string       `json:"screen,omitempty"`
+	Panel     *LoginPanel  `json:"panel,omitempty"`
+	Challenge *LoginPanel  `json:"challenge,omitempty"`
+	Detail    string       `json:"detail,omitempty"`
+	QR        *LoginPanel  `json:"qr,omitempty"`
+	QRDetail  string       `json:"qr_detail,omitempty"`
+	Keyboard  bool         `json:"keyboard,omitempty"`
+	Phone     *LoginField  `json:"phone,omitempty"`
+	SMS       *LoginField  `json:"sms,omitempty"`
+	Dial      *DialControl `json:"dial,omitempty"`
 }
 
 // LoginPanel 只是画面内的显示范围。触摸坐标始终相对完整视口，调用方不能指定截图区域。

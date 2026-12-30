@@ -282,7 +282,7 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	if len(screen) == 0 || len(screen) >= 2<<20 {
 		return publisher.Reply{}, errPage
 	}
-	// 短信表单和扫码区可能并排。两处共用一个高清截图预算，超出时仍可放大全景对应的部分。
+	// 核验窗口和登录两栏不会同时取景。共用一个高清截图预算，超出时仍可放大全景对应的部分。
 	pixels := 180000.0
 	remaining := (2 << 20) - len(screen)
 	detail := func(p *publisher.LoginPanel) string {
@@ -302,8 +302,12 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		remaining -= len(data)
 		return data
 	}
-	rep.Detail = detail(rep.Panel)
-	rep.QRDetail = detail(rep.QR)
+	if rep.State == "verify" {
+		rep.Detail = detail(rep.Challenge)
+	} else {
+		rep.Detail = detail(rep.Panel)
+		rep.QRDetail = detail(rep.QR)
+	}
 	check, id, err := c.inspect(cmd, dir)
 	if err != nil {
 		return publisher.Reply{}, err
@@ -315,6 +319,9 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		return publisher.Reply{}, errPage
 	}
 	// 页面排版尚未稳定时展示整张已核验的画面，以免手势落到错误的位置。
+	if !samePanel(rep.Challenge, check.Challenge) {
+		rep.Challenge, rep.Detail = nil, ""
+	}
 	if rep.Panel != nil && (check.Panel == nil || *check.Panel != *rep.Panel) {
 		rep.Panel = nil
 		rep.Detail = ""

@@ -26,20 +26,25 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
   const verify = shown(
     'iframe[src*="captcha"], iframe[src*="verify"], [id*="captcha"], [class*="captcha-container"], .geetest_panel, [class*="verify-modal"], [class*="verify-dialog"]',
   );
-  const dialogs = shown("[role=dialog], .semi-modal-content, .d-modal, .el-dialog, .ant-modal-content");
-  if (verify.length || dialogs.some((el) => /扫码验证|短信验证|安全验证|拖动滑块|完成验证|请进行验证/.test(label(el)))) {
-    return { state: "verify" };
-  }
+  const dialogSelector = "dialog, [role=dialog], [aria-modal=true], .semi-modal-content, .d-modal, .el-dialog, .ant-modal-content";
+  const dialogs = shown(dialogSelector);
+  // 作品预览也可能使用对话框，不能因文案里有核验字样就开放画面或点击。
+  const content = '[contenteditable=true], [class*="preview" i], [class*="comment" i]';
+  const checks = verify.concat(dialogs.filter((el) => !el.closest(content) && !el.querySelector(content) &&
+    /扫码验证|短信验证|安全验证|拖动滑块|完成验证|请进行验证/.test(label(el))));
+  const rect = (b) => ({ x: b.left / innerWidth, y: b.top / innerHeight, w: b.width / innerWidth, h: b.height / innerHeight });
+  const onScreen = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+  let modes;
+  const mode = (text) => {
+    modes ??= shown("span, [role=tab]");
+    return unique(modes.filter((el) => label(el) === text));
+  };
   // 只有已确认的登录页才提供取景位置。二维码仍只在画面里。
   const loginView = () => {
     const result = { state: "login" };
     if (!["view", "fill", "touch"].includes(action)) return result;
-    const rect = (b) => ({ x: b.left / innerWidth, y: b.top / innerHeight, w: b.width / innerWidth, h: b.height / innerHeight });
     const box = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
-    const onScreen = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
     // 抖音的扫码区和表单并排显示，样式类会变化。由登录方式标签向上找唯一的小表单。
-    const modes = red ? [] : shown("span, [role=tab]");
-    const mode = (text) => unique(modes.filter((el) => label(el) === text));
     const douyinForm = () => {
       const password = mode("密码登录");
       // 创作首页本身用 article 做容器，须同时核对并排的扫码入口和两种手机登录标签。
@@ -223,17 +228,56 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       if (/小红书(?:App)?(?:扫码|扫一扫)|已扫码|扫码成功|手机上?确认|二维码(?:已)?(?:过期|失效)|刷新二维码/i.test(text)) return true;
       return [...panel.querySelectorAll("canvas, img, svg")].some((el) => el.closest(qrArea) && visible(el));
     });
-  if (
+  const login =
     /\/(login|passport|signin)(\/|$)/i.test(location.pathname) ||
     shown('input[type="password"], input[placeholder*="手机号"], .login-container, [class*="login-qrcode"], [class*="login-panel"]')
       .length ||
     (red && redQR()) ||
     shown("h1,h2,h3,[role=heading],button").some((el) =>
       /^(请先登录|登录|立即登录|扫码登录|手机登录|登录创作服务平台)$/.test(label(el)),
-    )
-  ) {
-    return loginView();
+    );
+  // 抖音扫码后可能保留原来的两栏，在前面另开身份核验。底层控件仍有尺寸，
+  // 不能据此继续放大二维码，也不能拿核验窗口里的昵称当成登录账号。
+  let floatingPanel;
+  const douyinChallenge = () => {
+    const front = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    if (!front || front.closest(content) || (!login && front.closest("article"))) return;
+    const scan = login && mode("扫码登录");
+    const b = scan && scan.getBoundingClientRect();
+    const cover = b && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    const blocked = cover && !scan.contains(cover) && !cover.contains(scan);
+    let found = false;
+    let challenge;
+    for (let el = front; el && el !== document.body; el = el.parentElement) {
+      if (scan && el.contains(scan)) break;
+      const bounds = el.getBoundingClientRect();
+      if (bounds.width < 200 || bounds.height < 180 || !visible(el)) continue;
+      const layer = dialogs.includes(el) || el.matches("iframe") || getComputedStyle(el).position === "fixed";
+      if (!layer && !blocked && !checks.includes(el)) continue;
+      // 选完验证方式，悬浮卡片可能只剩昵称。位置仅用来排除身份，不能单凭它允许截图或操作。
+      const fits = onScreen(bounds) && bounds.width < innerWidth * 0.8 && bounds.height < innerHeight;
+      if (layer && fits) floatingPanel = el;
+      if (el.querySelector('input[type=file], ' + content)) break;
+      // 跨域嵌入页只看外框及它是否盖住登录区，不进入子页面读取资料。
+      // 扫码标题可能在嵌入页外侧，此时遮住标题的是嵌入页所在的遮罩。
+      const overScan = blocked && layer && (el.contains(cover) || (el.matches("iframe") && cover.contains(el)));
+      if (!checks.includes(el) && !overScan) {
+        const text = label(el).replace(/\s+/g, "");
+        if (text.length > 512 || !/选择验证方式|身份验证|身份核验|风险验证|抖音验证|安全验证/.test(text)) continue;
+        // 登录表单可能先于核验窗口卸载。此时只认前景弹层中成组的核验方式。
+        if (!login && !(layer && /短信验证/.test(text) && /抖音验证|风险验证|选择验证方式/.test(text))) continue;
+      }
+      found = true;
+      if (fits) challenge = rect(bounds);
+    }
+    if (found) return action === "view" && challenge ? { state: "verify", challenge } : { state: "verify" };
+  };
+  if (!red) {
+    const check = douyinChallenge();
+    if (check) return check;
   }
+  if (checks.length) return { state: "verify" };
+  if (login) return loginView();
   // 仅采信平台自己的结果提示。正文出现“发布成功”或跳到管理页都不算回执。
   if (action === "receipt") {
     const markers = shown(
@@ -257,7 +301,7 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     const candidates = Array.from(
       new Set(
         shown(rule)
-          .filter((el) => !el.closest('main article,[contenteditable=true], [role=dialog], [class*="comment"], [class*="preview"]'))
+          .filter((el) => !floatingPanel?.contains(el) && !el.closest("main article, " + content + ", " + dialogSelector))
           .map(label)
           .filter((s) => s && s.length <= 64 && !/[\r\n\u202a-\u202e\u2066-\u2069]|^(登录|账号|用户|创作服务平台|个人中心)$/.test(s)),
       ),

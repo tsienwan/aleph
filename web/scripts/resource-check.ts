@@ -740,6 +740,11 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   await requests.at(-1).reject(Object.assign(new Error(), { code: "need_verify" }));
   assert.deepEqual(actions.slice(-2), ["touch", "probe"]);
   await requests.at(-1).resolve({ state: "account", account: "青山" });
+  // 本地扩展在核验阶段不提供画面，也不能把弹窗里的账号交给关联流程。
+  monitor.start("probe");
+  await requests.at(-1).resolve({ state: "verify", account: "待核验的昵称" });
+  assert.deepEqual(states.at(-1), { state: "verify" });
+  await tick().resolve({ state: "account", account: "青山" });
   assert.equal(monitor.signal.aborted, false);
   monitor.start("probe");
   monitor.stop();
@@ -770,6 +775,18 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.equal(states.at(-1).screen, "qr");
   await tick().resolve({ state: "verify", panel, screen: "verification" });
   assert.equal(states.at(-1).panel, undefined);
+  // 扫码后的身份核验覆盖登录两栏。只保留核验自己的取景和高清画面，绝不沿用输入热区。
+  const challenge = { x: 380 / 1120, y: 160 / 800, w: 360 / 1120, h: 480 / 800 };
+  await tick().resolve({ state: "verify", panel, challenge, qr: panel, qr_detail: "old", screen: "check", detail: "methods",
+    keyboard: true, phone: { ...panel, id: "a".repeat(32) }, account: "待核验的昵称" });
+  assert.deepEqual(states.at(-1), { state: "verify", screen: "check", panel: challenge, detail: "methods" });
+  await tick().resolve({ state: "verify", challenge: { ...challenge, x: 1 }, screen: "all", detail: "old" });
+  assert.deepEqual(states.at(-1), { state: "verify", screen: "all", panel: undefined });
+  await tick().resolve({ state: "account", account: "云海游记" });
+  assert.deepEqual(states.at(-1), { state: "account", account: "云海游记" });
+  assert.equal(scheduled, undefined);
+  remote.start("probe");
+  await requests.at(-1).resolve({ state: "verify", screen: "verification" });
   for (let i = 0; i < 4; i++) await tick().resolve({ state: "outside" });
   assert.deepEqual(states.at(-1), { state: "outside" });
   assert.equal(scheduled, undefined);

@@ -113,13 +113,15 @@ export function creatorMonitor(
       }
       checks = 0;
       hasFrame = login && !!r.screen;
-      panel = hasFrame && r.state === "login" ? r.panel : undefined;
+      const region = r.state === "verify" ? r.challenge : r.panel;
+      panel = hasFrame && remote && loginPanel(region) ? region : undefined;
       interactive = hasFrame;
       fields = {};
       const frame: BrowserReply = { state: r.state, screen: r.screen, panel };
       if (remote && r.state === "login" && r.keyboard) frame.keyboard = true;
-      if (remote && loginPanel(panel)) {
-        if (r.detail) frame.detail = r.detail;
+      // 核验窗口只使用自己本帧的取景范围，不沿用下层登录区的二维码或输入热区。
+      if (panel && r.detail) frame.detail = r.detail;
+      if (r.state === "login" && panel) {
         if (loginPanel(r.qr)) {
           frame.qr = r.qr;
           if (r.qr_detail) frame.qr_detail = r.qr_detail;
@@ -135,7 +137,7 @@ export function creatorMonitor(
           }
         }
       }
-      receive(hasFrame ? { ...frame, ...fields } : { state: r.state, account: r.account });
+      receive(hasFrame ? { ...frame, ...fields } : r.state === "account" ? { state: r.state, account: r.account } : { state: r.state });
       if (login) later(r.screen ? 2200 : 1100);
     } catch (e) {
       if (signal.aborted) return;

@@ -22,7 +22,10 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   fill?: (value: LoginFill) => Promise<boolean>;
   disabled: boolean;
 }) {
-  const start = useRef<{ x: number; y: number; id: number; dial?: string; hit: ReturnType<typeof dialHit> } | null>(null);
+  const start = useRef<{
+    x: number; y: number; id: number; dial?: string; hit: ReturnType<typeof dialHit>;
+    state: string; bounds: DOMRect;
+  } | null>(null);
   const busy = useRef(false);
   const desktop = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
@@ -137,8 +140,9 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
               alt={t("创作页登录与验证画面")}
               onPointerDown={(e) => {
                 if (e.isPrimary && e.button === 0 && !busy.current && !disabled && !current) {
-                  const p = point(e, desktop.current!.getBoundingClientRect());
-                  start.current = { ...p, id: e.pointerId, dial: dial?.id, hit: dialHit(dial, p) };
+                  const bounds = desktop.current!.getBoundingClientRect();
+                  const p = point(e, bounds);
+                  start.current = { ...p, id: e.pointerId, dial: dial?.id, hit: dialHit(dial, p), state: reply.state, bounds };
                   e.currentTarget.setPointerCapture(e.pointerId);
                 }
               }}
@@ -147,9 +151,12 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                 if (start.current?.id !== e.pointerId) return;
                 const from = start.current;
                 start.current = null;
+                // 按住期间轮询可能把扫码区切成核验窗口，旧手势不得落到新选项上。
+                const bounds = desktop.current!.getBoundingClientRect();
+                if (from.state !== reply.state || from.bounds.left !== bounds.left || from.bounds.top !== bounds.top ||
+                  from.bounds.width !== bounds.width || from.bounds.height !== bounds.height) return;
                 if (from.dial !== dial?.id || from.hit !== dialHit(dial, from)) return;
                 if (from.hit === "outside" && dial) return gesture(dialToggle(dial));
-                const bounds = desktop.current!.getBoundingClientRect();
                 const pos = creatorTouch(from, point(e, bounds), bounds, e.pointerType);
                 if (from.hit === "option") pos.dial = from.dial;
                 void gesture(pos);
@@ -208,6 +215,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
             : failed === "fill" && canEdit ? t("未确认填入，请核对登录画面。")
             : dial?.menu ? t("上下滑动选择区号。")
             : dial?.search ? t("未找到区号，请重新搜索。")
+            : reply.state === "verify" ? t("按平台提示完成验证，Aleph 会自动检查登录状态。")
             : qr ? t("登录二维码只供本人使用。")
             : canEdit ? t("点输入框填写数字。发送验证码和登录需自行点击。")
             : fill && reply.qr && reply.state === "login" ? t("请切换到验证码登录，或使用扫码登录。")
@@ -228,7 +236,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
         )}
         {crop && (
           <button type="button" className="icon-btn" disabled={!!current || writing} onClick={() => setFull(!full)}
-            aria-label={full ? t("放大登录框") : t("查看完整画面")}>
+            aria-label={!full ? t("查看完整画面") : reply.state === "verify" ? t("放大验证窗口") : t("放大登录框")}>
             {full ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
           </button>
         )}
