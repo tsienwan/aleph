@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.9
+
+- **Douyin SMS codes.** Fixed a case where tapping a verification field after scanning a QR code left the keyboard unresponsive. Aleph now checks the field you tap, including forms with separate labels and verification panels inside a frame. Enter the code locally, choose **Fill**, then tap **Verify** on the platform.
+- **Keeping your place.** A slight mouse movement no longer turns a tap into a drag. Refreshing the preview leaves your input intact while the field and masked recipient stay the same. Aleph stops filling if either changes or another window covers the field.
+- **Upgrade both components.** With Hostower, upgrade Hostower first, then update Aleph under **Apps → Installed**. You can keep your remote browser profile.
+
 ## v0.35.8
 
 - **Douyin SMS verification.** Fixed a problem where tapping the code field after scanning a QR code only showed a refresh screen. Aleph can now recognize the SMS field in full-screen and nested verification panels. Tap the field or **Enter code**, fill it in, then tap **Verify** on the platform.
