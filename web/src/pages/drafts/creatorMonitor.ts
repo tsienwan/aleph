@@ -78,7 +78,8 @@ export function creatorTouch(
   rect: { width: number; height: number },
   pointer: string,
 ): Touch {
-  const tap = pointer === "touch" && Math.hypot((end.x - start.x) * rect.width, (end.y - start.y) * rect.height) <= 6;
+  const drift = Math.hypot((end.x - start.x) * rect.width, (end.y - start.y) * rect.height);
+  const tap = drift <= (pointer === "touch" ? 6 : 2);
   return { x: start.x, y: start.y, to_x: tap ? start.x : end.x, to_y: tap ? start.y : end.y };
 }
 
@@ -92,13 +93,14 @@ export function creatorMonitor(
   let timer = 0, checks = 0, failures = 0;
   let active: AbortController | undefined;
   let hasFrame = false, verifying = false, interactive = false, writing = false;
+  let focusPoint: Touch | undefined;
   let panel: BrowserReply["panel"];
   let fields: Pick<BrowserReply, "phone" | "sms" | "dial"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
   const later = (ms: number) => {
     timer = window.setTimeout(() => void run("probe"), ms);
   };
-  const run = async (action: "probe" | "open" | Touch) => {
+  const run = async (action: "probe" | "open" | Touch, tappedField?: Touch) => {
     if (lifetime.signal.aborted || writing) return;
     window.clearTimeout(timer);
     // 轮询可能恰好在点击前发出，迟到的旧画面不能盖住新二维码。
@@ -148,8 +150,12 @@ export function creatorMonitor(
         // 服务端给了窗口范围时仍须在窗口内，异常坐标不能退回全屏。
         const viewport = { x: 0, y: 0, w: 1, h: 1 };
         const sms = (!region || contained(viewport, region)) && loginField(region ?? viewport, r.challenge_sms);
-        if (sms) fields.sms = sms;
-        else if (r.input_unavailable) frame.input_unavailable = true;
+        if (sms) {
+          fields.sms = sms;
+          // 只有本人刚刚点中的输入框可以拉起键盘。轮询、拖动和迟到的画面都不能抢走焦点。
+          if (tappedField && inMenu(sms, tappedField)) frame.focus_sms = true;
+        } else if (r.input_unavailable) frame.input_unavailable = true;
+        else if (r.input_tap) frame.input_tap = true;
       }
       if (r.state === "login" && panel) {
         if (loginPanel(r.qr)) {
@@ -202,6 +208,7 @@ export function creatorMonitor(
     const { signal } = active;
     let ok = false;
     const verifyTap = !fill && verifying;
+    focusPoint = verifyTap && !fields.sms && input.x === input.to_x && input.y === input.to_y ? input : undefined;
     // 慢连接不应让已失效的二维码一直留在屏幕上。
     if (verifyTap) timer = window.setTimeout(() => placeholder("refreshing"), 1500);
     try {
@@ -213,12 +220,15 @@ export function creatorMonitor(
       writing = false;
     }
     if (signal.aborted) return false;
-    await run("probe");
+    const tappedField = focusPoint;
+    focusPoint = undefined;
+    await run("probe", ok ? tappedField : undefined);
     return ok;
   };
   return {
     signal: lifetime.signal,
     start(action: "open" | "probe") {
+      focusPoint = undefined;
       if (lifetime.signal.aborted || writing) return;
       if (hasFrame && !interactive) placeholder("refreshing");
       checks = failures = 0;
@@ -233,6 +243,7 @@ export function creatorMonitor(
     },
     fill: write,
     stop() {
+      focusPoint = undefined;
       lifetime.abort();
       window.clearTimeout(timer);
       active?.abort();

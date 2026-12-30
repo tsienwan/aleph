@@ -81,6 +81,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   const [writing, setWriting] = useState(false);
   const [failed, setFailed] = useState<"fill" | "touch" | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const focusedReply = useRef<BrowserReply | null>(null);
   const login = reply.state === "login";
   const refreshing = reply.state === "refreshing";
   const full = fullFor && (refreshing || fullFor === reply.state);
@@ -88,7 +89,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   const region = qr ? reply.qr : reply.panel;
   const verify = reply.state === "verify";
   const crop = loginPanel(region, verify || refreshing);
-  const center = (verify || (refreshing && zoom)) && !reply.sms && (!region || (crop && region.w * 1120 > 300))
+  const center = (verify || (refreshing && zoom)) && !reply.sms && !reply.input_tap && (!region || (crop && region.w * 1120 > 300))
     ? verificationCenter(region) : undefined;
   const zoomPanel = center && loginPanel(center, true);
   const canZoom = !!zoomPanel && !!reply.screen;
@@ -111,6 +112,18 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   useEffect(() => {
     setFailed(null);
   }, [reply.state, enlarged, qr]);
+  useEffect(() => {
+    if (!reply.focus_sms) {
+      focusedReply.current = null;
+      return;
+    }
+    if (focusedReply.current === reply) return;
+    focusedReply.current = reply;
+    if (!reply.sms || !verify || !canEdit || document.hidden) return;
+    setReady(false);
+    setFailed(null);
+    setEdit({ kind: "sms", id: reply.sms.id });
+  }, [reply, verify, canEdit]);
   // 同一帧内连续收到的滚轮、点按和回车也必须互斥，避免迟到的操作提前解锁。
   const write = async (kind: "fill" | "touch", send: () => Promise<boolean> | undefined) => {
     if (busy.current || disabled) return;
@@ -255,7 +268,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
             <div className="creator-input" role="group" aria-label={label(current.kind)}>
               <label className="field">
                 <span>{label(current.kind)}</span>
-                <input ref={input} type={current.kind === "sms" ? "password" : "tel"}
+                <input ref={input} autoFocus type={current.kind === "sms" ? "password" : "tel"}
                   inputMode="numeric" autoComplete="off" enterKeyHint="done" dir="ltr"
                   onChange={(e) => {
                     const el = e.currentTarget;
@@ -285,6 +298,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
             : verify && fill && reply.input_unavailable ? t("无法核实验证码框，请在平台上选择其他验证方式。")
             : failed === "touch" && (dial || verify) ? t("请核对当前画面后重试。")
             : failed === "fill" && canEdit ? t("未确认填入，请核对登录画面。")
+            : verify && fill && reply.input_tap ? t("点画面中的短信框输入，填入后再点「验证」。")
             : dial?.menu ? t("上下滑动选择区号。")
             : dial?.search ? t("未找到区号，请重新搜索。")
             : verify && canEdit ? t("填入短信验证码后，请在画面中点「验证」。")

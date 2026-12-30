@@ -24,6 +24,7 @@ type chrome struct {
 	last                    time.Time
 	verifyingSince          time.Time
 	verification            *verificationFrame
+	verificationTap         *verificationPoint
 	broken                  bool
 }
 

@@ -28,6 +28,14 @@ type verificationFrame struct {
 	field                          publisher.LoginField
 }
 
+// 点按只为寻找当前文档里被用户选中的控件提供位置，不是填写权限。
+// 不记录按键、文字，也不把这个位置写进账号配置。
+type verificationPoint struct {
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	ID string  `json:"id,omitempty"`
+}
+
 type verificationViewport struct {
 	X       float64 `json:"x"`
 	Y       float64 `json:"y"`
@@ -74,7 +82,9 @@ func (c *chrome) verificationOwner() (string, verificationViewport) {
 		return "", verificationViewport{}
 	}
 	p := viewport.Result.Value
-	if p.Width != viewW || p.Height != viewH || p.X < 0 || p.Y < 0 || p.W < 200 || p.H < 160 || p.X+p.W > viewW || p.Y+p.H > viewH {
+	// 贴边 iframe 可能按 100% 内容宽度排版，外面还有浏览器的两像素默认边框。
+	// 子页内实际可填写的区域仍须完全位于可见视口。
+	if p.Width != viewW || p.Height != viewH || p.X < -2 || p.Y < -2 || p.W < 200 || p.H < 160 || p.X+p.W > viewW+2 || p.Y+p.H > viewH+2 {
 		return "", verificationViewport{}
 	}
 	return node.Node.FrameID, p
@@ -84,6 +94,7 @@ func (c *chrome) verificationOwner() (string, verificationViewport) {
 // 并且当前地址属于核验来源的 iframe。该通道没有导航、点击或投稿能力。
 func (c *chrome) verificationWorld(tree frameBranch, id string) *verificationFrame {
 	if v := c.verification; v != nil && v.frame != id {
+		c.verificationTap = nil
 		c.clearVerification()
 	}
 	info := tree.find(id)
@@ -135,6 +146,9 @@ func (c *chrome) verificationWorld(tree frameBranch, id string) *verificationFra
 		if v.loader == info.Loader && v.origin == origin {
 			return v
 		}
+		if v.loader != "" {
+			c.verificationTap = nil
+		}
 	}
 	var world struct{ ExecutionContextID int }
 	if c.callIn(session, "Page.createIsolatedWorld", map[string]string{"frameId": id, "worldName": "aleph-sms"}, &world) != nil || world.ExecutionContextID <= 0 {
@@ -153,6 +167,7 @@ func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 		return
 	}
 	reply.InputUnavailable = true
+	reply.InputTap = false
 	v := c.verificationWorld(tree, id)
 	if v == nil {
 		c.clearVerification()
@@ -160,7 +175,7 @@ func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 	}
 	viewport.Session = v.viewport.Session
 	v.viewport = viewport
-	args, _ := json.Marshal([]any{"view", "douyin", v.origin, nil, "", nil, viewport})
+	args, _ := json.Marshal([]any{"view", "douyin", v.origin, nil, "", nil, viewport, c.verificationTap})
 	var out evaluated
 	if c.callIn(v.session, "Runtime.evaluate", map[string]any{
 		"contextId": v.world, "expression": publisher.Driver + "\n;globalThis.alephCreatorStep(..." + string(args) + ")", "returnByValue": true,
@@ -170,6 +185,12 @@ func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 	}
 	f := out.Result.Value.ChallengeSMS
 	if f == nil || !c.verificationVisible(f) {
+		if f == nil && out.Result.Value.InputTap {
+			reply.InputUnavailable = false
+			reply.InputTap = true
+			// 只返回已确认的核验卡片范围，让小屏设备也能点中框，不提前签发输入标记。
+			reply.Challenge = out.Result.Value.Challenge
+		}
 		// 验证方式切换或输入框被遮挡时，撤销输入标记。只复用文档和隔离世界。
 		if v.field.ID != "" {
 			v.viewport.Session = rand.Text()
@@ -179,6 +200,7 @@ func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 	}
 	v.field = *f
 	reply.InputUnavailable = false
+	reply.InputTap = false
 	reply.ChallengeSMS = f
 	reply.Challenge = out.Result.Value.Challenge
 }
@@ -213,8 +235,8 @@ func (c *chrome) fillVerification(cmd publisher.Command, dir string) (publisher.
 	var out evaluated
 	if err := c.callIn(v.session, "Runtime.callFunctionOn", map[string]any{
 		"executionContextId": v.world, "returnByValue": true,
-		"functionDeclaration": "function(origin,fill,viewport){ return globalThis.alephCreatorStep('fill','douyin',origin,null,'',fill,viewport) }",
-		"arguments":           []map[string]any{{"value": v.origin}, {"value": cmd.Fill}, {"value": v.viewport}},
+		"functionDeclaration": "function(origin,fill,viewport,tap){ return globalThis.alephCreatorStep('fill','douyin',origin,null,'',fill,viewport,tap) }",
+		"arguments":           []map[string]any{{"value": v.origin}, {"value": cmd.Fill}, {"value": v.viewport}, {"value": c.verificationTap}},
 	}, &out); err != nil {
 		return changed, err
 	}

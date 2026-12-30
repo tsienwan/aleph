@@ -95,6 +95,7 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 	}
 	// 同一份文档复用隔离世界。账号、素材和单次点击的校验标记不跨导航继承。
 	if c.worldID == 0 || c.worldFrame != frame || c.worldLoader != loader {
+		c.verificationTap = nil
 		c.clearVerification()
 		if cmd.Action == "fill" {
 			return publisher.Reply{State: "field_changed"}, loader, nil
@@ -119,8 +120,8 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 		var out evaluated
 		err = c.call("Runtime.callFunctionOn", map[string]any{
 			"executionContextId": c.worldID, "returnByValue": true,
-			"functionDeclaration": "function(platform, origin, fill) { return globalThis.alephCreatorStep('fill', platform, origin, null, '', fill) }",
-			"arguments":           []map[string]any{{"value": cmd.Platform}, {"value": origin}, {"value": cmd.Fill}},
+			"functionDeclaration": "function(platform, origin, fill, tap) { return globalThis.alephCreatorStep('fill', platform, origin, null, '', fill, null, tap) }",
+			"arguments":           []map[string]any{{"value": cmd.Platform}, {"value": origin}, {"value": cmd.Fill}, {"value": c.verificationTap}},
 		}, &out)
 		if err != nil {
 			return empty, "", err
@@ -131,7 +132,7 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 		return publisher.Reply{State: "filled"}, loader, nil
 	}
 	// 成稿只作为 JSON 参数序列化，不参与脚本或选择器拼接。
-	args, err := json.Marshal([]any{cmd.Action, cmd.Platform, origin, cmd.Post, cmd.Job})
+	args, err := json.Marshal([]any{cmd.Action, cmd.Platform, origin, cmd.Post, cmd.Job, nil, nil, c.verificationTap})
 	if err != nil {
 		return empty, "", err
 	}
@@ -272,6 +273,9 @@ func (c *chrome) dialGesture(d *publisher.DialControl, t publisher.Touch) (publi
 }
 
 func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, error) {
+	if cmd.Action != "view" && cmd.Action != "probe" && cmd.Action != "fill" {
+		c.verificationTap = nil
+	}
 	if cmd.Action == "open" {
 		c.clearVerification()
 		// 关闭后重进同一个账号时保留尚未完成的核验，不让刷新作废刚收到的验证码。
@@ -287,6 +291,11 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		return publisher.Reply{State: "loading"}, err
 	}
 	rep, loader, err := c.inspect(cmd, dir)
+	if rep.State != "verify" || (cmd.Action == "view" && rep.ChallengeSMS == nil) {
+		c.verificationTap = nil
+	} else if c.verificationTap != nil && rep.ChallengeSMS != nil {
+		c.verificationTap.ID = rep.ChallengeSMS.ID
+	}
 	if err != nil {
 		return publisher.Reply{}, err
 	}
@@ -315,18 +324,14 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		if err = c.touch(*cmd.Touch); err != nil {
 			return publisher.Reply{}, err
 		}
+		if p := cmd.Touch; cmd.Platform == "douyin" && rep.State == "verify" && p.X == p.ToX && p.Y == p.ToY {
+			c.verificationTap = &verificationPoint{X: p.X * viewW, Y: p.Y * viewH}
+		}
 		return publisher.Reply{State: "loading"}, nil
-	}
-	screen, err := c.capture(map[string]any{"format": "jpeg", "quality": 90, "fromSurface": true})
-	if err != nil {
-		return publisher.Reply{}, err
-	}
-	if len(screen) == 0 || len(screen) >= 2<<20 {
-		return publisher.Reply{}, errPage
 	}
 	// 核验窗口和登录两栏不会同时取景。共用一个高清截图预算，超出时仍可放大全景对应的部分。
 	pixels := 180000.0
-	remaining := (2 << 20) - len(screen)
+	remaining := 2 << 20
 	detail := func(p *publisher.LoginPanel) string {
 		if p == nil || p.X < 0 || p.Y < 0 || p.W <= 0 || p.H <= 0 || p.X+p.W > 1 || p.Y+p.H > 1 {
 			return ""
@@ -360,6 +365,18 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	} else {
 		rep.Detail = detail(rep.Panel)
 		rep.QRDetail = detail(rep.QR)
+	}
+	// 局部截图会临时改变合成画面的原点。最后取完整视口，让独立进程的
+	// 嵌入页也恢复到原来的点击坐标，再检查输入框是否仍与画面对齐。
+	screen, err := c.capture(map[string]any{"format": "jpeg", "quality": 90, "fromSurface": true})
+	if err != nil {
+		return publisher.Reply{}, err
+	}
+	if len(screen) == 0 || len(screen) >= 2<<20 {
+		return publisher.Reply{}, errPage
+	}
+	if len(screen) >= remaining {
+		rep.Detail, rep.CenterDetail, rep.QRDetail = "", "", ""
 	}
 	check, id, err := c.inspect(cmd, dir)
 	if err != nil {

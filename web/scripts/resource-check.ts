@@ -699,6 +699,7 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   const size = { width: 350, height: 250 };
   const drift = { x: 0.51, y: 0.41 };
   assert.deepEqual(creatorTouch(point, drift, size, "touch"), point);
+  assert.deepEqual(creatorTouch(point, { x: 0.503, y: 0.404 }, size, "mouse"), point);
   assert.equal(creatorTouch(point, drift, size, "mouse").to_y, drift.y);
   assert.equal(creatorTouch(point, { x: 0.7, y: 0.4 }, size, "touch").to_x, 0.7);
   monitor.start("open");
@@ -819,7 +820,9 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   await tick().resolve({ ...challengeView, challenge: undefined, challenge_sms: { ...remoteCode, y: 1 } });
   assert.equal(states.at(-1).sms, undefined);
   // 旧版本的全屏嵌入页没有返回输入框。点击期间锁定旧画面，只读取一张新图，不重发操作。
-  await tick().resolve({ state: "verify", screen: "dialog" });
+  await tick().resolve({ state: "verify", screen: "dialog", center_detail: "center", input_tap: true, focus_sms: true });
+  assert.equal(states.at(-1).input_tap, true);
+  assert.equal(states.at(-1).focus_sms, undefined);
   const focused = remote.touch(point);
   assert.equal(states.at(-1).screen, "dialog");
   assert.equal(remote.touch(point), undefined);
@@ -829,6 +832,23 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   await requests.at(-1).resolve({ ...challengeView, challenge: undefined });
   assert.equal(await focused, true);
   assert.equal(states.at(-1).sms.id, remoteCode.id);
+  assert.equal(states.at(-1).focus_sms, true);
+  assert.equal(states.at(-1).input_tap, undefined);
+  await tick().resolve({ ...challengeView, focus_sms: true });
+  assert.equal(states.at(-1).focus_sms, undefined);
+  for (const [tap, refresh] of [
+    [{ ...point, to_x: 0.54 }, false],
+    [{ ...point, y: 0.6, to_y: 0.6 }, false],
+    [point, true],
+  ] as const) {
+    await tick().resolve({ state: "verify", screen: "dialog", input_tap: true });
+    const checking = remote.touch(tap);
+    if (refresh) remote.start("probe");
+    await requests.at(-1).resolve({ state: "loading" });
+    await requests.at(-1).resolve(challengeView);
+    assert.equal(await checking, true);
+    assert.equal(states.at(-1).focus_sms, undefined);
+  }
   const beforeError = actions.length;
   const expired = remote.touch(point);
   await requests.at(-1).reject(Object.assign(new Error(), { code: "need_verify" }));

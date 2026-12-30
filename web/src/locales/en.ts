@@ -133,6 +133,7 @@ const en: Record<string, string> = {
   "按平台提示完成验证，Aleph 会自动检查登录状态。": "Complete the platform’s verification steps. Aleph will check your sign-in status automatically.",
   "填入短信验证码后，请在画面中点「验证」。": "After entering the SMS code, tap Verify in the remote view.",
   "无法核实验证码框，请在平台上选择其他验证方式。": "Aleph couldn’t verify the code field. Choose another verification method on the platform.",
+  "点画面中的短信框输入，填入后再点「验证」。": "Tap the SMS field in the preview, enter the code, then tap Verify.",
   "填入验证码": "Enter code",
   "还原画面": "Reset view",
   "放大中心": "Zoom in",

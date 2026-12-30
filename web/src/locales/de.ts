@@ -133,6 +133,7 @@ const dict: Record<string, string> = {
   "按平台提示完成验证，Aleph 会自动检查登录状态。": "Schließe die Prüfung auf der Plattform ab. Aleph prüft dann automatisch, ob du angemeldet bist.",
   "填入短信验证码后，请在画面中点「验证」。": "Tippe nach der Eingabe des SMS-Codes im Fernfenster auf „Bestätigen“.",
   "无法核实验证码框，请在平台上选择其他验证方式。": "Aleph kann das Codefeld nicht bestätigen. Wähle auf der Plattform eine andere Bestätigungsmethode.",
+  "点画面中的短信框输入，填入后再点「验证」。": "Tippe im Bild auf das SMS-Feld, gib den Code ein und tippe dann auf Bestätigen.",
   "填入验证码": "Code eingeben",
   "还原画面": "Zurücksetzen",
   "放大中心": "Vergrößern",

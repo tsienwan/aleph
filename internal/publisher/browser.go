@@ -122,6 +122,7 @@ type Reply struct {
 	ChallengeSMS *LoginField `json:"challenge_sms,omitempty"`
 	// 只描述是否能安全输入，不传出子页地址、账号或表单内容。
 	InputUnavailable bool         `json:"input_unavailable,omitempty"`
+	InputTap         bool         `json:"input_tap,omitempty"`
 	CenterDetail     string       `json:"center_detail,omitempty"`
 	Detail           string       `json:"detail,omitempty"`
 	QR               *LoginPanel  `json:"qr,omitempty"`
