@@ -1,15 +1,21 @@
 import { CheckCircle2, Download, ExternalLink, LoaderCircle, RefreshCw, ScanLine, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { fillCreatorLogin, send, useGet } from "../../api";
+import { sendCreatorLogin, send, useGet } from "../../api";
 import { ask } from "../../components/Sheet";
 import { Segments } from "../../components/ui";
 import { t } from "../../i18n";
+import { isIOS } from "../../push";
 import { platformName, type Platform } from "../../draft";
 import { hasCreatorPage, type CreatorAccount } from "../../creatorSites";
 import { CreatorLogo } from "../../components/CreatorLogo";
 import { updateCreatorAccount, localCreator, resultText, type BrowserReply, type Capabilities, type Transport } from "../../publication";
 import { creatorMonitor } from "./creatorMonitor";
 import { VerificationScreen } from "./VerificationScreen";
+
+// 仅在没有检测到扩展时选择安装提示，已连接的扩展以握手结果为准。
+function showDesktopInstaller() {
+  return !isIOS() && !/Android/i.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent);
+}
 
 function loginProblem(state: string) {
   switch (state) {
@@ -18,9 +24,21 @@ function loginProblem(state: string) {
     case "outside":
       return t("页面已离开创作站点，已停止显示和操作。");
     case "page_unavailable":
-      return t("VPS 浏览器无法加载创作页，请检查网络后重试。");
+      return t("远程浏览器无法加载创作页，请检查网络后重试。");
     case "unrecognized":
       return t("暂时无法识别登录画面，请刷新重试。");
+  }
+}
+
+function loginStatus(state: string) {
+  switch (state) {
+    case "loading": return t("正在核对登录账号…");
+    case "login": return t("请登录创作页");
+    case "refreshing": return t("正在更新登录画面…");
+    case "verify": return t("请完成平台验证");
+    case "forgotten": return t("登录已清除");
+    case "idle": return t("连接创作页");
+    default: return resultText(state === "closed" ? "offline" : state);
   }
 }
 
@@ -82,7 +100,10 @@ export function CreatorBrowser({
       // 移动网络切换时请求可能一直悬挂。到时只允许重新读取，不重发点击或输入。
       const bounded = AbortSignal.any([signal, AbortSignal.timeout(step === "open" ? 25000 : 12000)]);
       if (typeof step === "object" && "kind" in step) {
-        return fillCreatorLogin({ platform, profile, action: "fill", fill: step }, bounded);
+        return sendCreatorLogin({ platform, profile, action: "fill", fill: step }, bounded);
+      }
+      if (typeof step === "object" && step.dial) {
+        return sendCreatorLogin({ platform, profile, action: "touch", touch: step }, bounded);
       }
       const action = step === "open" ? "open" : step === "probe" ? "view" : "touch";
       const touch = typeof step === "object" ? step : undefined;
@@ -110,7 +131,7 @@ export function CreatorBrowser({
     };
   }, [platform, profile, linked, identity, provider, available, cycle, verification, managing, vps]);
   const forget = async () => {
-    if (pending || !(await ask(t("清除这个平台在 VPS 上的登录状态？"), t("清除"), { danger: true }))) return;
+    if (pending || !(await ask(t("清除这个平台在远程浏览器中的登录状态？"), t("清除"), { danger: true }))) return;
     setPending(true);
     try {
       const r = await send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action: "forget" });
@@ -157,7 +178,7 @@ export function CreatorBrowser({
         <Segments<Transport>
           value={provider}
           options={[
-            { key: "vps", label: t("VPS 浏览器") },
+            { key: "vps", label: t("远程浏览器") },
             { key: "chrome", label: t("本机 Chrome") },
           ]}
           onChange={(v) => {
@@ -174,9 +195,11 @@ export function CreatorBrowser({
         <LoaderCircle className="spin" size={16} />
       ) : !available ? (
         <div className="creator-help">
-          <strong>{t("未启用 VPS 浏览器")}</strong>
-          <p className="set-note">{t("部署时同时加载 docker-compose.browser.yml，即可用手机扫码登录和投稿。也可切换到本机 Chrome。")}</p>
+          <strong>{t("未启用远程浏览器")}</strong>
+          <p className="set-note">{t("通过 Hostower 安装或修改设置时，打开「启用远程浏览器」。自行部署时请加载 docker-compose.browser.yml。")}</p>
         </div>
+      ) : reply.state === "missing" && !showDesktopInstaller() ? (
+        <p className="set-note">{t("本机自动投稿需要电脑上的 Chrome 扩展。在 Safari 或手机上，请使用远程浏览器或手动发布。")}</p>
       ) : reply.state === "missing" ? (
         <div className="creator-help">
           <p className="set-note">{t("解压扩展包，在 Chrome 扩展程序页开启开发者模式，加载解压后的目录，再刷新 Aleph。")}</p>
@@ -216,18 +239,7 @@ export function CreatorBrowser({
                 <ScanLine size={20} />
               )}
               <div className="row-text">
-                <strong dir="auto">
-                  {account ||
-                    (reply.state === "loading"
-                      ? t("正在核对登录账号…")
-                      : login || frame
-                        ? t("请完成平台验证")
-                        : reply.state === "forgotten"
-                          ? t("登录已清除")
-                          : reply.state === "idle"
-                            ? t("连接创作页")
-                            : resultText(reply.state === "closed" ? "offline" : reply.state))}
-                </strong>
+                <strong dir="auto">{account || loginStatus(reply.state)}</strong>
                 {account && managing && <span>{t("创作页当前登录账号")}</span>}
               </div>
               {login && !vps ? (
@@ -277,14 +289,14 @@ export function CreatorBrowser({
               key={platform + "/" + profile}
               reply={reply}
               disabled={pending || disabled}
-              touch={(p) => !pending && !disabled && monitor.current?.touch(p)}
-              fill={verification || platform !== "xiaohongshu" ? undefined :
+              touch={(p) => !pending && !disabled ? monitor.current?.touch(p) : undefined}
+              fill={verification || (platform !== "xiaohongshu" && platform !== "douyin") ? undefined :
                 async (value) => !pending && !disabled && !!(await monitor.current?.fill(value))}
             />
           )}
           {managing && vps && reply.state !== "forgotten" && (
             <button type="button" className="link creator-forget" disabled={pending} onClick={() => void forget()}>
-              {t("清除 VPS 登录")}
+              {t("清除远程登录")}
             </button>
           )}
           {message && (

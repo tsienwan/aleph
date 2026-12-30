@@ -17,6 +17,7 @@ func TestLoginFillScope(t *testing.T) {
 		{"password", id, "1234"}, {"sms", id, "123456789"}, {"sms", id, "12\n3"},
 		{"phone", id, ""}, {"sms", id, "１２３４"}, {"phone", id, "+1234"},
 		{"phone", id, strings.Repeat("0", 16)}, {"phone", "bad", "1234"},
+		{"dial", id, "00001"}, {"dial", id, "+1"}, {"dial", id, "3e2"},
 	} {
 		if f.Valid() {
 			t.Fatal("不应允许任意文本、字段或无效标记")
@@ -26,7 +27,7 @@ func TestLoginFillScope(t *testing.T) {
 		func(c *Command) { c.Fill = nil },
 		func(c *Command) { c.Action = "view" },
 		func(c *Command) { c.Action = "submit" },
-		func(c *Command) { c.Platform = "douyin" },
+		func(c *Command) { c.Platform = "other" },
 		func(c *Command) { c.Touch = &Touch{} },
 		func(c *Command) { c.Job = "send_" + strings.Repeat("a", 16) },
 		func(c *Command) { c.Post = &Post{} },
@@ -35,6 +36,22 @@ func TestLoginFillScope(t *testing.T) {
 		change(&c)
 		if c.Valid() {
 			t.Fatal("登录填入操作不能和其他命令或平台混用")
+		}
+	}
+}
+
+func TestLoginDialCommands(t *testing.T) {
+	id := strings.Repeat("c", 32)
+	for _, platform := range []string{"xiaohongshu", "douyin"} {
+		tap := Command{Action: "touch", Platform: platform, Touch: &Touch{Dial: id}}
+		search := Command{Action: "fill", Platform: platform, Fill: &LoginFill{Kind: "dial", ID: id, Digits: "1684"}}
+		if !tap.Valid() || !search.Valid() {
+			t.Fatal("应允许在已适配的登录页选择和筛选区号")
+		}
+		tap.Touch.Dial = "invalid"
+		search.Touch = &Touch{Dial: id}
+		if tap.Valid() || search.Valid() {
+			t.Fatal("区号筛选不能夹带点击或使用无效标记")
 		}
 	}
 }

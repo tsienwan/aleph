@@ -161,7 +161,7 @@ export function PublishSheet({
               value={mode}
               onChange={setMode}
               options={[
-                { key: "vps", label: t("VPS 浏览器") },
+                { key: "vps", label: t("远程浏览器") },
                 { key: "chrome", label: t("本机 Chrome") },
                 { key: "manual", label: t("手动发布") },
               ]}

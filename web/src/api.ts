@@ -276,8 +276,8 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   return res.json() as Promise<T>;
 }
 
-// 只填入用户此刻确认的登录数字。身份过期时不保留内容等待验证，也不重放本次请求。
-export async function fillCreatorLogin(body: unknown, signal: AbortSignal): Promise<{ state: string }> {
+// 登录输入和区号选择只发送一次。身份过期时不保留内容等待验证，也不重放本次请求。
+export async function sendCreatorLogin(body: unknown, signal: AbortSignal): Promise<{ state: string }> {
   const res = await call("/publisher/browser", {
     method: "POST", signal, cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),

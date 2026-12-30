@@ -12,6 +12,8 @@ FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c5
 RUN apt-get update && apt-get install -y --no-install-recommends chromium chromium-sandbox ca-certificates fonts-noto-cjk xvfb && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -m 700 /profile /run/aleph-browser && chown 65534:65534 /profile /run/aleph-browser
+# 专用浏览器不打开本地程序。外部应用确认框不在网页截图里，会挡住后续登录操作。
+COPY deploy/browser/web-only.json /etc/chromium/policies/managed/aleph.json
 COPY --from=build /browser /browser
 ENV HOME=/profile
 USER 65534:65534

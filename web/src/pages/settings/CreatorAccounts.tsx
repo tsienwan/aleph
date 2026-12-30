@@ -28,7 +28,7 @@ function AccountEditor({
   const name = platformName(platform);
   const save = async (remove = false) => {
     if (busy) return;
-    if (remove && !(await ask(t("移除「{name}」并清除它在 VPS 上的登录？不会删除平台账号和作品。", { name: alias }), t("移除"), { danger: true }))) return;
+    if (remove && !(await ask(t("移除「{name}」并清除它在远程浏览器中的登录？不会删除平台账号和作品。", { name: alias }), t("移除"), { danger: true }))) return;
     setBusy(true);
     try {
       const r = await updateCreatorAccount({ action: remove ? "remove" : "save", id: account?.id, ver: account?.ver, platform, alias, focus });

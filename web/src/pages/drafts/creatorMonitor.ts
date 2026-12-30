@@ -1,6 +1,6 @@
-import type { BrowserReply, LoginField, LoginFill, LoginRect } from "../../publication";
+import type { BrowserReply, DialControl, LoginField, LoginFill, LoginRect } from "../../publication";
 
-export type Touch = { x: number; y: number; to_x: number; to_y: number };
+export type Touch = { x: number; y: number; to_x: number; to_y: number; dial?: string };
 
 // 取景只影响显示，坐标始终基于完整视口。异常、过扁或不完整的区域退回全图。
 export function loginPanel(panel: BrowserReply["panel"]) {
@@ -15,12 +15,41 @@ export function loginPanel(panel: BrowserReply["panel"]) {
   };
 }
 
-export function loginField(panel: LoginRect | undefined, field: LoginField | undefined) {
-  if (!panel || !field || !/^[a-f0-9]{32}$/.test(field.id)) return;
+function contained(panel: LoginRect | undefined, field: LoginRect) {
   const { x, y, w, h } = field;
-  if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0 || x < panel.x || y < panel.y ||
-    x + w > panel.x + panel.w + 1e-6 || y + h > panel.y + panel.h + 1e-6) return;
-  return field;
+  return !!panel && [x, y, w, h].every(Number.isFinite) && w > 0 && h > 0 && x >= panel.x && y >= panel.y &&
+    x + w <= panel.x + panel.w + 1e-6 && y + h <= panel.y + panel.h + 1e-6;
+}
+
+export function loginField(panel: LoginRect | undefined, field: LoginField | undefined) {
+  if (field && /^[a-f0-9]{32}$/.test(field.id) && contained(panel, field)) return field;
+}
+
+export function inMenu(menu: LoginRect | undefined, p: { x: number; y: number }) {
+  return !!menu && p.x >= menu.x && p.x < menu.x + menu.w && p.y >= menu.y && p.y < menu.y + menu.h;
+}
+
+// 按下和抬起时都核对原触点。即使列表在原位收起，旧触点也不能落到下面的登录按钮。
+export function dialHit(dial: DialControl | undefined, p: { x: number; y: number }) {
+  if (inMenu(dial?.menu, p)) return "option";
+  return dial?.menu || dial?.search ? "outside" : "closed";
+}
+
+// 滚轮只能滚动。忽略触控板的微小惯性，在菜单内部构造非零位移，避免裁剪后被当成点击。
+export function dialWheel(dial: DialControl, p: { x: number; y: number }, pixels: number, height: number): Touch | undefined {
+  const m = dial.menu;
+  if (!m || !inMenu(m, p) || !Number.isFinite(pixels) || !Number.isFinite(height) || height <= 0) return;
+  const delta = Math.sign(pixels) * Math.min(Math.abs(pixels) / height, m.h * 0.9);
+  if (Math.abs(delta) * height < 3) return;
+  const y = m.y + (m.h + delta) / 2;
+  return { x: p.x, y, to_x: p.x, to_y: y - delta, dial: dial.id };
+}
+
+// 点在菜单外只请求收起区号列表，不把原坐标交给底下的发送和登录按钮。
+export function dialToggle(dial: DialControl): Touch {
+  const x = dial.x + dial.w * (dial.menu || dial.search ? 0.85 : 0.5);
+  const y = dial.y + dial.h / 2;
+  return { x, y, to_x: x, to_y: y, dial: dial.id };
 }
 
 // 按手机上的实际位移判断微小抖动。把几像素的指尖偏移放大到远端桌面，可能会把点击变成拖动图片。
@@ -44,7 +73,7 @@ export function creatorMonitor(
   let active: AbortController | undefined;
   let stopped = false, hasFrame = false, interactive = false, writing = false;
   let panel: BrowserReply["panel"];
-  let fields: Pick<BrowserReply, "phone" | "sms"> = {};
+  let fields: Pick<BrowserReply, "phone" | "sms" | "dial"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
   const later = (ms: number) => {
     timer = window.setTimeout(() => void run("probe"), ms);
@@ -90,9 +119,19 @@ export function creatorMonitor(
       if (remote && r.state === "login" && r.keyboard) frame.keyboard = true;
       if (remote && loginPanel(panel)) {
         if (r.detail) frame.detail = r.detail;
-        for (const kind of ["phone", "sms"] as const) {
-          const field = loginField(panel, r[kind]);
-          if (field) fields[kind] = field;
+        if (loginPanel(r.qr)) {
+          frame.qr = r.qr;
+          if (r.qr_detail) frame.qr_detail = r.qr_detail;
+        }
+        const dial = r.dial;
+        if (dial && loginField(panel, dial) && (!dial.menu || contained(panel, dial.menu))) {
+          fields.dial = dial;
+        }
+        if (!dial?.menu && !dial?.search) {
+          for (const kind of ["phone", "sms"] as const) {
+            const field = loginField(panel, r[kind]);
+            if (field) fields[kind] = field;
+          }
         }
       }
       receive(hasFrame ? { ...frame, ...fields } : { state: r.state, account: r.account });
@@ -109,6 +148,31 @@ export function creatorMonitor(
       receive({ state: "offline" }, error.message);
     }
   };
+  const write = async (input: LoginFill | Touch) => {
+    if (stopped || !interactive || writing) return false;
+    const fill = "kind" in input;
+    if (fill) {
+      if (fields[input.kind]?.id !== input.id || (input.kind === "dial" && !fields.dial?.search)) return false;
+    } else if (!input.dial || input.dial !== fields.dial?.id) return false;
+    // 保留当前画面，取消迟到的轮询。操作后只读一次最新页面，绝不重发数字或区号选择。
+    writing = true;
+    interactive = false;
+    window.clearTimeout(timer);
+    active?.abort();
+    active = new AbortController();
+    const { signal } = active;
+    let ok = false;
+    try {
+      ok = (await request(input, signal)).state === (fill ? "filled" : "loading");
+    } catch {
+      // 结果不明，由用户核对画面后决定是否重新输入。
+    } finally {
+      writing = false;
+    }
+    if (signal.aborted) return false;
+    await run("probe");
+    return ok;
+  };
   return {
     start(action: "open" | "probe") {
       if (stopped || writing) return;
@@ -116,30 +180,13 @@ export function creatorMonitor(
       checks = failures = 0;
       void run(action);
     },
-    touch: (point: Touch) => {
+    touch(point: Touch) {
+      if (point.dial) return write(point);
+      const dial = fields.dial;
+      if (dial?.menu || dial?.search) return write(dialToggle(dial));
       if (interactive) void run(point);
     },
-    async fill(input: LoginFill) {
-      if (stopped || !interactive || writing || fields[input.kind]?.id !== input.id) return false;
-      // 保留当前画面，取消迟到的轮询。无论填入的应答是否到达，都只读一次最新页面，绝不重发数字。
-      writing = true;
-      interactive = false;
-      window.clearTimeout(timer);
-      active?.abort();
-      active = new AbortController();
-      const { signal } = active;
-      let ok = false;
-      try {
-        ok = (await request(input, signal)).state === "filled";
-      } catch {
-        // 结果不明，由用户核对画面后决定是否重新输入。
-      } finally {
-        writing = false;
-      }
-      if (signal.aborted) return false;
-      await run("probe");
-      return ok;
-    },
+    fill: write,
     stop() {
       stopped = true;
       window.clearTimeout(timer);

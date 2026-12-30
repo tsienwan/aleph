@@ -1,42 +1,104 @@
-import { LoaderCircle, Maximize2, Minimize2 } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { LoaderCircle, Maximize2, Minimize2, QrCode, Smartphone } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { t } from "../../i18n";
 import type { BrowserReply, LoginFill, LoginRect } from "../../publication";
-import { creatorTouch, loginPanel, type Touch } from "./creatorMonitor";
+import { creatorTouch, dialHit, dialToggle, dialWheel, inMenu, loginPanel, type Touch } from "./creatorMonitor";
 
 type Field = Pick<LoginFill, "kind" | "id">;
-const label = (kind: Field["kind"]) => kind === "phone" ? t("手机号") : t("短信验证码");
+const label = (kind: Field["kind"]) => kind === "dial" ? t("搜索区号") : kind === "phone" ? t("手机号") : t("短信验证码");
 const place = (r: LoginRect) => ({
   left: r.x * 100 + "%", top: r.y * 100 + "%", width: r.w * 100 + "%", height: r.h * 100 + "%",
 });
+const unit = (v: number) => Math.max(0, Math.min(0.9999, v));
+// 高清图、全景图和输入框共享同一个虚拟桌面，切换清晰度不会改变手势位置。
+function point(e: { clientX: number; clientY: number }, rect: DOMRect) {
+  return { x: unit((e.clientX - rect.left) / rect.width), y: unit((e.clientY - rect.top) / rect.height) };
+}
 
 export function VerificationScreen({ reply, touch, fill, disabled }: {
   reply: BrowserReply;
-  touch: (pos: Touch) => void;
+  touch: (pos: Touch) => Promise<boolean> | undefined;
   fill?: (value: LoginFill) => Promise<boolean>;
   disabled: boolean;
 }) {
-  const start = useRef<{ x: number; y: number; id: number } | null>(null);
+  const start = useRef<{ x: number; y: number; id: number; dial?: string; hit: ReturnType<typeof dialHit> } | null>(null);
+  const busy = useRef(false);
+  const desktop = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  const [showQR, setShowQR] = useState(false);
   const [edit, setEdit] = useState<Field | null>(null);
   const [ready, setReady] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"fill" | "dial" | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const crop = loginPanel(reply.panel);
+  const qr = !full && showQR && !!reply.qr;
+  const region = qr ? reply.qr : reply.panel;
+  const crop = loginPanel(region);
   const panel = full ? undefined : crop;
-  const detail = panel && reply.detail ? reply.panel : undefined;
-  const canEdit = !!fill && !!(reply.phone || reply.sms) && !disabled && !!reply.screen;
-  const current = canEdit && edit && reply[edit.kind]?.id === edit.id ? edit : null;
-  const point = (e: PointerEvent<HTMLImageElement>) => {
-    // 高清图、全景图和输入框共享同一个虚拟桌面，取景或切换清晰度不会改变手势位置。
-    const rect = e.currentTarget.parentElement!.getBoundingClientRect();
-    const unit = (v: number) => Math.max(0, Math.min(0.9999, v));
-    return { x: unit((e.clientX - rect.left) / rect.width), y: unit((e.clientY - rect.top) / rect.height) };
+  const detail = panel && (qr ? reply.qr_detail : reply.detail);
+  const dial = !qr && fill && !disabled && reply.screen ? reply.dial : undefined;
+  const open = !!(dial?.menu || dial?.search);
+  const canEdit = !qr && !!fill && !!(reply.phone || reply.sms || dial?.search) && !disabled && !!reply.screen;
+  const current = canEdit && edit && reply[edit.kind]?.id === edit.id && (edit.kind !== "dial" || dial?.search) ? edit : null;
+  // 同一帧内连续收到的滚轮、点按和回车也必须互斥，避免迟到的操作提前解锁。
+  const write = async (kind: "fill" | "dial", send: () => Promise<boolean> | undefined) => {
+    if (busy.current || disabled) return;
+    busy.current = true;
+    start.current = null;
+    setFailed(null);
+    try {
+      const pending = send();
+      if (!pending) return;
+      setWriting(true);
+      if (!(await pending)) setFailed(kind);
+    } finally {
+      busy.current = false;
+      setWriting(false);
+    }
   };
+  const gesture = (pos: Touch) => {
+    if (!current) void write("dial", () => touch(pos));
+  };
+  const menuID = !current && dial?.menu ? dial.id : undefined;
+  const overMenu = useEffectEvent((p: { x: number; y: number }) => inMenu(dial?.menu, p));
+  const scrollMenu = useEffectEvent((id: string, p: { x: number; y: number }, pixels: number, height: number) => {
+    if (!dial || menuID !== id) return;
+    const pos = dialWheel(dial, p, pixels, height);
+    if (pos) gesture(pos);
+  });
+  useEffect(() => {
+    const el = desktop.current;
+    if (!el || !menuID) return;
+    // 触控板一次滑动可能分成几十个小滚轮事件，合并一小段位移再发给当前列表。
+    let timer = 0, dy = 0;
+    const wheel = (event: WheelEvent) => {
+      const bounds = el.getBoundingClientRect();
+      const p = point(event, bounds);
+      if (!overMenu(p) || !event.deltaY || event.ctrlKey) return;
+      event.preventDefault();
+      if (busy.current || writing) return;
+      const step = event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? 32 : bounds.height;
+      dy += event.deltaY * step;
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        scrollMenu(menuID, p, dy, bounds.height);
+        dy = 0;
+      }, 48);
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      window.clearTimeout(timer);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [menuID, full, writing]);
   useEffect(() => {
     if (!edit) return;
+    if (!current) {
+      setEdit(null);
+      return;
+    }
     const clear = () => setEdit(null);
     document.addEventListener("visibilitychange", clear);
     window.addEventListener("pagehide", clear);
@@ -44,42 +106,39 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
       document.removeEventListener("visibilitychange", clear);
       window.removeEventListener("pagehide", clear);
     };
-  }, [edit]);
+  }, [edit, current]);
   const select = (field: Field) => {
+    if (busy.current || disabled) return;
     // iOS 需要在本人点击的同一轮事件内聚焦，不能等远端返回截图后再弹键盘。
     flushSync(() => {
       setReady(false);
-      setFailed(false);
+      setFailed(null);
       setEdit(field);
     });
     input.current?.focus();
   };
   const submit = async () => {
     const el = input.current;
-    if (!el || !current || !fill || writing || !el.value) return;
+    if (!el || !current || !fill || busy.current || disabled || !el.value) return;
     const digits = el.value;
     el.value = "";
     setEdit(null);
-    setWriting(true);
-    try {
-      setFailed(!(await fill({ ...current, digits })));
-    } finally {
-      setWriting(false);
-    }
+    await write("fill", () => fill({ ...current, digits }));
   };
   return (
     <div className="creator-screen">
       <div className="creator-viewport" style={panel?.box} aria-busy={writing || !reply.screen}>
         {reply.screen ? (
-          <div className="creator-desktop" style={panel?.image}>
+          <div ref={desktop} className="creator-desktop" style={panel?.image}>
             <img
-              style={detail ? place(detail) : undefined}
-              src={detail ? "data:image/png;base64," + reply.detail : "data:image/jpeg;base64," + reply.screen}
+              style={detail && region ? place(region) : undefined}
+              src={detail ? "data:image/png;base64," + detail : "data:image/jpeg;base64," + reply.screen}
               draggable={false}
               alt={t("创作页登录与验证画面")}
               onPointerDown={(e) => {
-                if (e.isPrimary && e.button === 0 && !writing && !disabled && !current) {
-                  start.current = { ...point(e), id: e.pointerId };
+                if (e.isPrimary && e.button === 0 && !busy.current && !disabled && !current) {
+                  const p = point(e, desktop.current!.getBoundingClientRect());
+                  start.current = { ...p, id: e.pointerId, dial: dial?.id, hit: dialHit(dial, p) };
                   e.currentTarget.setPointerCapture(e.pointerId);
                 }
               }}
@@ -88,8 +147,12 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                 if (start.current?.id !== e.pointerId) return;
                 const from = start.current;
                 start.current = null;
-                setFailed(false);
-                touch(creatorTouch(from, point(e), e.currentTarget.parentElement!.getBoundingClientRect(), e.pointerType));
+                if (from.dial !== dial?.id || from.hit !== dialHit(dial, from)) return;
+                if (from.hit === "outside" && dial) return gesture(dialToggle(dial));
+                const bounds = desktop.current!.getBoundingClientRect();
+                const pos = creatorTouch(from, point(e, bounds), bounds, e.pointerType);
+                if (from.hit === "option") pos.dial = from.dial;
+                void gesture(pos);
               }}
             />
             {canEdit && !current && !writing && (["phone", "sms"] as const).map((kind) => {
@@ -99,6 +162,10 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                   onClick={() => select({ kind, id: field.id })} />
               );
             })}
+            {dial && !current && (
+              <button type="button" className="creator-field creator-dial" style={place(dial)} disabled={writing}
+                aria-label={t("手机区号")} aria-expanded={open} onClick={() => void gesture(dialToggle(dial))} />
+            )}
           </div>
         ) : (
           <div className="creator-screen-wait" role="status">
@@ -115,7 +182,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                   inputMode="numeric" autoComplete="off" enterKeyHint="done" dir="ltr"
                   onChange={(e) => {
                     const el = e.currentTarget;
-                    el.value = el.value.normalize("NFKC").replace(/\D/g, "").slice(0, current.kind === "sms" ? 8 : 15);
+                    el.value = el.value.normalize("NFKC").replace(/\D/g, "").slice(0, current.kind === "dial" ? 4 : current.kind === "sms" ? 8 : 15);
                     setReady(!!el.value);
                   }}
                   onKeyDown={(e) => {
@@ -127,7 +194,9 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                   }} />
               </label>
               <button type="button" className="btn btn-soft" onClick={() => setEdit(null)}>{t("取消")}</button>
-              <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => void submit()}>{t("填入")}</button>
+              <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => void submit()}>
+                {current.kind === "dial" ? t("搜索") : t("填入")}
+              </button>
             </div>
           </div>
         )}
@@ -135,12 +204,28 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
       <div className="creator-screen-tools">
         <p className="set-note" role="status">
           {writing && <LoaderCircle className="spin" size={14} aria-hidden />}
-          {failed && canEdit ? t("未确认填入，请核对登录画面。")
+          {failed === "dial" && dial ? t("请核对当前画面后重试。")
+            : failed === "fill" && canEdit ? t("未确认填入，请核对登录画面。")
+            : dial?.menu ? t("上下滑动选择区号。")
+            : dial?.search ? t("未找到区号，请重新搜索。")
+            : qr ? t("登录二维码只供本人使用。")
             : canEdit ? t("点输入框填写数字。发送验证码和登录需自行点击。")
+            : fill && reply.qr && reply.state === "login" ? t("请切换到验证码登录，或使用扫码登录。")
             : fill && reply.state === "login" && !reply.keyboard
-              ? t("短信登录需同步更新 VPS 浏览器。也可切换到扫码登录。")
+              ? t("短信登录需同步更新远程浏览器。也可切换到扫码登录。")
               : t("可直接在画面中点击或拖动。登录二维码只供本人使用。")}
         </p>
+        {dial?.search && (
+          <button type="button" className="link creator-screen-action" disabled={!!current || writing}
+            onClick={() => select({ kind: "dial", id: dial.id })}>{t("搜索区号")}</button>
+        )}
+        {reply.qr && !open && !full && (
+          <button type="button" className="link creator-screen-action" disabled={!!current || writing || disabled}
+            onClick={() => { setFailed(null); setShowQR(!qr); }}>
+            {qr ? <Smartphone size={16} /> : <QrCode size={16} />}
+            {qr ? t("手机登录") : t("扫码登录")}
+          </button>
+        )}
         {crop && (
           <button type="button" className="icon-btn" disabled={!!current || writing} onClick={() => setFull(!full)}
             aria-label={full ? t("放大登录框") : t("查看完整画面")}>

@@ -80,14 +80,16 @@ func ValidAccount(s string) bool {
 
 // 指针坐标以预览图的宽高为 1，只接受用户在登录或核验页面上的操作。
 type Touch struct {
-	X   float64 `json:"x"`
-	Y   float64 `json:"y"`
-	ToX float64 `json:"to_x"`
-	ToY float64 `json:"to_y"`
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	ToX  float64 `json:"to_x"`
+	ToY  float64 `json:"to_y"`
+	Dial string  `json:"dial,omitempty"`
 }
 
 func (p Touch) Valid() bool {
-	return p.X >= 0 && p.Y >= 0 && p.X < 1 && p.Y < 1 && p.ToX >= 0 && p.ToY >= 0 && p.ToX < 1 && p.ToY < 1
+	return (p.Dial == "" || fieldID.MatchString(p.Dial)) &&
+		p.X >= 0 && p.Y >= 0 && p.X < 1 && p.Y < 1 && p.ToX >= 0 && p.ToY >= 0 && p.ToX < 1 && p.ToY < 1
 }
 
 type Command struct {
@@ -101,14 +103,17 @@ type Command struct {
 }
 
 type Reply struct {
-	State    string      `json:"state"`
-	Account  string      `json:"account,omitempty"`
-	Screen   string      `json:"screen,omitempty"`
-	Panel    *LoginPanel `json:"panel,omitempty"`
-	Detail   string      `json:"detail,omitempty"`
-	Keyboard bool        `json:"keyboard,omitempty"`
-	Phone    *LoginField `json:"phone,omitempty"`
-	SMS      *LoginField `json:"sms,omitempty"`
+	State    string       `json:"state"`
+	Account  string       `json:"account,omitempty"`
+	Screen   string       `json:"screen,omitempty"`
+	Panel    *LoginPanel  `json:"panel,omitempty"`
+	Detail   string       `json:"detail,omitempty"`
+	QR       *LoginPanel  `json:"qr,omitempty"`
+	QRDetail string       `json:"qr_detail,omitempty"`
+	Keyboard bool         `json:"keyboard,omitempty"`
+	Phone    *LoginField  `json:"phone,omitempty"`
+	SMS      *LoginField  `json:"sms,omitempty"`
+	Dial     *DialControl `json:"dial,omitempty"`
 }
 
 // LoginPanel 只是画面内的显示范围。触摸坐标始终相对完整视口，调用方不能指定截图区域。
@@ -125,7 +130,18 @@ type LoginField struct {
 	ID string `json:"id"`
 }
 
-// LoginFill 只允许本人为刚看到的小红书短信登录框填一组数字。没有通用键盘、选择器或提交操作。
+// 区号选择器随原站展开。只返回位置和一次性标记，不复制选项或读取表单值。
+type DialControl struct {
+	LoginField
+	Menu    *LoginPanel `json:"menu,omitempty"`
+	Search  bool        `json:"search,omitempty"`
+	Dismiss *struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	} `json:"dismiss,omitempty"`
+}
+
+// LoginFill 只允许本人为刚看到的短信登录框填一组数字。没有通用键盘、选择器或提交操作。
 type LoginFill struct {
 	Kind   string `json:"kind"`
 	ID     string `json:"id"`
@@ -137,7 +153,7 @@ var loginDigits = regexp.MustCompile("^[0-9]{1,15}$")
 
 func (f LoginFill) Valid() bool {
 	return fieldID.MatchString(f.ID) && loginDigits.MatchString(f.Digits) &&
-		(f.Kind == "phone" || f.Kind == "sms" && len(f.Digits) <= 8)
+		(f.Kind == "phone" || f.Kind == "sms" && len(f.Digits) <= 8 || f.Kind == "dial" && len(f.Digits) <= 4)
 }
 
 var jobName = regexp.MustCompile(`^send_[a-zA-Z0-9_-]{12,64}$`)
@@ -148,15 +164,17 @@ func (c Command) Valid() bool {
 	if Sites[c.Platform] == "" || c.Profile != "" && !profileName.MatchString(c.Profile) {
 		return false
 	}
+	loginInput := c.Platform == "xiaohongshu" || c.Platform == "douyin"
 	if c.Action == "fill" || c.Fill != nil {
-		return c.Action == "fill" && c.Platform == "xiaohongshu" && c.Fill != nil && c.Fill.Valid() &&
+		return c.Action == "fill" && loginInput && c.Fill != nil && c.Fill.Valid() &&
 			c.Touch == nil && c.Post == nil && c.Job == ""
 	}
 	switch c.Action {
 	case "open", "view", "probe", "forget":
 		return c.Touch == nil && c.Post == nil && c.Job == ""
 	case "touch":
-		return c.Touch != nil && c.Touch.Valid() && c.Post == nil && c.Job == ""
+		return c.Touch != nil && c.Touch.Valid() && c.Post == nil && c.Job == "" &&
+			(c.Touch.Dial == "" || loginInput)
 	case "upload", "write", "submit", "receipt":
 		return c.Post != nil && c.Post.Platform == c.Platform && c.Post.Valid() && jobName.MatchString(c.Job) && c.Touch == nil
 	}

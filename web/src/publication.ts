@@ -7,16 +7,20 @@ import { rawURL } from "./files";
 export type Transport = "vps" | "chrome";
 export type LoginRect = { x: number; y: number; w: number; h: number };
 export type LoginField = LoginRect & { id: string };
-export type LoginFill = { kind: "phone" | "sms"; id: string; digits: string };
+export type DialControl = LoginField & { menu?: LoginRect; search?: boolean };
+export type LoginFill = { kind: "phone" | "sms" | "dial"; id: string; digits: string };
 export interface BrowserReply {
   state: string;
   account?: string;
   screen?: string;
   panel?: LoginRect;
   detail?: string;
+  qr?: LoginRect;
+  qr_detail?: string;
   keyboard?: boolean;
   phone?: LoginField;
   sms?: LoginField;
+  dial?: DialControl;
 }
 export interface CreatorDrive {
   id: string;
@@ -56,7 +60,7 @@ export function assetURL(item: PublishAsset) {
   return id ? "/api/v1/chats/files/" + encodeURIComponent(id) : "";
 }
 
-// 本机扩展只接收已选文件本身，外部页面看不到网盘路径。VPS 则在服务器间读取，不经手机中转。
+// 本机扩展只接收已选文件本身，外部页面看不到网盘路径。远程浏览器则在服务器间读取，不经手机中转。
 async function chromeFiles(assets: PublishAsset[]) {
   const files: (Blob | undefined)[] = [];
   for (const item of assets) {

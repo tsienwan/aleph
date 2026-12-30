@@ -55,7 +55,7 @@ func publicationInvalid(w http.ResponseWriter) {
 	writeErr(w, 400, "bad_publication", "请核对平台、账号、文案和素材。支持一段视频或最多九张图片。")
 }
 func browserOffline(w http.ResponseWriter) {
-	writeErr(w, 503, "browser_offline", "无法连接 VPS 创作浏览器，请检查服务及套接字。")
+	writeErr(w, 503, "browser_offline", "无法连接远程浏览器，请检查服务及套接字。")
 }
 
 func (c *chat) browserControl(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +84,7 @@ func (c *chat) browserControl(w http.ResponseWriter, r *http.Request) {
 	for _, j := range c.publications {
 		if j.mode == "vps" && j.post.Platform == cmd.Platform &&
 			(cmd.Action == "open" || cmd.Action == "forget" || cmd.Action == "fill" || j.slot != cmd.Profile || j.owner != sessionFor(r.Context()) ||
-				(cmd.Action == "touch" && j.phase != "verify")) {
+				(cmd.Action == "touch" && (j.phase != "verify" || cmd.Touch.Dial != ""))) {
 			c.draftMu.Unlock()
 			publicationBusy(w)
 			return

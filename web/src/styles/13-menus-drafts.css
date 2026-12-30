@@ -1038,6 +1038,18 @@
   border: 0;
 }
 .creator-field:focus-visible { outline: 2px solid var(--acc-fill); }
+.creator-dial { cursor: pointer; }
+.creator-screen-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  max-width: 42%;
+  min-height: 40px;
+  margin-inline-start: auto;
+}
+.creator-screen-action svg { flex: none; }
 .creator-input-wrap {
   position: absolute;
   inset: 0;
@@ -1247,6 +1259,11 @@
 }
 .creator-confirm .set-note { text-align: center; margin: 0; font-size: 13px; }
 .creator-confirm .btn { min-width: 0; justify-content: center; white-space: normal; }
+@media (max-width: 599px) {
+  /* 三种发布方式的译名长短不同，窄屏按文字宽度分配空余空间。 */
+  .creator-routes .segments { display: flex; }
+  .creator-routes .segments .segment { flex: 1 1 auto; }
+}
 @media (min-width: 600px) {
   .pop-sheet.pop-narrow:has(.creator-routes, .creator-control) { width: min(540px,94vw); }
   .creator-composer textarea { font-size: 15px; }

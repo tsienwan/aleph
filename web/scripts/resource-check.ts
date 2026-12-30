@@ -640,7 +640,7 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
 
 // 登录画面和定时查看共用一个页面。故意让上一次查看比点击回得还慢。
 {
-  const { creatorMonitor, creatorTouch, loginPanel, loginField } = await import("../src/pages/drafts/creatorMonitor.ts");
+  const { creatorMonitor, creatorTouch, loginPanel, loginField, dialHit, dialToggle, dialWheel, inMenu } = await import("../src/pages/drafts/creatorMonitor.ts");
   let scheduled: (() => void) | undefined;
   globalThis.window = {
     setTimeout(fn) { scheduled = fn; return 1; },
@@ -793,5 +793,60 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.equal(await closed, false);
   assert.equal(inputs.at(-1), "phone");
   assert.equal(scheduled, undefined);
+  // 并排登录页保留两个取景区。展开菜单后输入热区必须让位，点击列表外只能收起它。
+  const qr = { ...panel, x: 0.2 };
+  const trigger = { id: "c".repeat(32), x: 0.69, y: 0.36, w: 0.05, h: 0.05 };
+  const menu = { x: 0.69, y: 0.41, w: 0.08, h: 0.29 };
+  assert.ok(inMenu(menu, { x: 0.72, y: 0.56 }));
+  assert.ok(!inMenu(menu, { x: 0.72, y: 0.75 }));
+  const opened = { ...trigger, id: "d".repeat(32), menu, search: true };
+  const top = { x: 0.72, y: menu.y + 0.00001 };
+  assert.equal(dialHit(opened, top), "option");
+  assert.equal(dialHit({ ...opened, menu: undefined }, top), "outside");
+  assert.equal(dialHit({ ...trigger, id: opened.id }, top), "closed");
+  for (const pixels of [0, -2, 1, Number.NaN, Infinity]) assert.equal(dialWheel(opened, top, pixels, 800), undefined);
+  assert.equal(dialWheel(opened, point, 80, 800), undefined);
+  assert.equal(dialWheel(trigger, top, 80, 800), undefined);
+  for (const pixels of [60, -60, 2200, -2200]) {
+    const move = dialWheel(opened, top, pixels, 800);
+    assert.ok(move && inMenu(menu, move) && inMenu(menu, { x: move.to_x, y: move.to_y }));
+    assert.equal(move.dial, opened.id);
+    assert.equal(Math.sign(move.y - move.to_y), Math.sign(pixels));
+  }
+  const sideBySide = { ...login, dial: trigger, qr, qr_detail: "qr" };
+  const steps = [];
+  const controls = creatorMonitor((step) => {
+    steps.push(step);
+    return new Promise((resolve, reject) => requests.push({ resolve, reject }));
+  }, (r) => frames.push(r), true);
+  controls.start("open");
+  await requests.at(-1).resolve(sideBySide);
+  assert.deepEqual(frames.at(-1), sideBySide);
+  assert.equal(await controls.fill({ kind: "dial", id: trigger.id, digits: "65" }), false);
+  const previous = tick();
+  const opening = controls.touch(dialToggle(trigger));
+  assert.equal(await controls.touch(dialToggle(trigger)), false);
+  assert.equal(steps.filter((s) => s.dial).length, 1);
+  await requests.at(-1).resolve({ state: "loading" });
+  await requests.at(-1).resolve({ ...sideBySide, dial: opened });
+  await previous.resolve(sideBySide);
+  assert.equal(await opening, true);
+  assert.equal(frames.at(-1).dial.id, opened.id);
+  assert.equal(frames.at(-1).phone, undefined);
+  assert.equal(frames.at(-1).sms, undefined);
+  assert.equal(await controls.fill(number), false);
+  assert.equal(await controls.touch(dialToggle(trigger)), false);
+  const closing = controls.touch(point);
+  assert.deepEqual(steps.at(-1), dialToggle(opened));
+  await requests.at(-1).reject(new Error("中断"));
+  await requests.at(-1).resolve(sideBySide);
+  assert.equal(await closing, false);
+  assert.deepEqual(steps, ["open", "probe", dialToggle(trigger), "probe", dialToggle(opened), "probe"]);
+  assert.equal(frames.at(-1).phone.id, phone.id);
+  await tick().resolve({ ...sideBySide, qr: { ...qr, h: 0 }, dial: { ...opened, menu: { ...menu, h: 1 } } });
+  assert.equal(frames.at(-1).dial, undefined);
+  assert.equal(frames.at(-1).qr, undefined);
+  assert.equal(frames.at(-1).qr_detail, undefined);
+  controls.stop();
   console.log("✓ 登录填入、扫码切换、迟到画面、操作不重放和登录结束检查通过");
 }

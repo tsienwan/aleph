@@ -1,0 +1,4 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": ["http://*", "https://*", "ws://*", "wss://*", "data:*", "blob:*", "about:*"]
+}

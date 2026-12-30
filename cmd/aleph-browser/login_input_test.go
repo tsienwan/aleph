@@ -16,13 +16,62 @@ import (
 )
 
 // 只在无外网的测试容器内访问模拟创作页，核对用户看到的输入区域与实际接收数字的节点。
-func TestChromiumSMSLogin(t *testing.T) {
+type loginFixture struct {
+	t        *testing.T
+	w        *window
+	platform string
+}
+
+func openLogin(t *testing.T, platform, html string) *loginFixture {
+	t.Helper()
 	bin := os.Getenv("ALEPH_TEST_CHROMIUM")
 	if bin == "" || runtime.GOOS != "linux" {
 		t.Skip("需要独立的 Chromium 测试容器")
 	}
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><style>
+		_, _ = w.Write([]byte(html))
+	}))
+	t.Cleanup(page.Close)
+	original := publisher.Sites[platform]
+	publisher.Sites[platform] = page.URL + "/login"
+	t.Cleanup(func() { publisher.Sites[platform] = original })
+	f := &loginFixture{t, &window{binary: bin, dir: t.TempDir(), profile: t.TempDir()}, platform}
+	t.Cleanup(func() { f.w.browser.stop() })
+	if f.do("open", nil).State != "loading" {
+		t.Fatal("打开失败")
+	}
+	return f
+}
+
+func (f *loginFixture) do(action string, fill *publisher.LoginFill) publisher.Reply {
+	return f.w.do(publisher.Command{Platform: f.platform, Action: action, Fill: fill})
+}
+
+func (f *loginFixture) view() publisher.Reply {
+	f.t.Helper()
+	end := time.Now().Add(6 * time.Second)
+	for {
+		rep := f.do("view", nil)
+		if rep.State == "login" || rep.State == "verify" {
+			return rep
+		}
+		if time.Now().After(end) {
+			f.t.Fatalf("读取登录页失败：%s", rep.State)
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+}
+
+func (f *loginFixture) assertJS(expr string) {
+	f.t.Helper()
+	var out struct{ Result struct{ Value bool } }
+	if err := f.w.browser.call("Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true}, &out); err != nil || !out.Result.Value {
+		f.t.Fatal("模拟登录框状态不符")
+	}
+}
+
+func TestChromiumSMSLogin(t *testing.T) {
+	f := openLogin(t, "xiaohongshu", `<!doctype html><meta charset="utf-8"><style>
 body{background:navy}.sso-login-wrapper{position:absolute;left:754px;top:223px;width:320px;height:374px;background:white}
 input{display:block;height:40px} .line{height:15px;background:repeating-linear-gradient(to right,#000 0px .5px,#fff .5px 1px)}
 </style><div class="login-container"><div class="sso-login-wrapper">
@@ -30,44 +79,16 @@ input{display:block;height:40px} .line{height:15px;background:repeating-linear-g
 <input id="tel" type="tel" placeholder="手机号">
 <input id="code" type="text" placeholder="验证码" maxlength="6">
 <button>发送验证码</button><button>登录</button>
-<input type="password" placeholder="验证码"><input hidden style="display:none" placeholder="手机号">
+<input id="secret" type="password" placeholder="验证码"><input hidden style="display:none" placeholder="手机号">
 <script>window.clicks=0;window.edits=0;document.onclick=()=>clicks++;document.oninput=()=>edits++;</script>
-</div></div>`))
-	}))
-	defer page.Close()
-	const platform = "xiaohongshu"
-	original := publisher.Sites[platform]
-	publisher.Sites[platform] = page.URL + "/login"
-	defer func() { publisher.Sites[platform] = original }()
-	w := window{binary: bin, dir: t.TempDir(), profile: t.TempDir()}
-	defer func() { w.browser.stop() }()
-	do := func(action string, fill *publisher.LoginFill) publisher.Reply {
-		return w.do(publisher.Command{Platform: platform, Action: action, Fill: fill})
+</div></div>`)
+	do, view, assertJS := f.do, f.view, f.assertJS
+	// 同屏出现密码输入框时不可推断为短信登录。切回纯短信表单后才开放数字输入。
+	password := view()
+	if password.Phone != nil || password.SMS != nil || password.Dial != nil || password.Detail == "" {
+		t.Fatal("密码表单应该只能查看，不能填入")
 	}
-	view := func() publisher.Reply {
-		t.Helper()
-		end := time.Now().Add(6 * time.Second)
-		for {
-			rep := do("view", nil)
-			if rep.State == "login" || rep.State == "verify" {
-				return rep
-			}
-			if time.Now().After(end) {
-				t.Fatalf("读取登录页失败：%s", rep.State)
-			}
-			time.Sleep(60 * time.Millisecond)
-		}
-	}
-	assertJS := func(expr string) {
-		t.Helper()
-		var out struct{ Result struct{ Value bool } }
-		if err := w.browser.call("Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true}, &out); err != nil || !out.Result.Value {
-			t.Fatal("模拟登录框状态不符")
-		}
-	}
-	if do("open", nil).State != "loading" {
-		t.Fatal("打开失败")
-	}
+	assertJS("(secret.style.display='none',true)")
 	rep := view()
 	if rep.Phone == nil || rep.SMS == nil || rep.Phone.ID == rep.SMS.ID || rep.Phone.W <= 0 || rep.Phone.Y >= rep.SMS.Y ||
 		!sameField(rep.Phone, view().Phone) || rep.Screen == "" {

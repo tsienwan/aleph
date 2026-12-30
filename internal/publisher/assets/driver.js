@@ -33,14 +33,45 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
   // 只有已确认的登录页才提供取景位置。二维码仍只在画面里。
   const loginView = () => {
     const result = { state: "login" };
-    if (!red || (action !== "view" && action !== "fill")) return result;
-    const panel = unique(shown(".login-container .sso-login-wrapper")) || unique(shown(".login-container .login-box-container"));
-    if (!panel) return result;
-    const r = panel.getBoundingClientRect();
-    if (r.width < 200 || r.height < 200 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return result;
+    if (!["view", "fill", "touch"].includes(action)) return result;
     const rect = (b) => ({ x: b.left / innerWidth, y: b.top / innerHeight, w: b.width / innerWidth, h: b.height / innerHeight });
+    const box = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+    const onScreen = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+    // 抖音的扫码区和表单并排显示，样式类会变化。由登录方式标签向上找唯一的小表单。
+    const modes = red ? [] : shown("span, [role=tab]");
+    const mode = (text) => unique(modes.filter((el) => label(el) === text));
+    const douyinForm = () => {
+      const password = mode("密码登录");
+      // 创作首页本身用 article 做容器，须同时核对并排的扫码入口和两种手机登录标签。
+      if (!password || !mode("扫码登录")) return null;
+      for (let el = mode("验证码登录")?.parentElement; el && el !== document.body; el = el.parentElement) {
+        const b = el.getBoundingClientRect();
+        if (b.width > 420 || b.height > 520) break;
+        if (el.contains(password) && el.querySelector('input[type=tel][placeholder*="手机号"]') &&
+            el.querySelector("input[role=combobox]") && !el.closest('[contenteditable=true], [class*="preview" i], [class*="comment" i]') &&
+            !el.querySelector('input[type=file], [contenteditable=true]')) return el;
+      }
+      return null;
+    };
+    const panel = red
+      ? unique(shown(".login-container .sso-login-wrapper")) || unique(shown(".login-container .login-box-container"))
+      : douyinForm();
+    if (!panel) return result;
+    const p = panel.getBoundingClientRect();
+    if (p.width < 200 || p.height < 200 || !onScreen(p)) return result;
+    const r = red ? p : box(Math.max(0, p.left - 12), Math.max(0, p.top - 12),
+      Math.min(innerWidth, p.right + 12), Math.min(innerHeight, p.bottom + 12));
     result.panel = rect(r);
-    // 限定小红书登录组件内可直接点到的短信表单。密码、遮挡、重名、第三方表单和额外核验均不支持填入。
+    if (!red) {
+      const heading = mode("扫码登录")?.getBoundingClientRect();
+      if (!heading || Math.abs(heading.top - p.top) > 20 || heading.right >= p.left || p.left - heading.right >= 320) return { state: "login" };
+      const center = heading.left + heading.width / 2;
+      const qr = box(center - 130, r.top, center + 130, Math.min(r.bottom, p.top + 288));
+      if (onScreen(qr) && qr.right < r.left) result.qr = rect(qr);
+    }
+    // 切到密码登录时仍可查看和切回，绝不向密码表单提供输入能力。
+    if ([...panel.querySelectorAll('input[type=password]')].some(visible)) return result;
+    // 限定登录组件内可直接点到的短信表单。密码、遮挡、重名、第三方表单和额外核验均不支持填入。
     const fields = [...panel.querySelectorAll("input")].filter((el) => {
       if (!["text", "tel", "number"].includes(el.type) || !visible(el)) return false;
       if (el.form && (!URL.canParse(el.form.action, location.href) || new URL(el.form.action, location.href).origin !== origin)) return false;
@@ -50,18 +81,109 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     const field = (rule) => unique(fields.filter((el) => rule.test(clean(el.placeholder))));
     const phone = field(/^(?:请输入)?手机号(?:码)?$/);
     const sms = field(/^(?:请输入)?(?:短信)?验证码$/);
-    if (!phone) return result;
-    // 发送短信后平台可能锁定手机号，此时仅验证码仍可填写。
+    if (!phone || (!red && (phone.type !== "tel" || sms?.type !== "tel"))) return result;
+    // 只识别紧挨手机号的区号控件。列表可能挂在页面根节点，并越过原登录框底边。
+    const number = phone.getBoundingClientRect();
+    const trigger = unique(fields.filter((el) => {
+      if (el === phone || el === sms || el.type !== "text" || disabled(el) ||
+          !(red ? el.closest('[role="list"]') : el.matches('[role="combobox"]'))) return false;
+      const b = el.getBoundingClientRect();
+      return b.width >= 18 && b.width <= number.width / 2 && b.height >= 16 &&
+        Math.abs(b.top + b.height / 2 - number.top - number.height / 2) < 5 &&
+        (red ? Math.abs(b.left - number.left) < 8 : b.right <= number.left && number.left - b.right <= 48) &&
+        document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === el;
+    }));
+    const freshID = () => crypto.randomUUID().replaceAll("-", "");
+    let dial;
+    if (trigger) {
+      const b = trigger.getBoundingClientRect();
+      // 长列表使用虚拟滚动，筛选后可能改用普通短列表。用触发器旁边实际露出的列表定位，
+      // 不依赖站点的随机类名，也不会把下方的验证码、登录按钮或整页识别为可滚动区。
+      const findMenu = () => {
+        for (const y of [b.bottom + 28, b.top - 28, b.bottom + 12, b.top - 12]) {
+          const hit = document.elementFromPoint(b.left + b.width / 2, y);
+          for (let el = hit; el && el !== document.body; el = el.parentElement) {
+            const m = el.getBoundingClientRect();
+            if (!onScreen(m) || m.height < 20 || m.height > 420 || m.width < b.width - 6 || m.width > r.width ||
+                Math.abs(m.left - b.left) > 16 || Math.min(Math.abs(m.top - b.bottom), Math.abs(m.bottom - b.top)) >= 36 ||
+                !/^(auto|scroll)$/.test(getComputedStyle(el).overflowY) ||
+                el.querySelector("input, textarea, [contenteditable=true]") ||
+                !el.contains(document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2))) continue;
+            if (/\+\s*\d{1,4}(?!\d)/.test(label(el))) return el;
+          }
+        }
+        return null;
+      };
+      const menu = findMenu();
+      const list = menu?.getBoundingClientRect();
+      // 筛选无结果时原站会隐藏选项，保留在已聚焦区号框里重新搜索的能力。
+      const search = !trigger.readOnly && document.activeElement === trigger;
+      const old = previous?.dial;
+      // 虚拟列表复用节点。换页、滚动、过滤或布局变化后，旧坐标不能再选择另一项。
+      const stamp = JSON.stringify([p, b, list, search, menu?.scrollTop, menu?.innerText.slice(0, 1024)]);
+      const same = previous?.anchor === phone && old?.el === trigger && old.menu === menu && old.stamp === stamp;
+      const id = same ? old.id : freshID();
+      dial = { el: trigger, menu, stamp, id };
+      const area = red ? box(b.left, number.top, b.right, number.bottom)
+        : box(Math.max(p.left, b.left - 12), b.top - 11, Math.min(number.left, b.right + 24), b.bottom + 11);
+      result.dial = { ...rect(area), id, search };
+      // 小红书的箭头在筛选时只清空搜索词。收起菜单时只点已核实的表单留白，
+      // 不碰下层的验证码、协议或登录按钮。这个坐标只在执行手势时传给浏览器进程。
+      if (red && action === "touch" && (menu || search)) {
+        for (const [x, y] of [[p.left + 16, p.top + 16], [p.left + 16, p.bottom - 16]]) {
+          const el = document.elementFromPoint(x, y);
+          if (!el || !panel.contains(el) || menu?.contains(el) || !el.matches("div,section") || getComputedStyle(el).cursor === "pointer" ||
+              el.closest("a,button,label,[role=button],[onclick],[tabindex],[contenteditable=true]")) continue;
+          result.dial.dismiss = { x: x / innerWidth, y: y / innerHeight };
+          break;
+        }
+      }
+      if (list) {
+        result.dial.menu = rect(list);
+        const left = Math.min(r.left, list.left), top = Math.min(r.top, list.top);
+        result.panel = rect({ left, top, width: Math.max(r.right, list.right) - left,
+          height: Math.max(r.bottom, Math.min(innerHeight, list.bottom + 4)) - top });
+      }
+    }
+    if (action === "touch") return result;
+    // 区号按钮可能叠在手机号输入框的左侧，发送按钮也可能叠在验证码右侧。
+    // 只让本机键盘覆盖网页中能点到输入框的部分，两边仍交给网页处理。
     const editable = (el) => {
       if (!el || el.readOnly || disabled(el)) return null;
       const b = el.getBoundingClientRect();
-      return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === el ? el : null;
+      const center = b.left + b.width / 2;
+      const hit = (x) => document.elementFromPoint(x, b.top + b.height / 2) === el;
+      if (!hit(center)) return null;
+      const edge = (end) => {
+        // 外框有一圈边线，不能只检测最边上的一个像素。
+        const inner = end + Math.sign(center - end) * Math.min(12, b.width / 4);
+        if (hit(inner)) return end;
+        let inside = center;
+        end = inner;
+        while (Math.abs(inside - end) > 1) {
+          const mid = (inside + end) / 2;
+          if (hit(mid)) inside = mid;
+          else end = mid;
+        }
+        return inside;
+      };
+      const left = edge(b.left), right = edge(b.right);
+      const pad = red ? 0 : Math.max(0, (44 - b.height) / 2);
+      return right - left >= 16 ? { el, box: rect(box(left, b.top - pad, right, b.bottom + pad)) } : null;
     };
-    const targets = { phone: editable(phone), sms: editable(sms) };
+    const targets = dial?.menu || result.dial?.search ? {} : { phone: editable(phone), sms: editable(sms) };
     if (action === "fill") {
       const kind = fill?.kind;
+      if (kind === "dial") {
+        if (!result.dial?.search || dial.id !== fill.id || !/^[0-9]{1,4}$/.test(fill.digits) ||
+            (trigger.maxLength > 0 && fill.digits.length > trigger.maxLength)) return result;
+        // 只筛选原站的区号，等本人点选，不自动选择首项。
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(trigger, fill.digits);
+        trigger.dispatchEvent(new Event("input", { bubbles: true }));
+        return { state: "filled" };
+      }
       if (kind !== "phone" && kind !== "sms") return result;
-      const el = targets[kind], old = previous?.[kind];
+      const el = targets[kind]?.el, old = previous?.[kind];
       if (!el || !old || old.el !== el || old.id !== fill.id || previous.anchor !== phone ||
           !/^[0-9]{1,15}$/.test(fill.digits) || (kind === "sms" && fill.digits.length > 8) ||
           (el.maxLength > 0 && fill.digits.length > el.maxLength)) return result;
@@ -73,12 +195,14 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       return { state: "filled" };
     }
     globalThis.alephLoginFields.anchor = phone;
-    for (const [kind, el] of Object.entries(targets)) {
-      if (!el) continue;
+    globalThis.alephLoginFields.dial = dial;
+    for (const [kind, target] of Object.entries(targets)) {
+      if (!target) continue;
+      const { el, box } = target;
       const old = previous?.[kind];
-      const id = old?.el === el && previous.anchor === phone ? old.id : crypto.randomUUID().replaceAll("-", "");
+      const id = old?.el === el && previous.anchor === phone ? old.id : freshID();
       globalThis.alephLoginFields[kind] = { el, id };
-      result[kind] = { ...rect(el.getBoundingClientRect()), id };
+      result[kind] = { ...box, id };
     }
     return result;
   };

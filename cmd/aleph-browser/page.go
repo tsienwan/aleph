@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -201,6 +202,49 @@ func (c *chrome) touch(t publisher.Touch) error {
 	return point("mouseReleased", t.ToX, t.ToY, false)
 }
 
+func inside(p *publisher.LoginPanel, t publisher.Touch) bool {
+	return p != nil && t.X >= p.X && t.X < p.X+p.W && t.Y >= p.Y && t.Y < p.Y+p.H
+}
+
+// 区号列表是可滚动的网页控件，按住鼠标拖动会选中文字或误点一项。
+// 只在原站同一份列表内把滑动转成滚轮，其他控件（如验证滑块）沿用原来的拖动。
+func (c *chrome) dialGesture(d *publisher.DialControl, t publisher.Touch) (publisher.Reply, error) {
+	changed := publisher.Reply{State: "field_changed"}
+	if d == nil || d.ID != t.Dial {
+		return changed, nil
+	}
+	next := publisher.Reply{State: "loading"}
+	inList := inside(d.Menu, t)
+	if t.X == t.ToX && t.Y == t.ToY {
+		if !inList && !inside(&d.LoginPanel, t) {
+			return changed, nil
+		}
+		if p := d.Dismiss; !inList && p != nil {
+			t.X, t.ToX, t.Y, t.ToY = p.X, p.X, p.Y, p.Y
+			if !t.Valid() {
+				return changed, nil
+			}
+		}
+		if err := c.touch(t); err != nil {
+			return publisher.Reply{}, err
+		}
+		return next, nil
+	}
+	delta := (t.Y - t.ToY) * viewH
+	if !inList || delta == 0 || math.Abs(delta) < math.Abs((t.X-t.ToX)*viewW) {
+		return changed, nil
+	}
+	limit := d.Menu.H * viewH * 0.9
+	err := c.call("Input.dispatchMouseEvent", map[string]any{
+		"type": "mouseWheel", "x": t.X * viewW, "y": t.Y * viewH,
+		"deltaX": 0, "deltaY": max(-limit, min(delta, limit)),
+	}, nil)
+	if err != nil {
+		return publisher.Reply{}, err
+	}
+	return next, nil
+}
+
 func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, error) {
 	if cmd.Action == "open" {
 		err := c.call("Page.navigate", map[string]string{"url": publisher.Sites[cmd.Platform]}, nil)
@@ -223,6 +267,9 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		if _, id, e := c.frame(origin); e != nil || id != loader {
 			return publisher.Reply{}, errPage
 		}
+		if cmd.Touch.Dial != "" {
+			return c.dialGesture(rep.Dial, *cmd.Touch)
+		}
 		if err = c.touch(*cmd.Touch); err != nil {
 			return publisher.Reply{}, err
 		}
@@ -235,16 +282,28 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	if len(screen) == 0 || len(screen) >= 2<<20 {
 		return publisher.Reply{}, errPage
 	}
-	// 保留普通全景和原始点击坐标。只对小登录框额外按双倍分辨率绘制无损图，
-	// 限制像素数和两张图的总长度；不支持高清截图的浏览器仍可使用全景。
-	if p := rep.Panel; p != nil && p.X >= 0 && p.Y >= 0 && p.W > 0 && p.H > 0 &&
-		p.X+p.W <= 1 && p.Y+p.H <= 1 && p.W*viewW*p.H*viewH <= 180000 {
-		clip := map[string]any{"x": p.X * viewW, "y": p.Y * viewH, "width": p.W * viewW, "height": p.H * viewH, "scale": 2}
-		detail, e := c.capture(map[string]any{"format": "png", "fromSurface": true, "clip": clip, "captureBeyondViewport": false})
-		if e == nil && len(detail)+len(screen) < 2<<20 {
-			rep.Detail = detail
+	// 短信表单和扫码区可能并排。两处共用一个高清截图预算，超出时仍可放大全景对应的部分。
+	pixels := 180000.0
+	remaining := (2 << 20) - len(screen)
+	detail := func(p *publisher.LoginPanel) string {
+		if p == nil || p.X < 0 || p.Y < 0 || p.W <= 0 || p.H <= 0 || p.X+p.W > 1 || p.Y+p.H > 1 {
+			return ""
 		}
+		size := p.W * viewW * p.H * viewH
+		if size > pixels {
+			return ""
+		}
+		pixels -= size
+		clip := map[string]any{"x": p.X * viewW, "y": p.Y * viewH, "width": p.W * viewW, "height": p.H * viewH, "scale": 2}
+		data, e := c.capture(map[string]any{"format": "png", "fromSurface": true, "clip": clip, "captureBeyondViewport": false})
+		if e != nil || len(data) >= remaining {
+			return ""
+		}
+		remaining -= len(data)
+		return data
 	}
+	rep.Detail = detail(rep.Panel)
+	rep.QRDetail = detail(rep.QR)
 	check, id, err := c.inspect(cmd, dir)
 	if err != nil {
 		return publisher.Reply{}, err
@@ -252,22 +311,34 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	if id != loader || check.State != rep.State {
 		return publisher.Reply{}, errPage
 	}
-	if !sameField(rep.Phone, check.Phone) || !sameField(rep.SMS, check.SMS) {
+	if !sameField(rep.Phone, check.Phone) || !sameField(rep.SMS, check.SMS) || !sameDial(rep.Dial, check.Dial) {
 		return publisher.Reply{}, errPage
 	}
 	// 页面排版尚未稳定时展示整张已核验的画面，以免手势落到错误的位置。
 	if rep.Panel != nil && (check.Panel == nil || *check.Panel != *rep.Panel) {
 		rep.Panel = nil
 		rep.Detail = ""
-		rep.Phone, rep.SMS = nil, nil
+		rep.Phone, rep.SMS, rep.Dial = nil, nil, nil
+	}
+	if rep.Panel == nil || !samePanel(rep.QR, check.QR) {
+		rep.QR, rep.QRDetail = nil, ""
 	}
 	rep.Screen = screen
-	rep.Keyboard = cmd.Platform == "xiaohongshu" && rep.State == "login"
+	rep.Keyboard = (cmd.Platform == "xiaohongshu" || cmd.Platform == "douyin") && rep.State == "login"
 	return rep, nil
 }
 
 func sameField(a, b *publisher.LoginField) bool {
 	return a == b || a != nil && b != nil && *a == *b
+}
+
+func samePanel(a, b *publisher.LoginPanel) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func sameDial(a, b *publisher.DialControl) bool {
+	return a == b || a != nil && b != nil && a.LoginField == b.LoginField && a.Search == b.Search &&
+		samePanel(a.Menu, b.Menu)
 }
 
 func (c *chrome) capture(params map[string]any) (string, error) {

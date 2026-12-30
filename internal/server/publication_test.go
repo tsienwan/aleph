@@ -96,6 +96,19 @@ func TestBrowserLoginInputGuard(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c.browserControl(rec, httptest.NewRequest("POST", path, bytes.NewReader(body)))
 	check(rec, 409, "publish_busy")
+	for _, platform := range []string{"xiaohongshu", "douyin"} {
+		c.publications["work"].post.Platform = platform
+		for _, action := range []publisher.Command{
+			{Platform: platform, Action: "fill", Fill: &publisher.LoginFill{Kind: "dial", ID: cmd.Fill.ID, Digits: "1684"}},
+			{Platform: platform, Action: "touch", Touch: &publisher.Touch{X: 0.5, Y: 0.6, ToX: 0.5, ToY: 0.4, Dial: cmd.Fill.ID}},
+		} {
+			data, _ := json.Marshal(action)
+			check(h.do("POST", path, string(data)), 403, "need_verify")
+			rec := httptest.NewRecorder()
+			c.browserControl(rec, httptest.NewRequest("POST", path, bytes.NewReader(data)))
+			check(rec, 409, "publish_busy")
+		}
+	}
 }
 
 func TestPublicationApprovalAndLock(t *testing.T) {
