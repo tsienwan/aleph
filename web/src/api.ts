@@ -198,30 +198,26 @@ export interface DirsData {
   dirs: string[];
 }
 
-// 添加、删除 Passkey，修改服务地址和令牌这类操作，后端要求几分钟内当场输过动态码（错误代码 need_verify）。
-// 页面挂上一个“问动态码”的函数：遇到 need_verify 时弹出输入框，验证通过后把原来的请求再发一次。
-let askCode: (() => Promise<boolean>) | null = null;
-let asking: Promise<boolean> | null = null;
+type VerificationPrompt = (passkey: boolean, signal?: AbortSignal | null) => Promise<boolean>;
+let askVerification: VerificationPrompt | null = null;
 
-export function setCodePrompt(fn: (() => Promise<boolean>) | null) {
-  askCode = fn;
-}
-
-// promptCode 同时有几个请求都要动态码时只弹一次框，大家等同一个结果。
-function promptCode(): Promise<boolean> {
-  if (!askCode) return Promise.resolve(false);
-  asking ??= askCode().finally(() => {
-    asking = null;
-  });
-  return asking;
+export function setVerificationPrompt(fn: VerificationPrompt | null) {
+  askVerification = fn;
 }
 
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-// call 发一次请求，成功才返回。只读的请求没发出去时隔一小会儿再试一次（手机换网络时常断这么一下），
-// 还是不行就去确认是不是断网了。后端要求先输动态码时弹框，验证通过后原样再发一次。
-async function call(path: string, init: RequestInit, retried = false): Promise<Response> {
-  const go = () => fetch(`/api/v1${path}`, { credentials: "same-origin", ...init });
+// 只读请求断网时重试一次。需要验证的操作在确认成功后只重发一次。
+// 每次发出请求时单独计时，等用户操作 Passkey 或验证器的时间不占用网络超时。
+async function call(path: string, init: RequestInit, retried = false, timeoutMs?: number): Promise<Response> {
+  const go = () => {
+    let signal = init.signal;
+    if (timeoutMs) {
+      const timeout = AbortSignal.timeout(timeoutMs);
+      signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    }
+    return fetch(`/api/v1${path}`, { credentials: "same-origin", ...init, signal });
+  };
   let res: Response;
   try {
     res = await go().catch(async (e: Error) => {
@@ -241,19 +237,24 @@ async function call(path: string, init: RequestInit, retried = false): Promise<R
   }
   if (res.status >= 502 && res.status <= 504) suspect(); // 前面的反代还在，Aleph 没在跑（比如正在更新）
   const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string }; match?: unknown } | null;
-  if (data?.error?.code === "need_verify" && !retried && (await promptCode())) return call(path, init, true);
+  if (data?.error?.code === "need_verify" && !retried && askVerification) {
+    init.signal?.throwIfAborted();
+    const verified = await askVerification(res.headers.get("X-Aleph-Passkey") === "1", init.signal);
+    init.signal?.throwIfAborted();
+    if (verified) return call(path, init, true, timeoutMs);
+  }
   const message = data?.error?.message ?? t("请求失败（{status}）", { status: res.status });
   // code 给需要按原因分别处理的地方用；match 是下载时文件夹刚刚变了，后端顺便给的新样子
   throw Object.assign(new Error(tError(data?.error?.code ?? "", message)), { code: data?.error?.code ?? "", match: data?.match });
 }
 
-async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
   const res = await call(path, {
     method,
     signal,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }, false, timeoutMs);
   if (res.status === 204) return undefined as T;
   if (method === "GET" && path.startsWith("/item?")) {
     const data = itemData(await res.json(), res.headers.get("X-Aleph-Offline") === "1");
@@ -276,7 +277,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   return res.json() as Promise<T>;
 }
 
-// 登录输入和区号选择只发送一次。身份过期时不保留内容等待验证，也不重放本次请求。
+// 登录输入、点击和拖动只发送一次。等待身份验证期间，远程页面上的内容可能已经变化。
 export async function sendCreatorLogin(body: unknown, signal: AbortSignal): Promise<{ state: string }> {
   const res = await call("/publisher/browser", {
     method: "POST", signal, cache: "no-store", redirect: "error",
@@ -733,9 +734,10 @@ export interface RunView {
 }
 
 // send 发一个写请求；失败时抛出的错误带着后端给的说明。
-export function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
   // 改了设置可能就换了一个 Hostower、Hermes，退出登录也一样：上次读到的不能再先画出来
-  return /^\/(settings|auth)\//.test(path) ? request<T>(method, path, body, signal).finally(forget) : request<T>(method, path, body, signal);
+  const pending = request<T>(method, path, body, signal, timeoutMs);
+  return /^\/(settings|auth)\//.test(path) ? pending.finally(forget) : pending;
 }
 
 // useGet 读取一个接口；路径变化时取消上一次请求，避免旧结果盖掉新结果。

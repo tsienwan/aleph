@@ -87,8 +87,8 @@ export function updateCreatorAccount(input: {
   focus?: string;
   identity?: string;
   provider?: Transport;
-}) {
-  return send<{ accounts: CreatorAccount[]; id: string }>("POST", "/publisher/accounts", input);
+}, signal?: AbortSignal) {
+  return send<{ accounts: CreatorAccount[]; id: string }>("POST", "/publisher/accounts", input, signal);
 }
 
 export const autoPlatform = (p: string) => p === "xiaohongshu" || p === "douyin";

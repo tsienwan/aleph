@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tsienwan/aleph/internal/auth"
 	"github.com/tsienwan/aleph/internal/lumibox"
 	"github.com/tsienwan/aleph/internal/store"
 )
@@ -22,7 +21,7 @@ type folderRequest struct {
 }
 
 func (in folderRequest) purpose(cfg store.Lumibox, h string) string {
-	return strings.Join([]string{h, cfg.Connection, in.Action, in.Path}, "\x00")
+	return strings.Join([]string{"folder", h, cfg.Connection, in.Action, in.Path}, "\x00")
 }
 
 func (in folderRequest) valid(cfg store.Lumibox) bool {
@@ -50,39 +49,16 @@ func (a *lb) beginFolderProof(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad_path", "目录不对。")
 		return
 	}
-	au := a.folders.auth
-	id, c := au.newTicket()
-	writeJSON(w, 200, map[string]any{"ceremony": id, "options": map[string]any{
-		"challenge": auth.B64.EncodeToString(au.scopedChallenge(c, in.purpose(cfg, sessionHash(r)))),
-		"rpId":      au.expect(r, nil).RPID, "userVerification": "required", "timeout": int(ceremonyTTL.Milliseconds()),
-	}})
+	a.folders.auth.beginPasskeyProof(w, r, in.purpose(cfg, sessionHash(r)))
 }
 
 // 不赋予改登录方式、令牌等操作的一般验证权限，也不继承刚登录或改设置时的权限。
 func (au *authn) verifyFolderProof(w http.ResponseWriter, r *http.Request, in folderRequest, cfg store.Lumibox) bool {
 	au.check.Lock()
 	defer au.check.Unlock()
-	if au.throttled(w, &au.steps) {
+	use := au.checkProof(w, r, in.purpose(cfg, sessionHash(r)), in.Code, in.Credential, false)
+	if use == nil {
 		return false
-	}
-	var use func(*store.Auth)
-	var ok bool
-	if in.Credential != nil && in.Code == "" {
-		use, ok = au.passkeyProof(r, *in.Credential, in.purpose(cfg, sessionHash(r)))
-		au.attempt(&au.steps, ok)
-		if !ok {
-			writeErr(w, 403, "bad_passkey", "通行密钥验证失败。")
-			return false
-		}
-	} else {
-		var recovery bool
-		use, recovery, ok = second(au.o.Store.Get().Auth, in.Code, time.Now())
-		ok = ok && !recovery && in.Credential == nil
-		au.attempt(&au.steps, ok)
-		if !ok {
-			writeErr(w, 403, "bad_code", "动态码不对。")
-			return false
-		}
 	}
 	if err := au.o.Store.UpdateChecked(func(st *store.State) error {
 		if st.Lumibox.Connection != cfg.Connection {

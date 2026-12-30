@@ -22,7 +22,7 @@ const (
 	sessionCookie = "aleph_session"
 	sessionTTL    = 30 * 24 * time.Hour
 	ceremonyTTL   = 5 * time.Minute
-	// stepUpTTL 是当场输入动态码之后，这个会话可以改敏感设置的时长。
+	// stepUpTTL 是当场验证身份后，这个会话可以改敏感设置的时长。
 	stepUpTTL   = 5 * time.Minute
 	minPassword = 10
 	maxPasskeys = 10
@@ -54,15 +54,14 @@ type authn struct {
 	seal     []byte                        // 给 Passkey 登录的编号签名用，只在内存里，重启就换
 	used     map[[ticketLen]byte]time.Time // 登录成功过的编号，记到过期为止
 
-	// 失败的次数和锁定到什么时候。首次设置、登录、“登录以后再输一次动态码”分开算：
+	// 失败的次数和锁定到什么时候。首次设置、登录、登录后再次验证分开算：
 	// 不然外人在登录页上乱试，就能让已经登录的所有者改不了设置。
 	setups limiter
 	steps  limiter
 	// 登录按来源的地址分开算：合在一起算的话，外人隔一会儿错一次，就能让所有者一直用不了密码。
 	from  map[string]*limiter
 	tries budget
-	// stepUp 记着哪些会话（按会话令牌的哈希）刚刚当场输过动态码、到什么时候为止。
-	// 只放在内存里：服务重启后要重新输入。
+	// stepUp 按会话令牌的哈希记录当场验证的有效期，只放在内存里，服务重启后重新验证。
 	stepUp map[string]time.Time
 	// touched 记着每个会话最近一次写下“最近使用”的时间，同时到来的一批请求只写一次。
 	touched map[string]int64
@@ -181,7 +180,7 @@ func sessionHash(r *http.Request) string {
 	return hashToken(c.Value)
 }
 
-// verified 报告这个会话是不是刚刚当场输过动态码、还在有效期里。
+// verified 报告这个会话的当场验证是否还在有效期里。
 func (a *authn) verified(r *http.Request) bool {
 	h := sessionHash(r)
 	if h == "" {
@@ -193,23 +192,36 @@ func (a *authn) verified(r *http.Request) bool {
 }
 
 // fresh 包住会让别人长期掌握这个账号或连接的操作（添加、删除 Passkey，修改服务地址和令牌）：
-// 只登录了还不够，还要在几分钟之内当场输过动态码。这样偷到一个会话的人加不了自己的 Passkey，
+// 只登录了还不够，还要在几分钟之内当场验证过身份。这样偷到一个会话的人加不了自己的 Passkey，
 // 也换不掉服务的地址去截令牌；会话过期后他就再也进不来。
 func (a *authn) fresh(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !a.verified(r) {
-			writeErr(w, http.StatusForbidden, "need_verify", "这一步要先输入动态码。")
+			// 以这次请求时的登记情况为准，添加或删除 Passkey 后不用刷新页面。
+			if len(a.o.Store.Get().Auth.Passkeys) > 0 {
+				w.Header().Set("X-Aleph-Passkey", "1")
+			}
+			writeErr(w, http.StatusForbidden, "need_verify", "请先验证身份。")
 			return
 		}
 		next(w, r)
 	}
 }
 
-// verify 核对一次当场输入的动态码；对了，这个会话在接下来几分钟里可以改敏感设置。
-// 失败次数的上限和登录一样，但单独算；同一个动态码不能用两次。
+// 再次验证只认这个会话为修改敏感设置申请的挑战，不能用来登录或解锁文件夹。
+func stepUpPurpose(r *http.Request) string {
+	return "step-up\x00" + sessionHash(r)
+}
+
+func (a *authn) verifyBegin(w http.ResponseWriter, r *http.Request) {
+	a.beginPasskeyProof(w, r, stepUpPurpose(r))
+}
+
+// verify 只延长当前会话的敏感操作权限，不创建会话，也不延长登录有效期。
 func (a *authn) verify(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Code string `json:"code"`
+		Code       string        `json:"code"`
+		Credential *credentialIn `json:"credential"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -217,14 +229,8 @@ func (a *authn) verify(w http.ResponseWriter, r *http.Request) {
 	h := sessionHash(r)
 	a.check.Lock()
 	defer a.check.Unlock()
-	if a.throttled(w, &a.steps) {
-		return
-	}
-	au := a.o.Store.Get().Auth
-	use, _, ok := second(au, in.Code, time.Now())
-	a.attempt(&a.steps, ok)
-	if !ok {
-		writeErr(w, http.StatusForbidden, "bad_code", "动态码不对。")
+	use := a.checkProof(w, r, stepUpPurpose(r), in.Code, in.Credential, true)
+	if use == nil {
 		return
 	}
 	if err := a.o.Store.Update(func(st *store.State) { use(&st.Auth) }); err != nil {
@@ -241,6 +247,34 @@ func (a *authn) verify(w http.ResponseWriter, r *http.Request) {
 	a.stepUp[h] = now.Add(stepUpTTL)
 	a.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]int{"seconds": int(stepUpTTL.Seconds())})
+}
+
+// checkProof 核对一种凭据。调用方持有 check 直到写入成功；只有敏感设置接受恢复码。
+func (a *authn) checkProof(w http.ResponseWriter, r *http.Request, purpose, code string, credential *credentialIn, allowRecovery bool) func(*store.Auth) {
+	if a.throttled(w, &a.steps) {
+		return nil
+	}
+	if credential != nil {
+		var use func(*store.Auth)
+		var ok bool
+		if code == "" {
+			use, ok = a.passkeyProof(r, *credential, purpose)
+		}
+		a.attempt(&a.steps, ok)
+		if !ok {
+			writeErr(w, http.StatusForbidden, "bad_passkey", "通行密钥验证失败。")
+			return nil
+		}
+		return use
+	}
+	use, recovery, ok := second(a.o.Store.Get().Auth, code, time.Now())
+	ok = ok && (allowRecovery || !recovery)
+	a.attempt(&a.steps, ok)
+	if !ok {
+		writeErr(w, http.StatusForbidden, "bad_code", "动态码不对。")
+		return nil
+	}
+	return use
 }
 
 // startSession 新建会话并把 Cookie 发给浏览器。method 是怎么登录的（password 或 passkey）。
@@ -595,9 +629,13 @@ func decode(fields ...string) ([][]byte, bool) {
 }
 
 func (a *authn) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
+	a.beginPasskeyProof(w, r, "")
+}
+
+func (a *authn) beginPasskeyProof(w http.ResponseWriter, r *http.Request, purpose string) {
 	id, challenge := a.newTicket()
 	writeJSON(w, http.StatusOK, map[string]any{"ceremony": id, "options": map[string]any{
-		"challenge":        auth.B64.EncodeToString(challenge),
+		"challenge":        auth.B64.EncodeToString(a.scopedChallenge(challenge, purpose)),
 		"rpId":             a.expect(r, nil).RPID,
 		"userVerification": "required",
 		"timeout":          int(ceremonyTTL.Milliseconds()),
@@ -628,12 +666,12 @@ func (a *authn) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// 复用已登记的通行密钥和单次票据。不同操作追加独立的用途，不能把文件夹验证交给登录入口或另一个会话。
+// 复用已登记的通行密钥和单次票据。登录、再次验证和文件夹操作的挑战不能互用。
 func (a *authn) scopedChallenge(challenge []byte, purpose string) []byte {
 	if purpose == "" {
 		return challenge
 	}
-	return a.sign("folder-proof\x00"+purpose+"\x00", challenge)
+	return a.sign("scoped-proof\x00"+purpose+"\x00", challenge)
 }
 
 // 调用者持有 check，票据、签名计数与动态码一起串行核对。
@@ -746,6 +784,9 @@ func (a *authn) passkeyAddFinish(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *authn) passkeyDelete(w http.ResponseWriter, r *http.Request) {
+	// 删除与签名核对串行，避免在核对通过到记下结果之间撤销密钥。
+	a.check.Lock()
+	defer a.check.Unlock()
 	id := r.PathValue("id")
 	err := a.o.Store.Update(func(st *store.State) {
 		st.Auth.Passkeys = slices.DeleteFunc(st.Auth.Passkeys, func(p store.Passkey) bool { return p.ID == id })

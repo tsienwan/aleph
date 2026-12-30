@@ -98,8 +98,9 @@ func build(o Options) (*authn, *sunny, http.Handler) {
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/v1/auth/me", au.me)
+	api.HandleFunc("POST /api/v1/auth/verify/begin", au.verifyBegin)
 	api.HandleFunc("POST /api/v1/auth/verify", au.verify)
-	// 下面带 au.fresh 的操作，除了登录还要在几分钟内当场输过动态码（见 auth.go 的 fresh）。
+	// 下面带 au.fresh 的操作要求在几分钟内当场验证过身份（见 auth.go 的 fresh）。
 	api.HandleFunc("POST /api/v1/auth/passkeys/begin", au.fresh(au.passkeyAddBegin))
 	api.HandleFunc("POST /api/v1/auth/passkeys/finish", au.passkeyAddFinish)
 	api.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", au.fresh(au.passkeyDelete))

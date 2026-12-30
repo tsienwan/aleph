@@ -111,7 +111,7 @@ type fakePasskey struct {
 
 type ceremonyOut struct {
 	Ceremony string
-	Options  struct{ Challenge string }
+	Options  struct{ Challenge, UserVerification, RPID string }
 }
 
 func (h *harness) begin(path string) ceremonyOut {
@@ -157,7 +157,10 @@ func (p fakePasskey) created(c ceremonyOut) string {
 
 // signed 是用这个 Passkey 登录时交回来的东西。
 func (p fakePasskey) signed(c ceremonyOut) string {
-	ad := p.authData(0x05)
+	return p.signAssertion(c, p.authData(0x05))
+}
+
+func (p fakePasskey) signAssertion(c ceremonyOut, ad []byte) string {
 	cd := sha256.Sum256(clientDataOf(c, "webauthn.get"))
 	digest := sha256.Sum256(append(append([]byte{}, ad...), cd[:]...))
 	sig, _ := ecdsa.SignASN1(rand.Reader, p.key, digest[:])
@@ -167,6 +170,8 @@ func (p fakePasskey) signed(c ceremonyOut) string {
 const (
 	passkeyBegin  = "/api/v1/auth/passkey/begin"
 	passkeyFinish = "/api/v1/auth/passkey/finish"
+	stepUpBegin   = "/api/v1/auth/verify/begin"
+	stepUpFinish  = "/api/v1/auth/verify"
 )
 
 // anyone 是没登录的人，发 n 次开始 Passkey 登录。
@@ -195,6 +200,220 @@ func addPasskey(t *testing.T, h *harness) fakePasskey {
 		t.Fatalf("同一次添加不能用两遍，得到 %d", rec.Code)
 	}
 	return p
+}
+
+// 发布账号用真实的受保护接口验证，整个过程不连接外部平台。
+func TestPasskeyStepUp(t *testing.T) {
+	h := newHarness(t)
+	const accounts = "/api/v1/publisher/accounts"
+	const save = `{"action":"save","platform":"xiaohongshu","alias":"旅行号"}`
+	verifyOld(h)
+	if rec := h.do("POST", accounts, save); rec.Code != 403 || rec.Header().Get("X-Aleph-Passkey") != "" {
+		t.Fatal("尚未登记 Passkey 时只能提示用码验证")
+	}
+	verifyNow(h)
+	p := addPasskey(t, h)
+	verifyOld(h)
+	for _, target := range []string{accounts, "/api/v1/publisher/browser"} {
+		rec := h.do("POST", target, save)
+		if rec.Code != 403 || !strings.Contains(rec.Body.String(), "need_verify") || rec.Header().Get("X-Aleph-Passkey") != "1" {
+			t.Fatalf("%s 应提示可以用 Passkey 验证身份，得到 %d", target, rec.Code)
+		}
+	}
+	before := h.st.Get().Auth
+	c := h.begin(stepUpBegin)
+	if c.Options.UserVerification != "required" || c.Options.RPID != "127.0.0.1" {
+		t.Fatal("再次验证没有要求设备验证本人，或站点不对")
+	}
+	ad := p.authData(0x05)
+	binary.BigEndian.PutUint32(ad[33:], 1)
+	assertion := p.signAssertion(c, ad)
+	body := `{"credential":` + assertion + `}`
+	if rec := h.do("POST", passkeyFinish, assertion); rec.Code != 403 {
+		t.Fatal("再次验证的凭据不能登录")
+	}
+	rec := h.do("POST", stepUpFinish, body)
+	var reply struct{ Seconds int }
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Seconds != 300 || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("再次验证应该只放行五分钟，得到 %d", rec.Code)
+	}
+	after := h.st.Get().Auth
+	if len(after.Sessions) != 1 || after.Sessions[0].Hash != before.Sessions[0].Hash || after.Sessions[0].Expires != before.Sessions[0].Expires ||
+		after.TOTPLast != before.TOTPLast || after.Passkeys[0].SignCount != 1 {
+		t.Fatal("再次验证只应更新已有 Passkey 的签名计数")
+	}
+	if rec := h.do("POST", accounts, save); rec.Code != 200 || len(h.st.Get().CreatorAccounts) != 1 {
+		t.Fatalf("验证后应该能保存发布账号，得到 %d", rec.Code)
+	}
+	verifyOld(h)
+	if rec := h.do("POST", stepUpFinish, body); rec.Code != 403 || !strings.Contains(rec.Body.String(), "bad_passkey") {
+		t.Fatal("已使用的验证不能再次生效")
+	}
+	if rec := h.do("POST", accounts, save); rec.Code != 403 {
+		t.Fatal("验证过期后应重新确认身份")
+	}
+}
+
+func TestPasskeyStepUpScoped(t *testing.T) {
+	h := privateDrive(t)
+	p := addPasskey(t, h)
+	first := h.cookie
+	other := otherDevice(t, h, uaIPhone, "passkey")
+	verifyOld(h)
+	check := func(assertion string, status int) {
+		t.Helper()
+		if r := h.do("POST", stepUpFinish, `{"credential":`+assertion+`}`); r.Code != status {
+			t.Fatalf("再次验证得到 %d，期望 %d", r.Code, status)
+		}
+	}
+	check(p.signed(h.begin(passkeyBegin)), 403)
+	const hidden = `{"action":"hidden"}`
+	var folder ceremonyOut
+	if err := json.Unmarshal([]byte(folderStatus(t, h, "POST", protect+"/begin", hidden, 200)), &folder); err != nil {
+		t.Fatal(err)
+	}
+	check(p.signed(folder), 403)
+	step := p.signed(h.begin(stepUpBegin))
+	folderStatus(t, h, "POST", protect+"/unlock", `{"action":"hidden","credential":`+step+`}`, 403)
+	h.cookie = other
+	check(step, 403)
+	h.cookie = first
+	if rec := h.do("POST", "/api/v1/auth/passkeys/begin", "{}"); rec.Code != 403 {
+		t.Fatal("其他用途的签名不能放行敏感操作")
+	}
+	check(step, 200)
+	h.cookie = other
+	if rec := h.do("POST", "/api/v1/auth/passkeys/begin", "{}"); rec.Code != 403 {
+		t.Fatal("另一台设备不能共用验证结果")
+	}
+}
+
+func TestPasskeyStepUpRecovery(t *testing.T) {
+	h := privateDrive(t)
+	addPasskey(t, h)
+	var out struct{ Codes []string }
+	rec := h.do("POST", "/api/v1/auth/recovery", "{}")
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Codes) != recoveryN {
+		t.Fatal("无法生成恢复码")
+	}
+	verifyOld(h)
+	// 拒绝用恢复码解锁文件夹时不能把它用掉；即使已登记 Passkey，仍允许用它确认敏感设置。
+	code := out.Codes[0]
+	folderStatus(t, h, "POST", protect+"/unlock", `{"action":"hidden","code":"`+code+`"}`, 403)
+	body := `{"code":"` + code + `"}`
+	if rec := h.do("POST", stepUpFinish, body); rec.Code != 200 || len(h.st.Get().Auth.Recovery) != recoveryN-1 {
+		t.Fatal("应能用一枚恢复码完成再次验证")
+	}
+	verifyOld(h)
+	if rec := h.do("POST", stepUpFinish, body); rec.Code != 403 {
+		t.Fatal("恢复码不能用两次")
+	}
+}
+
+func TestPasskeyStepUpGuards(t *testing.T) {
+	h := newHarness(t)
+	p := addPasskey(t, h)
+	verifyOld(h)
+	signed := p.signed(h.begin(stepUpBegin))
+	for _, path := range []string{stepUpBegin, stepUpFinish} {
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8660"+path, strings.NewReader("{}"))
+		req.Header.Set("Origin", "https://other.example.com")
+		req.AddCookie(h.cookie)
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		if rec.Code != 403 || !strings.Contains(rec.Body.String(), "bad_origin") {
+			t.Fatalf("%s 应拒绝跨站验证，得到 %d", path, rec.Code)
+		}
+	}
+	if rec := h.do("POST", "/api/v1/auth/logout", "{}"); rec.Code != 200 {
+		t.Fatal("无法退出登录")
+	}
+	if rec := h.do("POST", stepUpFinish, `{"credential":`+signed+`}`); rec.Code != 401 {
+		t.Fatal("旧会话的验证不能在退出后生效")
+	}
+	h.cookie = nil
+	for _, path := range []string{stepUpBegin, stepUpFinish} {
+		if rec := h.do("POST", path, "{}"); rec.Code != 401 {
+			t.Fatalf("%s 只能在登录后访问，得到 %d", path, rec.Code)
+		}
+	}
+}
+
+func TestPasskeyStepUpConcurrent(t *testing.T) {
+	h := newHarness(t)
+	p := addPasskey(t, h)
+	verifyOld(h)
+	body := `{"credential":` + p.signed(h.begin(stepUpBegin)) + `}`
+	results := make(chan int, 2)
+	for range 2 {
+		go func() { results <- h.do("POST", stepUpFinish, body).Code }()
+	}
+	a, b := <-results, <-results
+	if min(a, b) != 200 || max(a, b) != 403 {
+		t.Fatalf("同一个验证同时交两次只应放行一次，得到 %d 和 %d", a, b)
+	}
+	// 一次重放和四次错误码共用同一个失败次数上限。
+	for range 4 {
+		if r := h.do("POST", stepUpFinish, `{"code":"wrong"}`); r.Code != 403 {
+			t.Fatalf("无效动态码应该被拒绝，得到 %d", r.Code)
+		}
+	}
+	if r := h.do("POST", stepUpFinish, `{"credential":`+p.signed(h.begin(stepUpBegin))+`}`); r.Code != 429 {
+		t.Fatal("切换到 Passkey 不能绕开再次验证的失败次数上限")
+	}
+}
+
+func TestPasskeyStepUpConcurrentDelete(t *testing.T) {
+	h := newHarness(t)
+	p := addPasskey(t, h)
+	verifyOld(h)
+	other := otherDevice(t, h, uaIPhone, "passkey")
+	proof := func() string { return `{"credential":` + p.signed(h.begin(stepUpBegin)) + `}` }
+	first, pending := proof(), proof()
+	removed := make(chan int, 1)
+	go func() {
+		removed <- h.as(other, "DELETE", "/api/v1/auth/passkeys/"+auth.B64.EncodeToString(p.id)).Code
+	}()
+	// 两者均可先完成。验证先完成时保留本次授权，但无论顺序如何，都不能写回已撤销的密钥。
+	status := h.do("POST", stepUpFinish, first).Code
+	if <-removed != 200 || (status != 200 && status != 403) || len(h.st.Get().Auth.Passkeys) != 0 {
+		t.Fatal("并发验证不应影响撤销 Passkey")
+	}
+	if rec := h.do("POST", "/api/v1/auth/passkeys/begin", "{}"); rec.Code != status {
+		t.Fatal("当前会话的授权与验证结果不一致")
+	}
+	if rec := h.do("POST", stepUpFinish, pending); rec.Code != 403 {
+		t.Fatal("撤销后不能再用之前申请的其他挑战验证")
+	}
+}
+
+func TestPasskeyStepUpRejectsInvalidProof(t *testing.T) {
+	h := newHarness(t)
+	p := addPasskey(t, h)
+	verifyOld(h)
+	c := h.begin(stepUpBegin)
+	code := nextCode(h)
+	for _, body := range []string{
+		`{"credential":` + p.signAssertion(c, p.authData(0x01)) + `}`,
+		`{"credential":` + p.signed(c) + `,"code":"` + code + `"}`,
+	} {
+		if rec := h.do("POST", stepUpFinish, body); rec.Code != 403 || !strings.Contains(rec.Body.String(), "bad_passkey") {
+			t.Fatal("未验证本人或同时提交两种凭据时不应放行")
+		}
+	}
+	if rec := h.do("POST", stepUpFinish, `{"code":"`+code+`"}`); rec.Code != 200 {
+		t.Fatal("混用凭据不应消耗动态码")
+	}
+	if rec := h.do("DELETE", "/api/v1/auth/passkeys/"+auth.B64.EncodeToString(p.id), ""); rec.Code != 200 {
+		t.Fatal("无法删除 Passkey")
+	}
+	verifyOld(h)
+	if rec := h.do("POST", stepUpFinish, `{"credential":`+p.signed(c)+`}`); rec.Code != 403 {
+		t.Fatal("已删除的 Passkey 不能用于再次验证")
+	}
+	if rec := h.do("POST", "/api/v1/auth/passkeys/begin", "{}"); rec.Code != 403 || rec.Header().Get("X-Aleph-Passkey") != "" {
+		t.Fatal("删除最后一把 Passkey 后不应再提示可用")
+	}
 }
 
 // TestPasskeyNotEvicted：没登录的人开始多少次都挤不掉所有者正在进行的 Passkey 登录和添加；登录成功过的那一份不能再用。

@@ -435,7 +435,29 @@
   }
 }
 
-/* ---------- 问动态码（components/CodePrompt.tsx） ---------- */
+/* ---------- 身份验证（components/VerificationSheet.tsx） ---------- */
+.code-form .code-passkey {
+  width: 100%;
+  min-height: 44px;
+}
+
+.code-alternative {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: -5px;
+  color: var(--dim);
+  font-size: 13px;
+  text-align: center;
+}
+
+.code-alternative::before,
+.code-alternative::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
 
 .pop-sheet .field .code-big {
   height: 64px;

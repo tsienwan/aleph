@@ -268,7 +268,7 @@ Aleph cherche une nouvelle version sur GitHub toutes les 6 heures. Installez-la 
 
 ## Sécurité
 
-- Connexion par mot de passe et code d'authentification, ou par passkey. Un nouveau code est demandé pour modifier les réglages sensibles.
+- Connectez-vous avec un mot de passe et un code d’authentification, ou avec une clé d’accès. Si Aleph vous demande de confirmer votre identité pour associer un compte ou modifier des réglages sensibles, utilisez une clé d’accès enregistrée, un code d’authentification ou un code de secours. La vérification reste valable 5 minutes dans la session en cours.
 - Les jetons des services externes restent sur le serveur, chiffrés en AES-256-GCM, et ne sont jamais envoyés au navigateur. Changer l'adresse d'un service oblige à ressaisir son jeton.
 - La clé de jumelage ne permet que d’ajouter des opérations au livre de comptes. Elle expire au bout de 180 jours. En cas de perte de l’appareil, révoquez-la dans **Appareils de saisie**.
 - Le contenu des fichiers, des agents et des autres services s'affiche en texte brut ou dans un bac à sable. Rien n'est chargé depuis un CDN tiers.

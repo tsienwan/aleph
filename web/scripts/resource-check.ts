@@ -638,6 +638,37 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   console.log("✓ 归档目录、文件重名、账号区分与素材分类");
 }
 
+// 账号连接和后台请求共用一次身份验证，不能让切换前的操作继续或关闭新弹窗。
+{
+  const { verificationQueue } = await import("../src/verification.ts");
+  const views = [];
+  const queue = verificationQueue((v) => views.push(v));
+  const first = new AbortController(), second = new AbortController();
+  const disconnected = queue.ask(true, first.signal);
+  const connected = queue.ask(true, second.signal);
+  first.abort();
+  assert.equal(await disconnected, false);
+  assert.equal(views.length, 1);
+  const prompt = views[0];
+  assert.equal(prompt.passkey, true);
+  prompt.finish(true);
+  assert.equal(await connected, true);
+  assert.equal(views.at(-1), null);
+
+  const pending = queue.ask(false, second.signal);
+  prompt.finish(true);
+  assert.equal(views.at(-1).passkey, false);
+  second.abort();
+  assert.equal(await pending, false);
+  assert.equal(views.at(-1), null);
+  assert.equal(await queue.ask(true, second.signal), false);
+  assert.equal(views.length, 4);
+  const saving = queue.ask(true), binding = queue.ask(true);
+  queue.cancel();
+  assert.deepEqual(await Promise.all([saving, binding]), [false, false]);
+  assert.equal(views.length, 6);
+}
+
 // 登录画面和定时查看共用一个页面。故意让上一次查看比点击回得还慢。
 {
   const { creatorMonitor, creatorTouch, loginPanel, loginField, dialHit, dialToggle, dialWheel, inMenu } = await import("../src/pages/drafts/creatorMonitor.ts");
@@ -702,8 +733,17 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   monitor.touch(point);
   assert.equal(scheduled, undefined);
   assert.deepEqual(actions.filter((a) => a !== "probe"), ["open", "touch", "touch"]);
+  // 点击时授权过期，验证后只能刷新，不能再向新画面发送旧坐标。
+  monitor.start("probe");
+  await requests.at(-1).resolve({ state: "login", screen: "phone" });
+  monitor.touch(point);
+  await requests.at(-1).reject(Object.assign(new Error(), { code: "need_verify" }));
+  assert.deepEqual(actions.slice(-2), ["touch", "probe"]);
+  await requests.at(-1).resolve({ state: "account", account: "青山" });
+  assert.equal(monitor.signal.aborted, false);
   monitor.start("probe");
   monitor.stop();
+  assert.equal(monitor.signal.aborted, true);
   await requests.at(-1).resolve({ state: "login", screen: "other" });
   assert.deepEqual(states.at(-1), { state: "account", account: "青山" });
   assert.equal(scheduled, undefined);

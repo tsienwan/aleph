@@ -11,8 +11,8 @@ import (
 )
 
 // 登录过的设备：设置页列出还有效的会话，可以单个退出，或者退出除了这台以外的所有设备。
-// 退出别的设备要先当场输过动态码（au.fresh）：否则偷到会话的人可以反过来把所有者踢下线，
-// 而所有者重新登录后，他又能再踢一次。退出这台设备就是“退出登录”，不用动态码。
+// 退出别的设备要先当场验证身份（au.fresh），避免偷到会话的人反过来把所有者踢下线。
+// 退出这台设备就是“退出登录”，不用再次验证。
 
 type sessionView struct {
 	ID       string `json:"id"`
@@ -26,7 +26,7 @@ type sessionView struct {
 // lastSeen 是一个会话最近有动静的时间：用过就是用的时间，否则是登录的时间。
 func lastSeen(s store.Session) int64 { return max(s.LastUsed, s.Created) }
 
-// forget 丢掉内存里和一个会话有关的记录（刚验证过动态码、最近使用的写盘时间）。
+// forget 丢掉内存里和一个会话有关的记录（刚验证过身份、最近使用的写盘时间）。
 func (a *authn) forget(hash string) {
 	a.mu.Lock()
 	delete(a.stepUp, hash)

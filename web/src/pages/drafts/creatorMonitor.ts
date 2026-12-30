@@ -69,9 +69,10 @@ export function creatorMonitor(
   receive: (reply: BrowserReply, error?: string) => void,
   remote = false,
 ) {
+  const lifetime = new AbortController();
   let timer = 0, checks = 0, failures = 0;
   let active: AbortController | undefined;
-  let stopped = false, hasFrame = false, interactive = false, writing = false;
+  let hasFrame = false, interactive = false, writing = false;
   let panel: BrowserReply["panel"];
   let fields: Pick<BrowserReply, "phone" | "sms" | "dial"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
@@ -79,7 +80,7 @@ export function creatorMonitor(
     timer = window.setTimeout(() => void run("probe"), ms);
   };
   const run = async (action: "probe" | "open" | Touch) => {
-    if (stopped || writing) return;
+    if (lifetime.signal.aborted || writing) return;
     window.clearTimeout(timer);
     // 轮询可能恰好在点击前发出，迟到的旧画面不能盖住新二维码。
     active?.abort();
@@ -140,6 +141,11 @@ export function creatorMonitor(
       if (signal.aborted) return;
       interactive = false;
       const error = e as Error & { code?: string };
+      // 过期时只让读取画面的请求等待验证。不能在验证后用旧坐标点击新页面。
+      if (tapped && error.code === "need_verify") {
+        void run("probe");
+        return;
+      }
       if (hasFrame && ++failures <= 2 && (error.code === "network" || error.code === "browser_offline")) {
         placeholder("refreshing");
         later(1100);
@@ -149,7 +155,7 @@ export function creatorMonitor(
     }
   };
   const write = async (input: LoginFill | Touch) => {
-    if (stopped || !interactive || writing) return false;
+    if (lifetime.signal.aborted || !interactive || writing) return false;
     const fill = "kind" in input;
     if (fill) {
       if (fields[input.kind]?.id !== input.id || (input.kind === "dial" && !fields.dial?.search)) return false;
@@ -174,8 +180,9 @@ export function creatorMonitor(
     return ok;
   };
   return {
+    signal: lifetime.signal,
     start(action: "open" | "probe") {
-      if (stopped || writing) return;
+      if (lifetime.signal.aborted || writing) return;
       if (hasFrame && !interactive) placeholder("refreshing");
       checks = failures = 0;
       void run(action);
@@ -188,7 +195,7 @@ export function creatorMonitor(
     },
     fill: write,
     stop() {
-      stopped = true;
+      lifetime.abort();
       window.clearTimeout(timer);
       active?.abort();
     },

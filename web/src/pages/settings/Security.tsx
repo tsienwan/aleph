@@ -10,7 +10,7 @@ import { t } from "../../i18n";
 import { saveFile } from "../../save";
 import { ErrorLine, FormActions, Label, Tile } from "./parts";
 
-// Security 是账号自救那一组：改密码、换验证器、恢复码。都要先输一次动态码（或恢复码）。
+// Security 是账号自救那一组：改密码、换验证器、恢复码。都要先验证身份。
 export function Security({ recovery, onChanged }: { recovery: number; onChanged: () => void }) {
   const [open, setOpen] = useState<"password" | "totp" | "codes" | null>(null);
   const close = () => setOpen(null);

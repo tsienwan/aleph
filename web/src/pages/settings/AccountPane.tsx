@@ -35,7 +35,7 @@ export function loginMethod(method: SessionInfo["method"]) {
   return method === "recovery" ? t("密码加恢复码") : t("密码加动态码");
 }
 
-// AccountPane 管 Passkey、密码和验证器、登录过的设备、登录记录和退出登录。改动之前后端会要求先输动态码。
+// AccountPane 管 Passkey、密码和验证器、登录过的设备、登录记录和退出登录。敏感改动要求近期验证过身份。
 export function AccountPane({ onSaved }: { onSaved: () => void }) {
   const [rev, setRev] = useState(0); // 改过密码、换过恢复码以后重新读一遍
   const me = useGet<PasskeyList>("/auth/me", rev, true);
@@ -197,7 +197,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
         )}
       </div>
       <p className="set-foot">
-        {t("用指纹、面容或设备密码登录，不用再输密码和动态码。添加和删除之前要先输一次动态码。")}
+        {t("可用指纹、面容或设备密码登录和验证身份。添加或删除 Passkey 前需要验证身份。")}
       </p>
 
       {passkeys && <Security recovery={passkeys.recovery} onChanged={changed} />}
@@ -231,7 +231,7 @@ export function AccountPane({ onSaved }: { onSaved: () => void }) {
       {list && list.length > 1 && (
         <Danger
           title={t("其他设备")}
-          hint={t("需要动态码验证。这台设备会保持登录。")}
+          hint={t("验证身份后，其他设备将退出登录。这台设备会保持登录。")}
           icon={MonitorOff}
           action={t("全部退出")}
           disabled={busy || (!devices && !sess.read)}

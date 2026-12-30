@@ -268,7 +268,7 @@ Aleph sucht alle 6 Stunden auf GitHub nach einer neuen Version. Installiere sie 
 
 ## Sicherheit
 
-- Anmeldung mit Passwort und Authenticator-Code oder mit Passkey. Heikle Einstellungen verlangen einen frischen Code.
+- Melde dich mit Passwort und Authenticator-Code oder mit einem Passkey an. Wenn Aleph beim Verknüpfen eines Kontos oder Ändern sensibler Einstellungen nach deiner Identität fragt, nutze einen registrierten Passkey, einen Authenticator-Code oder einen Wiederherstellungscode. Die Bestätigung gilt 5 Minuten in der aktuellen Sitzung.
 - Die Tokens externer Dienste bleiben auf dem Server, mit AES-256-GCM verschlüsselt, und gehen nie an den Browser. Wer die Adresse eines Dienstes ändert, muss das Token neu eingeben.
 - Mit dem Kopplungsschlüssel lassen sich nur neue Buchungen hinzufügen. Er läuft nach 180 Tagen ab. Bei Verlust des Geräts kannst du ihn unter **Geräte für Buchungen** widerrufen.
 - Inhalte aus Dateien, von Agents und anderen Diensten erscheinen als reiner Text oder in einer Sandbox. Nichts wird von fremden CDNs geladen.

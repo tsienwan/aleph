@@ -268,7 +268,7 @@ Aleph checks GitHub for a new version every 6 hours. Install it from **Settings 
 
 ## Security
 
-- Sign in with a password plus an authenticator code, or with a passkey. Changing sensitive settings asks for a fresh code.
+- Sign in with a password and an authenticator code, or use a passkey. When Aleph asks you to verify your identity before connecting an account or changing sensitive settings, use a registered passkey, an authenticator code or a recovery code. Verification lasts 5 minutes in the current session.
 - Service tokens stay on the server, encrypted with AES-256-GCM, and are never sent to the browser. Changing a service's address means entering its token again.
 - A device pairing key can only add ledger entries. It expires after 180 days. Revoke it under **Entry devices** if you lose your device.
 - Content from files, agents and other services is shown as plain text or in a sandbox. Nothing is loaded from third-party CDNs.

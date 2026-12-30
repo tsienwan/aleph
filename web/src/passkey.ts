@@ -10,7 +10,7 @@ const encode = (b: ArrayBuffer) => {
 
 // Passkey 只能在安全的连接上、用域名访问时使用（localhost 算，IP 地址不算）。
 export function passkeySupported(): boolean {
-  return !!window.PublicKeyCredential && window.isSecureContext && !/^[\d.]+$|:/.test(location.hostname);
+  return !!window.PublicKeyCredential && typeof navigator.credentials?.get === "function" && window.isSecureContext && !/^[\d.]+$|:/.test(location.hostname);
 }
 
 interface Begin<T> {
@@ -47,11 +47,24 @@ export async function passkeyLogin(): Promise<void> {
   await send("POST", "/auth/passkey/finish", assertion);
 }
 
-// 登录与文件夹解锁共用设备端的验证操作，挑战由各自的服务器入口签发。
-export async function passkeyAssertion(endpoint: string, body: unknown, signal?: AbortSignal) {
+export type FolderProof = { action: "hide" | "hidden" | "vault"; path: string };
+
+// 登录、敏感操作和文件夹解锁分别取挑战。只向发起验证的入口提交结果，不改变登录会话。
+export async function verifyIdentity(target: "settings" | FolderProof, code: string | undefined, signal: AbortSignal) {
+  const settings = target === "settings";
+  const body = settings ? {} : target;
+  const begin = settings ? "/auth/verify/begin" : "/files/privacy/begin";
+  const finish = settings ? "/auth/verify" : "/files/privacy/unlock";
+  const proof = code === undefined ? { credential: await passkeyAssertion(begin, body, signal) } : { code };
+  signal.throwIfAborted();
+  await send("POST", finish, { ...body, ...proof }, signal);
+}
+
+async function passkeyAssertion(endpoint: string, body: unknown, signal?: AbortSignal) {
   const { ceremony, options } = await send<Begin<LoginOptions>>("POST", endpoint, body, signal);
+  signal?.throwIfAborted();
   const cred = (await navigator.credentials.get({ signal, publicKey: { ...options, challenge: decode(options.challenge) } })) as PublicKeyCredential | null;
-  if (!cred) throw new Error("cancelled");
+  if (!cred) throw new DOMException("cancelled", "NotAllowedError");
   const res = cred.response as AuthenticatorAssertionResponse;
   return {
     ceremony,

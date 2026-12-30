@@ -268,7 +268,7 @@ func weakBackupPw(w http.ResponseWriter, pw string) bool {
 	return false
 }
 
-// export 当场打一份加密备份，作为附件下载。里面有各个服务的令牌，所以要先输动态码。
+// export 当场打一份加密备份，作为附件下载。里面有各个服务的令牌，所以要先验证身份。
 func (b *backups) export(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Password string `json:"password"`

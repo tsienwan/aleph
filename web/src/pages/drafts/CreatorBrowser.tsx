@@ -85,11 +85,12 @@ export function CreatorBrowser({
   const available = !!caps?.sites[platform] && (!vps || caps.vps);
   useEffect(() => {
     setMessage("");
-    if (binding.current && binding.current === identity) {
-      binding.current = "";
+    setPending(false);
+    if (!available) {
+      setReply({ state: "idle" });
+      onRead.current?.("");
       return;
     }
-    if (!available) return;
     const receive = (r: BrowserReply, error = "") => {
       setMessage(error);
       setReply(r);
@@ -97,17 +98,14 @@ export function CreatorBrowser({
     };
     const session = creatorMonitor((step, signal) => {
       if (!vps) return localCreator(step === "open" ? "open" : "probe", platform);
-      // 移动网络切换时请求可能一直悬挂。到时只允许重新读取，不重发点击或输入。
-      const bounded = AbortSignal.any([signal, AbortSignal.timeout(step === "open" ? 25000 : 12000)]);
-      if (typeof step === "object" && "kind" in step) {
-        return sendCreatorLogin({ platform, profile, action: "fill", fill: step }, bounded);
+      // 输入和触控只允许发送一次，不保留内容和坐标等待验证。
+      if (typeof step === "object") {
+        const bounded = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
+        const cmd = "kind" in step ? { action: "fill", fill: step } : { action: "touch", touch: step };
+        return sendCreatorLogin({ platform, profile, ...cmd }, bounded);
       }
-      if (typeof step === "object" && step.dial) {
-        return sendCreatorLogin({ platform, profile, action: "touch", touch: step }, bounded);
-      }
-      const action = step === "open" ? "open" : step === "probe" ? "view" : "touch";
-      const touch = typeof step === "object" ? step : undefined;
-      return send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action, touch }, bounded);
+      const action = step === "open" ? "open" : "view";
+      return send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action }, signal, step === "open" ? 25000 : 12000);
     }, receive, vps);
     monitor.current = session;
     const connect = () => {
@@ -115,7 +113,9 @@ export function CreatorBrowser({
       receive({ state: "loading" });
       session.start(verification ? "probe" : "open");
     };
-    if (vps) connect();
+    // 刚关联时沿用已核对的账号，仍保留新会话以便清除登录或切换账号。
+    if (binding.current && binding.current === identity) binding.current = "";
+    else if (vps) connect();
     else {
       void localCreator("ping", platform).then((r) => {
         if (monitor.current !== session) return;
@@ -131,27 +131,33 @@ export function CreatorBrowser({
     };
   }, [platform, profile, linked, identity, provider, available, cycle, verification, managing, vps]);
   const forget = async () => {
-    if (pending || !(await ask(t("清除这个平台在远程浏览器中的登录状态？"), t("清除"), { danger: true }))) return;
+    const session = monitor.current;
+    if (pending || !session || session.signal.aborted) return;
+    const confirmed = await ask(t("清除这个平台在远程浏览器中的登录状态？"), t("清除"), { danger: true });
+    if (!confirmed || session.signal.aborted) return;
     setPending(true);
     try {
-      const r = await send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action: "forget" });
-      monitor.current?.stop();
+      const r = await send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action: "forget" }, session.signal);
+      if (session.signal.aborted) return;
+      session.stop();
       setReply(r);
       onRead.current?.("");
     } catch (e) {
-      setMessage((e as Error).message);
+      if (!session.signal.aborted) setMessage((e as Error).message);
     } finally {
-      setPending(false);
+      if (monitor.current === session) setPending(false);
     }
   };
   const account = reply.state === "account" ? reply.account : "";
   const mismatch = !!(account && target?.identity && account !== target.identity);
   const bind = async () => {
-    if (!account || !target || pending) return;
+    const session = monitor.current;
+    if (!account || !target || pending || !session || session.signal.aborted) return;
     setPending(true);
     setMessage("");
     try {
-      const res = await updateCreatorAccount({ platform, id: target.id, ver: target.ver, action: "bind", identity: account, provider });
+      const res = await updateCreatorAccount({ platform, id: target.id, ver: target.ver, action: "bind", identity: account, provider }, session.signal);
+      if (session.signal.aborted) return;
       const fresh = res.accounts.find((a) => a.id === target.id);
       if (fresh) {
         binding.current = account;
@@ -159,9 +165,9 @@ export function CreatorBrowser({
         onRead.current?.(account);
       }
     } catch (e) {
-      setMessage((e as Error).message);
+      if (!session.signal.aborted) setMessage((e as Error).message);
     } finally {
-      setPending(false);
+      if (monitor.current === session) setPending(false);
     }
   };
   const login = reply.state === "login" || reply.state === "verify";

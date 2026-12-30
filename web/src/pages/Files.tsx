@@ -32,7 +32,7 @@ import { forget, useHunch, useKept } from "../keep";
 import { announceFolderChange } from "../net";
 import { ItemSheet } from "./files/ItemSheet";
 import { FolderVerification, HiddenFolders, PrivateGate, usePrivateIdle } from "./files/FolderPrivacy";
-import type { FolderProof } from "./files/FolderPrivacy";
+import type { FolderProof } from "../passkey";
 import { forgetFileProgress, usePlayer } from "../player";
 import { FileEntries } from "./files/FileEntries";
 import { Thumb } from "./files/Thumb";

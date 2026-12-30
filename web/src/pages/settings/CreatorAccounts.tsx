@@ -25,18 +25,24 @@ function AccountEditor({
   const [focus, setFocus] = useState(account?.focus ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const saving = useRef<AbortController | null>(null);
+  useEffect(() => () => saving.current?.abort(), []);
   const name = platformName(platform);
   const save = async (remove = false) => {
-    if (busy) return;
-    if (remove && !(await ask(t("移除「{name}」并清除它在远程浏览器中的登录？不会删除平台账号和作品。", { name: alias }), t("移除"), { danger: true }))) return;
-    setBusy(true);
+    if (saving.current) return;
+    const ctl = new AbortController();
+    saving.current = ctl;
     try {
-      const r = await updateCreatorAccount({ action: remove ? "remove" : "save", id: account?.id, ver: account?.ver, platform, alias, focus });
-      done(r.accounts.find((x) => x.id === r.id));
+      if (remove && !(await ask(t("移除「{name}」并清除它在远程浏览器中的登录？不会删除平台账号和作品。", { name: alias }), t("移除"), { danger: true }))) return;
+      if (ctl.signal.aborted) return;
+      setBusy(true);
+      const r = await updateCreatorAccount({ action: remove ? "remove" : "save", id: account?.id, ver: account?.ver, platform, alias, focus }, ctl.signal);
+      if (!ctl.signal.aborted) done(r.accounts.find((x) => x.id === r.id));
     } catch (e) {
-      setError((e as Error).message);
+      if (!ctl.signal.aborted) setError((e as Error).message);
     } finally {
-      setBusy(false);
+      saving.current = null;
+      if (!ctl.signal.aborted) setBusy(false);
     }
   };
   return (
