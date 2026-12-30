@@ -10,7 +10,7 @@ Aleph 是你自己那些服務的入口。內容和檔案來自 [Lumibox](https:
 
 名字取自希伯來字母表的第一個字母，也取自那篇同名小說：從一個點看到一切。
 
-目前版本：**v0.35.4**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
+目前版本：**v0.35.5**（見 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)）。尚未做過外部安全評審。
 
 **搭配其他服務使用**
 
@@ -116,6 +116,8 @@ Aleph 會在背景檢查，關閉網頁後也能運作。每次檢查都可能�
 多平台製作 · [手機](docs/images/zh-CN/production-phone.png) · [桌面](docs/images/zh-CN/production.png)
 
 發佈面板 · [手機](docs/images/zh-CN/publish-phone.png) · [桌面](docs/images/zh-CN/publish.png)
+
+身分驗證 · [手機](docs/images/zh-CN/verify-phone.png) · [桌面](docs/images/zh-CN/verify.png)
 
 **憑證管理與自訂技能**
 

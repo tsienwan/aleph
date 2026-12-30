@@ -10,7 +10,7 @@ Aleph는 직접 운영하는 서비스로 들어가는 입구입니다. 미디�
 
 이름은 히브리 문자의 첫 글자이자, 같은 이름의 단편 소설에 나오는 모든 것이 보이는 한 점에서 따왔습니다.
 
-현재 버전: **v0.35.4** ([CHANGELOG.md](CHANGELOG.md) 참고). 외부 보안 검토는 아직 받지 않았습니다.
+현재 버전: **v0.35.5** ([CHANGELOG.md](CHANGELOG.md) 참고). 외부 보안 검토는 아직 받지 않았습니다.
 
 **다른 서비스와 함께 사용하기**
 
@@ -116,6 +116,8 @@ Aleph는 브라우저를 닫아도 백그라운드에서 확인합니다. 확인
 다중 플랫폼 프로젝트 · [모바일](docs/images/en/production-phone.png) · [데스크톱](docs/images/en/production.png)
 
 게시 준비 · [모바일](docs/images/en/publish-phone.png) · [데스크톱](docs/images/en/publish.png)
+
+본인 확인 · [모바일](docs/images/en/verify-phone.png) · [데스크톱](docs/images/en/verify.png)
 
 **인증 정보 및 사용자 지정 스킬**
 

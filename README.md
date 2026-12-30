@@ -10,7 +10,7 @@ Aleph is the front door to services you run yourself. Media and files come from 
 
 The name is the first letter of the Hebrew alphabet, and the Aleph of the short story: a point from which you can see everything.
 
-Current version: **v0.35.4** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
+Current version: **v0.35.5** (see [CHANGELOG.md](CHANGELOG.md)). It has not had an external security review.
 
 **Using Aleph with other services**
 
@@ -116,6 +116,8 @@ Preview selected media and archive shared assets, references and account-specifi
 Multi-platform project · [Mobile](docs/images/en/production-phone.png) · [Desktop](docs/images/en/production.png)
 
 Publishing panel · [Mobile](docs/images/en/publish-phone.png) · [Desktop](docs/images/en/publish.png)
+
+Identity verification · [Mobile](docs/images/en/verify-phone.png) · [Desktop](docs/images/en/verify.png)
 
 **Credentials and custom skills**
 

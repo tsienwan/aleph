@@ -10,7 +10,7 @@ Aleph は、自分で動かしているサービスへの入り口です。作�
 
 名前はヘブライ文字の最初の文字で、同名の短編小説に出てくる「すべてが見える一点」にもちなんでいます。
 
-現在のバージョン：**v0.35.4**（[CHANGELOG.md](CHANGELOG.md) を参照）。外部のセキュリティ評価はまだ受けていません。
+現在のバージョン：**v0.35.5**（[CHANGELOG.md](CHANGELOG.md) を参照）。外部のセキュリティ評価はまだ受けていません。
 
 **他のサービスとの連携**
 
@@ -116,6 +116,8 @@ Aleph はブラウザを閉じた後もバックグラウンドで確認しま�
 複数の投稿先 · [スマホ](docs/images/en/production-phone.png) · [デスクトップ](docs/images/en/production.png)
 
 投稿の準備 · [スマホ](docs/images/en/publish-phone.png) · [デスクトップ](docs/images/en/publish.png)
+
+本人確認 · [スマホ](docs/images/en/verify-phone.png) · [デスクトップ](docs/images/en/verify.png)
 
 **認証情報とカスタムスキル**
 

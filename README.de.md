@@ -10,7 +10,7 @@ Aleph ist der Eingang zu den Diensten, die du selbst betreibst. Medien und Datei
 
 Der Name ist der erste Buchstabe des hebräischen Alphabets und stammt auch aus der gleichnamigen Erzählung: ein Punkt, von dem aus man alles sieht.
 
-Aktuelle Version: **v0.35.4** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
+Aktuelle Version: **v0.35.5** (siehe [CHANGELOG.md](CHANGELOG.md)). Eine externe Sicherheitsprüfung gab es noch nicht.
 
 **Aleph mit anderen Diensten nutzen**
 
@@ -116,6 +116,8 @@ Ausgewählte Medien lassen sich vergrößern. Gemeinsame Medien, Referenzen und 
 Plattformübergreifendes Projekt · [Mobil](docs/images/en/production-phone.png) · [Desktop](docs/images/en/production.png)
 
 Veröffentlichung · [Mobil](docs/images/en/publish-phone.png) · [Desktop](docs/images/en/publish.png)
+
+Identität bestätigen · [Mobil](docs/images/en/verify-phone.png) · [Desktop](docs/images/en/verify.png)
 
 **Zugangsdaten und eigene Fähigkeiten**
 

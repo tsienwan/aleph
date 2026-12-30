@@ -2,6 +2,11 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.5
+
+- **Verify with a passkey.** When connecting a publishing account or changing sensitive settings, use a passkey registered in Aleph. You can still enter an authenticator code or a recovery code, even after dismissing the device prompt. Verification lasts five minutes in the current session. Folder unlocks and platform sign-in remain separate.
+- **Resume the connection after verification.** Time spent confirming your identity no longer counts toward the remote browser connection timeout. If verification expires during a tap, drag or text entry, Aleph refreshes the view without repeating the action. Leaving the account screen cancels requests still waiting for verification.
+
 ## v0.35.4
 
 - **Xiaohongshu calling codes.** Tap the code next to your phone number, scroll or search by digits, then choose a region. Closing the list restores the phone number and SMS code fields.
