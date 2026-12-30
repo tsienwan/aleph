@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.8
+
+- **Douyin SMS verification.** Fixed a problem where tapping the code field after scanning a QR code only showed a refresh screen. Aleph can now recognize the SMS field in full-screen and nested verification panels. Tap the field or **Enter code**, fill it in, then tap **Verify** on the platform.
+- **Remote preview.** The current view stays visible while a tap is processed. The remote browser checks the page origin, field and masked recipient again before filling in a code. If any check fails, the code stays out of the page.
+- **Upgrading.** Update Aleph and its remote browser together. If Hostower manages your installation, upgrade Hostower first, then update Aleph under Apps → Installed. You can keep your remote sign-in.
+
 ## v0.35.7
 
 - **Douyin sign-in.** When Douyin requests another check after scanning, you can zoom in and drag the view to see the entire QR code. If Aleph recognizes the platform's SMS verification field, select **Enter code**, fill it in, then confirm on the platform. Unrecognized forms remain read-only for text input.
