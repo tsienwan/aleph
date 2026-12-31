@@ -8,7 +8,9 @@ export type Transport = "vps" | "chrome";
 export type LoginRect = { x: number; y: number; w: number; h: number };
 export type LoginField = LoginRect & { id: string };
 export type DialControl = LoginField & { menu?: LoginRect; search?: boolean };
-export type LoginFill = { kind: "phone" | "sms_phone" | "sms" | "dial"; id: string; digits: string };
+export type PasswordField = LoginField & { public_key: string };
+export type LoginFill = { kind: "phone" | "sms_phone" | "password_phone" | "sms" | "dial"; id: string; digits: string }
+  | { kind: "password"; id: string; sealed: string };
 export interface BrowserReply {
   state: string;
   account?: string;
@@ -27,6 +29,8 @@ export interface BrowserReply {
   keyboard?: boolean;
   phone?: LoginField;
   sms_phone?: LoginField;
+  password_phone?: LoginField;
+  password?: PasswordField;
   sms?: LoginField;
   dial?: DialControl;
 }

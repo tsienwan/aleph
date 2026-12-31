@@ -106,7 +106,7 @@ export function CreatorBrowser({
       }
       const action = step === "open" ? "open" : "view";
       return send<BrowserReply>("POST", "/publisher/browser", { platform, profile, action }, signal, step === "open" ? 25000 : 12000);
-    }, receive, vps);
+    }, receive, vps, platform === "douyin" && window.isSecureContext && !!window.crypto?.subtle);
     monitor.current = session;
     const connect = () => {
       if (managing && !cycle) return receive({ state: "idle" });

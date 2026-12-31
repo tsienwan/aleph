@@ -1,15 +1,17 @@
 import { LoaderCircle, Maximize2, Minimize2, QrCode, Smartphone, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { t } from "../../i18n";
 import type { BrowserReply, LoginFill, LoginRect } from "../../publication";
+import { sealLoginPassword } from "./creatorPassword";
 import { creatorTouch, dialHit, dialToggle, dialWheel, inMenu, loginPanel, panVerification, verificationCenter, type Touch } from "./creatorMonitor";
 
 type Field = Pick<LoginFill, "kind" | "id">;
 const label = (kind: Field["kind"]) => {
   if (kind === "sms_phone") return t("手机号（验证码登录）");
+  if (kind === "password") return t("抖音登录密码");
   if (kind === "dial") return t("搜索区号");
-  return kind === "phone" ? t("手机号") : t("短信验证码");
+  return kind === "sms" ? t("短信验证码") : t("手机号");
 };
 const place = (r: LoginRect) => ({
   left: r.x * 100 + "%", top: r.y * 100 + "%", width: r.w * 100 + "%", height: r.h * 100 + "%",
@@ -82,9 +84,12 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
   const [zoom, setZoom] = useState(false);
   const [edit, setEdit] = useState<Field | null>(null);
   const [ready, setReady] = useState(false);
+  const [tooLong, setTooLong] = useState(false);
+  const secretEpoch = useRef(0);
   const [writing, setWriting] = useState(false);
   const [failed, setFailed] = useState<"fill" | "touch" | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const passwordNote = useId();
   const focusedReply = useRef<BrowserReply | null>(null);
   const login = reply.state === "login";
   const refreshing = reply.state === "refreshing";
@@ -180,38 +185,66 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
       el.removeEventListener("wheel", wheel);
     };
   }, [menuID, full, writing]);
+  const cancelInput = () => {
+    if (input.current) input.current.value = "";
+    setEdit(null);
+  };
   useEffect(() => {
-    if (!edit) return;
-    if (!current) {
-      setEdit(null);
-      return;
-    }
-    const clear = () => setEdit(null);
+    if (edit && !current) cancelInput();
+  }, [edit, current]);
+  useEffect(() => {
+    const clear = () => {
+      secretEpoch.current++;
+      cancelInput();
+    };
     document.addEventListener("visibilitychange", clear);
     window.addEventListener("pagehide", clear);
     return () => {
+      secretEpoch.current++;
       document.removeEventListener("visibilitychange", clear);
       window.removeEventListener("pagehide", clear);
     };
-  }, [edit, current]);
+  }, [reply.password?.id]);
   const select = (field: Field) => {
     if (busy.current || disabled) return;
     // iOS 需要在本人点击的同一轮事件内聚焦，不能等远端返回截图后再弹键盘。
     flushSync(() => {
       setReady(false);
+      setTooLong(false);
       setFailed(null);
       setEdit(field);
     });
     input.current?.focus();
   };
-  const submit = async () => {
+  const submit = async (switchToSMS = false) => {
     const el = input.current;
     if (!el || !current || !fill || busy.current || disabled || !el.value) return;
+    if (current.kind === "password") {
+      const field = reply.password;
+      if (!field || field.id !== current.id || tooLong || document.hidden) return;
+      const epoch = secretEpoch.current;
+      const encrypted = sealLoginPassword(field, el.value);
+      el.value = "";
+      setEdit(null);
+      await write("fill", async () => {
+        try {
+          const payload = await encrypted;
+          if (epoch !== secretEpoch.current || document.hidden) return false;
+          return await fill(payload);
+        } catch {
+          return false;
+        }
+      });
+      return;
+    }
     const digits = digitsFor(el.value, current.kind);
     if (!digits) return;
+    const payload: LoginFill = switchToSMS && current.kind === "password_phone" && reply.sms_phone
+      ? { kind: "sms_phone", id: reply.sms_phone.id, digits }
+      : { kind: current.kind, id: current.id, digits };
     el.value = "";
     setEdit(null);
-    await write("fill", () => fill({ ...current, digits }));
+    await write("fill", () => fill(payload));
   };
   return (
     <div className="creator-screen">
@@ -249,7 +282,8 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                 void gesture(pos);
               }}
             />
-            {canEdit && !current && !writing && (["phone", "sms_phone", "sms"] as const).map((kind) => {
+            {canEdit && !current && !writing && (["phone", "sms_phone", "password_phone", "password", "sms"] as const).map((kind) => {
+              if (kind === "sms_phone" && reply.password_phone) return null;
               const field = login || kind === "sms" ? reply[kind] : undefined;
               return field && (
                 <button key={field.id} type="button" className="creator-field" style={place(field)} aria-label={label(kind)}
@@ -269,13 +303,27 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
         )}
       </div>
       {current && (
-        <div className="creator-input" role="group" aria-label={label(current.kind)}>
+        <div className="creator-input" data-keyboard-group="" role="group" aria-label={label(current.kind)}>
           <label className="field">
             <span>{label(current.kind)}</span>
-            <input ref={input} autoFocus type={current.kind === "sms" ? "password" : "tel"}
-              inputMode="numeric" autoComplete="off" enterKeyHint="done" dir="ltr"
+            {current.kind === "password" && (
+              <small id={passwordNote} className="set-note" role="status">
+                {tooLong ? t("密码不能超过 190 个字节。") : t("密码将填入远程抖音页面。仅在信任这台服务器时使用。")}
+              </small>
+            )}
+            <input key={current.id} ref={input} autoFocus type={current.kind === "sms" || current.kind === "password" ? "password" : "tel"}
+              aria-label={label(current.kind)} aria-describedby={current.kind === "password" ? passwordNote : undefined}
+              inputMode={current.kind === "password" ? "text" : "numeric"} autoComplete={current.kind === "sms" ? "one-time-code" : "off"}
+              enterKeyHint="done" dir="ltr"
+              autoCapitalize="none" autoCorrect="off" spellCheck={false}
               onChange={(e) => {
                 const el = e.currentTarget;
+                if (current.kind === "password") {
+                  const length = new TextEncoder().encode(el.value).length;
+                  setTooLong(length > 190);
+                  setReady(length > 0 && length <= 190);
+                  return;
+                }
                 el.value = digitsFor(el.value, current.kind);
                 setReady(!!el.value);
               }}
@@ -284,13 +332,18 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
                 e.preventDefault();
                 e.stopPropagation();
                 if (e.key === "Enter") void submit();
-                else setEdit(null);
+                else cancelInput();
               }} />
           </label>
-          <button type="button" className="btn btn-soft" onClick={() => setEdit(null)}>{t("取消")}</button>
+          <button type="button" className="btn btn-soft" onClick={cancelInput}>{t("取消")}</button>
           <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => void submit()}>
             {current.kind === "dial" ? t("搜索") : current.kind === "sms_phone" ? t("切换并填入") : t("填入")}
           </button>
+          {current.kind === "password_phone" && reply.sms_phone && (
+            <button type="button" className="link creator-sms-switch" disabled={!ready} onClick={() => void submit(true)}>
+              {t("改用验证码登录并填入")}
+            </button>
+          )}
         </div>
       )}
       <div className="creator-screen-tools">
@@ -306,7 +359,8 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
             : verify && canEdit ? t("填入短信验证码后，请在画面中点「验证」。")
             : verify ? t("按平台提示完成验证，Aleph 会自动检查登录状态。")
             : qr ? t("登录二维码只供本人使用。")
-            : canEdit && reply.sms_phone ? t("点手机号改用验证码登录。远程浏览器不接收密码。")
+            : canEdit && reply.password ? t("点手机号或密码框填写，再手动点「登录」。")
+            : canEdit && reply.sms_phone ? t("点手机号改用验证码登录。密码登录需要 HTTPS 和新版远程浏览器。")
             : canEdit ? t("点输入框填写数字。发送验证码和登录需自行点击。")
             : fill && reply.qr && reply.state === "login" ? t("请切换到验证码登录，或使用扫码登录。")
             : fill && reply.state === "login" && !reply.keyboard

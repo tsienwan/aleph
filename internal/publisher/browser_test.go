@@ -1,6 +1,8 @@
 package publisher
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -13,6 +15,41 @@ func TestAccountPage(t *testing.T) {
 	}
 }
 
+func TestLoginPasswordScope(t *testing.T) {
+	buf := make([]byte, 256)
+	rand.Read(buf)
+	sealed := base64.StdEncoding.EncodeToString(buf)
+	id := strings.Repeat("c", 32)
+	pass := LoginFill{Kind: "password", ID: id, Sealed: sealed}
+	phone := LoginFill{Kind: "password_phone", ID: id, Digits: "00123"}
+	for _, f := range []LoginFill{pass, phone} {
+		cmd := Command{Platform: "douyin", Action: "fill", Fill: &f}
+		if !cmd.Valid() {
+			t.Fatal("应允许抖音密码表单使用专用输入")
+		}
+		for _, platform := range []string{"xiaohongshu", "bilibili", "tiktok"} {
+			cmd.Platform = platform
+			if cmd.Valid() {
+				t.Fatal("其他平台不能使用抖音密码表单")
+			}
+		}
+	}
+	for _, f := range []LoginFill{
+		{Kind: "password", ID: id, Digits: "00123"},
+		{Kind: "password", ID: id, Sealed: sealed, Digits: "00123"},
+		{Kind: "password", ID: id, Sealed: rand.Text()},
+		{Kind: "password", ID: id, Sealed: sealed[:340] + "AAAA"},
+		{Kind: "password", ID: id, Sealed: sealed[:340] + "AA*="},
+		{Kind: "password", ID: id[:31], Sealed: sealed},
+		{Kind: "password_phone", ID: id, Digits: "00123", Sealed: sealed},
+		{Kind: "sms", ID: id, Digits: "00123", Sealed: sealed},
+	} {
+		if f.Valid() {
+			t.Fatalf("不应允许混合或损坏的 %s 输入", f.Kind)
+		}
+	}
+}
+
 func TestLoginFillScope(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	phone := LoginFill{Kind: "phone", ID: id, Digits: "01234567890"}
@@ -22,10 +59,10 @@ func TestLoginFillScope(t *testing.T) {
 		t.Fatal("应能填入本人输入的数字")
 	}
 	for _, f := range []LoginFill{
-		{"password", id, "1234"}, {"sms", id, "123456789"}, {"sms", id, "12\n3"},
-		{"phone", id, ""}, {"sms", id, "１２３４"}, {"phone", id, "+1234"},
-		{"phone", id, strings.Repeat("0", 16)}, {"phone", "bad", "1234"},
-		{"dial", id, "00001"}, {"dial", id, "+1"}, {"dial", id, "3e2"},
+		{Kind: "password", ID: id, Digits: "1234"}, {Kind: "sms", ID: id, Digits: "123456789"}, {Kind: "sms", ID: id, Digits: "12\n3"},
+		{Kind: "phone", ID: id}, {Kind: "sms", ID: id, Digits: "１２３４"}, {Kind: "phone", ID: id, Digits: "+1234"},
+		{Kind: "phone", ID: id, Digits: strings.Repeat("0", 16)}, {Kind: "phone", ID: "bad", Digits: "1234"},
+		{Kind: "dial", ID: id, Digits: "00001"}, {Kind: "dial", ID: id, Digits: "+1"}, {Kind: "dial", ID: id, Digits: "3e2"},
 	} {
 		if f.Valid() {
 			t.Fatal("不应允许任意文本、字段或无效标记")

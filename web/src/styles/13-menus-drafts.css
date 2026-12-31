@@ -1081,7 +1081,9 @@
   background: var(--pop);
   box-shadow: var(--glass-rim), var(--glass-lift);
 }
-.creator-input .field { grid-column: 1 / -1; }
+.creator-input :is(.field, .creator-sms-switch) { grid-column: 1 / -1; }
+.creator-input .set-note { margin: 0; line-height: 1.5; }
+.creator-input .creator-sms-switch { min-height: 44px; text-align: center; justify-content: center; }
 .creator-input .field input { font-size: 16px; font-variant-numeric: tabular-nums; }
 .creator-input .btn {
   min-height: 44px;

@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -89,11 +91,23 @@ func TestBrowserLoginInputGuard(t *testing.T) {
 	check(h.do("POST", path, switchPhone), 400, "bad_publication")
 	switchPhone = strings.Replace(switchPhone, "xiaohongshu", "douyin", 1)
 	check(h.do("POST", path, switchPhone), 503, "browser_offline")
+	buf := make([]byte, 256)
+	rand.Read(buf)
+	sealed := base64.StdEncoding.EncodeToString(buf)
+	password, _ := json.Marshal(publisher.Command{Platform: "douyin", Action: "fill",
+		Fill: &publisher.LoginFill{Kind: "password", ID: cmd.Fill.ID, Sealed: sealed}})
+	out := h.do("POST", path, string(password))
+	check(out, 503, "browser_offline")
+	if strings.Contains(out.Body.String(), sealed) {
+		t.Fatal("不能回显密码密文")
+	}
+	check(h.do("POST", path, strings.Replace(string(password), "douyin", "xiaohongshu", 1)), 400, "bad_publication")
 	h.au.mu.Lock()
 	clear(h.au.stepUp)
 	h.au.mu.Unlock()
 	check(h.do("POST", path, string(body)), 403, "need_verify")
 	check(h.do("POST", path, switchPhone), 403, "need_verify")
+	check(h.do("POST", path, string(password)), 403, "need_verify")
 
 	// 即使是本人操作的投稿正在等待平台额外验证，也不能中途填入另一套登录资料。
 	c := &chat{o: Options{Store: h.st, BrowserSocket: filepath.Join(h.dir, "unused")},
@@ -104,6 +118,9 @@ func TestBrowserLoginInputGuard(t *testing.T) {
 	c.publications["work"].post.Platform = "douyin"
 	rec = httptest.NewRecorder()
 	c.browserControl(rec, httptest.NewRequest("POST", path, strings.NewReader(switchPhone)))
+	check(rec, 409, "publish_busy")
+	rec = httptest.NewRecorder()
+	c.browserControl(rec, httptest.NewRequest("POST", path, bytes.NewReader(password)))
 	check(rec, 409, "publish_busy")
 	for _, platform := range []string{"xiaohongshu", "douyin"} {
 		c.publications["work"].post.Platform = platform

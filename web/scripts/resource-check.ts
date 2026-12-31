@@ -1032,6 +1032,57 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.equal(steps.filter((s) => s.kind === "sms_phone").length, 1);
   assert.equal(frames.at(-1).phone.id, phone.id);
   assert.ok(!JSON.stringify(frames).includes(number.digits));
+  // 远程密码框须单独授权，原版浏览器和普通数字输入都不能借用它。
+  const { sealLoginPassword } = await import("../src/pages/drafts/creatorPassword.ts");
+  const pair = await crypto.subtle.generateKey({
+    name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256",
+  }, false, ["encrypt", "decrypt"]);
+  const public_key = Buffer.from(await crypto.subtle.exportKey("spki", pair.publicKey)).toString("base64");
+  const password_phone = { ...phone, id: "1".repeat(32) };
+  const password = { ...sms, id: "2".repeat(32), public_key };
+  const securePage = { ...passwordPage, password_phone, password };
+  await tick().resolve(securePage);
+  assert.deepEqual(frames.at(-1), passwordPage);
   controls.stop();
+  const secure = creatorMonitor((step) => {
+    steps.push(step);
+    return new Promise((resolve, reject) => requests.push({ resolve, reject }));
+  }, (r) => frames.push(r), true, true);
+  secure.start("open");
+  await requests.at(-1).resolve(passwordPage);
+  assert.deepEqual(frames.at(-1), passwordPage);
+  const secret = " +字母/🍋" + randomBytes(12).toString("base64") + " ";
+  const payload = await sealLoginPassword(password, secret);
+  assert.deepEqual(Object.keys(payload).sort(), ["id", "kind", "sealed"]);
+  assert.equal(payload.kind, "password");
+  assert.equal(payload.id, password.id);
+  const label = new TextEncoder().encode("aleph/douyin/password/" + password.id);
+  const clear = await crypto.subtle.decrypt({ name: "RSA-OAEP", label }, pair.privateKey, Buffer.from(payload.sealed, "base64"));
+  assert.ok(new TextDecoder().decode(clear) === secret);
+  for (const invalid of ["", "\u0000", secret + "\n", "字".repeat(64)]) await assert.rejects(sealLoginPassword(password, invalid));
+  await assert.rejects(sealLoginPassword({ ...password, public_key: "" }, secret));
+  for (const patch of [{ keyboard: false }, { qr: undefined }, { dial: opened }, { state: "verify" }, { phone }, { sms },
+    { password: { ...password, y: phone.y } }, { password: { ...password, public_key: "?" } },
+    { password: { ...password, id: password_phone.id } }, { password_phone: { ...password_phone, x: 0.77 } },
+    { sms_phone: undefined }, { password_phone: undefined }]) {
+    await tick().resolve({ ...securePage, ...patch });
+    assert.equal(frames.at(-1).password, undefined);
+    assert.equal(frames.at(-1).password_phone, undefined);
+    assert.equal(await secure.fill(payload), false);
+  }
+  await tick().resolve(securePage);
+  assert.deepEqual(frames.at(-1), securePage);
+  assert.equal(await secure.fill({ ...payload, id: smsPhone.id }), false);
+  const writingPassword = secure.fill(payload);
+  assert.equal(await secure.fill(payload), false);
+  await requests.at(-1).reject(new Error());
+  await requests.at(-1).resolve(sideBySide);
+  assert.equal(await writingPassword, false);
+  assert.equal(await secure.fill(payload), false);
+  assert.equal(steps.filter((s) => s.kind === "password").length, 1);
+  assert.ok(!JSON.stringify([steps, frames]).includes(secret));
+  assert.ok(!JSON.stringify(frames).includes(payload.sealed));
+  secure.stop();
+  console.log("✓ 抖音密码与手机号隔离、一次性加密、表单变化和不重试检查通过");
   console.log("✓ 登录填入、扫码切换、迟到画面、操作不重放和登录结束检查通过");
 }

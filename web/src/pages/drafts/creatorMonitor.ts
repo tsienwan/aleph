@@ -88,6 +88,7 @@ export function creatorMonitor(
   request: (action: "probe" | "open" | Touch | LoginFill, signal: AbortSignal) => Promise<BrowserReply>,
   receive: (reply: BrowserReply, error?: string) => void,
   remote = false,
+  passwordEnabled = false,
 ) {
   const lifetime = new AbortController();
   let timer = 0, checks = 0, failures = 0;
@@ -95,7 +96,7 @@ export function creatorMonitor(
   let hasFrame = false, verifying = false, interactive = false, writing = false;
   let focusPoint: Touch | undefined;
   let panel: BrowserReply["panel"];
-  let fields: Pick<BrowserReply, "phone" | "sms_phone" | "sms" | "dial"> = {};
+  let fields: Pick<BrowserReply, "phone" | "sms_phone" | "password_phone" | "password" | "sms" | "dial"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
   const later = (ms: number) => {
     timer = window.setTimeout(() => void run("probe"), ms);
@@ -171,6 +172,16 @@ export function creatorMonitor(
           if (remote && r.keyboard && frame.qr && !dial && !r.phone && !r.sms) {
             const field = loginField(panel, r.sms_phone);
             if (field) fields.sms_phone = field;
+            // 两种填写方式必须指向同一手机号框，密码框独立且位于其下方。
+            const phone = loginField(panel, r.password_phone);
+            const pass = loginField(panel, r.password);
+            if (passwordEnabled && field && phone && pass && r.password &&
+                field.x === phone.x && field.y === phone.y && field.w === phone.w && field.h === phone.h &&
+                pass.y >= phone.y + phone.h && new Set([field.id, phone.id, pass.id]).size === 3 &&
+                /^[A-Za-z0-9+/]{392}$/.test(r.password.public_key)) {
+              fields.password_phone = phone;
+              fields.password = { id: pass.id, x: pass.x, y: pass.y, w: pass.w, h: pass.h, public_key: r.password.public_key };
+            }
           }
         } else if (!dial?.menu && !dial?.search) {
           for (const kind of ["phone", "sms"] as const) {

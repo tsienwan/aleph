@@ -5,6 +5,7 @@ package publisher
 import (
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -121,17 +122,19 @@ type Reply struct {
 	// 核验码只能来自前景的短信核验窗口，不能沿用登录表单的标记。
 	ChallengeSMS *LoginField `json:"challenge_sms,omitempty"`
 	// 只描述是否能安全输入，不传出子页地址、账号或表单内容。
-	InputUnavailable bool         `json:"input_unavailable,omitempty"`
-	InputTap         bool         `json:"input_tap,omitempty"`
-	CenterDetail     string       `json:"center_detail,omitempty"`
-	Detail           string       `json:"detail,omitempty"`
-	QR               *LoginPanel  `json:"qr,omitempty"`
-	QRDetail         string       `json:"qr_detail,omitempty"`
-	Keyboard         bool         `json:"keyboard,omitempty"`
-	Phone            *LoginField  `json:"phone,omitempty"`
-	SMSPhone         *LoginField  `json:"sms_phone,omitempty"` // 抖音只允许切换到验证码登录后再填手机号。
-	SMS              *LoginField  `json:"sms,omitempty"`
-	Dial             *DialControl `json:"dial,omitempty"`
+	InputUnavailable bool           `json:"input_unavailable,omitempty"`
+	InputTap         bool           `json:"input_tap,omitempty"`
+	CenterDetail     string         `json:"center_detail,omitempty"`
+	Detail           string         `json:"detail,omitempty"`
+	QR               *LoginPanel    `json:"qr,omitempty"`
+	QRDetail         string         `json:"qr_detail,omitempty"`
+	Keyboard         bool           `json:"keyboard,omitempty"`
+	Phone            *LoginField    `json:"phone,omitempty"`
+	SMSPhone         *LoginField    `json:"sms_phone,omitempty"` // 从密码页切到短信登录，再填手机号。
+	PasswordPhone    *LoginField    `json:"password_phone,omitempty"`
+	Password         *PasswordField `json:"password,omitempty"`
+	SMS              *LoginField    `json:"sms,omitempty"`
+	Dial             *DialControl   `json:"dial,omitempty"`
 }
 
 // LoginPanel 只是画面内的显示范围。触摸坐标始终相对完整视口，调用方不能指定截图区域。
@@ -148,6 +151,12 @@ type LoginField struct {
 	ID string `json:"id"`
 }
 
+// 密码框只回传临时公钥。私钥留在当前抖音页面的隔离世界里。
+type PasswordField struct {
+	LoginField
+	PublicKey string `json:"public_key"`
+}
+
 // 区号选择器随原站展开。只返回位置和一次性标记，不复制选项或读取表单值。
 type DialControl struct {
 	LoginField
@@ -159,19 +168,37 @@ type DialControl struct {
 	} `json:"dismiss,omitempty"`
 }
 
-// LoginFill 只允许本人为刚看到的短信登录框填一组数字。没有通用键盘、选择器或提交操作。
+// LoginFill 仅允许数字或指定密码框的一次性密文。没有通用键盘、选择器或提交操作。
 type LoginFill struct {
 	Kind   string `json:"kind"`
 	ID     string `json:"id"`
-	Digits string `json:"digits"`
+	Digits string `json:"digits,omitempty"`
+	Sealed string `json:"sealed,omitempty"`
 }
 
 var fieldID = regexp.MustCompile("^[a-f0-9]{32}$")
 var loginDigits = regexp.MustCompile("^[0-9]{1,15}$")
 
 func (f LoginFill) Valid() bool {
-	return fieldID.MatchString(f.ID) && loginDigits.MatchString(f.Digits) &&
-		(f.Kind == "phone" || f.Kind == "sms_phone" || f.Kind == "sms" && len(f.Digits) <= 8 || f.Kind == "dial" && len(f.Digits) <= 4)
+	if !fieldID.MatchString(f.ID) {
+		return false
+	}
+	if f.Kind == "password" {
+		// 只接收 RSA-OAEP 2048 位密文，不给明文密码留兼容路径。
+		const size = 256
+		if f.Digits != "" || len(f.Sealed) != base64.StdEncoding.EncodedLen(size) {
+			return false
+		}
+		b, err := base64.StdEncoding.Strict().DecodeString(f.Sealed)
+		return err == nil && len(b) == size
+	}
+	return f.Sealed == "" && loginDigits.MatchString(f.Digits) &&
+		(f.Kind == "phone" || f.Kind == "sms_phone" || f.Kind == "password_phone" ||
+			f.Kind == "sms" && len(f.Digits) <= 8 || f.Kind == "dial" && len(f.Digits) <= 4)
+}
+
+func (f LoginFill) PasswordForm() bool {
+	return f.Kind == "password_phone" || f.Kind == "password"
 }
 
 var jobName = regexp.MustCompile(`^send_[a-zA-Z0-9_-]{12,64}$`)
@@ -185,7 +212,7 @@ func (c Command) Valid() bool {
 	loginInput := c.Platform == "xiaohongshu" || c.Platform == "douyin"
 	if c.Action == "fill" || c.Fill != nil {
 		return c.Action == "fill" && loginInput && c.Fill != nil && c.Fill.Valid() &&
-			(c.Fill.Kind != "sms_phone" || c.Platform == "douyin") &&
+			(c.Platform == "douyin" || !c.Fill.PasswordForm() && c.Fill.Kind != "sms_phone") &&
 			c.Touch == nil && c.Post == nil && c.Job == ""
 	}
 	switch c.Action {

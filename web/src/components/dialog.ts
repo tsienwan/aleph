@@ -29,6 +29,17 @@ export function aboveKeys(el: HTMLDialogElement | null): () => void {
     if (!kb || !body || !at || at === body || !body.contains(at)) return;
     const box = body.getBoundingClientRect();
     const r = at.getBoundingClientRect();
+    // 需要点按钮确认的短输入卡尽量整体留在键盘上方。空间不足时仍优先照顾输入框。
+    const group = at.closest("[data-keyboard-group]")?.getBoundingClientRect();
+    if (group) {
+      const head = body.querySelector(":scope > .dispatch-head")?.getBoundingClientRect();
+      const top = Math.max(box.top, head?.bottom ?? box.top);
+      if (group.height <= box.bottom - top) {
+        if (group.bottom > box.bottom) body.scrollTop += group.bottom - box.bottom;
+        else if (group.top < top) body.scrollTop += group.top - top;
+        return;
+      }
+    }
     const low = r.bottom - (box.bottom - 84);
     const high = r.top - (box.top + 92);
     if (low > 0) body.scrollTop += low;

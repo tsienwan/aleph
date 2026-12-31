@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -12,6 +13,11 @@ import (
 
 	"github.com/tsienwan/aleph/internal/publisher"
 )
+
+// 只向抖音创作页的顶层隔离世界注入，不进入本机扩展和核验子页。
+//
+//go:embed password.js
+var passwordDriver string
 
 type frameTree struct {
 	Tree frameBranch `json:"frameTree"`
@@ -116,12 +122,16 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 			reply, e := c.fillVerification(cmd, dir)
 			return reply, loader, e
 		}
-		// 数字作为参数交给刚才查看页面的隔离世界，不放进脚本源码、网址或日志。
+		// 数字或密文作为参数交给刚才查看页面的隔离世界，不进入源码、网址或日志。
+		fn := "function(platform, origin, fill, tap) { return globalThis.alephCreatorStep('fill', platform, origin, null, '', fill, null, tap) }"
+		if cmd.Fill.PasswordForm() {
+			fn = "function(platform, origin, fill) { return globalThis.alephPassword?.fill(platform, origin, fill) ?? { state: 'field_changed' } }"
+		}
 		var out evaluated
 		err = c.call("Runtime.callFunctionOn", map[string]any{
 			"executionContextId": c.worldID, "returnByValue": true,
-			"awaitPromise":        cmd.Fill.Kind == "sms_phone",
-			"functionDeclaration": "function(platform, origin, fill, tap) { return globalThis.alephCreatorStep('fill', platform, origin, null, '', fill, null, tap) }",
+			"awaitPromise":        cmd.Fill.Kind == "sms_phone" || cmd.Fill.PasswordForm(),
+			"functionDeclaration": fn,
 			"arguments":           []map[string]any{{"value": cmd.Platform}, {"value": origin}, {"value": cmd.Fill}, {"value": c.verificationTap}},
 		}, &out)
 		if err != nil {
@@ -142,7 +152,12 @@ func (c *chrome) inspect(cmd publisher.Command, dir string) (publisher.Reply, st
 	if upload {
 		defer c.release()
 	}
-	if err = c.call("Runtime.evaluate", map[string]any{"expression": publisher.Driver + "\n; globalThis.alephCreatorStep(..." + string(args) + ")",
+	expression := publisher.Driver + "\n; globalThis.alephCreatorStep(..." + string(args) + ")"
+	passwordView := cmd.Platform == "douyin" && cmd.Action == "view"
+	if passwordView {
+		expression = publisher.Driver + "\n;" + passwordDriver + "\n;globalThis.alephPassword.view(..." + string(args) + ")"
+	}
+	if err = c.call("Runtime.evaluate", map[string]any{"expression": expression, "awaitPromise": passwordView,
 		"contextId": c.worldID, "returnByValue": !upload, "objectGroup": "creator", "userGesture": cmd.Action == "submit"}, &out); err != nil {
 		c.worldID = 0
 		return empty, "", err
@@ -387,6 +402,7 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		return publisher.Reply{}, errPage
 	}
 	if !sameField(rep.Phone, check.Phone) || !sameField(rep.SMSPhone, check.SMSPhone) ||
+		!sameField(rep.PasswordPhone, check.PasswordPhone) || !samePassword(rep.Password, check.Password) ||
 		!sameField(rep.SMS, check.SMS) || !sameDial(rep.Dial, check.Dial) ||
 		!sameField(rep.ChallengeSMS, check.ChallengeSMS) {
 		return publisher.Reply{}, errPage
@@ -402,6 +418,7 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 	}
 	if rep.Panel == nil || !samePanel(rep.QR, check.QR) {
 		rep.QR, rep.QRDetail, rep.SMSPhone = nil, "", nil
+		rep.PasswordPhone, rep.Password = nil, nil
 	}
 	rep.Screen = screen
 	rep.Keyboard = (cmd.Platform == "xiaohongshu" || cmd.Platform == "douyin") && rep.State == "login"
@@ -409,6 +426,10 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 }
 
 func sameField(a, b *publisher.LoginField) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func samePassword(a, b *publisher.PasswordField) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
 

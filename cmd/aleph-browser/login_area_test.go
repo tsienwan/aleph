@@ -315,8 +315,9 @@ func TestChromiumDouyinLogin(t *testing.T) {
 		t.Fatal("切到密码登录后不应接收旧输入")
 	}
 	password := f.view()
-	if password.QR == nil || password.Phone != nil || password.Dial != nil || password.SMS != nil || password.SMSPhone == nil {
-		t.Fatal("密码登录只能查看和切换，不能填入密码表单")
+	if password.QR == nil || password.Phone != nil || password.Dial != nil || password.SMS != nil ||
+		password.SMSPhone == nil || password.PasswordPhone == nil || password.Password == nil {
+		t.Fatal("切换到密码登录应使用独立的输入框，并保留扫码和切回短信的入口")
 	}
 	f.assertJS("!secret.value && !actions")
 	f.assertJS("(bySMS.click(),document.querySelector('#qr').remove(),true)")

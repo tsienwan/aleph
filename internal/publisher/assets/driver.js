@@ -165,23 +165,23 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     const field = (rule) => unique(fields.filter((el) => rule.test(clean(el.placeholder))));
     const phone = field(phonePrompt);
     const sms = field(smsPrompt);
-    // 密码表单永远不接收输入。只在确认是抖音的双栏登录页时，允许本人从
-    // 手机号框进入验证码登录。这个标记不能充当手机号或短信码的填写标记。
+    // 仅在已确认的抖音双栏登录页提供切换验证码登录的入口。密码表单在远程
+    // 浏览器的隔离世界内另行核验，不能复用这里的切换标记来填密码。
     if (passwords.length) {
       const password = unique(passwords);
       const tab = mode("验证码登录");
       if (action === "touch" || !result.qr || !password || !sameSiteForm(password) || !/^(?:请输入)?密码$/.test(clean(password.placeholder)) ||
           !tab || disabled(tab) || tab.closest("button, a, label, [role=button]") || !panel.contains(tab) ||
           !phone || phone.type !== "tel" || sms || phone.form !== password.form || dialogs.some((el) => !el.contains(panel))) return result;
-      const target = editable(phone);
+      const target = editable(phone), secret = editable(password);
       const b = tab.getBoundingClientRect();
-      if (!target || !editable(password) || !onScreen(b) || b.bottom > phone.getBoundingClientRect().top ||
+      if (!target || !secret || !onScreen(b) || b.bottom > phone.getBoundingClientRect().top ||
           !tab.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) return result;
       const old = previous?.sms_phone;
       const same = old?.tab === tab && old.panel === panel && old.phone === phone && old.password === password;
       if (action === "view") {
         const id = same ? old.id : freshID();
-        globalThis.alephLoginFields.sms_phone = { tab, panel, phone, password, id };
+        globalThis.alephLoginFields.sms_phone = { tab, panel, phone, password, id, passwordBox: secret.box };
         result.sms_phone = { ...target.box, id };
       } else if (fill?.kind === "sms_phone" && same && old.id === fill.id && /^[0-9]{1,15}$/.test(fill.digits)) {
         return switchAndFillPhone(tab, panel, password);
