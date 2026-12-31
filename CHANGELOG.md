@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.11
+
+- **Douyin password sign-in.** Tap the phone or password field on the remote sign-in page and type on your device. Choose **Fill** to stay on the password tab. You can still switch to SMS or scan the QR code. You decide when to sign in and complete any platform checks.
+- **Protecting your password.** Your device encrypts the password for the verified Douyin form in the remote browser. Changing numbers, switching to SMS or waiting two minutes clears the password field. Aleph never retries a failed fill automatically. Open Aleph over HTTPS and use only a server you trust.
+- **Upgrade both components.** If Hostower manages Aleph, upgrade Hostower first, then update Aleph under **Apps → Installed**. You can keep your remote browser profile.
+
 ## v0.35.10
 
 - **Douyin phone entry.** Fixed a problem where tapping the phone field on the password tab only moved the remote cursor. Enter your number on your device and choose **Switch and fill**. Aleph switches to SMS sign-in and checks the form before filling in your number. Canceling leaves the tab unchanged. The remote browser does not accept passwords, request codes or sign you in automatically.
