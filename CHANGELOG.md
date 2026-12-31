@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## v0.35.12
+
+- **Douyin SMS verification.** Fixed cases where tapping the code field showed a cursor but Aleph could not identify the field. The remote browser now checks the heading, recipient notice and input together, even when they appear in separate components. The input area leaves the resend button accessible. Tap the field or **Enter code**, enter the digits and choose **Fill**, then choose **Verify** on Douyin.
+- **Clearer feedback.** Aleph explains when the field loses focus or it cannot identify one recipient or code field. Switching forms or recipients invalidates the previous fill request.
+- **Upgrade both components.** If Hostower manages Aleph, update Hostower first, then update Aleph under **Apps → Installed**. You can keep your remote browser profile.
+
 ## v0.35.11
 
 - **Douyin password sign-in.** Tap the phone or password field on the remote sign-in page and type on your device. Choose **Fill** to stay on the password tab. You can still switch to SMS or scan the QR code. You decide when to sign in and complete any platform checks.
