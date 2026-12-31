@@ -823,6 +823,24 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   await tick().resolve({ state: "verify", screen: "dialog", center_detail: "center", input_tap: true, focus_sms: true });
   assert.equal(states.at(-1).input_tap, true);
   assert.equal(states.at(-1).focus_sms, undefined);
+  // 失败原因只接受固定类别，轮询清掉点击标记时不会立刻切回相反的提示。
+  const blocked = remote.touch(point);
+  await requests.at(-1).resolve({ state: "loading" });
+  await requests.at(-1).resolve({ state: "verify", screen: "dialog", input_unavailable: true, input_issue: "recipient" });
+  assert.equal(await blocked, true);
+  assert.equal(states.at(-1).input_issue, "recipient");
+  for (let i = 0; i < 2; i++) {
+    await tick().resolve({ state: "verify", screen: "dialog", input_tap: true });
+    assert.equal(states.at(-1).input_issue, "recipient");
+    assert.equal(states.at(-1).input_tap, undefined);
+    assert.equal(states.at(-1).sms, undefined);
+  }
+  await tick().resolve({ state: "verify", screen: "dialog", input_tap: true });
+  assert.equal(states.at(-1).input_tap, true);
+  assert.equal(states.at(-1).input_issue, undefined);
+  await tick().resolve({ state: "verify", screen: "dialog", input_unavailable: true, input_issue: "other" });
+  assert.equal(states.at(-1).input_issue, undefined);
+  await tick().resolve({ state: "verify", screen: "dialog", input_tap: true });
   const focused = remote.touch(point);
   assert.equal(states.at(-1).screen, "dialog");
   assert.equal(remote.touch(point), undefined);
@@ -836,6 +854,18 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.equal(states.at(-1).input_tap, undefined);
   await tick().resolve({ ...challengeView, focus_sms: true });
   assert.equal(states.at(-1).focus_sms, undefined);
+  // 截图更新不重发点击，只有紧接着的一轮核验可在命中同一位置时聚焦。
+  for (const retries of [1, 2]) {
+    await tick().resolve({ state: "verify", screen: "dialog", input_tap: true });
+    const pending = remote.touch(point);
+    await requests.at(-1).resolve({ state: "loading" });
+    await requests.at(-1).resolve({ state: "loading" });
+    assert.equal(await pending, true);
+    if (retries === 2) await tick().resolve({ state: "loading" });
+    await tick().resolve({ ...challengeView, challenge: undefined });
+    assert.deepEqual(actions.slice(-(retries + 2)), ["touch", ...Array(retries + 1).fill("probe")]);
+    assert.equal(states.at(-1).focus_sms, retries === 1 ? true : undefined);
+  }
   for (const [tap, refresh] of [
     [{ ...point, to_x: 0.54 }, false],
     [{ ...point, y: 0.6, to_y: 0.6 }, false],

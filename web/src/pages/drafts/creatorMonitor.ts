@@ -95,11 +95,13 @@ export function creatorMonitor(
   let active: AbortController | undefined;
   let hasFrame = false, verifying = false, interactive = false, writing = false;
   let focusPoint: Touch | undefined;
+  // 点按失败后短暂保留提示。轮询会清除远端的点按标记，不要马上又提示用户点相同位置。
+  let rejected: { issue: BrowserReply["input_issue"]; polls: number } | undefined;
   let panel: BrowserReply["panel"];
   let fields: Pick<BrowserReply, "phone" | "sms_phone" | "password_phone" | "password" | "sms" | "dial"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
-  const later = (ms: number) => {
-    timer = window.setTimeout(() => void run("probe"), ms);
+  const later = (ms: number, point?: Touch) => {
+    timer = window.setTimeout(() => void run("probe", point), ms);
   };
   const run = async (action: "probe" | "open" | Touch, tappedField?: Touch) => {
     if (lifetime.signal.aborted || writing) return;
@@ -122,6 +124,7 @@ export function creatorMonitor(
       const outside = r.state === "outside";
       const missingFrame = login && (remote || hasFrame) && !r.screen;
       if (r.state === "loading" || r.state === "identity" || outside || missingFrame) {
+        rejected = undefined;
         interactive = false;
         if (++checks >= (outside ? 4 : 16)) {
           // 核验已结束但尚未读到账号时，应提示核对身份。登录窗口丢失则保留只读刷新入口。
@@ -131,13 +134,17 @@ export function creatorMonitor(
         }
         // 只保留画面所占空间，不能继续点击旧页面或扫描已过期的码。
         placeholder(hasFrame ? "refreshing" : "loading");
-        later(tapped ? 180 : hasFrame && checks < 4 ? 350 : 1100);
+        // 点按后的第一张截图还在生成时，只让紧接的一次只读检查核对触点，不重发操作。
+        const retryPoint = verifying && r.state === "loading" && checks === 1 ? tappedField : undefined;
+        later(tapped ? 180 : hasFrame && checks < 4 ? 350 : 1100, retryPoint);
         return;
       }
       checks = 0;
       hasFrame = login && !!r.screen;
       verifying = r.state === "verify";
       const region = r.state === "verify" ? r.challenge : r.panel;
+      if (!verifying || !hasFrame || !r.input_tap || r.challenge_sms || action !== "probe" || tappedField ||
+          region?.x !== panel?.x || region?.y !== panel?.y || region?.w !== panel?.w || region?.h !== panel?.h) rejected = undefined;
       panel = hasFrame && remote && loginPanel(region, r.state === "verify") ? region : undefined;
       interactive = hasFrame;
       fields = {};
@@ -155,8 +162,20 @@ export function creatorMonitor(
           fields.sms = sms;
           // 只有本人刚刚点中的输入框可以拉起键盘。轮询、拖动和迟到的画面都不能抢走焦点。
           if (tappedField && inMenu(sms, tappedField)) frame.focus_sms = true;
-        } else if (r.input_unavailable) frame.input_unavailable = true;
-        else if (r.input_tap) frame.input_tap = true;
+        } else if (r.input_unavailable) {
+          frame.input_unavailable = true;
+          const issue = r.input_issue;
+          if (issue === "focus" || issue === "card" || issue === "recipient" || issue === "ambiguous") {
+            frame.input_issue = issue;
+            if (tappedField) rejected = { issue, polls: 2 };
+          }
+        } else if (r.input_tap) {
+          if (rejected) {
+            frame.input_unavailable = true;
+            frame.input_issue = rejected.issue;
+            if (--rejected.polls === 0) rejected = undefined;
+          } else frame.input_tap = true;
+        }
       }
       if (r.state === "login" && panel) {
         if (loginPanel(r.qr)) {
@@ -194,6 +213,7 @@ export function creatorMonitor(
       if (login) later(r.screen ? 2200 : 1100);
     } catch (e) {
       if (signal.aborted) return;
+      rejected = undefined;
       interactive = false;
       const error = e as Error & { code?: string };
       // 过期时只让读取画面的请求等待验证。不能在验证后用旧坐标点击新页面。
@@ -218,6 +238,7 @@ export function creatorMonitor(
     // 核验弹窗内的点击也只更新当前一帧，避免点一次输入区就整屏闪烁。
     // 取消迟到的轮询。操作后只读一次最新页面，绝不重发点击或数字。
     writing = true;
+    rejected = undefined;
     interactive = false;
     window.clearTimeout(timer);
     active?.abort();
@@ -246,6 +267,7 @@ export function creatorMonitor(
     signal: lifetime.signal,
     start(action: "open" | "probe") {
       focusPoint = undefined;
+      rejected = undefined;
       if (lifetime.signal.aborted || writing) return;
       if (hasFrame && !interactive) placeholder("refreshing");
       checks = failures = 0;

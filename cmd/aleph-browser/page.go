@@ -307,8 +307,12 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		return publisher.Reply{State: "loading"}, err
 	}
 	rep, loader, err := c.inspect(cmd, dir)
-	if rep.State != "verify" || (cmd.Action == "view" && rep.ChallengeSMS == nil) {
+	if rep.State != "verify" {
 		c.verificationTap = nil
+	} else if cmd.Action == "view" && rep.ChallengeSMS == nil && c.verificationTap != nil {
+		// 截图前后要用同一次点按复查。过早清除会让第二次检查按屏幕中心
+		// 重新选框，掩盖失焦或误选。失败的点按在本次读取结束后立即撤销。
+		defer func() { c.verificationTap = nil }()
 	} else if c.verificationTap != nil && rep.ChallengeSMS != nil {
 		c.verificationTap.ID = rep.ChallengeSMS.ID
 	}
@@ -407,6 +411,8 @@ func (c *chrome) perform(cmd publisher.Command, dir string) (publisher.Reply, er
 		!sameField(rep.ChallengeSMS, check.ChallengeSMS) {
 		return publisher.Reply{}, errPage
 	}
+	// 提示也以截图后的核对结果为准，避免显示聚焦前的错误原因。
+	rep.InputUnavailable, rep.InputTap, rep.InputIssue = check.InputUnavailable, check.InputTap, check.InputIssue
 	// 页面排版尚未稳定时展示整张已核验的画面，以免手势落到错误的位置。
 	if !samePanel(rep.Challenge, check.Challenge) {
 		rep.Challenge, rep.ChallengeSMS, rep.Detail, rep.CenterDetail = nil, nil, "", ""

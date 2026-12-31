@@ -7,6 +7,13 @@ import { sealLoginPassword } from "./creatorPassword";
 import { creatorTouch, dialHit, dialToggle, dialWheel, inMenu, loginPanel, panVerification, verificationCenter, type Touch } from "./creatorMonitor";
 
 type Field = Pick<LoginFill, "kind" | "id">;
+const verificationIssue = (issue: BrowserReply["input_issue"]) => {
+  if (issue === "focus") return t("输入框没有获得焦点，请点验证码框左侧。");
+  if (issue === "card") return t("无法确认短信窗口，请返回平台重新选择短信验证。");
+  if (issue === "recipient") return t("无法确认收件号码，请改用其他验证方式。");
+  if (issue === "ambiguous") return t("无法确定唯一的验证码框，请改用其他验证方式。");
+  return t("无法核实验证码框，请在平台上选择其他验证方式。");
+};
 const label = (kind: Field["kind"]) => {
   if (kind === "sms_phone") return t("手机号（验证码登录）");
   if (kind === "password") return t("抖音登录密码");
@@ -350,7 +357,7 @@ export function VerificationScreen({ reply, touch, fill, disabled }: {
         <p className="set-note" role="status">
           {writing && <LoaderCircle className="spin" size={14} aria-hidden />}
           {enlarged ? t("拖动查看二维码，还原后可操作平台。")
-            : verify && fill && reply.input_unavailable ? t("无法核实验证码框，请在平台上选择其他验证方式。")
+            : verify && fill && reply.input_unavailable ? verificationIssue(reply.input_issue)
             : failed === "touch" && (dial || verify) ? t("请核对当前画面后重试。")
             : failed === "fill" && canEdit ? t("未确认填入，请核对登录画面。")
             : verify && fill && reply.input_tap ? t("点画面中的短信框输入，填入后再点「验证」。")

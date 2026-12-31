@@ -167,6 +167,7 @@ func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 		return
 	}
 	reply.InputUnavailable = true
+	reply.InputIssue = ""
 	reply.InputTap = false
 	v := c.verificationWorld(tree, id)
 	if v == nil {
@@ -185,6 +186,9 @@ func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 	}
 	f := out.Result.Value.ChallengeSMS
 	if f == nil || !c.verificationVisible(f) {
+		if f == nil && !out.Result.Value.InputTap {
+			reply.InputIssue = out.Result.Value.InputIssue
+		}
 		if f == nil && out.Result.Value.InputTap {
 			reply.InputUnavailable = false
 			reply.InputTap = true
