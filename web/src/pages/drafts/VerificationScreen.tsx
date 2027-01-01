@@ -12,6 +12,11 @@ const verificationIssue = (issue: BrowserReply["input_issue"]) => {
   if (issue === "card") return t("无法确认短信窗口，请返回平台重新选择短信验证。");
   if (issue === "recipient") return t("无法确认收件号码，请改用其他验证方式。");
   if (issue === "ambiguous") return t("无法确定唯一的验证码框，请改用其他验证方式。");
+  if (issue === "context") return t("无法确认这是登录窗口，请在画面中返回并重新选择短信验证。");
+  if (issue === "field") return t("此输入框不支持填写短信验证码，请改用其他验证方式。");
+  if (issue === "hint") return t("未识别到短信验证码提示，请在画面中重新选择短信验证。");
+  if (issue === "covered") return t("输入框被遮挡或不可编辑，请等窗口就绪后再点。");
+  if (issue === "frame") return t("当前核验页只支持查看和点按，无法填入验证码。");
   return t("无法核实验证码框，请在平台上选择其他验证方式。");
 };
 const label = (kind: Field["kind"]) => {

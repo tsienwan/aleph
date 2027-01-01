@@ -128,24 +128,28 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     modes ??= shown("span, [role=tab]");
     return unique(modes.filter((el) => label(el) === text));
   };
+  // 抖音的扫码区和表单并排显示，样式类会变化。由登录方式标签向上找唯一的小表单。
+  const douyinForm = () => {
+    const password = mode("密码登录");
+    // 创作首页本身用 article 做容器，须同时核对并排的扫码入口和两种手机登录标签。
+    if (!password || !mode("扫码登录")) return null;
+    for (let el = mode("验证码登录")?.parentElement; el && el !== document.body; el = el.parentElement) {
+      const b = el.getBoundingClientRect();
+      if (b.width > 420 || b.height > 520) break;
+      if (el.contains(password) && el.querySelector('input[type=tel][placeholder*="手机号"]') &&
+          el.querySelector("input[role=combobox]") && !el.closest('[contenteditable=true], [class*="preview" i], [class*="comment" i]') &&
+          !el.querySelector('input[type=file], [contenteditable=true]')) return el;
+    }
+    return null;
+  };
+  const scanHeading = (p) => {
+    const heading = mode("扫码登录")?.getBoundingClientRect();
+    if (heading && Math.abs(heading.top - p.top) <= 20 && heading.right < p.left && p.left - heading.right < 320) return heading;
+  };
   // 只有已确认的登录页才提供取景位置。二维码仍只在画面里。
   const loginView = () => {
     const result = { state: "login" };
     if (!["view", "fill", "touch"].includes(action)) return result;
-    // 抖音的扫码区和表单并排显示，样式类会变化。由登录方式标签向上找唯一的小表单。
-    const douyinForm = () => {
-      const password = mode("密码登录");
-      // 创作首页本身用 article 做容器，须同时核对并排的扫码入口和两种手机登录标签。
-      if (!password || !mode("扫码登录")) return null;
-      for (let el = mode("验证码登录")?.parentElement; el && el !== document.body; el = el.parentElement) {
-        const b = el.getBoundingClientRect();
-        if (b.width > 420 || b.height > 520) break;
-        if (el.contains(password) && el.querySelector('input[type=tel][placeholder*="手机号"]') &&
-            el.querySelector("input[role=combobox]") && !el.closest('[contenteditable=true], [class*="preview" i], [class*="comment" i]') &&
-            !el.querySelector('input[type=file], [contenteditable=true]')) return el;
-      }
-      return null;
-    };
     const panel = red
       ? unique(shown(".login-container .sso-login-wrapper")) || unique(shown(".login-container .login-box-container"))
       : douyinForm();
@@ -156,8 +160,8 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       Math.min(innerWidth, p.right + 12), Math.min(innerHeight, p.bottom + 12));
     result.panel = rect(r);
     if (!red) {
-      const heading = mode("扫码登录")?.getBoundingClientRect();
-      if (!heading || Math.abs(heading.top - p.top) > 20 || heading.right >= p.left || p.left - heading.right >= 320) return { state: "login" };
+      const heading = scanHeading(p);
+      if (!heading) return { state: "login" };
       const center = heading.left + heading.width / 2;
       const qr = box(center - 130, r.top, center + 130, Math.min(r.bottom, p.top + 288));
       if (onScreen(qr) && qr.right < r.left) result.qr = rect(qr);
@@ -358,7 +362,20 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     for (; el; el = parent(el)) if (el.matches(selector)) return true;
     return false;
   };
-  const unsafe = 'article, [contenteditable]:not([contenteditable="false" i]), [class*="preview" i], [class*="comment" i]';
+  const editingArea = '[contenteditable]:not([contenteditable="false" i]), [class*="preview" i], [class*="comment" i]';
+  const unsafe = "article, " + editingArea;
+  // 抖音可能把核验层挂在双栏登录页的 article 内。只认可同时容纳扫码入口与
+  // 登录表单的这一层，不能豁免独立作品、内嵌正文或编辑区。
+  const coveredLogin = () => {
+    if (!scan || !blocked) return;
+    const article = scan.closest("article");
+    if (!article || article.parentElement?.closest(unsafe) || inside(article, editingArea) ||
+        article.querySelector('input[type=file], ' + editingArea)) return;
+    const form = douyinForm();
+    if (!form || form.closest("article") !== article) return;
+    const b = form.getBoundingClientRect();
+    if (b.width >= 200 && b.height >= 200 && onScreen(b) && scanHeading(b)) return form;
+  };
   const contains = (area, el) => {
     for (; el; el = parent(el)) if (el === area) return true;
     return false;
@@ -392,7 +409,14 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
   let smsIssue;
   // 按本人点按的位置或视口中心逐层检查同源验证框。跨源时仍由浏览器核对实际的文档。
   const smsAt = (front, point) => {
-    const inContent = (el) => inside(el, unsafe);
+    const loginForm = inside(front, "article") ? coveredLogin() : undefined;
+    const host = loginForm?.closest("article");
+    const inContent = (el) => {
+      for (; el; el = parent(el)) {
+        if (el === loginForm || el.matches(editingArea) || (el.matches("article") && el !== host)) return true;
+      }
+      return false;
+    };
     const layerNode = (el) => {
       const position = getComputedStyle(el).position;
       if (el.matches(dialogSelector) || position === "fixed" || checks.includes(el)) return true;
@@ -406,6 +430,10 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       for (; el && el !== el.ownerDocument.documentElement; el = parent(el)) if (layerNode(el)) return true;
       return false;
     };
+    // 登录容器中，遮住扫码标题的可能是对话框外的遮罩。只用它核对归属，
+    // 不往外扩大核验文本的范围。进入子页面前也要先核对这一层。
+    const inLoginOverlay = (el) => !host || (!contains(el, loginForm) && !contains(cover, loginForm) &&
+      (coversScan(el) || contains(cover, el)));
     const layers = [];
     let doc = document, dx = embedded?.x ?? 0, dy = embedded?.y ?? 0;
     let clip = box(Math.max(0, dx), Math.max(0, dy), Math.min(width, dx + innerWidth), Math.min(height, dy + innerHeight));
@@ -417,7 +445,8 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     const absolute = (b) => box(b.left + dx, b.top + dy, b.right + dx, b.bottom + dy);
     while (front?.matches("iframe")) {
       const frame = front;
-      if (layers.length >= 4 || inContent(frame) || !visible(frame) || (!layers.length && !embedded && !inLayer(frame))) return;
+      if (layers.length >= 4 || inContent(frame) || !visible(frame) ||
+          (!layers.length && !embedded && (!inLayer(frame) || !inLoginOverlay(frame)))) return;
       const b = absolute(frame.getBoundingClientRect());
       if (Math.abs(b.width - frame.offsetWidth) > 1 || Math.abs(b.height - frame.offsetHeight) > 1) return;
       const style = getComputedStyle(frame);
@@ -446,6 +475,7 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       front = foreground(doc, (point?.x ?? width / 2) - dx, (point?.y ?? height / 2) - dy);
       if (front === doc.documentElement) front = doc.body;
     }
+    if (point && verificationInput(front)) smsIssue = "context";
     if (!front || inContent(front)) return;
     if (point) {
       front = verificationInput(front);
@@ -476,7 +506,7 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
     }
     if (!root && !framed) return;
     root ??= doc.body;
-    if (!root || (scan && contains(root, scan))) return;
+    if (!root || (scan && contains(root, scan)) || (!framed && !inLoginOverlay(root))) return;
     const scope = smsScope(root);
     if (!scope) return;
     const otherControl = (el) => el.matches("input") && ["checkbox", "radio", "button", "submit", "reset", "image"].includes(el.type);
@@ -515,37 +545,37 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
         continue;
       }
       recipient = receivers[0][1].replace(/\s/g, "");
+      // 点击后独立的占位文字可能消失。没有长度或数字键盘声明时，仍须同时核实
+      // 收码标题、已发送通知、唯一掩码、验证和重发操作，且稍后只接受本人点中的框。
       tapOnly = /(?:接收|输入|获取)短信验证码/.test(words) &&
         (/输入(?:\d位)?(?:短信)?验证码/.test(words) || (el.maxLength >= 4 && el.maxLength <= 8) ||
-          (confirm && resend && el.inputMode === "numeric"));
+          (confirm && resend && (el.inputMode === "numeric" || /验证码已发送[至到]/.test(words))));
       card = node;
       bounds = b;
       break;
     }
     if (!card || !onScreen(bounds)) return;
     if (action !== "view" && action !== "fill") return result;
-    if (action === "view") result.input_unavailable = true;
+    const refused = (why) => action === "view" ? { ...result, input_unavailable: true, input_issue: why } : result;
     // 取景失败仍可在全景里操作，输入边界来自已核验的卡片，不从截图像素猜测。
     if (action === "view" && bounds.width < width * 0.8 && bounds.height < height) result.challenge = rect(bounds);
-    const hint = clean(el.placeholder || el.getAttribute("aria-label")).normalize("NFKC").replace(/\s/g, "");
+    const hint = clean(el.placeholder || el.getAttribute("aria-label")).normalize("NFKC").replace(/[\s\u200b-\u200f\u2060\ufeff]/g, "");
     if (!["text", "tel", "number"].includes(el.type) || !sameSiteForm(el) || /password|cc-|username/.test(el.autocomplete) ||
-        (el.maxLength > 0 && el.maxLength < 4)) return result;
-    if (hint && !/^(?:(?:请)?输入)?(?:[4-8]位)?(?:手机)?(?:短信|动态)?验证码(?:\([4-8]位\))?$/.test(hint)) return result;
+        (el.maxLength > 0 && el.maxLength < 4)) return refused("field");
+    if (hint && !/^(?:(?:请)?输入)?(?:[4-8]位)?(?:手机)?(?:短信|动态)?验证码(?:\([4-8]位\))?$/.test(hint)) return refused("hint");
     const b = absolute(el.getBoundingClientRect());
-    if (b.left < bounds.left || b.right > bounds.right || b.top < bounds.top || b.bottom > bounds.bottom) return result;
+    if (b.left < bounds.left || b.right > bounds.right || b.top < bounds.top || b.bottom > bounds.bottom) return refused("covered");
     const target = editable(el, { layers, dx, dy, bounds, point });
-    if (!target) return result;
+    if (!target) return refused("covered");
     const old = previous?.challenge;
-    const same = old?.el === el && old.form === el.form && old.card === card && old.recipient === recipient && old.session === embedded?.session;
+    const same = old?.el === el && old.form === el.form && old.card === card && old.host === host &&
+      old.loginForm === loginForm && old.recipient === recipient && old.session === embedded?.session;
     // 有的核验页把提示文字放在独立元素里。必须本人点中且聚焦唯一的短信框，
     // 不能只凭一个坐标或由网页自行聚焦的普通输入框获取填写权限。
     if (!hint && el.autocomplete !== "one-time-code") {
-      if (!tapOnly || (el.autocomplete && el.autocomplete !== "off")) return result;
+      if (!tapOnly || (el.autocomplete && el.autocomplete !== "off")) return refused("hint");
       if (!point || (point.id && (!same || old.id !== point.id))) {
-        if (action === "view") {
-          delete result.input_unavailable;
-          result.input_tap = true;
-        }
+        if (action === "view") result.input_tap = true;
         return result;
       }
     }
@@ -554,9 +584,8 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       return fillDigits(el, "sms", result);
     }
     const id = same ? old.id : freshID();
-    globalThis.alephLoginFields.challenge = { el, form: el.form, card, recipient, id, session: embedded?.session };
+    globalThis.alephLoginFields.challenge = { el, form: el.form, card, host, loginForm, recipient, id, session: embedded?.session };
     result.challenge_sms = { ...target.box, id };
-    delete result.input_unavailable;
     return result;
   };
   const smsChallenge = (front) => {
@@ -615,7 +644,7 @@ globalThis.alephCreatorStep = function (action, platform, origin, post, job, fil
       if (action === "view" && smsPanel && !globalThis.alephSMSOwner) {
         if (tap && verificationInput(foreground(document, tap.x, tap.y))) {
           result.input_unavailable = true;
-          result.input_issue = smsIssue;
+          result.input_issue = smsIssue ?? "context";
         } else result.input_tap = true;
       }
       return result;

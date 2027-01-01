@@ -2,6 +2,10 @@ import type { BrowserReply, DialControl, LoginField, LoginFill, LoginRect } from
 
 export type Touch = { x: number; y: number; to_x: number; to_y: number; dial?: string };
 
+const inputIssues = new Set<NonNullable<BrowserReply["input_issue"]>>([
+  "focus", "card", "recipient", "ambiguous", "context", "field", "hint", "covered", "frame",
+]);
+
 // 取景只影响显示，坐标始终基于完整视口。异常、过扁或不完整的区域退回全图。
 export function loginPanel(panel: BrowserReply["panel"], verification = false) {
   if (!panel) return;
@@ -96,7 +100,7 @@ export function creatorMonitor(
   let hasFrame = false, verifying = false, interactive = false, writing = false;
   let focusPoint: Touch | undefined;
   // 点按失败后短暂保留提示。轮询会清除远端的点按标记，不要马上又提示用户点相同位置。
-  let rejected: { issue: BrowserReply["input_issue"]; polls: number } | undefined;
+  let rejected: { issue: BrowserReply["input_issue"]; panel?: LoginRect; polls: number } | undefined;
   let panel: BrowserReply["panel"];
   let fields: Pick<BrowserReply, "phone" | "sms_phone" | "password_phone" | "password" | "sms" | "dial"> = {};
   const placeholder = (state: string) => receive(panel ? { state, panel } : { state });
@@ -143,9 +147,12 @@ export function creatorMonitor(
       hasFrame = login && !!r.screen;
       verifying = r.state === "verify";
       const region = r.state === "verify" ? r.challenge : r.panel;
-      if (!verifying || !hasFrame || !r.input_tap || r.challenge_sms || action !== "probe" || tappedField ||
-          region?.x !== panel?.x || region?.y !== panel?.y || region?.w !== panel?.w || region?.h !== panel?.h) rejected = undefined;
-      panel = hasFrame && remote && loginPanel(region, r.state === "verify") ? region : undefined;
+      const lastPanel = panel;
+      panel = hasFrame && remote && loginPanel(region, verifying) ? region : undefined;
+      const prior = rejected?.panel;
+      // 临时退回全景不代表换了弹窗。只在有新取景范围时比较，最多保留两次提示。
+      const changed = panel && (panel.x !== prior?.x || panel.y !== prior?.y || panel.w !== prior?.w || panel.h !== prior?.h);
+      if (!verifying || !hasFrame || !r.input_tap || r.challenge_sms || action !== "probe" || tappedField || changed) rejected = undefined;
       interactive = hasFrame;
       fields = {};
       const frame: BrowserReply = { state: r.state, screen: r.screen, panel };
@@ -164,15 +171,13 @@ export function creatorMonitor(
           if (tappedField && inMenu(sms, tappedField)) frame.focus_sms = true;
         } else if (r.input_unavailable) {
           frame.input_unavailable = true;
-          const issue = r.input_issue;
-          if (issue === "focus" || issue === "card" || issue === "recipient" || issue === "ambiguous") {
-            frame.input_issue = issue;
-            if (tappedField) rejected = { issue, polls: 2 };
-          }
+          const issue = r.input_issue && inputIssues.has(r.input_issue) ? r.input_issue : undefined;
+          if (issue) frame.input_issue = issue;
+          if (tappedField) rejected = { issue, panel: panel ?? lastPanel, polls: 2 };
         } else if (r.input_tap) {
           if (rejected) {
             frame.input_unavailable = true;
-            frame.input_issue = rejected.issue;
+            if (rejected.issue) frame.input_issue = rejected.issue;
             if (--rejected.polls === 0) rejected = undefined;
           } else frame.input_tap = true;
         }

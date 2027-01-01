@@ -19,7 +19,7 @@ export interface BrowserReply {
   challenge?: LoginRect;
   challenge_sms?: LoginField;
   input_unavailable?: boolean;
-  input_issue?: "focus" | "card" | "recipient" | "ambiguous";
+  input_issue?: "focus" | "card" | "recipient" | "ambiguous" | "context" | "field" | "hint" | "covered" | "frame";
   input_tap?: boolean;
   // 本机只对刚才点中的新热区请求一次聚焦，不从服务端复制此标记。
   focus_sms?: boolean;

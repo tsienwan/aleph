@@ -40,7 +40,19 @@ func openLogin(t *testing.T, platform, html string) *loginFixture {
 	if f.do("open", nil).State != "loading" {
 		t.Fatal("打开失败")
 	}
-	return f
+	// 地址栏已经是登录页时，文档末尾的核验模板可能还没解析。等目标文档就绪，
+	// 不重试后续会点击、填入或改变页面状态的测试操作。
+	origin, _ := json.Marshal(page.URL)
+	ready := "location.origin === " + string(origin) + " && document.readyState !== 'loading'"
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); {
+		var out struct{ Result struct{ Value bool } }
+		if err := f.w.browser.call("Runtime.evaluate", map[string]any{"expression": ready, "returnByValue": true}, &out); err == nil && out.Result.Value {
+			return f
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatal("模拟登录页未完成解析")
+	return nil
 }
 
 func (f *loginFixture) do(action string, fill *publisher.LoginFill) publisher.Reply {

@@ -160,9 +160,19 @@ func (c *chrome) verificationWorld(tree frameBranch, id string) *verificationFra
 	return v
 }
 
+// 页面只允许返回固定的核验失败类别。没有明确原因时保留通用提示。
+func verificationIssue(issue string) string {
+	switch issue {
+	case "focus", "card", "recipient", "ambiguous", "context", "field", "hint", "covered", "frame":
+		return issue
+	}
+	return ""
+}
+
 func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 	id, viewport := c.verificationOwner()
 	if id == "" {
+		reply.InputIssue = verificationIssue(reply.InputIssue)
 		c.clearVerification()
 		return
 	}
@@ -171,6 +181,7 @@ func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 	reply.InputTap = false
 	v := c.verificationWorld(tree, id)
 	if v == nil {
+		reply.InputIssue = "frame"
 		c.clearVerification()
 		return
 	}
@@ -186,14 +197,16 @@ func (c *chrome) inspectVerification(tree frameBranch, reply *publisher.Reply) {
 	}
 	f := out.Result.Value.ChallengeSMS
 	if f == nil || !c.verificationVisible(f) {
-		if f == nil && !out.Result.Value.InputTap {
-			reply.InputIssue = out.Result.Value.InputIssue
-		}
-		if f == nil && out.Result.Value.InputTap {
+		switch {
+		case f != nil:
+			reply.InputIssue = "covered"
+		case out.Result.Value.InputTap:
 			reply.InputUnavailable = false
 			reply.InputTap = true
 			// 只返回已确认的核验卡片范围，让小屏设备也能点中框，不提前签发输入标记。
 			reply.Challenge = out.Result.Value.Challenge
+		default:
+			reply.InputIssue = verificationIssue(out.Result.Value.InputIssue)
 		}
 		// 验证方式切换或输入框被遮挡时，撤销输入标记。只复用文档和隔离世界。
 		if v.field.ID != "" {

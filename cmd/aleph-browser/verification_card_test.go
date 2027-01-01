@@ -116,6 +116,11 @@ func TestChromiumDouyinSMSRefusal(t *testing.T) {
 		{"focus", "otp.placeholder='',otp.onfocus=()=>otp.blur()"},
 		{"focus", "otp.onfocus=()=>otp.blur()"},
 		{"card", "otp.form.setAttribute('role','dialog')"},
+		{"field", "otp.type='password'"},
+		{"field", "otp.form.action='https://example.com/'"},
+		{"hint", "otp.placeholder='账户密码'"},
+		{"covered", "otp.readOnly=true"},
+		{"context", "otp.form.insertAdjacentHTML('beforebegin','<article style=\"position:static\"></article>'),otp.form.previousElementSibling.append(otp.form)"},
 	} {
 		f.assertJS(splitSMSCard)
 		f.assertJS("(" + tc.change + ",true)")

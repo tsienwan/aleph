@@ -41,6 +41,17 @@ func TestVerificationPipeClosed(t *testing.T) {
 	}
 }
 
+func TestVerificationIssue(t *testing.T) {
+	for _, cause := range []string{"focus", "card", "recipient", "ambiguous", "context", "field", "hint", "covered", "frame"} {
+		if verificationIssue(cause) != cause {
+			t.Fatal("丢失核验原因", cause)
+		}
+	}
+	if verificationIssue("弹窗原文") != "" || verificationIssue("") != "" {
+		t.Fatal("不能返回原文或伪造核验原因")
+	}
+}
+
 func TestChromiumDouyinEmbeddedCode(t *testing.T) {
 	for _, separate := range []bool{false, true} {
 		name := "不同端口"
@@ -55,7 +66,14 @@ func TestChromiumDouyinEmbeddedCode(t *testing.T) {
 				#otp {position:absolute;top:142px;left:174px;width:210px;height:46px}
 				</style><div id="popup">` + douyinCodeCard + `</div><script>
 				otp.addEventListener('input',()=>{if(otp.value==='001234' && getComputedStyle(otp).webkitTextSecurity==='disc')parent.postMessage('filled','*')})
-				window.onmessage=()=>{destination.textContent='验证码已发送至：000******22';parent.postMessage('different','*')}
+				window.onmessage=e=>{
+					if (e.data==='hide' || e.data==='show') {
+						otp.hidden=e.data==='hide'
+						parent.postMessage(e.data,'*')
+						return
+					}
+					destination.textContent='验证码已发送至：000******22';parent.postMessage('different','*')
+				}
 				window.onload=()=>parent.postMessage('ready','*')
 				</script>`))
 			}))
@@ -66,18 +84,29 @@ func TestChromiumDouyinEmbeddedCode(t *testing.T) {
 			}
 			f := openLogin(t, "douyin", douyinSMSPage)
 			f.view()
+			if separate {
+				// 双栏登录区里的跨站核验页也必须走完整的来源和输入框检查。
+				f.assertJS("(document.querySelector('article').append(mask),true)")
+			}
 			original := verificationOrigins
 			defer func() { verificationOrigins = original }()
 			f.assertJS(`(mask.innerHTML='<iframe style="position:fixed;inset:0;width:100%;height:100%;border:none" id="codeframe"></iframe>',mask.hidden=false,
 				window.onmessage=e=>window.signal=e.data, codeframe.src='` + site + `/verify',true)`)
 			waitVerificationSignal(t, f, "ready")
 			// 未在清单中的页面可以显示，但不能从任何页面取得输入标记。
-			if r := f.view(); r.State != "verify" || r.ChallengeSMS != nil || r.SMS != nil || r.Screen == "" || !r.InputUnavailable {
+			if r := f.view(); r.State != "verify" || r.ChallengeSMS != nil || r.SMS != nil || r.Screen == "" || !r.InputUnavailable || r.InputIssue != "frame" {
 				t.Fatal("未经核实的验证来源获得了输入权限")
 			}
 			verificationOrigins[0] = site
+			f.assertJS("(codeframe.contentWindow.postMessage('hide','*'),true)")
+			waitVerificationSignal(t, f, "hide")
+			if r := f.view(); !r.InputUnavailable || r.InputIssue != "" || r.ChallengeSMS != nil {
+				t.Fatal("受信任页面暂时没有输入框，不能误报页面不受支持")
+			}
+			f.assertJS("(codeframe.contentWindow.postMessage('show','*'),true)")
+			waitVerificationSignal(t, f, "show")
 			r := waitForCode(t, f)
-			if r.Challenge == nil || r.ChallengeSMS.X != 372.0/viewW || r.ChallengeSMS.Y != 302.0/viewH || r.Detail == "" {
+			if r.Challenge == nil || r.ChallengeSMS.X != 372.0/viewW || r.ChallengeSMS.Y != 302.0/viewH || r.Detail == "" || r.InputIssue != "" {
 				t.Fatal("子页热区和核验画面对不上")
 			}
 			fill := &publisher.LoginFill{Kind: "sms", ID: r.ChallengeSMS.ID, Digits: "001234"}
@@ -88,7 +117,7 @@ func TestChromiumDouyinEmbeddedCode(t *testing.T) {
 			if f.do("fill", fill).State != "field_changed" || f.view().ChallengeSMS != nil {
 				t.Fatal("不能向已被上层遮住的输入框写入")
 			}
-			f.assertJS("(mask.lastElementChild.remove(),window.signal==='ready')")
+			f.assertJS("(mask.lastElementChild.remove(),window.signal==='show')")
 			fill.ID = waitForCode(t, f).ChallengeSMS.ID
 			f.assertJS("(codeframe.contentWindow.postMessage('replace','*'),true)")
 			waitVerificationSignal(t, f, "different")

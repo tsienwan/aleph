@@ -840,6 +840,39 @@ console.log("✓ 多平台只共用选题和设计，独立交接与重做检查
   assert.equal(states.at(-1).input_issue, undefined);
   await tick().resolve({ state: "verify", screen: "dialog", input_unavailable: true, input_issue: "other" });
   assert.equal(states.at(-1).input_issue, undefined);
+  // 部分浏览器只返回不可输入。即使原因未知，也不能在下一帧提示反复点击。
+  for (const issue of ["context", "field", "hint", "covered", "frame", undefined]) {
+    // 点击失败可能临时退回全景，下次轮询才重新获得核验弹窗。过扁的范围一直按全景处理。
+    const challenge = issue === "frame" ? { x: 0, y: 0.3, w: 1, h: 0.25 } : wide;
+    await tick().resolve({ state: "verify", screen: "dialog", challenge, input_tap: true });
+    const tapping = remote.touch(point);
+    await requests.at(-1).resolve({ state: "loading" });
+    await requests.at(-1).resolve({ state: "verify", screen: "dialog", input_unavailable: true, input_issue: issue });
+    assert.equal(await tapping, true);
+    if (issue === "covered") {
+      // 取景可能比错误提示晚两帧恢复，期间不能提示重按或恢复旧的可点区域。
+      await tick().resolve({ state: "verify", screen: "dialog", input_tap: true });
+      assert.equal(states.at(-1).panel, undefined);
+      assert.equal(states.at(-1).input_issue, issue);
+      assert.equal(states.at(-1).input_tap, undefined);
+      assert.equal(states.at(-1).sms, undefined);
+    }
+    await tick().resolve({ state: "verify", screen: "dialog", challenge, input_tap: true });
+    assert.equal(states.at(-1).input_unavailable, true);
+    assert.equal(states.at(-1).input_issue, issue);
+    assert.equal(states.at(-1).input_tap, undefined);
+    await tick().resolve(challengeView);
+    assert.equal(states.at(-1).input_unavailable, undefined);
+    assert.equal(states.at(-1).input_issue, undefined);
+    assert.equal(states.at(-1).sms.id, remoteCode.id);
+  }
+  const otherPanel = remote.touch(point);
+  await requests.at(-1).resolve({ state: "loading" });
+  await requests.at(-1).resolve({ state: "verify", screen: "dialog", challenge: wide, input_unavailable: true, input_issue: "card" });
+  assert.equal(await otherPanel, true);
+  await tick().resolve({ state: "verify", screen: "other", challenge: panel, input_tap: true });
+  assert.equal(states.at(-1).input_tap, true);
+  assert.equal(states.at(-1).input_issue, undefined);
   await tick().resolve({ state: "verify", screen: "dialog", input_tap: true });
   const focused = remote.touch(point);
   assert.equal(states.at(-1).screen, "dialog");
